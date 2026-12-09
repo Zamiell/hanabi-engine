@@ -42,9 +42,25 @@ replay agreement. Documentation-only changes need formatting, not engine tests.
 Fixture edits need legality and affected-position checks, not automatic scans of
 every replay. See the validation matrix in [AGENTS.md](../AGENTS.md).
 
-The full suite is still `scripts/check.sh` with no arguments. CI invokes that
-unchanged default, together with MSRV and exhaustive-profile jobs. Full runs
-remain nonzero on any failure; known failures are not ignored or deleted.
+`scripts/check.sh` with no arguments is the standard check: every stage and
+every Rust test except the slow tier. The slow tier is the explicit list of
+minute-scale tests (mostly whole-replay regressions) in the `slow` profile of
+`.config/nextest.toml`; the `default` profile excludes the same list, and a
+Python test keeps the two filters complementary so no test drops out of both.
+`scripts/check.sh --full` runs every test and is full local validation. CI runs
+the standard check and the slow tier as parallel jobs, together with MSRV and
+exhaustive-profile jobs. All runs remain nonzero on any failure; known failures
+are not ignored or deleted.
+
+The tier changes only when a test runs, never its assertions. Add a test to the
+slow list when it routinely takes over 30 seconds; nextest flags such tests as
+`SLOW` in the standard run. `cargo test` ignores the tiers, so focused runs of a
+slow test work as before.
+
+To find replay disagreements, use `scripts/replay_scan.py SEED` rather than the
+whole-replay Rust tests. It builds the CLI with the `scan` Cargo profile
+(release optimization without LTO, for quick incremental rebuilds) and analyzes
+all turns in parallel.
 
 Record local work sessions and substantive commands:
 

@@ -34,3 +34,13 @@ lto = "thin"
 # regression continuations do not run at `opt-level = 0`.
 [profile.test]
 opt-level = 2
+
+# Replay scans and decision explanations rebuild the CLI after nearly every
+# engine edit. Keep release optimization levels, but skip whole-program LTO and
+# single-unit code generation so incremental rebuilds stay short. Ship and
+# benchmark with `release`; use `--profile scan` for diagnostics.
+[profile.scan]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true

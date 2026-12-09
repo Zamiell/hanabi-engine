@@ -68,6 +68,32 @@ jobs:
       - name: Build, test, and lint
         run: scripts/check.sh
 
+  slow-tests:
+    name: Slow Rust test tier
+    runs-on: ubuntu-latest
+    # Whole-replay regressions dominate the suite. They run here in parallel
+    # with the standard job instead of on every local check.
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@7b8d4719ee4aaa279bdf55df38dacb9ebfe12a6c # v2.87.6
+        with:
+          tool: nextest@0.9.143
+
+      - name: Run the slow tier
+        run: >-
+          cargo nextest run --profile slow --workspace --all-targets
+          --all-features --locked --no-fail-fast
+
   exhaustive-h-group-profiles:
     name: Exhaustive H-Group profile matrix
     runs-on: ubuntu-latest

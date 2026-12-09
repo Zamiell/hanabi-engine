@@ -1,7 +1,7 @@
 # Decision explanations
 
 ```sh
-cargo run --release -p hanabi-cli --bin hanabi-engine -- \
+cargo run --profile scan -p hanabi-cli --bin hanabi-engine -- \
   analyze crates/hanabi-protocol/tests/fixtures/game-p4v0s1.json \
   --turn 14 --convention h-group --h-group-level max \
   --objective perfect-score --explain
@@ -18,7 +18,7 @@ To request particular competing moves, use their selectors (also printed in the
 candidate table):
 
 ```sh
-cargo run --release -p hanabi-cli --bin hanabi-engine -- \
+cargo run --profile scan -p hanabi-cli --bin hanabi-engine -- \
   analyze crates/hanabi-protocol/tests/fixtures/game-p4v0s1.json \
   --live-turn 18 --convention h-group --h-group-level max \
   --objective perfect-score --candidate purple:Donald --candidate red:Cathy \

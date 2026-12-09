@@ -18,18 +18,23 @@ assertions; change when they run, not their strength.
 | Documentation                                 | Formatting and any affected examples/scripts                                           |
 | Fixture edit                                  | Parse and replay legality; inspect/test the affected position                          |
 | Localized convention fix                      | Reproduce the failure; focused regression and related tests; `scripts/check.sh --fast` |
-| Shared inference/planner refactor             | Focused checks first; one full `scripts/check.sh` after implementation settles         |
-| Milestone or explicit full-validation request | Full `scripts/check.sh`                                                                |
+| Shared inference/planner refactor             | Focused checks first; one `scripts/check.sh` after implementation settles              |
+| Milestone or explicit full-validation request | `scripts/check.sh --full`                                                              |
 
 `--fast` retains build, lint, documentation, Python, and dead-code checks but
-omits the expensive ordinary Rust suite. Run relevant Rust tests separately. Run
-inexpensive formatting/Clippy before launching broad tests. A failing focused
-test is a reason to keep debugging, not to start full validation.
+omits the Rust test suite. The default `scripts/check.sh` adds every Rust test
+except the slow tier listed in `.config/nextest.toml` (whole-replay and other
+minute-scale regressions). Only `--full` runs everything and counts as full
+validation. Run relevant Rust tests separately, including slow-tier tests that
+cover the change (`cargo test` ignores the nextest tier). Run inexpensive
+formatting/Clippy before launching broad tests. A failing focused test is a
+reason to keep debugging, not to start full validation.
 
-CI runs full validation on each push, plus the existing MSRV and exhaustive
-profile jobs. Do not wait for CI unless requested or necessary for the task.
-Never describe local fast/focused success or an unobserved CI run as a full
-pass. Report what ran, what was deferred to CI, and any known failures.
+CI runs the standard check and the slow tier as parallel jobs on each push, so
+together they are full validation, plus the existing MSRV and exhaustive profile
+jobs. Do not wait for CI unless requested or necessary for the task. Never
+describe local fast/focused success or an unobserved CI run as a full pass.
+Report what ran, what was deferred to CI, and any known failures.
 
 Do not overlap full validation runs or CPU-heavy benchmarks. For performance
 comparisons, use the same precompiled workload and configuration, run before and
@@ -173,6 +178,13 @@ from the beginning and proceed until a non-obvious convention/strategy question
 or genuine blocker. Do not silently switch replays. Full replay scans belong in
 this workflow, not every small fix or explanation.
 
+Scan with `scripts/replay_scan.py SEED` (for example `p4v0s3`, or a fixture
+path). It rebuilds the CLI with the fast `scan` Cargo profile, analyzes every
+turn in parallel, reports in turn order, and stops at the first disagreement,
+saving its JSON report under `target/replay-scan/`. Use `--from N` to resume and
+`--all` to list every disagreement. Do not write ad hoc sequential scan scripts,
+and do not rerun whole-replay Rust tests merely to find the next disagreement.
+
 Within the user's authorized bug-fixing scope, investigate and fix obvious bugs
 without waiting for another prompt. Stop for a non-obvious convention or
 strategy question and provide the review context below. Do not change fixtures
@@ -246,7 +258,7 @@ comparison evidence and both projected lines.
 Use the built-in explanation before adding temporary diagnostics:
 
 ```bash
-cargo run --release -p hanabi-cli --bin hanabi-engine -- \
+cargo run --profile scan -p hanabi-cli --bin hanabi-engine -- \
   analyze path/to/game.json --live-turn 15 --convention h-group --h-group-level max \
   --objective perfect-score --explain --lines 2
 ```
