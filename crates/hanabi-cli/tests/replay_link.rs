@@ -29,7 +29,7 @@ fn seed_replay_link_matches_hanab_live_codec_and_turn_number() {
     );
     assert_eq!(
         String::from_utf8(output.stdout).unwrap().trim(),
-        "https://hanab.live/shared-replay-json/415howrnrhjibpqadkaq-glbsvtsfvpnulfyxumcc-kxeiwkagpufdm,02fcla-dkdpoblddqdolcefdsob-ddduejdtidicdydrdwrc-,0,p4v0s10#23"
+        "https://hanab.live/replay-json/415howrnrhjibpqadkaq-glbsvtsfvpnulfyxumcc-kxeiwkagpufdm,02fcla-dkdpoblddqdolcefdsob-ddduejdtidicdydrdwrc-,0,p4v0s10#23"
     );
 }
 
@@ -54,7 +54,7 @@ fn link_round_trips_every_expert_replay_deck_and_action() {
         let url = String::from_utf8(output.stdout).unwrap();
         let payload = url
             .trim()
-            .strip_prefix("https://hanab.live/shared-replay-json/")
+            .strip_prefix("https://hanab.live/replay-json/")
             .unwrap()
             .strip_suffix("#1")
             .unwrap()
