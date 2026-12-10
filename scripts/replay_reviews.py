@@ -20,7 +20,9 @@ def position_key(game: dict[str, Any], turn: int) -> str:
     actions = game["actions"]
     if turn < 1 or turn > len(actions) + 1:
         raise ValueError("turn must identify a position in the replay")
-    position = {**game, "actions": actions[:turn - 1]}
+    # Card notes are player annotations, not game setup.
+    setup = {key: value for key, value in game.items() if key != "notes"}
+    position = {**setup, "actions": actions[:turn - 1]}
     canonical = json.dumps(position, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
 
