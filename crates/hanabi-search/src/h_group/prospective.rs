@@ -757,8 +757,29 @@ fn assumed_play_misleads_observer(
                 }),
         );
 
+    // A play into a successor visible outside the misled player's Finesse
+    // Position turns Priority off: a teammate acting before them is committed
+    // to a Load Clue on that card, so the apparent Priority Finesse is not a
+    // misplay the actor causes.
+    // <https://hanabi.github.io/level-25/#the-load-clue>
+    let load_clue_committed = |candidate: CardId| {
+        let player_count = source.hands.len();
+        let distance = (following.index() + player_count - source.observer.index()) % player_count;
+        let Some(successor_rank) = Rank::ALL.get(usize::from(identity.rank.number())) else {
+            return false;
+        };
+        let successor = Card::new(identity.suit, *successor_rank);
+        distance >= 2
+            && source.clue_tokens > 0
+            && source.hands[following.index()]
+                .iter()
+                .any(|card| card.id != candidate && card.identity == Some(successor))
+    };
     newly_promised.any(|candidate| {
         identity_of(source, candidate).is_some_and(|actual| {
+            if load_clue_committed(candidate) {
+                return false;
+            }
             let caused_by_play = causal_cards.contains(&candidate)
                 || (actual.suit == identity.suit
                     && (actual.rank.number() > identity.rank.number()

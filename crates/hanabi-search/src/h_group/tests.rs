@@ -1352,3 +1352,30 @@ fn recipient_keeps_the_red_four_repair_branch_conditional() {
         "{replay:#?}"
     );
 }
+
+#[test]
+fn reviewed_paused_priority_play_into_a_loadable_successor_is_safe() {
+    // Reviewed p4v0s415 branch, Donald at #12: blue 3 pauses his demonstrated
+    // yellow 1 layer. Bob would read a Priority Finesse, but blue 4 sits in
+    // Bob's non-Finesse Position and Alice acts first, so the team is
+    // committed to a Load Clue rather than a misplay.
+    // https://hanabi.github.io/level-25/#the-load-clue
+    let replay = reviewed_rank_three_branch_p4v0s415();
+    let state = replay.state_at_turn(11).unwrap();
+    let view = state.view_for(PlayerId::new(3)).unwrap();
+    let deductions = LogicalDeductions::new(view.clone()).unwrap();
+    assert!(!super::prospective::prospective_play_has_unsafe_inference(
+        &deductions,
+        HGroupProfile::Max,
+        CardId::new(18)
+    ));
+    // Negative control: without a clue token nobody can give the Load Clue.
+    let mut no_tokens = view;
+    no_tokens.clue_tokens = 0;
+    let no_tokens = LogicalDeductions::new(no_tokens).unwrap();
+    assert!(super::prospective::prospective_play_has_unsafe_inference(
+        &no_tokens,
+        HGroupProfile::Max,
+        CardId::new(18)
+    ));
+}

@@ -30,7 +30,7 @@
           "T9 Alice unresolved chop discard; forecast stops"
         ]
       },
-      "uncertainty": "Both old forecasts condition on Alice\u2019s convention-inferred y2 and keep her other cards and future draws unknown. The b4/r3 discards are modeled choices, not forced real-game outcomes."
+      "uncertainty": "Both old forecasts condition on Alice’s convention-inferred y2 and keep her other cards and future draws unknown. The b4/r3 discards are modeled choices, not forced real-game outcomes."
     },
     "regressions": [
       "h_group::candidate_pipeline::tests::reviewed_first_replay_five_stall_cannot_override_a_normal_play_clue"
@@ -49,7 +49,7 @@
       "documentation": "https://hanabi.github.io/level-25/#the-paused-priority-finesse"
     },
     "explanation": {
-      "bug": "At Donald\u2019s projected turn 12, admission explicitly allows his newer b3 Play Clue to pause the already demonstrated unrelated layer leading to Alice\u2019s y2. Generic ConventionPlayOrder nevertheless makes the old blind y1 connection obligatory, overriding that permission and preventing comparison of the legal b3 pause.",
+      "bug": "At Donald’s projected turn 12, admission explicitly allows his newer b3 Play Clue to pause the already demonstrated unrelated layer leading to Alice’s y2. Generic ConventionPlayOrder nevertheless makes the old blind y1 connection obligatory, overriding that permission and preventing comparison of the legal b3 pause.",
       "fix": "Leave both the permitted pause and its old connection unordered by the generic hard play-order comparator. Their forecast and ordinary preference can then decide between them. Unproven layers retain the original ordering.",
       "oldLines": {
         "fixture": [
@@ -72,12 +72,12 @@
         ]
       },
       "comparison": "The old comparison used a common four-action horizon, not those unequal endpoints: equal score 7 and two clues, but purple had seven secured/four committed cards versus six/three for 3s. Its FundedProgress advantage depended on the wrongly imposed y1 choice.",
-      "uncertainty": "Old forecasts keep Bob\u2019s unknown cards and future draws unknown. These lines describe the faulty prediction, not endorsed strategy."
+      "uncertainty": "Old forecasts keep Bob’s unknown cards and future draws unknown. These lines describe the faulty prediction, not endorsed strategy."
     },
     "regressions": [
       "h_group::tests::replay::demonstrated_layer_pause_is_not_vetoed_by_generic_play_order"
     ],
-    "coverageNote": "Tests both candidate play-order values, a no-demonstration negative control, and Donald\u2019s actual projected response. After the fix, replay turns 1\u201311 match; later turns remain under investigation."
+    "coverageNote": "Tests both candidate play-order values, a no-demonstration negative control, and Donald’s actual projected response. After the fix, replay turns 1–11 match; later turns remain under investigation."
   },
   {
     "id": "t7-fix-meaning-in-nested-views",
@@ -93,9 +93,9 @@
     "explanation": {
       "priorAuthority": "Existing first_replay_move_seven_is_a_fix_of_the_promised_red_one regression documents the reviewed interpretation: green to Alice repairs the red-1 promise on #3. This audit does not invent that meaning.",
       "bug": "When Alice forecasts Bob, her own unknown green card prevents reconstructing the preceding loaded red clue. The immediate green Fix is then mistaken for a new Play Clue requiring Bob to blind-play g3 as g2. This falsely rejects the turn-13 blue Load Clue.",
-      "fix": "Recognize the immediate next-player repair of an unknown obstruction in the preceding loaded clue. Check literal-compatible available identities through the existing loaded connection planner, require the exact giver/target/repaired slot, and preserve the card\u2019s unknown face. This supplies repair meaning without leaking a simulator identity.",
-      "negativeControl": "An alternative blue clue to Donald after the same loaded red clue does not mark Alice\u2019s #3 fixed.",
-      "downstream": "Bob\u2019s nested notes retain the Fix at turns 7, 12 and 13; they no longer invent a green connection from it."
+      "fix": "Recognize the immediate next-player repair of an unknown obstruction in the preceding loaded clue. Check literal-compatible available identities through the existing loaded connection planner, require the exact giver/target/repaired slot, and preserve the card’s unknown face. This supplies repair meaning without leaking a simulator identity.",
+      "negativeControl": "An alternative blue clue to Donald after the same loaded red clue does not mark Alice’s #3 fixed.",
+      "downstream": "Bob’s nested notes retain the Fix at turns 7, 12 and 13; they no longer invent a green connection from it."
     },
     "regressions": [
       "h_group::tests::replay::reviewed_hidden_fix_survives_nested_perspectives",
@@ -114,10 +114,10 @@
       "documentation": "https://hanabi.github.io/level-25/#the-load-clue"
     },
     "explanation": {
-      "position": "Donald played b3 while pausing his demonstrated y1 layer. Bob holds b4 on chop rather than finesse position; Alice\u2019s blue clue loads b4 and cancels Bob\u2019s provisional Priority finesse on #7.",
+      "position": "Donald played b3 while pausing his demonstrated y1 layer. Bob holds b4 on chop rather than finesse position; Alice’s blue clue loads b4 and cancels Bob’s provisional Priority finesse on #7.",
       "bug": "Priority cancellation occurred after ordinary interpretation and cleared only its action flag, leaving the old b4 identity claim. Rank-4 Load interpretation also retained unrelated delayed y4 alternatives instead of relocating the promised b4.",
       "fix": "Retract provisional Priority before compiling the Load Clue, remove its identity claims while preserving independent claims, and use the promised connector identity when interpreting the new focus.",
-      "uncertainty": "Alice\u2019s other hidden cards and future draws remain unknown. The nested Fix repair is independently necessary for this projection.",
+      "uncertainty": "Alice’s other hidden cards and future draws remain unknown. The nested Fix repair is independently necessary for this projection.",
       "coverage": "Actual reviewed blue clue and hypothetical rank-4 alternative both admit b4 and no blind #7 response. Invariant tests verify that unrelated identity claims survive Priority retraction.",
       "completedPriorityGuard": "Full validation exposed a regression in historical reviewed branch turn 26: Cathy had already played Priority r5, but its retained journal claim made a later 5 clue incorrectly repair that completed promise. Retraction now requires the Priority card to remain in the target hand. The existing optimal_replay_move_26_compares_clarity_and_team_tempo assertions are preserved and strengthened with a no-spurious-retraction check."
     },
@@ -139,8 +139,8 @@
       "documentation": "https://hanabi.github.io/level-15/#the-double-bluff"
     },
     "explanation": {
-      "branch": "Hypothetical purple to Alice instead of the fixture 3s to Donald, followed by Cathy\u2019s already-owed r2 play for the earlier red clue.",
-      "bug": "Donald\u2019s observer-relative replay could fail to reconstruct that older obligation, then invent a Bluff and Double Bluff from the r2 play despite seeing that the new purple focus was directly playable p1. This manufactured an unearned b3 blind play in the purple alternative.",
+      "branch": "Hypothetical purple to Alice instead of the fixture 3s to Donald, followed by Cathy’s already-owed r2 play for the earlier red clue.",
+      "bug": "Donald’s observer-relative replay could fail to reconstruct that older obligation, then invent a Bluff and Double Bluff from the r2 play despite seeing that the new purple focus was directly playable p1. This manufactured an unearned b3 blind play in the purple alternative.",
       "fix": "Resolved Bluff targets respect a visible focus identity rather than using unrelated literal possibilities. Demonstrated Double Bluff recognition, like initial admission, excludes a directly playable visible focus.",
       "coverage": "The new branch regression preserves the actual r2 response and checks no new Bluff/DoubleBluff signal and no forced b3. The existing fifth_replay_double_bluff_keeps_observer_relative_focus_domains and fifth_replay_purple_double_bluff_is_admitted positive controls are already recorded failures in the preceding full baseline; they are not claimed passing."
     },
@@ -160,9 +160,9 @@
       "documentation": "https://hanabi.github.io/level-11/#bluff-prompts--prompt-bluffs-illegal"
     },
     "explanation": {
-      "bug": "Initial Bluff recognition searched the entire reacting hand for any visible playable card, including Cathy\u2019s already-clued g1. It consequently attributed that prior play to Bob\u2019s yellow clue, which in later projections contaminated Donald\u2019s old layer with a p1 identity and made Alice discard her newly clued p1.",
+      "bug": "Initial Bluff recognition searched the entire reacting hand for any visible playable card, including Cathy’s already-clued g1. It consequently attributed that prior play to Bob’s yellow clue, which in later projections contaminated Donald’s old layer with a p1 identity and made Alice discard her newly clued p1.",
       "fix": "The blind response must be the actual unclued finesse-position card; a clued playable elsewhere cannot be substituted. This also prevents skipping an unplayable finesse-position card in favor of an older playable.",
-      "coverage": "Reviewed opening history at turns 2, 3 and 12 from all four actual observers must contain no Bluff on Cathy\u2019s #8."
+      "coverage": "Reviewed opening history at turns 2, 3 and 12 from all four actual observers must contain no Bluff on Cathy’s #8."
     },
     "regressions": [
       "h_group::tests::replay::reviewed_opening_clued_play_is_not_a_bluff_response"
@@ -179,7 +179,7 @@
       "quote": "when one player has a card to play, it is usually better for them to play that card and let a teammate give the clue."
     },
     "explanation": {
-      "bug": "Even after fixing the Load Clue forecast, the valid b3 \u2192 Alice blue \u2192 Bob b4 handoff did not receive scheduling credit because the comparator required literal certainty. Donald knows b3 by convention. The fallback instead preferred blue\u2019s fixed deferral priority (850) over b3 (825); it did not establish that blue had a better outcome.",
+      "bug": "Even after fixing the Load Clue forecast, the valid b3 → Alice blue → Bob b4 handoff did not receive scheduling credit because the comparator required literal certainty. Donald knows b3 by convention. The fallback instead preferred blue’s fixed deferral priority (850) over b3 (825); it did not establish that blue had a better outcome.",
       "fix": "A successful root play with a singleton convention interpretation can establish the same handoff evidence as literal certainty. Existing safety, funding, endpoint and policy precedence remain intact.",
       "fixtureProjection": [
         "T12 Donald play b3",
@@ -189,7 +189,7 @@
         "T16 Donald play r4",
         "T17 unresolved interpretation; forecast stops"
       ],
-      "uncertainty": "Donald\u2019s other unknown cards and future draws remain unknown; the forecast uses the convention-inferred r4. No unknown card is assigned a face to establish the handoff.",
+      "uncertainty": "Donald’s other unknown cards and future draws remain unknown; the forecast uses the convention-inferred r4. No unknown card is assigned a face to establish the handoff.",
       "bookkeeping": "The deeper forecast also exposed an ordinary invariant bug: transition validation treated every canonical effect value as unique. Ordered programs can repeat an effect after intervening changes. Validation now compares occurrence counts and still rejects missing or extra occurrences.",
       "coverage": "A table tests the reviewed p4v0s415 turn-12 and p4v0s1 turn-18 handoffs, their actual three-action prefixes and final decisions, plus missing/ambiguous interpretation, funding, response and safety controls. Existing urgent-policy controls remain."
     },
@@ -200,18 +200,40 @@
     ]
   },
   {
+    "id": "t12-paused-priority-load-clue-is-safe",
+    "turn": 12,
+    "positionKey": "c2a36e818cf66c93ea1f75b5f85f6346adf3c45b5753041719154daa4365c586",
+    "status": "unresolved",
+    "perspective": "Donald on the reviewed rank-3 branch choosing between his demonstrated y1 layer and the newer b3 Play Clue. Document-derived implementation fix, not a new user strategy ruling.",
+    "source": {
+      "conversation": "2026-12-10 autonomous test-failure repair",
+      "quote": "now automatically fix the other tests (unless you have a strategy question)",
+      "documentation": "https://hanabi.github.io/level-25/#the-load-clue"
+    },
+    "explanation": {
+      "bug": "The leaf policy rejected b3 as unsafe because Bob would read a Priority Finesse and blind-play g3 from his Finesse Position. Level 25 states that a successor visible in someone's non-Finesse Position turns Priority off and commits the team to a direct (Load) clue; Alice acts before Bob and holds a clue token. The Paused Priority Finesse and Load Clue sections both leave the choice between the layer and the pause to the player.",
+      "fix": "The blind-play consequence check exempts a play whose successor is visible in the misled player's hand outside the misread card, when an intervening teammate can still give the Load Clue (at least one clue token).",
+      "limitation": "The exemption does not prefer b3; it only removes the false safety veto. Ordinary priority (b3 825 vs y1 800) and the planner decide."
+    },
+    "regressions": [
+      "h_group::tests::reviewed_paused_priority_play_into_a_loadable_successor_is_safe",
+      "h_group::tests::recognizes_expert_replay_priority_blue_three_line"
+    ],
+    "coverageNote": "Includes a no-clue-token negative control."
+  },
+  {
     "id": "t16-priority-dependency-cannot-invent-duplicate-five",
     "turn": 16,
     "positionKey": "307b4db26fd808f70266f672577e783e1118b32a4b0780485b60a2eaa0bb797f",
     "status": "unresolved",
-    "perspective": "Donald sees Cathy\u2019s unique r5. Her identity remains unavailable to Cathy herself; forecast draws remain unknown.",
+    "perspective": "Donald sees Cathy’s unique r5. Her identity remains unavailable to Cathy herself; forecast draws remain unknown.",
     "source": {
       "conversation": "Autonomous all-replay audit requested 2026-09-27",
       "quote": "If there are obvious bugs, then fix them autonomously.",
       "documentation": "https://hanabi.github.io/level-25/#the-priority-prompt--the-priority-finesse"
     },
     "explanation": {
-      "bug": "After 4s to Alice, the projected r4 play produced a Priority obligation for Cathy\u2019s r5. The dependency checker treated Alice\u2019s unknown draw #24 as possibly another r5 because LogicalDeductions has no owner-domain for an unknown card in a different hand. That ignored the visible unique r5 and stopped the line before Cathy\u2019s play.",
+      "bug": "After 4s to Alice, the projected r4 play produced a Priority obligation for Cathy’s r5. The dependency checker treated Alice’s unknown draw #24 as possibly another r5 because LogicalDeductions has no owner-domain for an unknown card in a different hand. That ignored the visible unique r5 and stopped the line before Cathy’s play.",
       "fix": "External unknown slots still obey their literal clues and public physical copy counts. A completely accounted identity cannot be an alternative hidden connector. Removing the visible-copy evidence retains the conditional branch.",
       "beforeFixLines": {
         "fixture": [
@@ -222,14 +244,14 @@
           "T20 Donald play r4",
           "T21 Alice play p1",
           "T22 Bob play g3",
-          "T23 stopped on impossible second-r5 witness in Alice\u2019s unknown draw"
+          "T23 stopped on impossible second-r5 witness in Alice’s unknown draw"
         ],
         "engine": [
           "T16 Donald play r4",
           "T17 Alice green to Bob",
           "T18 Bob play g2",
           "T19 Cathy play r5",
-          "T20 stopped at Donald\u2019s unresolved layer identity"
+          "T20 stopped at Donald’s unresolved layer identity"
         ]
       },
       "comparison": "Before this fix the actual decision was TeammateClueHandoff with incomparable endpoints, not a demonstrated superior endpoint. The four-action checkpoint had score9/clues0 for 4s versus score11/clues1 for r4, but that checkpoint was context rather than the decisive comparison operand.",
@@ -255,7 +277,7 @@
         ]
       },
       "remainingComparison": "After the copy-count fix the engine still selects r4 by TeammateClueHandoff. Both endpoints are UnknownIdentity and marked incomparable; actualBasis is null. The four-action checkpoint has score 11/clues 1 for r4 versus score 9/clues 0 for 4s, but that checkpoint is context, not the decisive comparator. 4s obtains the g2/g3 connection and clarifies Alice's already-Fixed g4; Alice's green to Bob obtains g2/g3 only. This leaves a strategy question about efficiency versus earlier r4/r5 and the teammate handoff, not a new ruling.",
-      "scan": "Final scan after the completed-Priority guard agrees on turns 1\u201315 and disagrees at turn 16 (6.01 seconds with optimized test-profile CLI, budget not exhausted). Full projected lines and the TeammateClueHandoff comparison are unchanged from the preceding release scan. Other expert fixtures have not yet been systematically scanned.",
+      "scan": "Final scan after the completed-Priority guard agrees on turns 1–15 and disagrees at turn 16 (6.01 seconds with optimized test-profile CLI, budget not exhausted). Full projected lines and the TeammateClueHandoff comparison are unchanged from the preceding release scan. Other expert fixtures have not yet been systematically scanned.",
       "validation": "Full checkpoint: 428 Rust tests passed, 57 failed, 30 skipped; all other stages passed. 49 failures were in the explicit baseline, 8 were new. A subsequent completed-Priority guard fixed the historical turn26 admission regression. Sequential follow-up of the 8 new failures plus 2 related regressions: 8 passed, 2 failed (historical safe-discharge comparison at the move deadline; cached/uncached complete-analysis equality with unequal budget exhaustion). Both handoff regressions passed in isolation. Fast checks after the guard passed. No claim of a full passing suite or all-replay agreement."
     },
     "regressions": [
@@ -309,11 +331,11 @@
         "30 Bob play y3 #28",
         "Stops before31 Cathy: UnknownIdentity / IdentityBranch"
       ],
-      "assumptions": "Both projections export Cathy's convention-known y5 #10 to teammates at turns28\u201330. The other source-hidden cards and draws remain unknown. Projected choices are not forced.",
+      "assumptions": "Both projections export Cathy's convention-known y5 #10 to teammates at turns28–30. The other source-hidden cards and draws remain unknown. Projected choices are not forced.",
       "comparison": "EndpointResources with recorded actualBasis at horizon4, normalizedEndpoints. Both: score17, committed3, secured4, clueDemand1, no strikes or recorded BDR. Discard has clues1 versus play0, and protected-risk count5 versus4. Discard priority550 versus play525 is not the decisive reason.",
       "nestedChoice": "Alice's 1s is an admitted Trash Push Discharge (MCVP1) that plays Bob's p2. Her alternative y4 projection is:29 Alice y4,30 Bob discard p2 #5,31 Cathy y5,32 Donald purple to Bob,33 Alice g4,34 Bob p2 #6, then unknown frontier. At shared horizon2 Alice's comparison chooses 1s by FundedProgress: equal score17, committed3 vs2; the y4 line temporarily exposes Bob's remaining p2 and reserves its protection. That is a modeled choice, not a ruling that the yellow continuation is wrong.",
       "question": "Does the early clue enabling b5 and its refund compensate for delaying the committed y4/y5 chain, or should Cathy play y3? The existing accepted p4v0s1 Gentleman's Discard is a concrete choice without a universal transfer priority. The new turn16 ruling concerns a lost executable g3 continuation, whereas the yellow continuation here stays committed. The guide permits the transfer but requires a compensating benefit, without deciding this tradeoff.",
-      "scope": "From-start scan agrees1\u201326, stops27; no fixture changes."
+      "scope": "From-start scan agrees1–26, stops27; no fixture changes."
     },
     "regressions": [],
     "coverageNote": "Explanation and admission/forecast inspection only. No optimal-move assertion until the user resolves the strategy.",
@@ -348,7 +370,7 @@
       ]
     },
     "explanation": {
-      "ruling": "Replace the continuation from turn27 with the requested Gentleman\u2019s Discard line. The user explicitly corrects turn30 to Bob y3 and turn36 to 4s to Bob for a finesse. This accepts the concrete discard, not the assistant\u2019s prior blue-clue projection or a universal transfer premium.",
+      "ruling": "Replace the continuation from turn27 with the requested Gentleman’s Discard line. The user explicitly corrects turn30 to Bob y3 and turn36 to 4s to Bob for a finesse. This accepts the concrete discard, not the assistant’s prior blue-clue projection or a universal transfer premium.",
       "line": [
         "27 Cathy discard y3 #16",
         "28 Donald 5s to Alice",
@@ -371,8 +393,8 @@
         "45 Alice play p5 #24",
         "46 Bob play g5 #44"
       ],
-      "endingCorrection": "The supplied ending repeats p5. The assistant proposed keeping Alice\u2019s single p5 followed by Bob\u2019s g5; applied that obvious duplicate-entry correction with the user\u2019s affirmative response. Their explicit explanation addresses 4s to Bob; no broader ending convention was supplied.",
-      "preservation": "Turns1\u201326 and all earlier review anchors are unchanged. Preserve the former complete fixture for six position-specific historical regression tests, without changing their assertions.",
+      "endingCorrection": "The supplied ending repeats p5. The assistant proposed keeping Alice’s single p5 followed by Bob’s g5; applied that obvious duplicate-entry correction with the user’s affirmative response. Their explicit explanation addresses 4s to Bob; no broader ending convention was supplied.",
+      "preservation": "Turns1–26 and all earlier review anchors are unchanged. Preserve the former complete fixture for six position-specific historical regression tests, without changing their assertions.",
       "validation": "All46 actions replay to PerfectScore25 with zero strikes. Turn34 plays #5 from slot4; #6 remains for the turn38 discard."
     },
     "regressions": [
@@ -404,7 +426,7 @@
     "turn": 29,
     "positionKey": "3885eaad7d4cb8977da19779ecac1482260183ac9fb38373c1cd3305d3288929",
     "status": "user-explained",
-    "perspective": "Alice knows g4 from her green and rank4 clues. Cathy holds the other g4 on finesse position. Applies in actual replay and Donald\u2019s forecast after 5s to Alice without revealing Donald\u2019s hand or future draws.",
+    "perspective": "Alice knows g4 from her green and rank4 clues. Cathy holds the other g4 on finesse position. Applies in actual replay and Donald’s forecast after 5s to Alice without revealing Donald’s hand or future draws.",
     "source": {
       "conversation": "2026-09-28 revised continuation, then autonomous replay audit",
       "quote": "g4 discard",
@@ -413,8 +435,8 @@
       "documentation": "https://hanabi.github.io/level-22/#the-sacrifice-discard"
     },
     "explanation": {
-      "ruling": "The supplied continuation discards Alice\u2019s known playable g4 at29 and has Cathy play the transferred g4 at31. Fully clued does not erase the ordinary transfer meaning of this voluntary known-playable discard.",
-      "bug": "Sacrifice recognition checked that all cards were protected and the discarded card noncritical, then suppressed Gentleman\u2019s Discard interpretation. It did not exclude a card the actor already knew was playable. Cathy consequently discarded b3 in the 5s-to-Alice forecast, and the planner preferred Alice play g4 herself.",
+      "ruling": "The supplied continuation discards Alice’s known playable g4 at29 and has Cathy play the transferred g4 at31. Fully clued does not erase the ordinary transfer meaning of this voluntary known-playable discard.",
+      "bug": "Sacrifice recognition checked that all cards were protected and the discarded card noncritical, then suppressed Gentleman’s Discard interpretation. It did not exclude a card the actor already knew was playable. Cathy consequently discarded b3 in the 5s-to-Alice forecast, and the planner preferred Alice play g4 herself.",
       "fix": "Exclude a known-playable discarded card from Sacrifice recognition using existing pre-discard actor knowledge; do not infer prior knowledge from the revealed face. Retain other Sacrifice preconditions.",
       "boundary": "No blanket priority for transfers or changes to hidden-card knowledge. This fixes the meaning of the reviewed discard, not an independent strategy bonus."
     },
@@ -428,7 +450,7 @@
     "turn": 28,
     "positionKey": "708c208e5366c5eee53b40e7ac1093d5e9fc1481963f295d4d4f792fde80fdda",
     "status": "superseded",
-    "perspective": "Donald after Cathy\u2019s Gentleman\u2019s Discard. His own hidden hand and all subsequent draws remain unknown. User has already selected 5s to Alice; the pending question concerns its general strategic benefit, not permission to use the move.",
+    "perspective": "Donald after Cathy’s Gentleman’s Discard. His own hidden hand and all subsequent draws remain unknown. User has already selected 5s to Alice; the pending question concerns its general strategic benefit, not permission to use the move.",
     "source": {
       "conversation": "2026-09-28 continuation after revised fixture",
       "quote": "Continue to autonomously go through the replays and find disagreements. Do a deep analysis for each disagreement. If there are obvious bugs, then fix them autonomously. Otherwise, ask me about the correct strategy or convention.",
@@ -452,10 +474,10 @@
       "assumptions": "Root projections have no identity assumptions or conditional branches. Both have no strikes/recorded bottom-deck loss. Unknown future draws remain unknown. These are modeled selections, not forced actions.",
       "comparison": "EndpointResources at normalized horizon4. Both score17, committed3, secured4, protection5. Blue: clues2, clueDemand1, savePressure0. 5s: clues1, clueDemand3, savePressure2, foregoneTouchOpportunities1. Rank5 identifies the other purple card as p5, but the newly saved focus remains g5/b5 to Alice. Blue directly identifies b5. Save pressure is an Early Save contingency for a possible later critical draw, not a known pending loss. Raw priorities433 vs420 are not the decisive reason.",
       "transferFix": "The initially missing Cathy g4 response was a false Sacrifice classification, fixed and covered by t29-known-playable-gentlemans-discard-is-not-sacrifice. No fixture was changed.",
-      "nestedComparison": "After5s, Alice may discard g4 -> Bob y3 -> Cathy g4, or play g4 -> Bob y3 -> Cathy discard b3. The former now correctly transfers to Cathy. At shared horizon3 both score17, clues1, committed2, secured3, protection3. ProgressTiming chooses the play because it scores g4 two turns earlier. Both stop before32 Donald at IdentityBranch. Nested projections export Alice\u2019s convention-known p5 and y4, not her unknown b5 face or her future draw.",
-      "additionalInspection": "In the actual Alice-rooted turn29 analysis both paths additionally forecast Donald discard b2 at32, then stop before33 at IdentityBranch. The recorded purple-to-Bob alternative is rejected for touching both p2s in this projected world; Bob\u2019s future p4 draw is unknown and must not be supplied to force the recorded clue.",
-      "question": "Which concrete benefit should outweigh the immediate blue-five refund and earlier g4 scoring: identifying Alice\u2019s purple card as p5 for later clues, timing the yellow continuation, or another benefit? Existing user statements prescribe the moves but do not provide this comparison\u2019s reason. The guide permits a Gentleman\u2019s Discard with a compensating benefit; it does not establish a universal transfer preference. Do not invent a bonus or assume the later p4/p3 draws.",
-      "scope": "Current from-start scan agrees1\u201327 and stops28. Other replays not advanced in this scan."
+      "nestedComparison": "After5s, Alice may discard g4 -> Bob y3 -> Cathy g4, or play g4 -> Bob y3 -> Cathy discard b3. The former now correctly transfers to Cathy. At shared horizon3 both score17, clues1, committed2, secured3, protection3. ProgressTiming chooses the play because it scores g4 two turns earlier. Both stop before32 Donald at IdentityBranch. Nested projections export Alice’s convention-known p5 and y4, not her unknown b5 face or her future draw.",
+      "additionalInspection": "In the actual Alice-rooted turn29 analysis both paths additionally forecast Donald discard b2 at32, then stop before33 at IdentityBranch. The recorded purple-to-Bob alternative is rejected for touching both p2s in this projected world; Bob’s future p4 draw is unknown and must not be supplied to force the recorded clue.",
+      "question": "Which concrete benefit should outweigh the immediate blue-five refund and earlier g4 scoring: identifying Alice’s purple card as p5 for later clues, timing the yellow continuation, or another benefit? Existing user statements prescribe the moves but do not provide this comparison’s reason. The guide permits a Gentleman’s Discard with a compensating benefit; it does not establish a universal transfer preference. Do not invent a bonus or assume the later p4/p3 draws.",
+      "scope": "Current from-start scan agrees1–27 and stops28. Other replays not advanced in this scan."
     },
     "regressions": [],
     "coverageNote": "Built-in root and nested decision explanations inspected; pending strategy evaluation has no new optimal-move assertion.",
@@ -474,7 +496,7 @@
     "explanation": {
       "ruling": "Prefer 5s: the delayed b5 is executable once already-committed g4 plays, and the clue additionally identifies the previously purple-clued p5. An immediate b5 refund is not needed here.",
       "implementation": "Do not charge passive Early Save pressure when a clue narrows an owner domain to plays whose every predecessor is already established. Track identified useful future cards separately from immediately executable commitments; useful clarification can beat surplus tokens only while both lines fund their reserves, preserve committed progress and protection, and do not advance critical exposure.",
-      "boundaries": "Visible but uncommitted prerequisites are insufficient. Identifying p5 does not invent its missing connectors or count it as currently executable. Keep unknown hands/draws hidden. This does not grant a universal Gentleman\u2019s Discard preference or override the earlier p4v0s1 negative5/Save-timing ruling.",
+      "boundaries": "Visible but uncommitted prerequisites are insufficient. Identifying p5 does not invent its missing connectors or count it as currently executable. Keep unknown hands/draws hidden. This does not grant a universal Gentleman’s Discard preference or override the earlier p4v0s1 negative5/Save-timing ruling.",
       "related": "t28-five-save-versus-blue-refund-evaluation"
     },
     "regressions": [
@@ -488,7 +510,7 @@
     "turn": 29,
     "positionKey": "3885eaad7d4cb8977da19779ecac1482260183ac9fb38373c1cd3305d3288929",
     "status": "superseded",
-    "perspective": "Alice after Donald\u2019s reviewed 5s clue. Existing user continuation chooses the g4 transfer; this is a question about its comparative benefit, not about transfer legality.",
+    "perspective": "Alice after Donald’s reviewed 5s clue. Existing user continuation chooses the g4 transfer; this is a question about its comparative benefit, not about transfer legality.",
     "source": {
       "conversation": "2026-09-28 autonomous replay continuation after delayed-five fix",
       "quote": "then continue to autonomously go through the replay and find disagreements. Do a deep analysis for each disagreement. If there are obvious bugs, then fix them autonomously. Otherwise, ask me about the correct strategy or convention.",
@@ -509,16 +531,16 @@
         "32 Donald discard b2 #12",
         "Stops before33 Alice: UnknownIdentity / IdentityBranch; next action window is Play."
       ],
-      "assumptions": "Both lines export Alice\u2019s convention-known p5 #24 and y4 #31 into teammate projections, not the identity of her ambiguous g5/b5 or future draws. Neither has identity branches, strikes, or a recorded BDR loss. Forecast actions are selected, not all forced.",
+      "assumptions": "Both lines export Alice’s convention-known p5 #24 and y4 #31 into teammate projections, not the identity of her ambiguous g5/b5 or future draws. Neither has identity branches, strikes, or a recorded BDR loss. Forecast actions are selected, not all forced.",
       "comparison": "ProgressTiming at horizon4, zero clues spent in each. Both score17, clues2, clueDemand1, committed2, identified3, secured3, protection3, blocked1, no exposed critical chops and no Save pressure. Play has score16 vs15 immediately after29 and17 vs16 after30; the scores converge at31. Discard supplies one token at29 rather than31, but Bob spends none at30. Both draw in the same seats at29,30,31,32. Cathy retains her blind now-dead g4 in the play line, rather than her older b3 in the transfer line.",
       "furtherInspection": "The recorded turn32 purple-to-Bob clue depends on the later p4 #34 draw. In this forecast that draw is unknown; the projected clue touches only the two visible p2s and fails Good Touch. Do not inject the recorded future draw to force that continuation. Both lines have the same ambiguous-five frontier, so stopping does not prove a long-term advantage either way.",
-      "question": "Should the earlier token itself favor the Gentleman\u2019s Discard when nobody uses it before Cathy\u2019s turn, or is there another concrete benefit that outweighs earlier g4 scoring? The user supplied the transfer; the guide permits it with a compensating side benefit but does not decide this timing tradeoff. The latest b5/p5 ruling distinguishes the preceding clues, not these two g4 actions.",
+      "question": "Should the earlier token itself favor the Gentleman’s Discard when nobody uses it before Cathy’s turn, or is there another concrete benefit that outweighs earlier g4 scoring? The user supplied the transfer; the guide permits it with a compensating side benefit but does not decide this timing tradeoff. The latest b5/p5 ruling distinguishes the preceding clues, not these two g4 actions.",
       "scope": "Restarted p4v0s415 scan agrees through28 and stops29; other replays not advanced."
     },
     "regressions": [
       "h_group::tests::replay::reviewed_known_playable_discard_from_fully_clued_hand_transfers"
     ],
-    "coverageNote": "Transfer meaning covered. Comparative strategy is unresolved; no new assertion freezes the engine\u2019s play preference.",
+    "coverageNote": "Transfer meaning covered. Comparative strategy is unresolved; no new assertion freezes the engine’s play preference.",
     "supersededBy": "t29-user-retains-gentlemans-discard-and-revises-continuation"
   },
   {
@@ -526,7 +548,7 @@
     "turn": 29,
     "positionKey": "3885eaad7d4cb8977da19779ecac1482260183ac9fb38373c1cd3305d3288929",
     "status": "user-explained",
-    "perspective": "Alice retains the g4 Gentleman\u2019s Discard; the user replaces the recorded continuation through the perfect finish.",
+    "perspective": "Alice retains the g4 Gentleman’s Discard; the user replaces the recorded continuation through the perfect finish.",
     "source": {
       "conversation": "2026-09-28 fixture revision after turn29 comparison",
       "quote": "change the fixture to discard g4. then:",
@@ -551,10 +573,10 @@
       ]
     },
     "explanation": {
-      "ruling": "Retain Alice\u2019s g4 discard at29 and apply the supplied continuation. The first changed action is33 (b5 rather than y4). This is a concrete fixture choice; the user has not stated a general rule that an unused early token should outweigh earlier scoring.",
+      "ruling": "Retain Alice’s g4 discard at29 and apply the supplied continuation. The first changed action is33 (b5 rather than y4). This is a concrete fixture choice; the user has not stated a general rule that an unused early token should outweigh earlier scoring.",
       "copyMapping": "Bob plays oldest p2 #5 at34, preserving the previously specified slot4 copy. Alice plays her older, already-clued y4 #31 at37 rather than her newly drawn y4 #36. Donald discards y1 #21 at40.",
       "validation": "46 actions, legal replay, score25, zero strikes, Finished(PerfectScore). Prefix through32 is unchanged.",
-      "reviewAnchors": "Turn36\u2019s former 4s-to-Bob finesse no longer occurs; its historical record is superseded without changing its hash. Earlier review positions through29 retain their anchors. Existing focused tests reference unchanged prefixes; no test assertions are altered."
+      "reviewAnchors": "Turn36’s former 4s-to-Bob finesse no longer occurs; its historical record is superseded without changing its hash. Earlier review positions through29 retain their anchors. Existing focused tests reference unchanged prefixes; no test assertions are altered."
     },
     "regressions": [
       "h_group::tests::replay::first_expert_replay_reviewed_prefix_matches_engine"
@@ -566,7 +588,7 @@
     "turn": 32,
     "positionKey": "c02a1464d7d1f894c7444afa7a8b944b1833945b354e32ea598c9bba5e791b2e",
     "status": "superseded",
-    "perspective": "Donald: one clue, stacks r5/y3/g4/b4/p1, 14 cards in deck. Bob has p2 #5 slot4, p2 #6 slot3, y2 #25 slot2, p4 #34 slot1. Donald\u2019s own chop #12 is physically b2 but unknown to him.",
+    "perspective": "Donald: one clue, stacks r5/y3/g4/b4/p1, 14 cards in deck. Bob has p2 #5 slot4, p2 #6 slot3, y2 #25 slot2, p4 #34 slot1. Donald’s own chop #12 is physically b2 but unknown to him.",
     "source": {
       "conversation": "2026-09-28 autonomous audit after revised turn29 continuation",
       "quote": "then continue to autonomously go through the replay and find disagreements. Do a deep analysis for each disagreement. If there are obvious bugs, then fix them autonomously. Otherwise, ask me about the correct strategy or convention.",
@@ -577,7 +599,7 @@
       "related": "t29-user-retains-gentlemans-discard-and-revises-continuation"
     },
     "explanation": {
-      "issue": "The fixture\u2019s purple-to-Bob clue is rejected by common Good Touch validation. It touches both unprotected p2s and p4. MCVP passes with two useful identities acquired; response safety passes for the immediate p2. This is an admission disagreement, not a losing numeric comparison.",
+      "issue": "The fixture’s purple-to-Bob clue is rejected by common Good Touch validation. It touches both unprotected p2s and p4. MCVP passes with two useful identities acquired; response safety passes for the immediate p2. This is an admission disagreement, not a losing numeric comparison.",
       "fixtureProjection": "No engine projection exists: the root clue is rejected before forecast. The recorded continuation is not a forecast and must not be substituted for one.",
       "engineProjection": [
         "32 Donald discard unknown chop #12 (actual b2)",
@@ -590,11 +612,11 @@
         "39 Cathy play y5 #10",
         "40 Donald discard unknown chop #21; SafeDiscardReveal frontier"
       ],
-      "branches": "The full listed line is shared by eight possible first-discard reveals: y1/y4/g1/g2/b1/b2/b4/p1. The ninth possible reveal, p4, shares32\u201335 then stops before36 because purple-to-Bob response safety is conditional. These are explicit alternatives, not a claim Donald knows he holds b2. Future draws stay unknown; no identity assumptions are recorded.",
-      "recipientEvidence": "Read-only inference on the recorded replay: after32 Bob identifies #5 as p2 and #6/#34 as p3-or-p4, excluding the true p2 identity from #6. After his p2 play and Cathy\u2019s purple clue to Alice at35, both collateral cards become inferred p4. After Alice\u2019s recorded p3 play at41, #6 (actual p2) is Bob\u2019s only inferred playable card; #34 has broadened to p1/p2/p4. This later inspection uses the actual intervening replay and is not a Donald-rooted projection.",
+      "branches": "The full listed line is shared by eight possible first-discard reveals: y1/y4/g1/g2/b1/b2/b4/p1. The ninth possible reveal, p4, shares32–35 then stops before36 because purple-to-Bob response safety is conditional. These are explicit alternatives, not a claim Donald knows he holds b2. Future draws stay unknown; no identity assumptions are recorded.",
+      "recipientEvidence": "Read-only inference on the recorded replay: after32 Bob identifies #5 as p2 and #6/#34 as p3-or-p4, excluding the true p2 identity from #6. After his p2 play and Cathy’s purple clue to Alice at35, both collateral cards become inferred p4. After Alice’s recorded p3 play at41, #6 (actual p2) is Bob’s only inferred playable card; #34 has broadened to p1/p2/p4. This later inspection uses the actual intervening replay and is not a Donald-rooted projection.",
       "distinctionFromReviewedCollateral": "In the earlier p4v0s1 normal purple clue, the recipient recognizes collateral as known trash using already-secured duplicate evidence. Here Bob does not recognize the extra p2 as trash. Duplicitous Value examples demonstrate an unexpectedly duplicated focused play; this focus plays as the expected p2, leaving an unidentified collateral duplicate. No matching documented exception was established.",
       "question": "What permits the intentional duplicate touch here, and how should Bob distinguish the older duplicate p2 from the newer real p4 before playing? The user has selected the concrete clue, but no interpretation resolving this collateral ambiguity is yet recorded. Do not bypass Good Touch merely because MCVP passes.",
-      "auditScope": "Restarted from beginning:1\u201328 agree; known29 still selects playg4 over the accepted discardg4. Following the recorded discard,30\u201331 agree.32 is the next new disagreement; no claim of parity later in this replay or other replays."
+      "auditScope": "Restarted from beginning:1–28 agree; known29 still selects playg4 over the accepted discardg4. Following the recorded discard,30–31 agree.32 is the next new disagreement; no claim of parity later in this replay or other replays."
     },
     "regressions": [],
     "coverageNote": "Built-in admission/branch reports and owner-relative inference inspected. No engine or fixture edit, and no new optimal-move assertion pending interpretation.",
@@ -674,7 +696,7 @@
       "timing": "The y4 line gets the y5 refund at39 instead of43, with more tokens through41. The p3 line scores its second point at38 instead of39; y4 line reaches score23 at42 instead of43. Neither line dominates all intermediate score checkpoints. Nobody spends clues in either forecast.",
       "question": "Should this concrete earlier y5 refund override ordinary Priority, despite no forecast clue spending before the lines converge, or should the fixture use p3? The earlier b5/p5 ruling concerns the value of a clue that obtains both cards; it does not settle this order of two already-known playable chains. No general timing exception has been asserted.",
       "scope": "Next new disagreement in the first manifest replay; known accepted turn29 discard versus engine play remains separately recorded. Other replays have not been advanced past this review checkpoint.",
-      "finalAudit": "Final-code restart: turns1\u201328 and30\u201334 agree; turn29 retains the already-reviewed play-versus-discard difference. At35 the two-minute budget returns the fixture purple-to-Alice clue as best-so-far with budgetExhausted=true, so this position is not a completed comparison. The earlier continuation scan reached36 in agreement. Turn37 was separately reanalyzed after the waiting-discard fix in101.38seconds without budget exhaustion, with both complete available projections recorded above. No replay-wide agreement or completion of other fixtures is claimed."
+      "finalAudit": "Final-code restart: turns1–28 and30–34 agree; turn29 retains the already-reviewed play-versus-discard difference. At35 the two-minute budget returns the fixture purple-to-Alice clue as best-so-far with budgetExhausted=true, so this position is not a completed comparison. The earlier continuation scan reached36 in agreement. Turn37 was separately reanalyzed after the waiting-discard fix in101.38seconds without budget exhaustion, with both complete available projections recorded above. No replay-wide agreement or completion of other fixtures is claimed."
     },
     "regressions": [
       "h_group::tests::replay::reviewed_duplicate_collateral_uses_leftmost_play_before_trash"
@@ -698,7 +720,7 @@
       "conditions": "Both branches must establish an equal elapsed prefix before the actor returns, with equal score and committed future plays, no exposed critical chop or Save pressure, and preserved funded progress. The winner must actually receive an extra play refund and have more usable clues. Unknown later actions do not erase a refund already established in that shared prefix; no refund beyond the known prefix is credited. Higher urgency, losses and differing Priority categories are not overridden.",
       "projection": "y4 -> Bob discard y2 -> Cathy y5 -> Donald discard y1 earns the refund before Alice returns. p3 -> Bob p4 -> Cathy discard b3 -> Donald discard y1 does not. Alice next plays y4 in the p3 branch; a merely reachable p5 cannot be credited as a scheduled refund.",
       "implementation": "Keep canonical ordering metadata for fallback and recognition. Retain same-category information so the planner can compare forecast refund timing before the lower-rank tiebreak, with diagnostic horizon and operands.",
-      "shortForecast": "Earlier-rooted turn37 forecasts stop after Cathy before Donald\u2019s unresolved discard. They have already established equal score21 and one extra clue from y5, so requiring a full rotation incorrectly lost the reviewed preference. The regression also checks this equal three-action prefix."
+      "shortForecast": "Earlier-rooted turn37 forecasts stop after Cathy before Donald’s unresolved discard. They have already established equal score21 and one extra clue from y5, so requiring a full rotation incorrectly lost the reviewed preference. The regression also checks this equal three-action prefix."
     },
     "regressions": [
       "planner::tests::reviewed_same_priority_play_prefers_scheduled_five_refund"
@@ -731,7 +753,7 @@
       "branches": "Eight safe chop reveals r2/r3/g1/g2/b1/p1/p3/p4 all produce exactly the same three-action perfect finish. No future draw identity is assumed.",
       "whyRejected": "The green clue has already identified g5. There are no new plays or Saves to acquire. The current Burn admission requires locked-hand/eight-clue/endgame context, none present here. The engine phase is Normal: pace =5 deck+4 players-2 remaining plays=7, not below4. The guide explicitly says not to Burn before the End-Game threshold. The older fully-clued Burn ruling had an empty deck and does not establish a general imminent-victory exception.",
       "question": "Does an already-secured perfect finish permit a harmless Burn before the ordinary End-Game threshold? If so, should the engine prefer it over an equally winning safe discard, or treat both as acceptable? Do not assume the user intends a new exception merely from the supplied fixture move.",
-      "auditScope": "Restarted first manifest replay from beginning. Known turn29 difference remains. Turns32,35,38,39 matched best-so-far at the120-second cap and are incomplete comparisons. Corrected37 and40\u201343 match;44 is the next new convention question. Other replays remain pending."
+      "auditScope": "Restarted first manifest replay from beginning. Known turn29 difference remains. Turns32,35,38,39 matched best-so-far at the120-second cap and are incomplete comparisons. Corrected37 and40–43 match;44 is the next new convention question. Other replays remain pending."
     },
     "regressions": [],
     "coverageNote": "Built-in admission and exhaustive safe-discard reveal projections inspected. No new optimal-move assertion or fixture change pending the convention ruling.",
