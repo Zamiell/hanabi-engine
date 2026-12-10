@@ -174,6 +174,26 @@ fn evaluate_observed(
                 }
             }
         }
+        let bottom_deck_chop = inferred
+            .chops
+            .get(player)
+            .copied()
+            .flatten()
+            .and_then(|chop| {
+                frontier.hands[player]
+                    .iter()
+                    .find(|card| card.id == chop)
+                    .and_then(|card| card.identity)
+                    .map(|identity| (chop, identity))
+            })
+            .is_some_and(|(chop, identity)| {
+                is_eventually_useful(frontier, identity)
+                    && !frontier
+                        .hands
+                        .iter()
+                        .flatten()
+                        .any(|card| card.id != chop && card.identity == Some(identity))
+            });
         for card in &inferred.cards {
             let established = card.promised_identity.or_else(|| {
                 (card.identities.len() == 1)
@@ -199,6 +219,13 @@ fn evaluate_observed(
                 })
             {
                 committed = committed.union(IdentitySet::singleton(identity));
+                if bottom_deck_chop
+                    && frontier.hands[player]
+                        .iter()
+                        .any(|held| held.id == card.card)
+                {
+                    value.bottom_deck_chop_runway = value.bottom_deck_chop_runway.saturating_add(1);
+                }
             }
             let promised = established.or_else(|| {
                 // Protecting a useful future card is still progress even

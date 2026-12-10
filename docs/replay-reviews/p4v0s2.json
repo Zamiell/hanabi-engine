@@ -23,5 +23,26 @@
       "h_group::tests::replay::fourth_replay_two_save_preserves_positional_red_options"
     ],
     "coverageNote": "The 1.00 cutoff itself is not a user ruling; only the low-efficiency case (0.46) is."
+  },
+  {
+    "id": "t13-gentlemans-discard-keeps-bob-off-blue-four-chop",
+    "turn": 13,
+    "positionKey": "21d2c317e18bef8b607c1553cc1503c9c233646a0830e9a81b6784aa11731c6b",
+    "status": "user-explained",
+    "perspective": "Alice at #13 with 2 clues, holding a known purple 4 in slot 1. Bob holds clued green 2 in slot 1, purple 4 on Finesse Position (slot 2), yellow 1 in slot 3 and blue 4 on chop (slot 4). No blue 4 is discarded, so it is not critical.",
+    "source": {
+      "conversation": "2026-12-10 p4v0s2 #13 Gentleman's Discard ruling",
+      "quote": "discarding is better because it protects b4, right? / we might not need to do a projection. without a projection, alice can see that bob will play green 2, and then someone else on the team will likely clue the yellow 1 to play, and then bob will play the yellow 1. after that, bob will have nothing to do, and will discard b4, which is BDR."
+    },
+    "explanation": {
+      "reasoning": "The fixture's Gentleman's Discard is better. If Alice plays her purple 4, Bob's known work is green 2 and then a likely clued yellow 1; after that he discards his blue 4, a Bottom Deck Risk card. The Gentleman's Discard defers the purple 4 point to Bob, keeping him busy longer, and gains a clue.",
+      "implementation": "Frontier values record bottom_deck_chop_runway: known useful cards held by teammates whose chop is a useful identity with no other visible copy. occupies_bottom_deck_chop prefers a line with longer runway when it defers at most one point, keeps score+committed and score+secured, has at least as many clues and no worse critical-chop, save-pressure or exposed-chop measures; FundedProgress's realized-point preference yields to it. The one-point limit is an implementation choice (p4v0s1 #18 purple to Donald otherwise overrode a reviewed play two points ahead)."
+    },
+    "regressions": [
+      "planner::tests::reviewed_gentlemans_discard_keeps_bob_off_his_blue_four_chop",
+      "h_group::tests::replay::third_replay_move_thirteen_uses_the_actors_gentlemans_discard_perspective",
+      "planner::tests::reviewed_convention_known_play_earns_teammate_handoff"
+    ],
+    "coverageNote": "The user reasoned without a projection; the engine measures runway at the projected frontier (#20), where Bob holds yellow 1 (play line) versus purple 4 and yellow 1 (discard line). The direct no-projection visible-play count is not implemented."
   }
 ]

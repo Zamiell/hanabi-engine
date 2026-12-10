@@ -250,6 +250,9 @@ pub struct ProjectedPositionValue {
     pub playable_finesse_opportunities: u8,
     /// Pang of Guilt: directly consuming an available positional blind play.
     pub foregone_blind_plays: u8,
+    /// Known plays held by teammates whose chop is a Bottom Deck Risk card
+    /// (useful, with no other visible copy): turns before that chop must go.
+    pub bottom_deck_chop_runway: u8,
     /// A saved connector could support a clue through a hidden successor.
     /// An option only, not an established card identity or future point.
     pub conditional_prompt_chains: u8,
@@ -261,7 +264,11 @@ impl ProjectedPositionValue {
     /// identity clarification is also progress, without being counted as an
     /// executable point or excusing an earlier critical Save.
     fn productive_preference(self, other: Self) -> bool {
+        if self.occupies_bottom_deck_chop(other) {
+            return true;
+        }
         self.preserves_funded_progress(other)
+            && !other.occupies_bottom_deck_chop(self)
             && (self.score > other.score
                 // Clarification alone is not enough to bring a critical Save
                 // forward. Funding covers its token cost, not its timing cost.
@@ -271,6 +278,27 @@ impl ProjectedPositionValue {
                     > other.score.saturating_add(other.identified_future_plays)
                     && self.exposed_critical_chops <= other.exposed_critical_chops
                     && self.foregone_touch_opportunities <= other.foregone_touch_opportunities))
+    }
+
+    /// A deferred but committed point equals a realized one when it keeps a
+    /// teammate busy before they must discard a Bottom Deck Risk chop. In
+    /// p4v0s2 #13 (user ruling), Alice's Gentleman's Discard gives Bob a known
+    /// purple 4; playing it herself leaves Bob only green 2 and yellow 1
+    /// before he discards his blue 4.
+    fn occupies_bottom_deck_chop(self, other: Self) -> bool {
+        // At most one point deferred, never a broader tempo loss.
+        self.bottom_deck_chop_runway > other.bottom_deck_chop_runway
+            && self.score.saturating_add(1) >= other.score
+            && self.clues >= other.clues
+            && self.score.saturating_add(self.committed_future_plays)
+                >= other.score.saturating_add(other.committed_future_plays)
+            && self.score.saturating_add(self.secured_future_plays)
+                >= other.score.saturating_add(other.secured_future_plays)
+            && self.exposed_critical_chops <= other.exposed_critical_chops
+            && self.save_pressure <= other.save_pressure
+            && other
+                .exposed_chop_quality
+                .no_worse_than(self.exposed_chop_quality)
     }
 
     /// Apply after scheduled five refunds when an action draws before a later
@@ -3598,6 +3626,70 @@ mod tests {
             }
         }
         assert_eq!(analysis.planner.best_action, play);
+    }
+
+    #[test]
+    fn reviewed_gentlemans_discard_keeps_bob_off_his_blue_four_chop() {
+        // User ruling at p4v0s2 #13: if Alice plays her purple 4, Bob only has
+        // green 2 and then yellow 1 before he discards his blue 4 chop (Bottom
+        // Deck Risk). The Gentleman's Discard defers one point to Bob's known
+        // purple 4, keeps him busy longer and gains a clue.
+        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+            "../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
+        ))
+        .unwrap();
+        let state = replay.state_at_turn(12).unwrap();
+        let analysis = crate::analyze_position(
+            &state.view_for(state.current_player()).unwrap(),
+            SupportedConvention::HGroup(crate::HGroupProfile::Max),
+            PlannerConfig {
+                objective: PlanningObjective::PerfectScore,
+                ..PlannerConfig::default()
+            },
+        )
+        .unwrap();
+        let value = |action| {
+            analysis
+                .planner
+                .root_actions
+                .iter()
+                .find(|c| c.action == action)
+                .unwrap()
+                .symbolic_line
+                .position_value
+                .unwrap()
+        };
+        let discard = value(Action::Discard(hanabi_core::CardId::new(19)));
+        let play = value(Action::Play(hanabi_core::CardId::new(19)));
+        assert!(
+            discard.bottom_deck_chop_runway > play.bottom_deck_chop_runway,
+            "{discard:?} {play:?}"
+        );
+        assert_eq!(discard.score + 1, play.score);
+        assert!(discard.occupies_bottom_deck_chop(play));
+        assert!(!play.productive_preference(discard));
+        assert_eq!(
+            analysis.planner.best_action,
+            Action::Discard(hanabi_core::CardId::new(19))
+        );
+        // Negative controls: no runway gain, two deferred points, fewer clues.
+        for weaker in [
+            ProjectedPositionValue {
+                bottom_deck_chop_runway: play.bottom_deck_chop_runway,
+                ..discard
+            },
+            ProjectedPositionValue {
+                score: play.score - 2,
+                committed_future_plays: discard.committed_future_plays + 1,
+                ..discard
+            },
+            ProjectedPositionValue {
+                clues: play.clues - 1,
+                ..discard
+            },
+        ] {
+            assert!(!weaker.occupies_bottom_deck_chop(play), "{weaker:?}");
+        }
     }
 
     #[test]
