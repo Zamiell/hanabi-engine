@@ -252,9 +252,12 @@ player does not know the card, say so and use what is known, such as "Donald's 3
 in slot 1 (actually blue 3)". Card orders remain fine inside code, tests, and
 tool output.
 
-Write turns with `#` and Hanab Live's one-based numbering: "#3" means turn 3. Do
-not write "T3" or "turn 3" when referring to a specific turn. Because `#` always
-means a turn, never use it for a card.
+Write turns with `#` as Hanab Live numbers them. Position `#N` is the board
+after N-1 moves (what a replay link ending in `#N` shows), and a move is labeled
+by the position that first shows its result, as in the clue log. So the 6th
+action of a game is "#7": in p4v0s415, Bob clues red to Donald on #7. The player
+deciding at position `#12` makes the move labeled #13. Do not write "T3" or
+"turn 3", and never use `#` for a card.
 
 ### Candidate Clues
 
