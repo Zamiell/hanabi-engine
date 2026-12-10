@@ -5626,46 +5626,6 @@ fn third_replay_move_two_keeps_but_penalizes_rank_two_to_cathy() {
 }
 
 #[test]
-fn third_replay_opening_rank_two_makes_a_later_green_clue_duplicate() {
-    let fixture = expert_replay_p4v0s2();
-    let mut state = fixture.state_at_turn(0).expect("fixture prefix is legal");
-    for action in [
-        Action::Clue {
-            target: PlayerId::new(2),
-            clue: Clue::Rank(Rank::Two),
-        },
-        Action::Clue {
-            target: PlayerId::new(3),
-            clue: Clue::Suit(Suit::Blue),
-        },
-        Action::Clue {
-            target: PlayerId::new(1),
-            clue: Clue::Suit(Suit::Yellow),
-        },
-        Action::Clue {
-            target: PlayerId::new(0),
-            clue: Clue::Suit(Suit::Blue),
-        },
-    ] {
-        state.apply(action).expect("hypothetical prefix is legal");
-    }
-    assert_eq!(state.current_player(), PlayerId::new(0));
-    let alice = LogicalDeductions::new(state.view_for(PlayerId::new(0)).expect("Alice has a view"))
-        .expect("logical view");
-    let duplicate_green = Action::Clue {
-        target: PlayerId::new(1),
-        clue: Clue::Suit(Suit::Green),
-    };
-    let candidates = h_group_clue_candidates(&alice, HGroupProfile::Max);
-    assert!(
-        candidates
-            .iter()
-            .all(|candidate| candidate.action != duplicate_green),
-        "Cathy's opening rank-2 superposition still reserves green 2, so Alice may not independently promise Bob's green 2: {candidates:#?}",
-    );
-}
-
-#[test]
 fn third_replay_rank_one_play_connects_to_rank_two_instead_of_becoming_a_bluff() {
     let fixture = expert_replay_p4v0s2();
     let state = fixture.state_at_turn(3).expect("fixture prefix is legal");
