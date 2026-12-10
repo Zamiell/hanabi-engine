@@ -628,13 +628,7 @@
               "card": 10,
               "convention": "y5"
             }
-          ],
-          "connection": {
-            "card": 16,
-            "identity": "y3",
-            "kind": "prompt",
-            "focus": 31
-          }
+          ]
         }
       ]
     },
@@ -649,10 +643,6 @@
               "addedFlags": ["playable"]
             }
           ]
-        },
-        {
-          "player": 2,
-          "connection": null
         }
       ]
     },
