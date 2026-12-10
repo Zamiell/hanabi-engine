@@ -552,7 +552,8 @@ fn positional_opportunity_losses(
     candidates: &[ClueProposal],
 ) -> Vec<bool> {
     let mut losses = vec![false; candidates.len()];
-    if source.deck_size == 0 {
+    // No Pang of Guilt when 1-for-1 clues already suffice (p4v0s2 #31).
+    if source.deck_size == 0 || !super::efficiency::needs_multi_card_clues(source) {
         return losses;
     }
     let reactor = super::next_player(source.current_player, source.hands.len());

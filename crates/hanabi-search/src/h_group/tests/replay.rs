@@ -2075,7 +2075,11 @@ fn fourth_replay_two_save_preserves_positional_red_options() {
         super::super::positional_value::evaluate(&d, HGroupProfile::Max, *candidate(Rank::One));
     let save =
         super::super::positional_value::evaluate(&d, HGroupProfile::Max, *candidate(Rank::Two));
-    assert_eq!(direct.foregone_blind_plays, 1);
+    // Superseded: this test once required a Pang of Guilt here. The user's
+    // later p4v0s2 #31 ruling applies it only while 2-for-1s are still needed
+    // (future efficiency >= 1.00). Here it is 0.625, so the direct 1s costs no
+    // Pang. The reviewed 2 Save still wins on its own conditional prompt chain.
+    assert_eq!(direct.foregone_blind_plays, 0);
     assert_eq!(save.foregone_blind_plays, 0);
     assert_eq!(save.conditional_prompt_chains, 1);
     assert!(view.hands[3].iter().all(|card| card.identity.is_none()));

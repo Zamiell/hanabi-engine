@@ -75,6 +75,12 @@ impl ClueFacts {
         }
     }
 
+    /// Whether no positive clue has touched this card.
+    #[must_use]
+    pub const fn is_untouched(self) -> bool {
+        self.positive_suits == 0 && self.positive_ranks == 0
+    }
+
     #[must_use]
     pub const fn is_empty(self) -> bool {
         self.positive_suits == 0

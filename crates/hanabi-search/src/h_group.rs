@@ -40,6 +40,7 @@ mod distribution;
 mod draw_distribution;
 mod duplicate_touch;
 mod effects;
+mod efficiency;
 mod epistemic;
 mod event_reducer;
 mod facts;

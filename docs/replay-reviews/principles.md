@@ -397,6 +397,17 @@ focused clue can establish a duplicate; two notes derived from the same
 collateral promise cannot. The regression checks the waiting positions after 35
 and 37 as well as play order after 41, and a literal-identification control.
 
+## Pang of Guilt applies only while 2-for-1s are needed
+
+In `p4v0s2` turn31 (`t31-pang-of-guilt-needs-required-efficiency`), the user
+ruled that the Pang of Guilt penalty applies only when the needed efficiency is
+not low. It exists because a 1-for-1 clue can waste a teammate's 2-for-1. When
+the team no longer needs 2-for-1s to win (future efficiency 0.46 there), a
+direct play clue carries no penalty. The engine uses Hanab Live's future
+required efficiency and keeps the penalty only at 1.00 or more. That cutoff is
+an implementation choice consistent with the reviewed `p4v0s1` turn1 opening
+(exactly 1.00), not a user ruling.
+
 ## Same-Priority plays can prefer an earlier five refund
 
 In `p4v0s415` turn37 (`t37-same-priority-prefers-earlier-five-refund`), Alice's

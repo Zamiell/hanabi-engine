@@ -1,0 +1,27 @@
+[
+  {
+    "id": "t31-pang-of-guilt-needs-required-efficiency",
+    "turn": 31,
+    "positionKey": "c17197b53c6733bdf9f6b6d7c1b25b2215e655ef28053dd80e6fd7894d666565",
+    "status": "user-explained",
+    "perspective": "Cathy at #31 with 1 clue token. Alice's yellow 2 in slot 1 sits on Alice's Finesse Position two seats ahead, so a teammate could later Bluff/Finesse it. Hanab Live future required efficiency is 0.46.",
+    "source": {
+      "conversation": "2026-12-10 Pang of Guilt efficiency ruling",
+      "quote": "the \"pang of guilt\" penalty should only apply when needed efficiency is low. the point of pang of guilt is that doing a 1-for-1 clue is potentially bad if a teammate could do a 2-for-1 clue. but obviously that doesn't apply when you don't need to do any more 2-for-1s to win the game. in this case, future eff is 0.46, so this is the case. adjust the engine accordingly."
+    },
+    "explanation": {
+      "reasoning": "The Pang of Guilt exists because a 1-for-1 direct clue can waste a teammate's possible 2-for-1. When the remaining required efficiency is low, the team no longer needs 2-for-1 clues to win, so the direct play clue (the fixture's 2 to Alice) carries no Pang of Guilt penalty and should not lose to a discard.",
+      "implementation": "h_group::efficiency ports Hanab Live's getFutureEfficiency (cards not gotten / clues still usable, from public information). The positional foregone-blind-play penalty and the competing-Bluff opportunity loss apply only while that value is at least 1.00. The cutoff is an implementation choice consistent with the reviewed positions: p4v0s1 #1 (exactly 1.00) keeps the Pang, while this position (0.46) and p4v0s9 #22 (0.73) do not.",
+      "relatedPositions": "p4v0s9 #22 (Bob's purple to Donald for purple 5, efficiency 0.73) is the same pattern. p4v0s3 #24 (efficiency 0.625) no longer counts the Pang for the direct 1s; its reviewed 2 Save still wins on its conditional prompt chain."
+    },
+    "regressions": [
+      "h_group::efficiency::tests::reviewed_low_future_efficiency_needs_no_multi_card_clues",
+      "h_group::efficiency::tests::starting_four_player_efficiency_matches_hanab_live",
+      "h_group::tests::replay::third_replay_move_thirty_one_does_not_defer_a_one_for_one_play_clue",
+      "h_group::tests::second_replay_move_twenty_two_rejects_a_good_touch_duplicate",
+      "h_group::strategic_value::tests::reviewed_opening_preserves_the_three_bluff_before_a_draw",
+      "h_group::tests::replay::fourth_replay_two_save_preserves_positional_red_options"
+    ],
+    "coverageNote": "The 1.00 cutoff itself is not a user ruling; only the low-efficiency case (0.46) is."
+  }
+]

@@ -48,7 +48,10 @@ pub(super) fn evaluate(
             .then_some((actor, card.id, identity))
         })
         .collect::<Vec<_>>();
-    if candidate.purpose() == CluePurpose::Play && candidate.immediate_play() {
+    if candidate.purpose() == CluePurpose::Play
+        && candidate.immediate_play()
+        && super::efficiency::needs_multi_card_clues(source)
+    {
         value.foregone_blind_plays = u8::from(
             anchors
                 .iter()
