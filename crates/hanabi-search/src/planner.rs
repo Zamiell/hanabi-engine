@@ -4839,15 +4839,21 @@ mod tests {
             clue: Clue::Suit(Suit::Blue),
         };
         assert_eq!(result.best_action, yellow);
-        // A genuinely acyclic pair retains endpoint preference. The fix is
-        // cycle handling, not globally disabling endpoint comparison.
+        // Since committed future plays are counted separately (reviewed
+        // p4v0s9 turn 10), y4's established y5 continuation also wins the
+        // pair directly, so the partial b5 endpoint's extra token cannot
+        // eliminate it. (This pair originally preferred blue and reached
+        // yellow only through cycle handling.)
         let pair = result
             .root_actions
             .iter()
             .filter(|candidate| candidate.action == yellow || candidate.action == blue)
             .cloned()
             .collect::<Vec<_>>();
-        assert_eq!(pair[best_symbolic_index(&pair, None).unwrap()].action, blue);
+        assert_eq!(
+            pair[best_symbolic_index(&pair, None).unwrap()].action,
+            yellow
+        );
         // Algorithmic invariants: this cycle resolves to the reviewed winner,
         // independently of enumeration order or removal of its blue member.
         let mut candidates = result.root_actions.clone();
