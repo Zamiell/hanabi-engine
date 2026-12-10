@@ -1384,7 +1384,8 @@ fn reviewed_paused_priority_play_into_a_loadable_successor_is_safe() {
 fn reviewed_trash_chop_move_of_duplicate_purple_twos_has_no_value() {
     // User ruling at p4v0s415 (reviewed branch) #32: yellow to Bob touches his
     // already-played yellow 3 and yellow 2, so it would Trash Chop Move his two
-    // purple 2s. They are copies of each other, so it saves nothing.
+    // purple 2s. A TCM pseudo-saves cards that cannot be clued directly; here
+    // one purple 2 can be discarded and the other clued directly.
     let state = reviewed_rank_three_branch_p4v0s415()
         .state_at_turn(31)
         .expect("fixture prefix is legal");
@@ -1400,13 +1401,31 @@ fn reviewed_trash_chop_move_of_duplicate_purple_twos_has_no_value() {
             .any(|candidate| candidate.action == yellow)
     };
     assert!(!admitted(&view));
-    // Control: if Bob's slot 3 purple 2 were instead a trash red 1, his chop
-    // purple 2 would be the only visible copy, and the clue would save it.
-    let mut control = view.clone();
-    for card in &mut control.hands[1] {
-        if card.id == CardId::new(6) {
-            card.identity = Some(Card::new(Suit::Red, Rank::One));
+    let with_moved = |chop: Card, slot_three: Card| {
+        let mut control = view.clone();
+        for card in &mut control.hands[1] {
+            if card.id == CardId::new(5) {
+                card.identity = Some(chop);
+            } else if card.id == CardId::new(6) {
+                card.identity = Some(slot_three);
+            }
         }
-    }
-    assert!(admitted(&control));
+        control
+    };
+    let trash = Card::new(Suit::Red, Rank::One);
+    // A lone playable purple 2 can still be clued directly: no TCM.
+    assert!(!admitted(&with_moved(
+        Card::new(Suit::Purple, Rank::Two),
+        trash
+    )));
+    // A one-away purple 3 cannot be clued directly: the TCM pseudo-saves it.
+    assert!(admitted(&with_moved(
+        Card::new(Suit::Purple, Rank::Three),
+        trash
+    )));
+    // A lone green 5 can be saved directly with a 5 Save: no TCM.
+    assert!(!admitted(&with_moved(
+        Card::new(Suit::Green, Rank::Five),
+        trash
+    )));
 }

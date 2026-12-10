@@ -852,16 +852,16 @@
     "perspective": "Donald on the reviewed rank-3 branch (game-p4v0s415-reviewed-branch.json) with 1 clue. Bob holds yellow 3 and yellow 2 in slots 1-2 (yellow is complete) and two purple 2s in slots 3-4. Donald's own cards are unknown. Fixture: Donald discards slot 4.",
     "source": {
       "conversation": "2026-12-10 p4v0s415 branch #32 ruling",
-      "quote": "a trash chop move to bob would be nonsensical in this situation, why does the engine even consider that?"
+      "quote": "a trash chop move to bob would be nonsensical in this situation, why does the engine even consider that? / the point of a trash chop move is to \"pseudo-save\" cards for later that cannot be clued directly. here, the trash chop move is nonsensical because we don't need to chop move BOTH copies of purple 2. we can simply just let one be discarded and then clue the other directly."
     },
     "explanation": {
-      "reasoning": "Yellow to Bob focuses known trash off chop, so by Level 4 it would Trash Chop Move Bob's two purple 2s. Neither Level 4 reason for a Trash Chop Move applies: the purple 2s are not critical and are copies of each other, so discarding one loses nothing. The clue saves nothing and is not a legitimate candidate. The engine had preferred it only because it postponed Donald's unknown discard (BottomDeckRisk), which its own line still makes later.",
-      "implementation": "A Trash Chop Move is admitted only when a moved card is a needed card: not trash, and with no other copy visible in some hand or already gotten. Otherwise it has no Minimum Clue Value, like the existing 5's Chop Move rule. The visible-or-gotten copy criterion is an implementation reading of Level 4, not a user ruling."
+      "reasoning": "Yellow to Bob focuses known trash off chop, so it would Trash Chop Move Bob's two purple 2s. A Trash Chop Move pseudo-saves cards for later that cannot be clued directly. Here there is no need to chop move both copies of purple 2: the team can let one be discarded and clue the other directly. The engine had preferred the clue only because it postponed Donald's unknown discard, which its own line still makes later.",
+      "implementation": "A Trash Chop Move is admitted only if a moved card needs a pseudo-save: useful, with no gotten copy elsewhere, and not directly cluable (not playable now, and not a 2, 5 or critical card that a Save Clue could reach), or if it moves at least two needed critical cards (Level 4's multiple-critical reason). Otherwise it has no Minimum Clue Value. The 2/5/critical exclusion follows Level 4's rule against a TCM on a card that can be clued directly with a Save Clue; it is not part of the user's ruling."
     },
     "regressions": [
       "h_group::tests::reviewed_trash_chop_move_of_duplicate_purple_twos_has_no_value",
       "h_group::tests::rejects_no_value_five_fill_in_before_move_32"
     ],
-    "coverageNote": "The regression includes a control where Bob's other purple 2 is replaced by a trash card, so the chop purple 2 is the only visible copy and the clue is admitted."
+    "coverageNote": "Controls on the same position: a lone playable purple 2 and a lone green 5 are rejected; a one-away purple 3 is admitted. The multiple-critical-cards reason has no legal control in this position and is uncovered."
   }
 ]

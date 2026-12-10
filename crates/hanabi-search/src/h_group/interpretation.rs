@@ -1943,10 +1943,8 @@ pub(super) fn advanced_clue_candidates(
                 convention_cards,
             )
         {
-            // Level 4 uses a TCM only to save cards the team needs. Moving
-            // only trash or cards with another visible or gotten copy saves
-            // nothing, so the clue has no Minimum Clue Value (user ruling,
-            // p4v0s415 reviewed branch #32: Bob's two purple 2s).
+            // A TCM that pseudo-saves nothing has no Minimum Clue Value
+            // (user ruling, p4v0s415 reviewed branch #32).
             None
         } else if trash_chop_move {
             // https://hanabi.github.io/level-4/#the-trash-chop-move-tcm
@@ -2279,10 +2277,13 @@ pub(super) fn advanced_clue_candidates(
     candidates
 }
 
-/// Level 4: a Trash Chop Move protects the cards to the right of its
-/// rightmost trash, which only matters when one of them is a needed card.
-/// A moved card is not needed when it is trash, or when another copy is
-/// visible in some hand or already gotten.
+/// Level 4: a Trash Chop Move "pseudo-saves" useful cards that cannot be
+/// clued directly, or saves several critical cards in a row on chop. It is
+/// not for a card the team can simply clue directly: a playable card (Play
+/// Clue) or a 2, 5 or critical card (Save Clue). Per the user's p4v0s415
+/// branch #32 ruling, chop moving two playable purple 2s is nonsensical: let
+/// one be discarded and clue the other directly. A card whose identity is
+/// already gotten elsewhere needs no save either (Good Touch).
 /// <https://hanabi.github.io/level-4/#the-trash-chop-move-tcm>
 fn trash_chop_move_saves_a_needed_card(
     view: &PlayerView,
@@ -2294,23 +2295,41 @@ fn trash_chop_move_saves_a_needed_card(
     let Some(focus) = layout.iter().position(|card| touched.contains(card)) else {
         return true;
     };
-    layout[..focus]
+    let moved = layout[..focus]
         .iter()
         .filter(|card| !gotten.contains(card))
-        .any(|card| {
-            identity_of(view, *card).is_none_or(|identity| {
-                is_eventually_useful(view, identity)
-                    && !view.hands.iter().flatten().any(|other| {
-                        other.id != *card
-                            && (other.identity == Some(identity)
-                                || (gotten.contains(&other.id)
-                                    && convention_cards.iter().any(|note| {
-                                        note.card == other.id
-                                            && note.identities == IdentitySet::singleton(identity)
-                                    })))
-                    })
+        .map(|card| (*card, identity_of(view, *card)))
+        .collect::<Vec<_>>();
+    let needed = |card: CardId, identity: Card| {
+        is_eventually_useful(view, identity)
+            && !view.hands.iter().flatten().any(|other| {
+                other.id != card
+                    && gotten.contains(&other.id)
+                    && (other.identity == Some(identity)
+                        || convention_cards.iter().any(|note| {
+                            note.card == other.id
+                                && note.identities == IdentitySet::singleton(identity)
+                        }))
             })
+    };
+    let critical =
+        |identity: Card| identity.rank == Rank::Five || is_critical_save_identity(view, identity);
+    let pseudo_save = moved.iter().any(|(card, identity)| {
+        identity.is_none_or(|identity| {
+            needed(*card, identity)
+                && !is_playable_now(view, identity)
+                && identity.rank != Rank::Two
+                && !critical(identity)
         })
+    });
+    let critical_row = moved
+        .iter()
+        .filter(|(card, identity)| {
+            identity.is_some_and(|identity| needed(*card, identity) && critical(identity))
+        })
+        .count()
+        >= 2;
+    pseudo_save || critical_row
 }
 
 pub(super) fn bluff_focus_is_one_away(
