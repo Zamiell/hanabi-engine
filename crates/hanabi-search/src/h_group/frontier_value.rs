@@ -949,10 +949,10 @@ mod tests {
 
     #[test]
     fn reviewed_blue_two_opportunity_beats_a_surplus_five_token() {
-        // User-reviewed p4v0s3 turn 36: Cathy can clue b3 if Donald has it;
+        // User-reviewed p4v0s3 turn 36, before the 2026-09-17 turn-10 revision: Cathy can clue b3 if Donald has it;
         // otherwise she discards. His actual b3 is never supplied to planning.
         let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+            "tests/fixtures/game-p4v0s3-before-turn10-revision.json"
         ))
         .unwrap();
         let state = replay.state_at_turn(35).unwrap();

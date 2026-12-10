@@ -15,7 +15,7 @@ const MAX_REVEAL_LEAVES: usize = 16;
 #[test]
 fn reviewed_turn_thirty_compares_equal_elapsed_time() {
     let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "tests/fixtures/game-p4v0s1-before-turn18-revision.json"
+        "tests/fixtures/game-p4v0s1-before-turn11-revision.json"
     ))
     .unwrap();
     let state = replay.state_at_turn(29).unwrap();

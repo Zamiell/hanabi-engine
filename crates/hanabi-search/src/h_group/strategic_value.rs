@@ -1044,7 +1044,7 @@ mod tests {
         // Current reviewed fixture, turn 35: Donald's r4 will play before
         // Alice acts. A red clue gives Alice r5 to play, protecting y4 on chop.
         let replay = HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s1-before-turn18-revision.json"
+            "tests/fixtures/game-p4v0s1-before-turn34-revision.json"
         ))
         .unwrap();
         let state = replay.state_at_turn(34).unwrap();

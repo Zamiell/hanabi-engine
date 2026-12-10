@@ -326,7 +326,9 @@ fn first_seed_known_own_copy_prevents_false_discard_elimination() {
 fn first_seed_trash_push_does_not_need_a_second_play_clue() {
     // Alternative branch from p4v0s1 turn 46: 2s to Alice pushes her g3
     // and ignites Cathy's y3. The pushed g3 remains due after Cathy plays.
-    let state = historical_replay_p4v0s1().state_at_turn(45).unwrap();
+    let state = historical_replay_p4v0s1_before_turn34()
+        .state_at_turn(45)
+        .unwrap();
     let view = state.view_for(state.current_player()).unwrap();
     let after = prospective_clue_view(
         &view,
@@ -358,7 +360,9 @@ fn first_seed_ignition_cannot_promise_both_copies_of_yellow_three() {
     // Derived from p4v0s1 turn 46; this asserts Good Touch, not an optimal move.
     // 1s pushes Donald's y3 and ignites Cathy's y3. Both cannot play.
     // 2s to Alice instead obtains different identities (g3 and y3).
-    let state = historical_replay_p4v0s1().state_at_turn(45).unwrap();
+    let state = historical_replay_p4v0s1_before_turn34()
+        .state_at_turn(45)
+        .unwrap();
     let view = state.view_for(state.current_player()).unwrap();
     let deductions = LogicalDeductions::new(view).unwrap();
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
@@ -379,7 +383,9 @@ fn first_seed_direct_clue_handoff_preserves_recipient_work() {
     // Derived p4v0s1 turn-44 regression: Alice already knows her y4.
     // It remains the same downstream play if she gives the y3 clue herself,
     // even when that retained commitment is absent from her *new* effects.
-    let state = historical_replay_p4v0s1().state_at_turn(43).unwrap();
+    let state = historical_replay_p4v0s1_before_turn34()
+        .state_at_turn(43)
+        .unwrap();
     let view = state.view_for(state.current_player()).unwrap();
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let notes = infer_h_group(&d, HGroupProfile::Max);
@@ -408,7 +414,9 @@ fn first_seed_unloaded_donald_draws_and_hands_save_to_alice() {
     // User-reviewed p4v0s1 live turn 40: Donald has no known useful
     // cards, Alice has y4. Alice can give the same 5 Save before Bob acts.
     // Conditional y3 belongs in Donald's hand rather than behind Alice's y4.
-    let state = historical_replay_p4v0s1().state_at_turn(39).unwrap();
+    let state = historical_replay_p4v0s1_before_turn34()
+        .state_at_turn(39)
+        .unwrap();
     let view = state.view_for(state.current_player()).unwrap();
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let inferred = infer_h_group(&d, HGroupProfile::Max);
@@ -743,7 +751,9 @@ fn first_seed_missing_connectors_compare_both_drawers() {
     // Reviewed p4v0s1 turn 38: Bob's discard has zero BDR. Compare who
     // draws, conditional on each missing 3, with the same y4 Save funded.
     // Never use the actual r3 on Bob's chop or assign an unseen 5 to him.
-    let state = historical_replay_p4v0s1().state_at_turn(37).unwrap();
+    let state = historical_replay_p4v0s1_before_turn34()
+        .state_at_turn(37)
+        .unwrap();
     let view = state.view_for(state.current_player()).unwrap();
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
@@ -2537,7 +2547,9 @@ fn fifth_replay_burn_preserves_the_final_playing_clock() {
 fn fifth_replay_fully_clued_endgame_clues_are_all_burns() {
     // Human-reviewed p4v0s1 turn 48: even a new collateral touch cannot
     // communicate another needed play after every remaining play is clued.
-    let state = historical_replay_p4v0s1().state_at_turn(47).unwrap();
+    let state = historical_replay_p4v0s1_before_turn11()
+        .state_at_turn(47)
+        .unwrap();
     let view = state.view_for(state.current_player()).unwrap();
     let clues = view
         .legal_actions()
@@ -2611,7 +2623,9 @@ fn fifth_replay_clues_the_last_missing_connector_before_surplus_discard() {
 fn fifth_replay_bluffs_through_the_givers_known_green_four() {
     // p4v0s1 turn 35: green to Bob goes through Cathy's already-known g4.
     // https://hanabi.github.io/level-11/#bluffs-through-already-clued-cards
-    let state = historical_replay_p4v0s1().state_at_turn(34).unwrap();
+    let state = historical_replay_p4v0s1_before_turn11()
+        .state_at_turn(34)
+        .unwrap();
     let d = LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();
     let green = Action::Clue {
         target: PlayerId::new(1),
@@ -2639,7 +2653,9 @@ fn fifth_replay_bluffs_through_the_givers_known_green_four() {
         &crate::AnalysisControl::default(),
     )
     .unwrap();
-    let after = historical_replay_p4v0s1().state_at_turn(36).unwrap();
+    let after = historical_replay_p4v0s1_before_turn11()
+        .state_at_turn(36)
+        .unwrap();
     let bob = LogicalDeductions::new(after.view_for(PlayerId::new(1)).unwrap()).unwrap();
     let bob = infer_h_group(&bob, HGroupProfile::Max);
     assert_eq!(
@@ -2676,7 +2692,7 @@ fn fifth_replay_bluffs_through_the_givers_known_green_four() {
 /// <https://hanabi.github.io/level-11/#the-bluff>
 #[test]
 fn fifth_replay_bluff_interrupts_an_ordinary_clued_play() {
-    let fixture = historical_replay_p4v0s1();
+    let fixture = historical_replay_p4v0s1_before_turn11();
     let state = fixture.state_at_turn(21).unwrap();
     let d = LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();
     let action = Action::Clue {
@@ -2777,7 +2793,9 @@ fn fifth_replay_bluff_interrupts_an_ordinary_clued_play() {
 fn fifth_replay_demonstrated_bluff_eliminates_older_good_touch_duplicates() {
     // p4v0s1 turn 24, after the reviewed g2 Bluff: Cathy's saved 2
     // cannot duplicate it. This is Good Touch, not physical card counting.
-    let resolved = historical_replay_p4v0s1().state_at_turn(23).unwrap();
+    let resolved = historical_replay_p4v0s1_before_turn11()
+        .state_at_turn(23)
+        .unwrap();
     let cathy = LogicalDeductions::new(resolved.view_for(PlayerId::new(2)).unwrap()).unwrap();
     let inferred = infer_h_group(&cathy, HGroupProfile::Max);
     assert_eq!(
@@ -2811,7 +2829,7 @@ fn reviewed_pending_finesse_still_blocks_a_queued_bluff() {
 /// <https://hanabi.github.io/level-15/#the-double-bluff>
 #[test]
 fn fifth_replay_purple_double_bluff_is_admitted() {
-    let fixture = historical_replay_p4v0s1();
+    let fixture = historical_replay_p4v0s1_before_turn11();
     let state = fixture.state_at_turn(13).unwrap();
     let view = state.view_for(state.current_player()).unwrap();
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
@@ -2915,7 +2933,9 @@ fn fifth_replay_purple_double_bluff_is_admitted() {
 /// source observer rather than exporting Alice's perfect-information note.
 #[test]
 fn fifth_replay_double_bluff_keeps_observer_relative_focus_domains() {
-    let state = historical_replay_p4v0s1().state_at_turn(16).unwrap();
+    let state = historical_replay_p4v0s1_before_turn11()
+        .state_at_turn(16)
+        .unwrap();
     for (player, ranks) in [
         (0, vec![Rank::Five]),
         (1, vec![Rank::Four, Rank::Five]),
@@ -4499,7 +4519,7 @@ fn third_replay_move_thirty_six_prefers_occupying_play_over_save() {
 
 #[test]
 fn third_replay_move_forty_uses_green_to_advance_the_final_stack() {
-    let fixture = expert_replay_p4v0s2();
+    let fixture = historical_replay_p4v0s2_before_turn39();
     let state = fixture.state_at_turn(39).expect("fixture prefix is legal");
     let view = state
         .view_for(state.current_player())
@@ -4527,7 +4547,7 @@ fn third_replay_move_forty_uses_green_to_advance_the_final_stack() {
 
 #[test]
 fn third_replay_final_green_line_remains_committed_before_the_last_clue() {
-    let fixture = expert_replay_p4v0s2();
+    let fixture = historical_replay_p4v0s2_before_turn39();
     let after_clue = fixture.state_at_turn(40).expect("green clue is legal");
     let after_clue_view = after_clue
         .view_for(PlayerId::new(0))

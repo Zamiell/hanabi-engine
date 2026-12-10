@@ -274,7 +274,7 @@ requesting human review. If no reviewed position establishes an expected move or
 identity, retain it as a question rather than inventing an answer to make the
 suite pass.
 
-## Historical p4v0s1 positions
+## Historical fixture positions
 
 The active fixture includes the user-supplied turn-19 revision and the
 replacements from turns 26 and 27 supplied on 2026-09-26, ending at turn 54. The
@@ -289,3 +289,19 @@ the user subsequently requested deletion of the full action-parity test and
 full-replay parity coverage remains for this seed. Original ledger hashes are
 not re-anchored to the changed positions. A legal 25-point replay does not imply
 that the engine currently agrees with all of its moves.
+
+Further frozen copies keep tests on the positions they were written for:
+
+| Copy                                      | Version                                 | Revised by                      |
+| ----------------------------------------- | --------------------------------------- | ------------------------------- |
+| `game-p4v0s1-before-turn11-revision.json` | `e91764f^`                              | turn-11 five stall (2026-09-18) |
+| `game-p4v0s1-before-turn34-revision.json` | `20134e7` (reviewed green continuation) | `f4d8fb8` (2026-09-19)          |
+| `game-p4v0s2-before-turn39-revision.json` | `4ccf766^`                              | 4s to Alice on turn 39          |
+| `game-p4v0s3-before-turn10-revision.json` | `2ece7a4^`                              | turn-10 Self-Bluff line         |
+
+Revising a fixture silently moves every test that reads it at or after the first
+changed action. Before committing a revision, list the tests that load that
+fixture at a later position and pin each to a frozen copy of the version it was
+written against, unless the user re-reviews the position on the new line. On
+2026-12-10, 17 standard-tier failures were checking drifted positions; 12 passed
+once pinned and 5 are genuine regressions on the original positions.

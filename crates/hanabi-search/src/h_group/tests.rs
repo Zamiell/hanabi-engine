@@ -34,6 +34,15 @@ fn expert_replay_p4v0s9() -> HanabiLiveReplay {
     .expect("second expert replay fixture is valid")
 }
 
+// Positions reviewed before the user revised the p4v0s2 ending to clue 4s to
+// Alice on turn 39 (4ccf766, 2026-09-18).
+fn historical_replay_p4v0s2_before_turn39() -> HanabiLiveReplay {
+    HanabiLiveReplay::from_json(include_str!(
+        "tests/fixtures/game-p4v0s2-before-turn39-revision.json"
+    ))
+    .expect("pre-turn-39 p4v0s2 fixture is valid")
+}
+
 fn expert_replay_p4v0s2() -> HanabiLiveReplay {
     HanabiLiveReplay::from_json(include_str!(
         "../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
@@ -46,6 +55,25 @@ fn expert_replay_p4v0s3() -> HanabiLiveReplay {
         "../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
     ))
     .expect("fourth expert replay fixture is valid")
+}
+
+// Positions reviewed before the user revised p4v0s1 from the turn-11 five
+// stall on 2026-09-18 (e91764f). Tests written against that line must keep
+// reading it rather than silently checking the revised game.
+fn historical_replay_p4v0s1_before_turn11() -> HanabiLiveReplay {
+    HanabiLiveReplay::from_json(include_str!(
+        "tests/fixtures/game-p4v0s1-before-turn11-revision.json"
+    ))
+    .expect("pre-turn-11 p4v0s1 fixture is valid")
+}
+
+// Positions reviewed on the 2026-09-19 green continuation (20134e7), before
+// p4v0s1 was revised from turn 34 (f4d8fb8).
+fn historical_replay_p4v0s1_before_turn34() -> HanabiLiveReplay {
+    HanabiLiveReplay::from_json(include_str!(
+        "tests/fixtures/game-p4v0s1-before-turn34-revision.json"
+    ))
+    .expect("pre-turn-34 p4v0s1 fixture is valid")
 }
 
 // Historical positions retain their reviewed regression assertions after the
@@ -513,7 +541,7 @@ fn final_play_clues_advance_the_plan_before_surplus_known_trash_discards() {
 
 #[test]
 fn third_replay_final_play_clues_advance_before_surplus_known_trash() {
-    let state = expert_replay_p4v0s2()
+    let state = historical_replay_p4v0s2_before_turn39()
         .state_at_turn(43)
         .expect("fixture prefix is legal");
     let actor = state.current_player();
