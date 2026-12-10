@@ -26,9 +26,13 @@ omits the Rust test suite. The default `scripts/check.sh` adds every Rust test
 except the slow tier listed in `.config/nextest.toml` (whole-replay and other
 minute-scale regressions). Only `--full` runs everything and counts as full
 validation. Run relevant Rust tests separately, including slow-tier tests that
-cover the change (`cargo test` ignores the nextest tier). Run inexpensive
-formatting/Clippy before launching broad tests. A failing focused test is a
-reason to keep debugging, not to start full validation.
+cover the change (`cargo test` ignores the nextest tier). To run the slow tier,
+use `scripts/check.sh --slow`, never a raw `cargo nextest --profile slow`: it
+excludes the recorded baseline's known failures, which can take over fifteen
+minutes and cannot report anything new. Never wait on a test already in the
+baseline; add `--include-known` only when the change targets a known failure.
+Run inexpensive formatting/Clippy before launching broad tests. A failing
+focused test is a reason to keep debugging, not to start full validation.
 
 Run the standard `scripts/check.sh` at most once per task, after the code and
 its regression tests are final. While iterating, run the focused test, the tests

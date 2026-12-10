@@ -76,8 +76,12 @@ class WorkflowTests(unittest.TestCase):
         help_result = subprocess.run(["bash", str(script), "--help"], capture_output=True, text=True, check=False)
         self.assertEqual(help_result.returncode, 0)
         self.assertIn("--fast", help_result.stdout)
+        self.assertIn("--slow", help_result.stdout)
+        self.assertIn("--include-known", help_result.stdout)
         bad = subprocess.run(["bash", str(script), "--typo"], capture_output=True, text=True, check=False)
         self.assertEqual(bad.returncode, 2)
+        extra = subprocess.run(["bash", str(script), "--slow", "--typo"], capture_output=True, text=True, check=False)
+        self.assertEqual(extra.returncode, 2)
 
 
 if __name__ == "__main__":

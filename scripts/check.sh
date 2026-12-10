@@ -24,15 +24,22 @@ repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repository_root"
 
 mode=standard
+include_known=0
 case "${1:-}" in
   "") ;;
   --fast) mode=fast; shift ;;
   --full) mode=full; shift ;;
+  --slow)
+    mode=slow; shift
+    if [[ "${1:-}" == --include-known ]]; then include_known=1; shift; fi ;;
   --help)
-    echo 'Usage: scripts/check.sh [--fast | --full]'
+    echo 'Usage: scripts/check.sh [--fast | --full | --slow [--include-known]]'
     echo 'Default: all stages, with Rust tests except the slow tier in .config/nextest.toml.'
     echo '--fast: all stages except Rust tests. Run focused Rust tests separately.'
     echo '--full: all stages and every Rust test, including the slow tier (full validation).'
+    echo '--slow: only the slow-tier Rust tests, excluding failures in the recorded'
+    echo '        baseline (scripts/workflow.py known-filter). Add --include-known only'
+    echo '        when the change targets a known failure. Not full validation.'
     exit 0 ;;
   *) echo "Unknown option: $1" >&2; exit 2 ;;
 esac
@@ -44,6 +51,8 @@ if [[ "${HANABI_CHECK_TIMED:-0}" != 1 ]]; then
   args=()
   if [[ "$mode" == fast ]]; then args+=(--fast); fi
   if [[ "$mode" == full ]]; then args+=(--full); fi
+  if [[ "$mode" == slow ]]; then args+=(--slow); fi
+  if (( include_known )); then args+=(--include-known); fi
   exec env HANABI_CHECK_TIMED=1 python3 scripts/workflow.py run \
     --label "check-$mode" -- bash scripts/check.sh "${args[@]}"
 fi
@@ -55,6 +64,40 @@ exec 9>target/check.lock
 if ! flock --nonblock 9; then
   echo 'Another check.sh run is already active in this repository.' >&2
   exit 1
+fi
+
+# The slow tier alone, without the other stages. Known baseline failures are
+# excluded by default: rerunning them only delays the result (some take over
+# fifteen minutes) and cannot reveal anything new about an unrelated change.
+if [[ "$mode" == slow ]]; then
+  if [[ -d "$HOME/.cargo/bin" ]]; then
+    export PATH="$HOME/.cargo/bin:$PATH"
+  fi
+  slow_filter='all()'
+  if (( include_known )); then
+    echo 'Running the slow tier, including known baseline failures...'
+  else
+    known="$(python3 scripts/workflow.py known-filter)"
+    slow_filter="all() - $known"
+    echo "Running the slow tier, excluding known baseline failures: $known"
+  fi
+  run_check 'Slow Rust tests' cargo nextest run \
+    --profile slow \
+    --workspace \
+    --all-targets \
+    --all-features \
+    --locked \
+    --no-fail-fast \
+    -E "$slow_filter"
+  check_elapsed_seconds=$((SECONDS - check_started_seconds))
+  if (( check_failed != 0 )); then
+    printf 'slow checks failed; completed in %dm %ds.\n' \
+      "$((check_elapsed_seconds / 60))" "$((check_elapsed_seconds % 60))"
+    exit 1
+  fi
+  printf 'slow checks passed in %dm %ds.\n' \
+    "$((check_elapsed_seconds / 60))" "$((check_elapsed_seconds % 60))"
+  exit 0
 fi
 
 check_file_ownership() {

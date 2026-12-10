@@ -47,8 +47,11 @@ every Rust test except the slow tier. The slow tier is the explicit list of
 minute-scale tests (mostly whole-replay regressions) in the `slow` profile of
 `.config/nextest.toml`; the `default` profile excludes the same list, and a
 Python test keeps the two filters complementary so no test drops out of both.
-`scripts/check.sh --full` runs every test and is full local validation. CI runs
-the standard check and the slow tier as parallel jobs, together with MSRV and
+`scripts/check.sh --full` runs every test and is full local validation.
+`scripts/check.sh --slow` runs only the slow tier, excluding the failures in the
+recorded baseline (`scripts/workflow.py known-filter`); `--slow --include-known`
+keeps them. It is a local shortcut, not full validation. CI runs the standard
+check and the slow tier as parallel jobs, together with MSRV and
 exhaustive-profile jobs. All runs remain nonzero on any failure; known failures
 are not ignored or deleted.
 
