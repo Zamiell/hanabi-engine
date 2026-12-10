@@ -1497,6 +1497,7 @@ fn first_seed_fresh_bluff_precedes_an_older_clued_prompt() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn first_seed_purple_line_uses_fives_chop_move() {
     // Reviewed p4v0s1 branch, turns 14-22. This does not change the fixture:
     // green to Donald, b4, g1, discard y4, then purple to Donald.
@@ -1568,14 +1569,18 @@ fn first_seed_purple_line_uses_fives_chop_move() {
             .iter()
             .map(|step| step.projected.action)
             .collect::<Vec<_>>(),
-        vec![purple_to_cathy, Action::Play(CardId::new(24))]
+        vec![
+            purple_to_cathy,
+            Action::Play(CardId::new(24)),
+            Action::Play(CardId::new(17))
+        ]
     );
-    let discard = risky
-        .unresolved_discard
-        .expect("Bob must Scream Discard; his card stays unknown to Bob");
-    assert_eq!(discard.card, CardId::new(5));
-    assert!(discard.bottom_deck_risk);
-    assert!(discard.required_protection);
+    // Superseded: this block once required Bob to Scream Discard here. Level
+    // 7 forbids a Scream when a less dangerous way exists, and Bob's known
+    // b5 refunds a clue (first_seed_known_five_refund_does_not_force_scream_discard).
+    // https://hanabi.github.io/level-7/#the-scream-discard
+    assert_eq!(risky.unresolved_discard, None);
+    assert_eq!(risky.maximum_save_violations(), 0);
     let (_, projection) = super::super::symbolic_line::project_h_group_projection(
         &source,
         HGroupProfile::Max,
@@ -1584,16 +1589,23 @@ fn first_seed_purple_line_uses_fives_chop_move() {
         &crate::AnalysisControl::default(),
     )
     .unwrap();
+    let actions = projection
+        .steps
+        .iter()
+        .map(|step| step.projected.action)
+        .collect::<Vec<_>>();
+    // Turn 20 originally required 5s. The user's later ruling
+    // (t20-reviewed-generation-and-purple) changed it to purple to Cathy and
+    // "now considers purple workable", so either reviewed clue is accepted.
+    assert!(
+        actions[2] == five || actions[2] == purple_to_cathy,
+        "{actions:?}"
+    );
     assert_eq!(
-        projection
-            .steps
-            .iter()
-            .map(|step| step.projected.action)
-            .collect::<Vec<_>>(),
-        vec![
+        [actions[0], actions[1], actions[3], actions[4]],
+        [
             purple,
             Action::Discard(CardId::new(9)),
-            five,
             Action::Play(CardId::new(24)),
             Action::Play(CardId::new(17))
         ]
