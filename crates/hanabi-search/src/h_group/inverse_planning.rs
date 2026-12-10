@@ -489,32 +489,6 @@ impl ProjectionCache<'_> {
     }
 }
 
-fn incompatible_action_prefixes(
-    baseline: &ProjectionEvidence,
-    alternate: &ProjectionEvidence,
-    common: u8,
-) -> bool {
-    #[cfg(test)]
-    if BYPASS_PROJECTION_CACHE.get() {
-        return false;
-    }
-    // The horizon only stops the deterministic projector; it never influences
-    // action selection. Different completed suffix steps therefore cannot
-    // become equal by projecting those same prefixes again at a shorter limit.
-    // This is only an early rejection. Equal prefixes still need the original
-    // common-frontier projections (including their assumptions and resources).
-    let range = 1..usize::from(common);
-    match (
-        baseline.steps.get(range.clone()),
-        alternate.steps.get(range),
-    ) {
-        (Some(baseline), Some(alternate)) => baseline != alternate,
-        // A branching projection can summarize a longer common continuation
-        // than its unbranched prefix. This shortcut proves nothing about it.
-        _ => false,
-    }
-}
-
 /// Later observations can yield the exact same historical giver query. Reuse
 /// its lower-order certificate, not an inference made in a different present
 /// view. Present-day hand coverage is always enumerated again independently.
@@ -582,12 +556,27 @@ fn substitution_witness(
         let Some(alternate) = projections.get(candidate.action, LINE_LIMIT) else {
             continue;
         };
-        let common = baseline.0.actions.min(alternate.0.actions);
+        // Compare at the last frontier where both lines still take the same
+        // subsequent actions. Later divergence (for example, a teammate who
+        // spends a known play's tempo on a clue in one line only) does not
+        // undo a strict gain at that frontier. The horizon only stops the
+        // deterministic projector, so the shorter projections below reproduce
+        // this prefix and are verified in full.
+        let shared = baseline
+            .1
+            .steps
+            .iter()
+            .skip(1)
+            .zip(alternate.1.steps.iter().skip(1))
+            .take_while(|(baseline, alternate)| baseline == alternate)
+            .count();
+        let common = baseline
+            .0
+            .actions
+            .min(alternate.0.actions)
+            .min(u8::try_from(shared + 1).unwrap_or(u8::MAX));
         // Require demonstrated follow-through, not just the new root promise.
         if common < 2 {
-            continue;
-        }
-        if incompatible_action_prefixes(&baseline.1, &alternate.1, common) {
             continue;
         }
         let Some(alternate_common) = projections.get(candidate.action, common) else {

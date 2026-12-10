@@ -45,7 +45,9 @@ The implemented certificate is a **resource-neutral clue substitution**, not an
 unrestricted solution of the game tree. Both the observed clue and its
 alternative must be admitted at the same policy tier. Both are projected using
 the ordinary convention model, without inverse planning. At a common turn
-frontier, the certificate requires:
+frontier, the certificate requires the following. The frontier is the last one
+where both full lines still take the same subsequent actions; a later divergence
+does not cancel a strict gain at that frontier.
 
 - At least one subsequent action, not merely a new root promise.
 - The same subsequent actions, consequences, and perspective assumptions.
@@ -102,12 +104,11 @@ have the same focal card or preferred clue.
 Within one historical query, identical action/horizon projections share their
 immutable evidence. The requested horizon is part of the key; reaching an
 unknown card after four actions is not interchangeable with requesting a
-four-action limit. Already different action prefixes cannot satisfy the
-same-suffix certificate, so those alternatives need not be projected again at
-the shorter common frontier. Equal prefixes still undergo the complete
-common-frontier comparison. Witnesses are immutable shared values when replay
-states or cache entries are cloned; sharing changes neither their contents nor
-their validation.
+four-action limit. The shared prefix of the full lines only chooses the
+frontier. Both clues are projected again to that frontier, and those projections
+undergo the complete comparison. Witnesses are immutable shared values when
+replay states or cache entries are cloned; sharing changes neither their
+contents nor their validation.
 
 ## Reviewed example and safeguards
 
@@ -120,11 +121,13 @@ reading, so the same clue cannot be assumed to work in every assignment.
 The completed certificate in this replay uses Cathy's earlier rank-2 Play Clue
 to Alice on Hanab Live turn 31. In the green-4 worlds, a rank-4 clue to Bob can
 secure the additional yellow 4 while preserving the compared subsequent actions
-and resources. The historical-view search checks this separately for every
-compatible hand. Donald's later yellow line is tested as a valid continuation,
-but its different actions and token usage are not silently treated as a
-resource-neutral substitution. The inference is discovered by searching the
-history, not by a turn-31 or yellow-4 special case.
+and resources. The frontier is Donald's next discard: afterwards, the 2 to Alice
+line has Alice spend her known play's tempo on a clue, so the full lines
+diverge. The historical-view search checks this separately for every compatible
+hand. Donald's later yellow line is tested as a valid continuation, but its
+different actions and token usage are not silently treated as a resource-neutral
+substitution. The inference is discovered by searching the history, not by a
+turn-31 or yellow-4 special case.
 
 Related shared fixes ensure that an Early Save is not classified as urgent while
 its recipient already has a play, that a known giver-owned delayed connector

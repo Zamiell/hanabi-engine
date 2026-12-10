@@ -44,5 +44,26 @@
       "planner::tests::reviewed_convention_known_play_earns_teammate_handoff"
     ],
     "coverageNote": "The user reasoned without a projection; the engine measures runway at the projected frontier (#20), where Bob holds yellow 1 (play line) versus purple 4 and yellow 1 (discard line). The direct no-projection visible-play count is not implemented."
+  },
+  {
+    "id": "t37-declined-finesse-proves-alices-yellow-four",
+    "turn": 37,
+    "positionKey": "96b6fe572edb3517ca66d4a1d5c1f3906b3eaca8930a2b5cbf54575df4c749e5",
+    "status": "user-explained",
+    "perspective": "Alice at #37 holding a clued 4 in slot 4 that is yellow 4 or green 4 by ordinary clue knowledge. At #31 Cathy clued 2 to Alice (yellow 2 in slot 1) although Bob's yellow 4 was visible and Alice held yellow 2 and yellow 3 on Finesse Position.",
+    "source": {
+      "conversation": "2026-12-10 p4v0s2 #37 yellow 4 ruling",
+      "quote": "the reason is because of turn 32. here, alice can see that it would be trivial to finesse the yellow 2 by cluing yellow to bob. thus, given that cathy declined the finesse, there must be a reason, and the reason is that alice has the y4 already touched."
+    },
+    "explanation": {
+      "reasoning": "Cathy's clue on #32 (decided at position #31) could instead have touched Bob's yellow 4 and finessed the yellow 2 out of Alice's hand. That clue gets strictly more for the same clue token. Cathy declined it, so Bob's yellow 4 must be a duplicate of a card Alice already has touched: Alice's clued 4 is yellow 4 and is playable.",
+      "implementation": "Inverse planning (docs/inverse-planning.md) checks every green-4 world from Cathy's historical view. Its certificate now compares the two clues at the last frontier where both lines take the same subsequent actions (Donald's next discard), instead of only at the longest common horizon. The engine's declined alternative is 4 to Bob: yellow to Bob would also touch Bob's yellow 1 on chop, which is trash, and the engine rejects that clue. This is an assistant note, not part of the ruling."
+    },
+    "regressions": [
+      "h_group::tests::replay::third_replay_declined_rank_four_resolves_alices_card_as_yellow_four",
+      "h_group::tests::replay::third_replay_green_four_counterfactual_prefers_rank_four_to_bob",
+      "h_group::inverse_planning::tests::incomplete_joint_enumeration_never_excludes_an_identity"
+    ],
+    "coverageNote": "The user named a yellow clue to Bob. The engine's proof uses 4 to Bob, because yellow also touches trash on Bob's chop."
   }
 ]
