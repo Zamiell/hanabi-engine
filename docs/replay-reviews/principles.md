@@ -573,3 +573,19 @@ clarification at equal resources retain their benefits; this is not a blanket
 token restriction on the earlier immediate-clue versus immediate-clue ruling.
 The regressions cover the comparison, root choice and the conditional b3
 disruption, with irrelevant-draw and useful-progress controls.
+
+## Recipients commit a clue's meaning once public facts settle it
+
+In `p4v0s415` #12 (`t12-finessed-red-three-excludes-later-three-clue`), Bob's #7
+red clue could be red 1 to red 4 for Donald. Alice's red 1 and Cathy's red 2
+played, and Bob's #11 3 clue gave the red card negative 3, so Donald knows it is
+red 4 and that Cathy's visible red 3 is finessed for it. A recipient must record
+that finesse just as the other players recorded it on #7; Cathy's red 3 is then
+reserved and cannot also be promised by a later clue.
+
+Only public facts remove a hypothesis: negative clue information, or its
+identity already being played. A connector card leaving its hand is not proof,
+because Finesse Positions move. Only connectors the observer can see are
+committed; hidden ones keep their uncertainty. The regression
+`reviewed_finessed_red_three_cannot_be_promised_by_a_later_three_clue` checks
+the committed connection, both notes and a hidden-red-3 negative control.

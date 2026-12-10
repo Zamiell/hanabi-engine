@@ -2975,6 +2975,17 @@ fn reviewed_finessed_red_three_cannot_be_promised_by_a_later_three_clue() {
         (note(17), note(18))
     };
     let view = state.view_for(PlayerId::new(3)).unwrap();
+    // Donald's own red hypotheses (red 1 to red 4) settle to red 4 once
+    // red 1 and red 2 play and the 3 clue rules out red 3, so he records
+    // the same finesse on Cathy's red 3 that everyone else saw on #7.
+    let deductions = LogicalDeductions::new(view.clone()).unwrap();
+    let replay = replay_h_group(&deductions, HGroupProfile::Max);
+    assert!(replay.pending_connections.iter().any(|connection| {
+        connection.focus == CardId::new(17)
+            && connection.cards == [CardId::new(9)]
+            && connection.expected == Card::new(Suit::Red, Rank::Three)
+            && connection.focus_identity == Card::new(Suit::Red, Rank::Four)
+    }));
     let (red, three) = notes(view.clone());
     assert_eq!(
         red,
@@ -2984,8 +2995,8 @@ fn reviewed_finessed_red_three_cannot_be_promised_by_a_later_three_clue() {
         three,
         IdentitySet::singleton(Card::new(Suit::Blue, Rank::Three))
     );
-    // Negative control: without a visible unclued red 3, nothing shows where
-    // a red connector comes from, so the later 3 clue keeps red 3 possible.
+    // Negative control: without a visible red 3, Donald has no red 4
+    // connection to reserve it, so the later 3 clue keeps red 3 possible.
     let mut hidden = view;
     for card in &mut hidden.hands[2] {
         if card.identity == Some(Card::new(Suit::Red, Rank::Three)) {

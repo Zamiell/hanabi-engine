@@ -283,6 +283,7 @@ impl ReplayReducer {
                 ObservedEvent::Discarded { .. } => self.reduce_discard(&mut frame),
                 ObservedEvent::Drew { .. } => self.reduce_draw(&mut frame),
             }
+            self.commit_settled_clue_hypotheses(view, entry.turn);
             actor_saw_normal_discard = frame.outcome.actor_saw_normal_discard;
             actor_known_discard_identity = frame.outcome.actor_known_discard_identity;
             declined_with_clue = frame.outcome.declined_with_clue;
@@ -2025,6 +2026,104 @@ impl ReplayReducer {
                 })
             })
             .collect()
+    }
+
+    /// Commits the connection graph of a Play clue once later public
+    /// evidence leaves only one of its original hypotheses.
+    ///
+    /// A recipient who cannot see their own focus records one hypothesis per
+    /// possible identity. Later blind plays, negative clue information and
+    /// completed stacks remove hypotheses, so the remaining delayed meaning
+    /// is as binding as if it had been unique when the clue was given. Its
+    /// unplayed connectors (including finessed cards the recipient can see
+    /// in a teammate's hand) are then reserved for this clue, like every
+    /// other observer already reserved them.
+    ///
+    /// User ruling, p4v0s415 #12: Bob's #7 red clue to Donald could be red 1
+    /// to red 4 for Donald. Alice's red 1 and Cathy's red 2 played, and Bob's
+    /// #11 3 clue gave the red card negative 3, so it is red 4 and Cathy's
+    /// red 3 is finessed for it.
+    ///
+    /// Sources:
+    /// - <https://hanabi.github.io/level-2/#the-finesse>
+    /// - <https://hanabi.github.io/level-5/#the-layered-finesse>
+    fn commit_settled_clue_hypotheses(&mut self, view: &PlayerView, turn: u32) {
+        for clue in &self.clues {
+            let focus = clue.focus;
+            if clue.kind != HGroupClueKind::Play
+                || clue.hypotheses.len() < 2
+                || !self.hands.iter().any(|hand| hand.contains(&focus))
+                || self
+                    .pending_connections
+                    .transitions()
+                    .iter()
+                    .any(|transition| transition.focus == focus)
+            {
+                continue;
+            }
+            let stacks = self.stack_heights;
+            let unplayed = |identity: Card| identity.rank.number() > stacks[identity.suit.index()];
+            // Only public facts eliminate a hypothesis: negative clue
+            // information, or its identity already being played (Good
+            // Touch). A connector card leaving its hand is not proof,
+            // because a Finesse Position moves with the hand.
+            let mut live = clue.hypotheses.iter().filter(|hypothesis| {
+                self.facts[focus.index()].allows(hypothesis.focus_identity)
+                    && unplayed(hypothesis.focus_identity)
+            });
+            let (Some(settled), None) = (live.next(), live.next()) else {
+                continue;
+            };
+            let settled = settled.clone();
+            // Commit only connectors the observer can see. A hidden step's
+            // clue-time card is a positional guess that later draws,
+            // plays and discards may have invalidated.
+            let Some(remaining) = settled
+                .connection_steps
+                .iter()
+                .enumerate()
+                .filter(|(_, step)| unplayed(step.expected))
+                .map(|(step_index, step)| {
+                    let hand = &self.hands[step.actor.index()];
+                    let card = step.cards.iter().chain(hand).copied().find(|card| {
+                        hand.contains(card)
+                            && super::identity_of(view, *card) == Some(step.expected)
+                    })?;
+                    Some((step_index, step, card))
+                })
+                .collect::<Option<Vec<_>>>()
+            else {
+                continue;
+            };
+            if remaining.is_empty() {
+                continue;
+            }
+            for (step_index, step, card) in remaining {
+                let cards = vec![card];
+                let promise = self.pending_connections.start(
+                    turn,
+                    ConnectionObligation {
+                        promise: PromiseId::UNASSIGNED,
+                        actor: step.actor,
+                        cards: cards.clone(),
+                        expected: step.expected,
+                        focus_identity: settled.focus_identity,
+                        kind: step.kind,
+                        focus,
+                        step: u8::try_from(step_index).unwrap_or(u8::MAX),
+                    },
+                );
+                if promise == PromiseId::UNASSIGNED {
+                    continue;
+                }
+                if step.kind == HGroupConnectionKind::Finesse {
+                    self.invisibly_clued
+                        .extend_from(EffectSource::Promise(promise), cards);
+                }
+                self.already_playing
+                    .insert_from(EffectSource::Promise(promise), focus);
+            }
+        }
     }
 
     #[allow(clippy::too_many_lines)]

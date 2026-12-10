@@ -896,49 +896,16 @@ fn compile_convention_card_inferences(
             .fold(IdentitySet::default(), |identities, note| {
                 identities.union(note.identities)
             });
-        // An earlier Play clue whose focus is now settled above missing
-        // connectors fixed where those connectors come from when it was given.
-        // A connector the observer sees unclued in a teammate's hand is that
-        // finessed copy, so a later clue cannot also promise it.
-        // User ruling, p4v0s415 #12: Donald's red card got a play clue on #7
-        // and negative 3 on #11, so it is red 4; Cathy's visible red 3 is
-        // finessed, and Donald's 3 cannot be red 3.
-        let reserved_connectors = replay
-            .clues
-            .iter()
-            .filter(|earlier| {
-                earlier.turn < clue.turn
-                    && earlier.focus != clue.focus
-                    && earlier.kind == crate::h_group::HGroupClueKind::Play
-            })
-            .filter_map(|earlier| {
-                let note = knowledge
-                    .cards
-                    .iter()
-                    .find(|note| note.card == earlier.focus)?;
-                let settled = (note.identities.len() == 1)
-                    .then(|| note.identities.iter().next())
-                    .flatten()?;
-                Some((earlier.stack_heights[settled.suit.index()], settled))
-            })
-            .flat_map(|(height, settled)| {
-                ((height + 1)..settled.rank.number())
-                    .map(move |rank| Card::new(settled.suit, Rank::ALL[usize::from(rank) - 1]))
-            })
-            .filter(|connector| {
-                view.hands
-                    .iter()
-                    .enumerate()
-                    .filter(|(owner, _)| *owner != clue.target.index())
-                    .flat_map(|(_, hand)| hand)
-                    .any(|card| {
-                        card.identity == Some(*connector)
-                            && !was_clued_before(view, u32::MAX, card.id)
-                    })
-            })
-            .fold(IdentitySet::default(), |reserved, connector| {
-                reserved.union(IdentitySet::singleton(connector))
-            });
+        // A connector already promised for another clue's focus is reserved
+        // for that clue (Good Touch), so a later clue cannot also promise it.
+        // User ruling, p4v0s415 #12: Donald's red card is red 4 and Cathy's
+        // red 3 is finessed for it, so Donald's 3 cannot be red 3.
+        let reserved_by_another_clue = |identity: Card| {
+            replay
+                .pending_connections
+                .iter()
+                .any(|connection| connection.focus != clue.focus && connection.expected == identity)
+        };
         let clue_stack_heights = StackTimeline::at_clue(clue.turn, clue.stack_heights).heights();
         let first_connector_was_played_before_target = |identity: Card| {
             let player_count = view.hands.len();
@@ -1145,7 +1112,7 @@ fn compile_convention_card_inferences(
                                 .iter()
                                 .filter(|identity| {
                                     let rank = usize::from(identity.rank.number());
-                                    if rank <= 1 || reserved_connectors.contains(*identity) {
+                                    if rank <= 1 || reserved_by_another_clue(*identity) {
                                         return false;
                                     }
                                     replay.pending_connections.identity_was_demonstrated_after(
