@@ -451,9 +451,11 @@ fn bottom_deck_risk_protection(
         .protected_cards
         .iter()
         .copied()
-        // A Play Clue can protect the same threatened chop by occupying its
-        // owner. Count that protection just as for a direct Save; otherwise
-        // a Save gets an artificial bonus over the productive alternative.
+        // A Play Clue can protect the same threatened critical chop by
+        // occupying its owner. Count that protection just as for a direct
+        // Save; otherwise a Save gets an artificial bonus over the productive
+        // alternative. A non-critical chop needs no Save, so merely delaying
+        // its owner's discard protects nothing (reviewed p4v0s9 #10).
         .chain(
             baselines
                 .iter()
@@ -463,6 +465,12 @@ fn bottom_deck_risk_protection(
                     occupies_next_turn(source, baselines, value, owner, heights)
                         .then_some(baseline.chop)
                         .flatten()
+                })
+                .filter(|chop| {
+                    identity_of(source, *chop).is_some_and(|identity| {
+                        identity.rank == Rank::Five
+                            || super::is_critical_save_identity(source, identity)
+                    })
                 }),
         )
         .filter(|card| {

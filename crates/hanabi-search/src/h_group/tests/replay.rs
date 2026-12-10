@@ -555,7 +555,7 @@ fn reviewed_save_principle_exclusions_apply_after_plays_and_clues() {
         "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
     ))
     .unwrap();
-    let historical = historical_replay_p4v0s1();
+    let historical = historical_replay_p4v0s1_before_turn34();
     for (fixture, turn, id) in [
         (&current, 26, 5),
         (&historical, 33, 1),
