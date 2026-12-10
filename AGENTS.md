@@ -243,13 +243,18 @@ variant, and seed before printing. That check protects generation, not later
 transcription: compare the final response link against the tool output before
 sending. If using the comparison tool's URL directly, copy that URL verbatim.
 
-### Naming Cards
+### Naming Cards and Turns
 
-When talking to the user, never identify a card by its card order (such as `#18`
-or `CardId(18)`). Name it by identity and Hanab Live slot, for example "red 4 in
-slot 1" (slot 1 is the newest card, on the left). When the relevant player does
-not know the card, say so and use what is known, such as "Donald's 3 in slot 1
-(actually blue 3)". Card orders remain fine inside code, tests, and tool output.
+When talking to the user, never identify a card by its card order (such as
+`CardId(18)` or "card 18"). Name it by identity and Hanab Live slot, for example
+"red 4 in slot 1" (slot 1 is the newest card, on the left). When the relevant
+player does not know the card, say so and use what is known, such as "Donald's 3
+in slot 1 (actually blue 3)". Card orders remain fine inside code, tests, and
+tool output.
+
+Write turns with `#` and Hanab Live's one-based numbering: "#3" means turn 3. Do
+not write "T3" or "turn 3" when referring to a specific turn. Because `#` always
+means a turn, never use it for a card.
 
 ### Candidate Clues
 
