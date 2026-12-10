@@ -115,6 +115,11 @@ include unrelated pre-existing worktree changes in the commit. If validation,
 the commit, or the push fails, report the failure instead of claiming the task
 is complete.
 
+When reporting a commit, always link it on GitHub instead of writing a bare
+hash, for example
+[`9f20d56`](https://github.com/Zamiell/hanabi-engine/commit/9f20d56). Link only
+commits that have been pushed.
+
 ## Other Repositories
 
 - The "[hanabi-live](https://github.com/Hanabi-Live/hanabi-live)" repository
