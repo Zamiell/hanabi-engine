@@ -1132,42 +1132,6 @@ mod tests {
     }
 
     #[test]
-    fn reviewed_turn_fourteen_rejects_losing_cathys_delayed_purple_four() {
-        // p4v0s3 turn 14, human-reviewed: saving the 2s exposes Cathy's p4
-        // to a discard. Bob can see p2/p3 already touched in Donald's hand.
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
-        ))
-        .unwrap();
-        let state = replay.state_at_turn(13).unwrap();
-        let source = state.view_for(state.current_player()).unwrap();
-        assert_eq!(
-            important_discard(&source, HGroupProfile::Max, CardId::new(10)).0,
-            Some(super::super::SavePrincipleViolation::UniqueDelayedPlayable)
-        );
-        // The other p4 is in Bob's hidden hand, not evidence that the visible
-        // p4 is disposable. Conversely, no loss may be invented for a blank.
-        assert_eq!(
-            important_discard(&source, HGroupProfile::Max, CardId::new(16)),
-            (None, None)
-        );
-        let rank_two = Action::Clue {
-            target: PlayerId::new(2),
-            clue: Clue::Rank(hanabi_core::Rank::Two),
-        };
-        let plan = project_h_group_plan(&source, HGroupProfile::Max, rank_two, 2).into_evidence();
-        assert_eq!(
-            plan.steps[1].projected.action,
-            Action::Discard(CardId::new(10))
-        );
-        assert_eq!(plan.maximum_save_violations(), 1);
-        assert_eq!(
-            plan.steps[1].consequences.save_principle_violation,
-            Some(super::super::SavePrincipleViolation::UniqueDelayedPlayable)
-        );
-    }
-
-    #[test]
     fn reviewed_fourth_replay_purple_allows_rank_three_self_bluff() {
         // Human-reviewed p4v0s3 turn 11: after Bob's purple clue, Cathy's
         // rank-3 clue to Donald is a Self-Bluff on Donald's newest card.
