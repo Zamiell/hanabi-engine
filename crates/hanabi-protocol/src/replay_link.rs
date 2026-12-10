@@ -1,10 +1,17 @@
 //! Hanab Live replay URL encoding shared by the CLI and replay diagnostics.
-//! Source: <https://github.com/Hanabi-Live/hanabi-live/blob/3a149d7c42e5c7ff79b61c949dccc5a419564b4a/packages/client/src/lobby/hypoCompress.ts>
-//! Includes the fourth seed field implemented in the sibling Hanab Live codec.
+//! Source: Hanab Live's `packages/client-core/src/hypoCompress.ts` (format since
+//! 2026-12-06): a two-character target per action and the variant recipe as the
+//! third field. Links in the older format now open the lobby instead of a replay.
 
 use crate::HanabiLiveReplay;
 
 const BASE62: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+/// The recipe of the standard five-suit variant ("No Variant").
+const STANDARD_RECIPE: &str = "r-y-g-b-p";
+/// Characters of an action's target, which hold an absent target and every card order.
+const TARGET_LENGTH: usize = 2;
+/// Every `HYPHEN_INTERVAL` characters, the codec inserts a hyphen so posted links wrap.
+const HYPHEN_INTERVAL: usize = 20;
 
 /// Generates a validated solo standard-game replay URL at a one-based Hanab Live turn.
 ///
@@ -26,15 +33,41 @@ pub fn replay_link(replay: &HanabiLiveReplay, turn: usize) -> Result<String, Str
     Ok(format!("https://hanab.live/replay-json/{payload}#{turn}"))
 }
 
-/// Independently decode the fields represented by Hanab Live's codec. Names,
-/// notes and other metadata are not encoded; compare game data, not JSON text.
+/// A compact action as Hanab Live's codec stores it.
+#[derive(Debug, PartialEq, Eq)]
+struct CompactAction {
+    action_type: u8,
+    target: Option<usize>,
+    value: Option<usize>,
+}
+
+/// The compact form of a replay action. Plays and discards carry no value.
+fn compact(action: &crate::hanabi_live::HanabiLiveAction) -> CompactAction {
+    let action_type = action.action_type.code();
+    CompactAction {
+        action_type,
+        target: Some(action.target),
+        value: (action_type >= 2).then_some(usize::from(action.value)),
+    }
+}
+
+fn encode_optional(value: Option<usize>) -> usize {
+    value.map_or(0, |value| value + 1)
+}
+
+fn base62_index(byte: u8) -> Option<usize> {
+    BASE62.iter().position(|digit| *digit == byte)
+}
+
+/// Independently decode the payload the way Hanab Live's `expand` does and
+/// compare the game data. Names, notes and other metadata are not encoded.
 /// Keep this check in production so the script fails before printing a bad URL.
 fn payload_matches_replay(payload: &str, replay: &HanabiLiveReplay) -> bool {
     let fields = payload.split(',').collect::<Vec<_>>();
-    let [deck, actions, variant, seed] = fields.as_slice() else {
+    let [deck, actions, recipe, seed] = fields.as_slice() else {
         return false;
     };
-    if *seed != replay.seed.as_deref().unwrap_or_default() || variant.replace('-', "") != "0" {
+    if *seed != replay.seed.as_deref().unwrap_or_default() || *recipe != STANDARD_RECIPE {
         return false;
     }
     let deck = deck.replace('-', "");
@@ -49,42 +82,46 @@ fn payload_matches_replay(payload: &str, replay: &HanabiLiveReplay) -> bool {
         return false;
     }
     if !bytes[3..].iter().zip(&replay.deck).all(|(byte, card)| {
-        BASE62
-            .iter()
-            .position(|digit| digit == byte)
-            .is_some_and(|code| {
-                code / 5 == usize::from(card.suit_index) && code % 5 + 1 == usize::from(card.rank)
-            })
+        base62_index(*byte).is_some_and(|code| {
+            code / 5 == usize::from(card.suit_index) && code % 5 + 1 == usize::from(card.rank)
+        })
     }) {
         return false;
     }
     let actions = actions.replace('-', "");
     let bytes = actions.as_bytes();
-    if bytes.len() != replay.actions.len() * 2 + 2 {
+    if bytes.len() != replay.actions.len() * (1 + TARGET_LENGTH) + 2 {
         return false;
     }
-    let Some(min) = char::from(bytes[0]).to_digit(10) else {
-        return false;
-    };
-    let Some(max) = char::from(bytes[1]).to_digit(10) else {
+    let (Some(min), Some(max)) = (
+        char::from(bytes[0]).to_digit(10),
+        char::from(bytes[1]).to_digit(10),
+    ) else {
         return false;
     };
     if min > max || max > 3 {
         return false;
     }
-    let range = usize::try_from(max - min + 1).expect("action range fits usize");
+    let min = usize::try_from(min).expect("digit fits usize");
+    let range = usize::try_from(max).expect("digit fits usize") - min + 1;
     bytes[2..]
-        .chunks_exact(2)
+        .chunks_exact(1 + TARGET_LENGTH)
         .zip(&replay.actions)
-        .all(|(pair, action)| {
-            let Some(code) = BASE62.iter().position(|digit| *digit == pair[0]) else {
+        .all(|(chunk, action)| {
+            let Some(code) = base62_index(chunk[0]) else {
                 return false;
             };
-            let target = BASE62.iter().position(|digit| *digit == pair[1]);
-            code % range + usize::try_from(min).expect("action code fits usize")
-                == usize::from(action.action_type.code())
-                && (code / range).checked_sub(1) == Some(usize::from(action.value))
-                && target == Some(action.target)
+            let Some(target) = chunk[1..].iter().try_fold(0, |target, byte| {
+                base62_index(*byte).map(|digit| target * BASE62.len() + digit)
+            }) else {
+                return false;
+            };
+            let decoded = CompactAction {
+                action_type: u8::try_from(code % range + min).unwrap_or(u8::MAX),
+                target: target.checked_sub(1),
+                value: (code / range).checked_sub(1),
+            };
+            decoded == compact(action)
         })
 }
 
@@ -114,45 +151,51 @@ fn compress(replay: &HanabiLiveReplay) -> Result<String, String> {
         )?);
     }
     encoded.push(',');
-    let min = replay
-        .actions
+    let compact_actions = replay.actions.iter().map(compact).collect::<Vec<_>>();
+    if compact_actions.iter().any(|action| action.action_type > 3) {
+        return Err(
+            "replay-link accepts game actions only; remove game-over/control markers".to_owned(),
+        );
+    }
+    let min = compact_actions
         .iter()
-        .map(|action| action.action_type.code())
+        .map(|action| action.action_type)
         .min()
         .unwrap_or(0);
-    let max = replay
-        .actions
+    let max = compact_actions
         .iter()
-        .map(|action| action.action_type.code())
+        .map(|action| action.action_type)
         .max()
         .unwrap_or(0);
     encoded.push(char::from(b'0' + min));
     encoded.push(char::from(b'0' + max));
     let range = usize::from(max - min + 1);
-    for action in &replay.actions {
-        if action.action_type.code() > 3 {
-            return Err(
-                "replay-link accepts game actions only; remove game-over/control markers"
-                    .to_owned(),
-            );
-        }
-        // Protocol parsing normalizes an omitted play/discard value to zero.
-        // Both representations have identical game semantics in Hanab Live.
+    let target_capacity = BASE62
+        .len()
+        .pow(u32::try_from(TARGET_LENGTH).expect("small"));
+    for action in &compact_actions {
         encoded.push(digit(
-            (usize::from(action.value) + 1) * range + usize::from(action.action_type.code() - min),
+            encode_optional(action.value) * range + usize::from(action.action_type - min),
         )?);
-        encoded.push(digit(action.target)?);
+        let target = encode_optional(action.target);
+        if target >= target_capacity {
+            return Err(format!(
+                "replay target {target} cannot fit Hanab Live's URL format"
+            ));
+        }
+        encoded.push(digit(target / BASE62.len())?);
+        encoded.push(digit(target % BASE62.len())?);
     }
-    encoded.push_str(",0");
-    // The upstream codec inserts hyphens every 20 characters for wrapping.
+    // The upstream codec wraps the deck and actions (including the comma
+    // between them) with a hyphen every 20 characters. The recipe and seed
+    // follow verbatim because their hyphens are meaningful.
     let wrapped = encoded
         .as_bytes()
-        .chunks(20)
+        .chunks(HYPHEN_INTERVAL)
         .map(|chunk| std::str::from_utf8(chunk).expect("the codec emits ASCII"))
         .collect::<Vec<_>>()
         .join("-");
-    // Seed hyphens are meaningful, unlike the wrapping in the first three fields.
-    Ok(format!("{wrapped},{seed}"))
+    Ok(format!("{wrapped},{STANDARD_RECIPE},{seed}"))
 }
 
 #[cfg(test)]

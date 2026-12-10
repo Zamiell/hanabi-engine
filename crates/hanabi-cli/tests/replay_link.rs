@@ -29,7 +29,7 @@ fn seed_replay_link_matches_hanab_live_codec_and_turn_number() {
     );
     assert_eq!(
         String::from_utf8(output.stdout).unwrap().trim(),
-        "https://hanab.live/replay-json/415howrnrhjibpqadkaq-glbsvtsfvpnulfyxumcc-kxeiwkagpufdm,02fcla-dkdpoblddqdolcefdsob-ddduejdtidicdydrdwrc-,0,p4v0s10#23"
+        "https://hanab.live/replay-json/415howrnrhjibpqadkaq-glbsvtsfvpnulfyxumcc-kxeiwkagpufdm,02fadl-abaalaaqoaclaeaaraap-ladbagaatoacaaeaavba-kaauiaeiadaazaasaaxr-ad,r-y-g-b-p,p4v0s10#23"
     );
 }
 
@@ -57,12 +57,13 @@ fn link_round_trips_every_expert_replay_deck_and_action() {
             .strip_prefix("https://hanab.live/replay-json/")
             .unwrap()
             .strip_suffix("#1")
-            .unwrap()
-            .replace('-', "");
+            .unwrap();
+        // Wrapping hyphens belong to the deck and actions; the recipe's are meaningful.
         let parts = payload.split(',').collect::<Vec<_>>();
         assert_eq!(parts.len(), 4);
         assert_eq!(parts[3], seed);
-        assert_eq!(parts[2], "0");
+        assert_eq!(parts[2], "r-y-g-b-p");
+        let parts = [parts[0].replace('-', ""), parts[1].replace('-', "")];
         assert_eq!(
             parts[0][..1].parse::<usize>().unwrap(),
             replay.players.len()
@@ -79,13 +80,23 @@ fn link_round_trips_every_expert_replay_deck_and_action() {
         }
         let min = parts[1][..1].parse::<usize>().unwrap();
         let range = parts[1][1..2].parse::<usize>().unwrap() - min + 1;
-        let actions = parts[1].as_bytes()[2..].chunks_exact(2).collect::<Vec<_>>();
+        // Each action is a type/value character and a two-character target,
+        // both stored as "absent = 0, otherwise value + 1".
+        let actions = parts[1].as_bytes()[2..].chunks_exact(3).collect::<Vec<_>>();
         assert_eq!(actions.len(), replay.actions.len());
         for (encoded, action) in actions.iter().zip(&replay.actions) {
             let code = BASE62.find(char::from(encoded[0])).unwrap();
-            assert_eq!(code % range + min, usize::from(action.action_type.code()));
-            assert_eq!(code / range - 1, usize::from(action.value));
-            assert_eq!(BASE62.find(char::from(encoded[1])).unwrap(), action.target);
+            let action_type = action.action_type.code();
+            assert_eq!(code % range + min, usize::from(action_type));
+            let value = if action_type >= 2 {
+                usize::from(action.value) + 1
+            } else {
+                0
+            };
+            assert_eq!(code / range, value);
+            let target = BASE62.find(char::from(encoded[1])).unwrap() * BASE62.len()
+                + BASE62.find(char::from(encoded[2])).unwrap();
+            assert_eq!(target, action.target + 1);
         }
     }
 }
@@ -136,10 +147,10 @@ fn supports_empty_and_single_action_prefixes_but_rejects_illegal_actions() {
         "seed": "p4v0s10", "players": ["Alice", "Bob", "Cathy", "Donald"], "actions": []
     });
     for (actions, expected) in [
-        (serde_json::json!([]), Some(",00,0,p4v0s10#1")),
+        (serde_json::json!([]), Some(",00,rygbp,p4v0s10#1")),
         (
             serde_json::json!([{"type":2,"target":2,"value":0}]),
-            Some(",22bc,0,p4v0s10#1"),
+            Some(",22bad,rygbp,p4v0s10#1"),
         ),
         // #10 belongs to Cathy, not Alice, who acts first.
         (serde_json::json!([{"type":0,"target":10}]), None),

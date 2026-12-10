@@ -23,7 +23,7 @@ fn replay_link_preserves_seed_hyphens_and_empty_seed_field() {
         );
     }
     replay.seed = None;
-    assert!(replay_link(&replay, 1).unwrap().ends_with(",0,#1"));
+    assert!(replay_link(&replay, 1).unwrap().ends_with(",r-y-g-b-p,#1"));
 }
 
 #[test]
