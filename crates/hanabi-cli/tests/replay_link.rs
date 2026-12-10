@@ -60,7 +60,8 @@ fn link_round_trips_every_expert_replay_deck_and_action() {
             .unwrap();
         // Wrapping hyphens belong to the deck and actions; the recipe's are meaningful.
         let parts = payload.split(',').collect::<Vec<_>>();
-        assert_eq!(parts.len(), 4);
+        // A fifth field holds the players' notes when the fixture has any.
+        assert_eq!(parts.len(), if replay.notes.is_empty() { 4 } else { 5 });
         assert_eq!(parts[3], seed);
         assert_eq!(parts[2], "r-y-g-b-p");
         let parts = [parts[0].replace('-', ""), parts[1].replace('-', "")];

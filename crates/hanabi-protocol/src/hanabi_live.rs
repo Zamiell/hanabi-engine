@@ -13,6 +13,9 @@ pub struct HanabiLiveReplay {
     pub deck: Vec<HanabiLiveCard>,
     pub actions: Vec<HanabiLiveAction>,
     pub options: Option<HanabiLiveOptions>,
+    /// Each player's card notes, indexed by card order. Annotations only:
+    /// they never change the game.
+    pub notes: Vec<Vec<String>>,
 }
 
 impl<'de> Deserialize<'de> for HanabiLiveReplay {
@@ -24,6 +27,8 @@ impl<'de> Deserialize<'de> for HanabiLiveReplay {
             seed: Option<String>,
             actions: Vec<HanabiLiveAction>,
             options: Option<HanabiLiveOptions>,
+            #[serde(default)]
+            notes: Vec<Vec<String>>,
         }
         let wire = WireReplay::deserialize(deserializer)?;
         let players = if let Some(players) = wire.players {
@@ -66,6 +71,7 @@ impl<'de> Deserialize<'de> for HanabiLiveReplay {
             deck,
             actions: wire.actions,
             options: wire.options,
+            notes: wire.notes,
         })
     }
 }

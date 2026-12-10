@@ -2,6 +2,8 @@
 //! Source: Hanab Live's `packages/client-core/src/hypoCompress.ts` (format since
 //! 2026-12-06): a two-character target per action and the variant recipe as the
 //! third field. Links in the older format now open the lobby instead of a replay.
+//! Since 2026-12-10, an optional fifth field holds the players' notes as
+//! base64url-encoded JSON (Hanab Live commit 70f75ef1c).
 
 use crate::HanabiLiveReplay;
 
@@ -12,6 +14,45 @@ const STANDARD_RECIPE: &str = "r-y-g-b-p";
 const TARGET_LENGTH: usize = 2;
 /// Every `HYPHEN_INTERVAL` characters, the codec inserts a hyphen so posted links wrap.
 const HYPHEN_INTERVAL: usize = 20;
+/// The URL-safe base64 alphabet that encodes the notes field, used without padding.
+const BASE64URL: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+fn base64url_encode(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let value = chunk
+            .iter()
+            .enumerate()
+            .fold(0_u32, |value, (index, byte)| {
+                value | (u32::from(*byte) << (16 - 8 * index))
+            });
+        for index in 0..=chunk.len() {
+            let sextet = (value >> (18 - 6 * index)) & 0x3f;
+            out.push(char::from(
+                BASE64URL[usize::try_from(sextet).expect("six bits")],
+            ));
+        }
+    }
+    out
+}
+
+fn base64url_decode(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    for chunk in text.as_bytes().chunks(4) {
+        if chunk.len() == 1 {
+            return None;
+        }
+        let mut value = 0_u32;
+        for (index, byte) in chunk.iter().enumerate() {
+            let sextet = BASE64URL.iter().position(|digit| digit == byte)?;
+            value |= u32::try_from(sextet).expect("six bits") << (18 - 6 * index);
+        }
+        for index in 0..chunk.len() - 1 {
+            out.push(u8::try_from((value >> (16 - 8 * index)) & 0xff).expect("eight bits"));
+        }
+    }
+    Some(out)
+}
 
 /// Generates a validated solo standard-game replay URL at a one-based Hanab Live turn.
 ///
@@ -60,13 +101,33 @@ fn base62_index(byte: u8) -> Option<usize> {
 }
 
 /// Independently decode the payload the way Hanab Live's `expand` does and
-/// compare the game data. Names, notes and other metadata are not encoded.
+/// compare the game data and notes. Player names and other metadata are not encoded.
 /// Keep this check in production so the script fails before printing a bad URL.
 fn payload_matches_replay(payload: &str, replay: &HanabiLiveReplay) -> bool {
     let fields = payload.split(',').collect::<Vec<_>>();
-    let [deck, actions, recipe, seed] = fields.as_slice() else {
-        return false;
+    let (deck, actions, recipe, seed, notes) = match fields.as_slice() {
+        [deck, actions, recipe, seed] => (deck, actions, recipe, seed, None),
+        [deck, actions, recipe, seed, notes] => (deck, actions, recipe, seed, Some(*notes)),
+        _ => return false,
     };
+    let decoded_notes = match notes {
+        None => Vec::new(),
+        Some(notes) => {
+            let Some(json) = base64url_decode(notes) else {
+                return false;
+            };
+            let Ok(notes) = serde_json::from_slice::<Vec<Vec<String>>>(&json) else {
+                return false;
+            };
+            if notes.is_empty() {
+                return false;
+            }
+            notes
+        }
+    };
+    if decoded_notes != replay.notes {
+        return false;
+    }
     if *seed != replay.seed.as_deref().unwrap_or_default() || *recipe != STANDARD_RECIPE {
         return false;
     }
@@ -195,7 +256,17 @@ fn compress(replay: &HanabiLiveReplay) -> Result<String, String> {
         .map(|chunk| std::str::from_utf8(chunk).expect("the codec emits ASCII"))
         .collect::<Vec<_>>()
         .join("-");
-    Ok(format!("{wrapped},{STANDARD_RECIPE},{seed}"))
+    if replay.notes.is_empty() {
+        return Ok(format!("{wrapped},{STANDARD_RECIPE},{seed}"));
+    }
+    if replay.notes.len() != replay.players.len() {
+        return Err("replay-link notes need one row for each player".to_owned());
+    }
+    let notes = serde_json::to_vec(&replay.notes).expect("strings serialize");
+    Ok(format!(
+        "{wrapped},{STANDARD_RECIPE},{seed},{}",
+        base64url_encode(&notes)
+    ))
 }
 
 #[cfg(test)]
@@ -237,5 +308,30 @@ mod tests {
         assert!(payload_matches_replay(&compress(&replay).unwrap(), &replay));
         replay.seed = None;
         assert!(payload_matches_replay(&compress(&replay).unwrap(), &replay));
+    }
+
+    #[test]
+    fn notes_round_trip_as_a_fifth_base64url_field() {
+        let replay =
+            HanabiLiveReplay::from_json(include_str!("../tests/fixtures/game-p4v0s2.json"))
+                .unwrap();
+        assert_eq!(replay.notes[0][34], "#37 r5");
+        let payload = compress(&replay).unwrap();
+        let notes = payload.rsplit(',').next().unwrap();
+        assert!(notes.bytes().all(|byte| BASE64URL.contains(&byte)));
+        assert!(payload_matches_replay(&payload, &replay));
+        // The notes are verified like the game data.
+        let mut changed = replay.clone();
+        changed.notes[0][34] = "#37 r4".to_owned();
+        assert!(!payload_matches_replay(&payload, &changed));
+        // Without notes, links keep the four-field format.
+        changed.notes.clear();
+        assert_eq!(compress(&changed).unwrap().split(',').count(), 4);
+        for length in 0..=7 {
+            let bytes = (0..length)
+                .map(|byte: u8| byte.wrapping_mul(37).wrapping_add(200))
+                .collect::<Vec<u8>>();
+            assert_eq!(base64url_decode(&base64url_encode(&bytes)), Some(bytes));
+        }
     }
 }
