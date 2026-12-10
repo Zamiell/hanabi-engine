@@ -294,6 +294,7 @@ fn good_touch(
                         });
                         actually_trash
                             && (after.knows_trash(*card, &promptable)
+                                || after.knows_own_duplicate(target, *card, &promptable)
                                 || outcome
                                     .is_some_and(|value| value.demonstrated_trash.contains(card)))
                     })

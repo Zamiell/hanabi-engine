@@ -86,6 +86,37 @@ impl CompiledObserverProjection {
                     })
             })
     }
+
+    /// Every identity the owner allows for this card is either useless or the
+    /// exact identity of another card already promised in their own hand.
+    /// They cannot see which copy is the duplicate, but they play the known
+    /// copy first and then know the other is trash, so it never misplays.
+    /// `knows_trash` cannot see this: the owner's own faces are hidden.
+    pub(super) fn knows_own_duplicate(
+        &self,
+        owner: PlayerId,
+        card: CardId,
+        prior_promises: &super::CardSet,
+    ) -> bool {
+        let note = |id: CardId| self.inferred.cards.iter().find(|note| note.card == id);
+        let own_exact = self.deductions.view().hands[owner.index()]
+            .iter()
+            .filter(|other| other.id != card && prior_promises.contains(&other.id))
+            .filter_map(|other| note(other.id))
+            .filter(|other| other.identities.len() == 1)
+            .fold(IdentitySet::default(), |set, other| {
+                set.union(other.identities)
+            });
+        note(card).is_some_and(|note| {
+            note.play_obligation.is_none()
+                && !note.identities.is_empty()
+                && !note.identities.intersection(own_exact).is_empty()
+                && note.identities.iter().all(|id| {
+                    !super::is_eventually_useful(self.deductions.view(), id)
+                        || own_exact.contains(id)
+                })
+        })
+    }
 }
 
 /// One coherent public position with lazily materialized epistemic overlays
