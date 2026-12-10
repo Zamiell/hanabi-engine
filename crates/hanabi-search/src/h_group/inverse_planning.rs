@@ -520,6 +520,44 @@ fn cached_substitution_witness(
     result
 }
 
+/// Horizons for finding where two lines diverge. Most declined clues diverge
+/// within a few actions, so deep projections are rarely needed.
+const FRONTIER_HORIZONS: [u8; 3] = [4, 8, LINE_LIMIT];
+
+/// The last frontier (in actions, including the root) where the full
+/// `LINE_LIMIT` lines of both clues still take the same subsequent actions.
+/// Later divergence (for example, a teammate who spends a known play's tempo
+/// on a clue in one line only) does not undo a strict gain at that frontier.
+///
+/// The horizon only stops the deterministic projector; it never changes the
+/// actions selected. So a divergence, or a line that stops early, within a
+/// shorter horizon is exactly what the full projections would show, and the
+/// deeper horizons are only projected when both lines agree throughout.
+fn shared_frontier(
+    projections: &mut ProjectionCache<'_>,
+    chosen: Action,
+    alternative: Action,
+) -> Option<u8> {
+    for horizon in FRONTIER_HORIZONS {
+        let baseline = projections.get(chosen, horizon)?;
+        let alternate = projections.get(alternative, horizon)?;
+        let shared = baseline
+            .1
+            .steps
+            .iter()
+            .skip(1)
+            .zip(alternate.1.steps.iter().skip(1))
+            .take_while(|(baseline, alternate)| baseline == alternate)
+            .count();
+        let full = baseline.0.actions.min(alternate.0.actions);
+        let common = full.min(u8::try_from(shared + 1).unwrap_or(u8::MAX));
+        if common < full || full < horizon || horizon == LINE_LIMIT {
+            return Some(common);
+        }
+    }
+    None
+}
+
 fn substitution_witness(
     view: &PlayerView,
     profile: HGroupProfile,
@@ -545,7 +583,6 @@ fn substitution_witness(
         profile,
         entries: Vec::new(),
     };
-    let baseline = projections.get(chosen, LINE_LIMIT)?;
     for candidate in &analysis.actions {
         if candidate.action == chosen
             || !matches!(candidate.action, Action::Clue { .. })
@@ -553,28 +590,9 @@ fn substitution_witness(
         {
             continue;
         }
-        let Some(alternate) = projections.get(candidate.action, LINE_LIMIT) else {
+        let Some(common) = shared_frontier(&mut projections, chosen, candidate.action) else {
             continue;
         };
-        // Compare at the last frontier where both lines still take the same
-        // subsequent actions. Later divergence (for example, a teammate who
-        // spends a known play's tempo on a clue in one line only) does not
-        // undo a strict gain at that frontier. The horizon only stops the
-        // deterministic projector, so the shorter projections below reproduce
-        // this prefix and are verified in full.
-        let shared = baseline
-            .1
-            .steps
-            .iter()
-            .skip(1)
-            .zip(alternate.1.steps.iter().skip(1))
-            .take_while(|(baseline, alternate)| baseline == alternate)
-            .count();
-        let common = baseline
-            .0
-            .actions
-            .min(alternate.0.actions)
-            .min(u8::try_from(shared + 1).unwrap_or(u8::MAX));
         // Require demonstrated follow-through, not just the new root promise.
         if common < 2 {
             continue;

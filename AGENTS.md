@@ -70,10 +70,15 @@ durations, command execution, explicitly recorded waiting, and full-run counts.
 Do not add overlapping command durations to task duration.
 
 Use an explicit `baseline LOG --revision REVISION` from a completed full run to
-distinguish new, persistent, and no-longer-reported test failures. Never
-automatically accept new failures into the baseline. Baselines are diagnostic:
-all failures retain nonzero exit status, including in CI. Stage failures and
-incomplete runs must also be reported; missing results are not proof of fixes.
+distinguish new, persistent, and no-longer-reported test failures. Exclude
+baseline failures from focused runs instead of rerunning them (or rerunning old
+code) to learn whether they are pre-existing:
+`cargo nextest run --profile full -E "test(foo) - $(python3 scripts/workflow.py known-filter)"`.
+Run a known failure only when the change targets it. Re-record the baseline
+after a full run that fixes baseline failures. Never automatically accept new
+failures into the baseline. Baselines are diagnostic: all failures retain
+nonzero exit status, including in CI. Stage failures and incomplete runs must
+also be reported; missing results are not proof of fixes.
 
 ## Test provenance
 
@@ -295,6 +300,10 @@ Here `--live-turn 15` means Hanab Live turn 15 (`--turn 14` is equivalent). Use
 evaluated, all admission/rejection decisions, and recorded pairwise comparisons.
 See [decision explanations](docs/explanations.md). Do not treat display order as
 a strict ranking or a forecast discard as necessarily forced.
+
+When a temporary diagnostic projects lines itself, diagnose shallow first:
+project two or three actions before the full depth, which can take minutes per
+candidate. Deepen only when the short frontier does not explain the result.
 
 Use repeatable `--candidate purple:Donald` / `--candidate 4:Alice` selectors to
 include the specific competing actions, or `--lines all`. Inspect

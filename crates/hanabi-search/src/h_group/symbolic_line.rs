@@ -127,6 +127,9 @@ fn project_h_group_plan_with_control<const REUSE_SELECTED: bool>(
     limit: u8,
     control: &crate::AnalysisControl,
 ) -> Result<ConditionalPlan, crate::AnalysisStopped> {
+    // A projection replays the same histories from many perspectives. Share
+    // them for this projection when no enclosing analysis already does.
+    let _memo = super::begin_analysis_replay_memo();
     continue_plan::<REUSE_SELECTED>(
         source,
         source.clone(),

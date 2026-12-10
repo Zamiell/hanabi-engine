@@ -117,6 +117,17 @@ def run_command(label: str, command: list[str]) -> int:
     return code if code >= 0 else 128 - code
 
 
+def known_filter() -> str:
+    """A nextest filterset for the recorded baseline's failures, for excluding
+    already-known failures from focused runs (`-E 'EXPR - KNOWN'`). Without a
+    baseline it matches nothing, so nothing is excluded."""
+    path = STORE / "failure-baseline.json"
+    names = read_json(path)["failures"] if path.exists() else []
+    # A failure is "<binary> <test path>"; match on the test path.
+    terms = [f"test(={name.split(' ', 1)[-1]})" for name in names]
+    return "(" + " | ".join(terms) + ")" if terms else "none()"
+
+
 def union_seconds(intervals: list[tuple[float, float]]) -> float:
     total = 0.0
     end = float("-inf")
@@ -151,6 +162,7 @@ def main() -> int:
     baseline = commands.add_parser("baseline", help="Explicitly record failures from a completed full-check log")
     baseline.add_argument("log", type=Path)
     baseline.add_argument("--revision", required=True, help="Revision that produced the log")
+    commands.add_parser("known-filter", help="Print a nextest filterset matching the baseline's failing tests")
     run = commands.add_parser("run")
     run.add_argument("--label", required=True)
     run.add_argument("command", nargs=argparse.REMAINDER)
@@ -159,6 +171,9 @@ def main() -> int:
         return run_command(args.label, args.command)
     if args.operation == "report":
         report()
+        return 0
+    if args.operation == "known-filter":
+        print(known_filter())
         return 0
     if args.operation == "baseline":
         failures, stages = parse_log(args.log.read_text())
