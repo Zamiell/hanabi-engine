@@ -843,5 +843,25 @@
       "h_group::tests::replay::demonstrated_layer_pause_is_not_vetoed_by_generic_play_order",
       "planner::tests::reviewed_convention_known_play_earns_teammate_handoff"
     ]
+  },
+  {
+    "id": "t32-branch-trash-chop-move-of-duplicate-purple-twos-is-nonsensical",
+    "turn": 32,
+    "positionKey": "f1d00fdbac3a8d1fb08288bd49aaf774e6ba2df0dd62cb5375b6615697ea3938",
+    "status": "user-explained",
+    "perspective": "Donald on the reviewed rank-3 branch (game-p4v0s415-reviewed-branch.json) with 1 clue. Bob holds yellow 3 and yellow 2 in slots 1-2 (yellow is complete) and two purple 2s in slots 3-4. Donald's own cards are unknown. Fixture: Donald discards slot 4.",
+    "source": {
+      "conversation": "2026-12-10 p4v0s415 branch #32 ruling",
+      "quote": "a trash chop move to bob would be nonsensical in this situation, why does the engine even consider that?"
+    },
+    "explanation": {
+      "reasoning": "Yellow to Bob focuses known trash off chop, so by Level 4 it would Trash Chop Move Bob's two purple 2s. Neither Level 4 reason for a Trash Chop Move applies: the purple 2s are not critical and are copies of each other, so discarding one loses nothing. The clue saves nothing and is not a legitimate candidate. The engine had preferred it only because it postponed Donald's unknown discard (BottomDeckRisk), which its own line still makes later.",
+      "implementation": "A Trash Chop Move is admitted only when a moved card is a needed card: not trash, and with no other copy visible in some hand or already gotten. Otherwise it has no Minimum Clue Value, like the existing 5's Chop Move rule. The visible-or-gotten copy criterion is an implementation reading of Level 4, not a user ruling."
+    },
+    "regressions": [
+      "h_group::tests::reviewed_trash_chop_move_of_duplicate_purple_twos_has_no_value",
+      "h_group::tests::rejects_no_value_five_fill_in_before_move_32"
+    ],
+    "coverageNote": "The regression includes a control where Bob's other purple 2 is replaced by a trash card, so the chop purple 2 is the only visible copy and the clue is admitted."
   }
 ]

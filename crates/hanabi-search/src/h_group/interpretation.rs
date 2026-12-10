@@ -1934,6 +1934,20 @@ pub(super) fn advanced_clue_candidates(
             } else {
                 Some((HGroupMoveKind::TempoClueChopMove, 180))
             }
+        } else if trash_chop_move
+            && !trash_chop_move_saves_a_needed_card(
+                view,
+                layout,
+                &touched,
+                gotten,
+                convention_cards,
+            )
+        {
+            // Level 4 uses a TCM only to save cards the team needs. Moving
+            // only trash or cards with another visible or gotten copy saves
+            // nothing, so the clue has no Minimum Clue Value (user ruling,
+            // p4v0s415 reviewed branch #32: Bob's two purple 2s).
+            None
         } else if trash_chop_move {
             // https://hanabi.github.io/level-4/#the-trash-chop-move-tcm
             // A TCM both protects the cards to the right of its trash focus
@@ -2263,6 +2277,40 @@ pub(super) fn advanced_clue_candidates(
         }
     }
     candidates
+}
+
+/// Level 4: a Trash Chop Move protects the cards to the right of its
+/// rightmost trash, which only matters when one of them is a needed card.
+/// A moved card is not needed when it is trash, or when another copy is
+/// visible in some hand or already gotten.
+/// <https://hanabi.github.io/level-4/#the-trash-chop-move-tcm>
+fn trash_chop_move_saves_a_needed_card(
+    view: &PlayerView,
+    layout: &[CardId],
+    touched: &[CardId],
+    gotten: &CardSet,
+    convention_cards: &[HGroupCardInference],
+) -> bool {
+    let Some(focus) = layout.iter().position(|card| touched.contains(card)) else {
+        return true;
+    };
+    layout[..focus]
+        .iter()
+        .filter(|card| !gotten.contains(card))
+        .any(|card| {
+            identity_of(view, *card).is_none_or(|identity| {
+                is_eventually_useful(view, identity)
+                    && !view.hands.iter().flatten().any(|other| {
+                        other.id != *card
+                            && (other.identity == Some(identity)
+                                || (gotten.contains(&other.id)
+                                    && convention_cards.iter().any(|note| {
+                                        note.card == other.id
+                                            && note.identities == IdentitySet::singleton(identity)
+                                    })))
+                    })
+            })
+        })
 }
 
 pub(super) fn bluff_focus_is_one_away(

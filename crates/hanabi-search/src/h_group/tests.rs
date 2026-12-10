@@ -1379,3 +1379,34 @@ fn reviewed_paused_priority_play_into_a_loadable_successor_is_safe() {
         CardId::new(18)
     ));
 }
+
+#[test]
+fn reviewed_trash_chop_move_of_duplicate_purple_twos_has_no_value() {
+    // User ruling at p4v0s415 (reviewed branch) #32: yellow to Bob touches his
+    // already-played yellow 3 and yellow 2, so it would Trash Chop Move his two
+    // purple 2s. They are copies of each other, so it saves nothing.
+    let state = reviewed_rank_three_branch_p4v0s415()
+        .state_at_turn(31)
+        .expect("fixture prefix is legal");
+    let view = state.view_for(state.current_player()).expect("view");
+    let yellow = Action::Clue {
+        target: PlayerId::new(1),
+        clue: Clue::Suit(Suit::Yellow),
+    };
+    let admitted = |view: &PlayerView| {
+        let deductions = LogicalDeductions::new(view.clone()).expect("valid deductions");
+        h_group_clue_candidates(&deductions, HGroupProfile::Max)
+            .iter()
+            .any(|candidate| candidate.action == yellow)
+    };
+    assert!(!admitted(&view));
+    // Control: if Bob's slot 3 purple 2 were instead a trash red 1, his chop
+    // purple 2 would be the only visible copy, and the clue would save it.
+    let mut control = view.clone();
+    for card in &mut control.hands[1] {
+        if card.id == CardId::new(6) {
+            card.identity = Some(Card::new(Suit::Red, Rank::One));
+        }
+    }
+    assert!(admitted(&control));
+}
