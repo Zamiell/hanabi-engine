@@ -795,5 +795,31 @@
       "planner::tests::reviewed_equivalent_winning_play_clues_prefer_color",
       "h_group::decision::secured_finish_tests::reviewed_burn_certificate_requires_public_cards_funding_and_time"
     ]
+  },
+  {
+    "id": "t12-finessed-red-three-excludes-later-three-clue",
+    "turn": 12,
+    "positionKey": "c2a36e818cf66c93ea1f75b5f85f6346adf3c45b5753041719154daa4365c586",
+    "status": "user-explained",
+    "perspective": "Donald at position #12, after Cathy's blind red 2, deciding whether his 3 in slot 1 (clued by Bob on #11; actually blue 3) is playable.",
+    "source": {
+      "conversation": "2026-12-10 test-failure triage",
+      "quote": "thats a bug, the 3 can't be red 3. donald's red card was given a play clue, and the red card now has negative 3, so red 3 in cathy's hand is obviously finessed."
+    },
+    "explanation": {
+      "ruling": "Donald's red card (play clue from Bob on #7) has negative 3 from Bob's #11 3 clue, so it is red 4. Its missing red 3 is the unclued red 3 Donald sees in Cathy's hand, which is finessed for the red clue. Cathy's red 2 on #12 answers that earlier red clue. Donald's 3 cannot be red 3, so it is blue 3 and playable.",
+      "bug": "Commit 975d224 kept a delayed alternative alive whenever its first connector was played between the clue and the recipient's turn. Cathy's red 2 therefore counted as evidence that Donald's 3 could be red 3, which also stopped the direct narrowing to blue 3 and left red, green, blue and purple 3 possible. The engine did not admit playing the 3 and preferred blue to Bob.",
+      "fix": "When an earlier Play clue's focus is settled above missing connectors, a connector the observer sees unclued in a teammate's hand is reserved for that clue. It cannot serve as demonstrated evidence for a later clue's delayed meaning.",
+      "conditions": "Requires an earlier Play clue whose focus is a single identity and a visible, never-clued copy of the connector outside the later clue's recipient. Without the visible copy the later clue keeps the delayed alternative (negative control in the regression).",
+      "lines": {
+        "fixture": "#13 Donald plays his 3 in slot 1 (blue 3), #14 Alice blue to Bob, #15 Bob blue 4, #16 Cathy red 3, #17 Donald red 4; forecast stops at an unresolved interpretation",
+        "engineBeforeFix": "#13 Donald blue to Bob, #14 Alice discards blue 1, #15 Bob purple to Alice, #16 Cathy red 3, #17 Donald red 4; forecast stops at an unresolved interpretation"
+      }
+    },
+    "regressions": [
+      "h_group::tests::replay::reviewed_finessed_red_three_cannot_be_promised_by_a_later_three_clue",
+      "h_group::tests::replay::demonstrated_layer_pause_is_not_vetoed_by_generic_play_order",
+      "planner::tests::reviewed_convention_known_play_earns_teammate_handoff"
+    ]
   }
 ]

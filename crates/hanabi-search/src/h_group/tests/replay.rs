@@ -2950,6 +2950,53 @@ fn fifth_replay_double_bluff_keeps_observer_relative_focus_domains() {
 }
 
 #[test]
+fn reviewed_finessed_red_three_cannot_be_promised_by_a_later_three_clue() {
+    // User ruling, p4v0s415 #12 (Donald to act): Bob's #7 red clue was a
+    // play clue and the red card got negative 3 from Bob's #11 3 clue, so it
+    // is red 4. Red 3 must come from Cathy's visible unclued red 3, which is
+    // finessed; Cathy's red 2 on #12 answers that red clue, not the 3 clue.
+    // Donald's 3 in slot 1 is therefore blue 3, not red 3.
+    let fixture = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"
+    ))
+    .unwrap();
+    let state = fixture.state_at_turn(11).unwrap();
+    let notes = |view: PlayerView| {
+        let deductions = LogicalDeductions::new(view).unwrap();
+        let inferred = infer_h_group(&deductions, HGroupProfile::Max);
+        let note = |card| {
+            inferred
+                .cards
+                .iter()
+                .find(|note| note.card == CardId::new(card))
+                .unwrap()
+                .identities
+        };
+        (note(17), note(18))
+    };
+    let view = state.view_for(PlayerId::new(3)).unwrap();
+    let (red, three) = notes(view.clone());
+    assert_eq!(
+        red,
+        IdentitySet::singleton(Card::new(Suit::Red, Rank::Four))
+    );
+    assert_eq!(
+        three,
+        IdentitySet::singleton(Card::new(Suit::Blue, Rank::Three))
+    );
+    // Negative control: without a visible unclued red 3, nothing shows where
+    // a red connector comes from, so the later 3 clue keeps red 3 possible.
+    let mut hidden = view;
+    for card in &mut hidden.hands[2] {
+        if card.identity == Some(Card::new(Suit::Red, Rank::Three)) {
+            card.identity = None;
+        }
+    }
+    let (_, three) = notes(hidden);
+    assert!(three.contains(Card::new(Suit::Red, Rank::Three)));
+}
+
+#[test]
 fn demonstrated_layer_pause_is_not_vetoed_by_generic_play_order() {
     // Reviewed p4v0s415 T10 3s to Donald; at T12 the new b3 play may
     // interrupt the already-demonstrated yellow layer. This tests the
