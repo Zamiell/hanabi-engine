@@ -2591,6 +2591,44 @@ pub(super) fn elimination_finesse_connection(
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+/// Whether an already-queued connector plays before `target` acts, counting
+/// seats after the current giver up to and including the target. The giver's
+/// own queued cards play only after this clue, so they do not count.
+fn identity_plays_before_target(
+    view: &PlayerView,
+    target: PlayerId,
+    already_playing: &CardSet,
+    pending: &ConnectionManager,
+    identity: Card,
+) -> bool {
+    let player_count = view.hands.len();
+    let giver = view.current_player;
+    let distance =
+        |player: PlayerId| (player.index() + player_count - giver.index()) % player_count;
+    let target_distance = distance(target);
+    let acts_before_target = |player: PlayerId| {
+        let distance = distance(player);
+        distance != 0 && distance <= target_distance
+    };
+    let owner = |card: CardId| {
+        view.hands
+            .iter()
+            .position(|hand| hand.iter().any(|candidate| candidate.id == card))
+            .map(|player| {
+                PlayerId::new(
+                    u8::try_from(player).expect("standard Hanabi has at most five players"),
+                )
+            })
+    };
+    pending
+        .iter()
+        .any(|connection| connection.expected == identity && acts_before_target(connection.actor))
+        || already_playing.iter().any(|card| {
+            identity_of(view, *card) == Some(identity)
+                && owner(*card).is_some_and(acts_before_target)
+        })
+}
+
 pub(super) fn delayed_connection_score(
     view: &PlayerView,
     profile: HGroupProfile,
@@ -2617,6 +2655,24 @@ pub(super) fn delayed_connection_score(
             pending_connections
                 .identity_is_queued(Card::new(focus_identity.suit, Rank::ALL[needed_rank - 1]))
         });
+    let queued_score = || {
+        // A queued predecessor that plays only after the recipient's next
+        // turn still admits the delayed clue (Reverse Finesse timing), but
+        // the recipient must wait a rotation: the clue then creates a single
+        // later play and must not outrank an immediately playable Play Clue.
+        // https://hanabi.github.io/beginner/delayed-play-clues
+        let all_before_target = ((stack_height + 1)..usize::from(focus_identity.rank.number()))
+            .all(|needed_rank| {
+                identity_plays_before_target(
+                    view,
+                    target,
+                    already_playing,
+                    pending_connections,
+                    Card::new(focus_identity.suit, Rank::ALL[needed_rank - 1]),
+                )
+            });
+        if all_before_target { 390 } else { 330 }
+    };
     if pending_wholly_queued {
         if explicitly_clued.contains(&focus) && !focus_was_fixed {
             // Every predecessor was already promised, so Good Touch would
@@ -2625,7 +2681,7 @@ pub(super) fn delayed_connection_score(
             // Source: https://hanabi.github.io/level-1/#minimum-clue-value-principle
             return None;
         }
-        return Some(390);
+        return Some(queued_score());
     }
     // Existing commitments remain part of the line even when the clue
     // touches several cards. Focus and collateral-touch validity are checked
@@ -2668,7 +2724,7 @@ pub(super) fn delayed_connection_score(
         // focus is a no-value fill-in, and that case returned above. This is
         // the distinction between a legal rank-2 clue that gets a fresh Red 2
         // behind a known Red 1 and an illegal reclue of an existing Red 3.
-        return Some(390);
+        return Some(queued_score());
     };
     // Already-promised plays advance the delayed line. Search for the first
     // genuinely missing connector instead of trying to create a duplicate
