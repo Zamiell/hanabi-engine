@@ -2,7 +2,10 @@
 
 mod analysis;
 mod diagnostics;
-pub use diagnostics::{ProjectedDecision, capture_decisions};
+pub use diagnostics::{
+    CapturedEvidence, ProjectedDecision, SecuredCard, SecuredCardsRecord, capture_decisions,
+    capture_evidence,
+};
 mod budget;
 mod control;
 pub use control::{AnalysisControl, AnalysisStopped, CancellationToken};

@@ -515,6 +515,12 @@ pub enum HGroupMoveKind {
     /// An earlier provisional signal was publicly disproved. This is audit
     /// metadata, not a playable convention level.
     Retraction,
+    /// A Bluff's target took another action instead of the immediate
+    /// blind-play, so the Bluff never happened: its identity claim is
+    /// withdrawn without excluding that identity
+    /// ([Lie Principle](https://hanabi.github.io/level-11/#lie-principle)).
+    /// Audit metadata, not a playable convention level.
+    UnrevealedBluff,
 }
 
 /// Machine-readable coverage metadata for one cumulative learning-path level.

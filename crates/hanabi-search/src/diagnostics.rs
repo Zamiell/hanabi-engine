@@ -2,7 +2,7 @@
 //! This observes decisions; it never invokes inference or changes selection.
 use std::cell::RefCell;
 
-use hanabi_core::{Action, PlayerView};
+use hanabi_core::{Action, Card, CardId, ObservedEvent, PlayerId, PlayerView};
 
 use crate::{CandidateComparison, ConventionAnalysis, PlannerActionEvaluation};
 
@@ -16,10 +16,40 @@ pub struct ProjectedDecision {
     pub selected: Option<Action>,
 }
 
+/// A card whose identity a forecast frontier counted as secured (clued or
+/// otherwise promised). Identities count once even when two cards share one.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SecuredCard {
+    pub player: PlayerId,
+    pub card: CardId,
+    pub identity: Card,
+    /// Also counted as an identified future play (an established promise).
+    pub identified: bool,
+    /// The forecasting observer cannot see this card's face.
+    pub unseen: bool,
+}
+
+/// The secured cards behind one frontier's `secured_future_plays` count,
+/// keyed by the actions taken since the forecast's source position.
+#[derive(Clone, Debug)]
+pub struct SecuredCardsRecord {
+    pub source_turn: u32,
+    pub actions: Vec<(PlayerId, Action)>,
+    pub cards: Vec<SecuredCard>,
+}
+
+/// Everything captured while analyzing one position.
+#[derive(Clone, Debug, Default)]
+pub struct CapturedEvidence {
+    pub decisions: Vec<ProjectedDecision>,
+    pub secured: Vec<SecuredCardsRecord>,
+}
+
 #[derive(Default)]
 struct Capture {
     root: Option<Action>,
     decisions: Vec<ProjectedDecision>,
+    secured: Vec<SecuredCardsRecord>,
     safety_continuations:
         std::collections::HashMap<(PlayerView, Action), crate::ClueSafetyContinuation>,
     meanings: std::collections::HashMap<(PlayerView, Action), crate::HGroupClueInterpretation>,
@@ -81,6 +111,50 @@ pub(crate) fn meaning(
     })
 }
 
+pub(crate) fn record_secured(source: &PlayerView, frontier: &PlayerView, cards: Vec<SecuredCard>) {
+    CAPTURE.with(|state| {
+        let mut state = state.borrow_mut();
+        let Some(capture) = state.as_mut() else {
+            return;
+        };
+        let actions = frontier
+            .history
+            .iter()
+            .filter(|entry| entry.turn >= source.turn)
+            .filter_map(|entry| match &entry.event {
+                ObservedEvent::Clued {
+                    giver,
+                    target,
+                    clue,
+                    ..
+                } => Some((
+                    *giver,
+                    Action::Clue {
+                        target: *target,
+                        clue: *clue,
+                    },
+                )),
+                ObservedEvent::Played { player, card, .. } => Some((*player, Action::Play(*card))),
+                ObservedEvent::Discarded { player, card, .. } => {
+                    Some((*player, Action::Discard(*card)))
+                }
+                ObservedEvent::Drew { .. } => None,
+            })
+            .collect::<Vec<_>>();
+        if !capture
+            .secured
+            .iter()
+            .any(|record| record.source_turn == source.turn && record.actions == actions)
+        {
+            capture.secured.push(SecuredCardsRecord {
+                source_turn: source.turn,
+                actions,
+                cards,
+            });
+        }
+    });
+}
+
 thread_local! {
     static CAPTURE: RefCell<Option<Capture>> = const { RefCell::new(None) };
 }
@@ -95,6 +169,16 @@ pub(crate) fn enabled() -> bool {
 /// # Panics
 /// Propagates a panic from `analyze`, restoring the enclosing capture first.
 pub fn capture_decisions<T>(analyze: impl FnOnce() -> T) -> (T, Vec<ProjectedDecision>) {
+    let (result, evidence) = capture_evidence(analyze);
+    (result, evidence.decisions)
+}
+
+/// Like [`capture_decisions`], also returning the secured cards behind each
+/// forecast frontier's counts.
+///
+/// # Panics
+/// Propagates a panic from `analyze`, restoring the enclosing capture first.
+pub fn capture_evidence<T>(analyze: impl FnOnce() -> T) -> (T, CapturedEvidence) {
     struct Restore(Option<Capture>);
     impl Drop for Restore {
         fn drop(&mut self) {
@@ -103,16 +187,15 @@ pub fn capture_decisions<T>(analyze: impl FnOnce() -> T) -> (T, Vec<ProjectedDec
     }
     let _restore = Restore(CAPTURE.with(|state| state.replace(Some(Capture::default()))));
     let result = analyze();
-    let decisions = CAPTURE.with(|state| {
-        std::mem::take(
-            &mut state
-                .borrow_mut()
-                .as_mut()
-                .expect("active capture")
-                .decisions,
-        )
+    let evidence = CAPTURE.with(|state| {
+        let mut state = state.borrow_mut();
+        let capture = state.as_mut().expect("active capture");
+        CapturedEvidence {
+            decisions: std::mem::take(&mut capture.decisions),
+            secured: std::mem::take(&mut capture.secured),
+        }
     });
-    (result, decisions)
+    (result, evidence)
 }
 
 pub(crate) struct RootScope(Option<Action>);

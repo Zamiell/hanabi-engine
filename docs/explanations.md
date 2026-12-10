@@ -90,6 +90,16 @@ The report contains:
   evidence remain explicit. Assumptions retain their originating turn, focus,
   and prerequisite response decision; they cannot establish that same response.
   Missing interpretations are null, not invented from the deck.
+- Each line's `narrative` renders those actions in English from the forecasting
+  observer's view: "#21 Alice plays slot 1 (purple 2)". Slots are tracked
+  through the line; projected draws and the observer's own cards are "unseen",
+  never filled from the deck. A play or discard whose actor holds a different
+  belief adds it ("which Bob thinks could be red 1 / red 2 …").
+- At each compared checkpoint and the endpoint, the narrative lists the cards
+  behind the secured count ("After 6 actions, 5 secured identities: Alice's red
+  1 in slot 2; …"), marking unseen cards counted from a convention claim and
+  duplicate identities counted once. This is captured from the real frontier
+  evaluation, not recomputed.
 - Endpoint values distinguish secured cards, identified future cards, and
   executable committed plays. An identified card can still have missing
   predecessors; it is not an extra immediate point.

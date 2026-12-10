@@ -1556,10 +1556,14 @@ pub(in crate::h_group) fn apply_max_special_effects(
             }
 
             if matches!(clue, Clue::Rank(_)) {
+                // Only a blind-play can catch later non-connecting cards up
+                // in the Finesse; a Prompted (already-clued) connector
+                // cannot. https://hanabi.github.io/extras/special-finesses/#the-surreptitious-finesse
                 let current_connections = effects
                     .pending
                     .iter()
                     .filter(|connection| touched.contains(&connection.focus))
+                    .filter(|connection| connection.kind == HGroupConnectionKind::Finesse)
                     .cloned()
                     .collect::<Vec<_>>();
                 for connection in current_connections {

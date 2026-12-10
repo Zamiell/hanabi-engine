@@ -135,7 +135,32 @@ impl ConventionFacts {
         self.rebuild_known_identity(focus);
     }
 
+    /// Withdraw only an unrevealed Bluff's own claim. The card may still
+    /// have this identity; nothing is excluded.
+    /// <https://hanabi.github.io/level-11/#lie-principle>
+    fn withdraw_bluff_claim(&mut self, signal: &HGroupSignal, identity: Card) {
+        self.identity_claims.retain(|claim| {
+            claim.identity != identity
+                || claim.turn >= signal.turn
+                || claim.source != HGroupMoveKind::Bluff
+                || !claim.cards.iter().all(|card| signal.cards.contains(card))
+        });
+        for card in &signal.cards {
+            self.rebuild_known_identity(*card);
+        }
+    }
+
     pub(super) fn apply_identity_effect(&mut self, signal: &HGroupSignal) {
+        match (signal.kind, signal.identity) {
+            (HGroupMoveKind::UnrevealedBluff, Some(identity)) => {
+                self.withdraw_bluff_claim(signal, identity);
+            }
+            (HGroupMoveKind::UnrevealedBluff, None) => {}
+            _ => self.apply_identity_claim(signal),
+        }
+    }
+
+    fn apply_identity_claim(&mut self, signal: &HGroupSignal) {
         // A Bluff signal records the blind-played identity, not the identity
         // of its final focus card. Resolving it also supersedes any earlier
         // provisional direct Play claim on that focus.

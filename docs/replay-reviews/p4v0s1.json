@@ -2397,5 +2397,29 @@
       "date": "2026-12-10",
       "change": "Its hard turn-20 5s requirement now also accepts the user's later purple-to-Cathy ruling (t20-reviewed-generation-and-purple). Its engine-derived claim that purple to Cathy forces Bob's Scream Discard was replaced by Bob's b5 refund, per Level 7 (no Scream when a less dangerous way exists) and first_seed_known_five_refund_does_not_force_scream_discard."
     }
+  },
+  {
+    "id": "t19-bluff-blind-play-of-a-gotten-duplicate-gets-one-card",
+    "turn": 19,
+    "positionKey": "ee5daa8560702db2a691291ccb787b74716f8efd14342bba307fd68132253c71",
+    "status": "user-explained",
+    "perspective": "Cathy's forecast of a hypothetical branch: Cathy 4 (or purple) to Bob, Donald red to Alice touching her red 1, Alice plays purple 2, Bob discards red 3, then Cathy 4 to Alice at #23 with Donald blind-playing his slot-1 red 1 at #24.",
+    "source": {
+      "conversation": "2026-12-10 current task, user corrects the assistant's claim that 4 to Alice at #23 gets two cards",
+      "quote": "no it doesnt, it only gets yellow 4 right? because r1 is already gotten?"
+    },
+    "explanation": {
+      "ruling": "After Donald's red clue gets Alice's red 1, Donald's later blind-played red 1 is a duplicate of an already-gotten card, so the #23 4-to-Alice Bluff newly gets only yellow 4.",
+      "bugs": [
+        "From Alice's view, Cathy's #19 clue left a speculative Bluff claim that Donald's slot 1 is red 1. Donald clued at #20 instead of blind-playing, which refutes a Bluff (Lie Principle), but the claim survived, so Alice read Donald's red clue as red 2 and the forecast dropped her red 1 from the secured count.",
+        "A Surreptitious Finesse was started from Donald's Prompted purple 3, forcing his unclued red 1 to play. The Surreptitious Finesse concerns cards caught up in a blind-play, not a Prompt. The stale obligation hid the #24 Bluff, leaving Alice's unseen new card counted as a self-finessed yellow 3."
+      ],
+      "result": "At the 6-action checkpoint the 4-to-Bob line counted 6 secured identities and purple to Bob 4. After both fixes purple to Bob counts Alice's red 1, the phantom yellow 3 is gone, the two lines are endpoint-equivalent, and the engine chooses purple to Bob over 4 to Bob. The comparison against the reviewed 4 to Alice remains unresolved (t19-two-bluffs-have-higher-clue-efficiency)."
+    },
+    "regressions": [
+      "h_group::tests::a_bluff_target_who_clues_instead_of_blind_playing_refutes_the_bluff",
+      "h_group::tests::a_prompt_does_not_start_a_surreptitious_finesse"
+    ],
+    "coverage": "Tests the refuted-Bluff claim withdrawal with a revealed-Bluff negative control, and the Prompt exclusion from the Surreptitious Finesse with the resulting #24 Bluff recognition. The root choice among 4 to Alice, purple to Bob and 4 to Bob is not covered here."
   }
 ]

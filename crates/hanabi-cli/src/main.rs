@@ -16,6 +16,7 @@ use hanabi_search::{
 
 mod explain;
 mod live_action;
+mod narrative;
 mod replay_link;
 
 const DEFAULT_EXACT_WORLD_LIMIT: u64 = 4_096;

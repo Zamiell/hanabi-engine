@@ -5,12 +5,12 @@ use hanabi_core::{Action, PlayerView};
 use hanabi_protocol::{HanabiLiveActionCommand, HanabiLiveReplay};
 use hanabi_search::{
     CandidateComparison, ConventionAnalysis, IdentitySet, PlannerActionEvaluation, PlannerConfig,
-    PositionAnalysis, ProjectedDecision, analyze_position, capture_decisions,
+    PositionAnalysis, ProjectedDecision, SecuredCardsRecord, analyze_position, capture_evidence,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::{AnalyzeArguments, CliError, action_label};
+use crate::{AnalyzeArguments, CliError, action_label, narrative::Table};
 
 #[derive(Clone, Copy)]
 pub(crate) enum OutputFormat {
@@ -94,6 +94,9 @@ struct LineReport {
     projection: Value,
     symbolic_line: Value,
     exact: Value,
+    /// English rendering of the projection, with the secured cards behind
+    /// each compared checkpoint.
+    narrative: Vec<String>,
     #[serde(skip)]
     evaluation: PlannerActionEvaluation,
 }
@@ -130,7 +133,7 @@ pub(crate) fn run(
             .ok_or_else(|| CliError::Usage(format!("{requested:?} is not a legal candidate here; use e.g. purple:Donald, 3:Alice, play:17, discard:12")))
     }).collect::<Result<Vec<_>, _>>()?;
     let started = Instant::now();
-    let (analysis, decisions) = capture_decisions(|| {
+    let (analysis, evidence) = capture_evidence(|| {
         analyze_position(
             view,
             args.convention,
@@ -148,7 +151,8 @@ pub(crate) fn run(
         replay,
         view,
         &analysis,
-        &decisions,
+        &evidence.decisions,
+        &evidence.secured,
         &requested,
         started.elapsed().as_secs_f64(),
     );
@@ -368,6 +372,7 @@ fn report(
     view: &PlayerView,
     analysis: &PositionAnalysis,
     decisions: &[ProjectedDecision],
+    secured: &[SecuredCardsRecord],
     requested: &[Action],
     elapsed: f64,
 ) -> Report {
@@ -398,11 +403,42 @@ fn report(
             shown.push(index);
         }
     }
+    let root_comparisons = comparisons(
+        view,
+        &replay.players,
+        &result.comparisons,
+        &result.root_actions,
+    );
     let lines = shown
         .iter()
         .map(|index| {
             let c = &result.root_actions[*index];
+            let label = action_label(view, &replay.players, c.action);
+            let mut horizons = root_comparisons
+                .iter()
+                .filter(|comparison| {
+                    comparison.left_label == label || comparison.right_label == label
+                })
+                .filter_map(|comparison| comparison.evidence["actualBasis"]["horizon"].as_u64())
+                .filter_map(|horizon| usize::try_from(horizon).ok())
+                .collect::<Vec<_>>();
+            horizons.push(c.projection.steps.len());
+            let narrative = if c.projection_evaluated {
+                let mut text = Vec::new();
+                projection_text(
+                    &mut text,
+                    &c.projection,
+                    view,
+                    &replay.players,
+                    "  ",
+                    Some((secured, &horizons)),
+                );
+                text
+            } else {
+                vec!["  Projection not evaluated; no complete forecast is available.".to_owned()]
+            };
             LineReport {
+                narrative,
                 label: action_label(view, &replay.players, c.action),
                 action: wire(c.action),
                 selected: c.action == result.best_action,
@@ -489,12 +525,7 @@ fn report(
             fixture,
             requested,
         ),
-        comparisons: comparisons(
-            view,
-            &replay.players,
-            &result.comparisons,
-            &result.root_actions,
-        ),
+        comparisons: root_comparisons,
         planning,
         lines,
         projected_decisions,
@@ -642,10 +673,8 @@ fn print_text(report: &Report) {
         if !line.exact.is_null() {
             println!("Exact outcome: {}", line.exact);
         }
-        if line.evaluation.projection_evaluated {
-            print_projection(&line.evaluation.projection, &report.players, "  ");
-        } else {
-            println!("  Projection not evaluated; no complete forecast is available.");
+        for text in &line.narrative {
+            println!("{text}");
         }
         if let Some(value) = line.evaluation.symbolic_line.position_value {
             println!(
@@ -664,7 +693,7 @@ fn print_text(report: &Report) {
             .filter(|d| d.root.as_ref() == Some(&line.action))
         {
             println!(
-                "  Decision #{}: T{} {} chose {} (forced={})",
+                "  Decision #{}: at #{}, {} chose {} (forced={})",
                 d.id,
                 d.turn,
                 report.players[d.actor],
@@ -720,65 +749,105 @@ fn print_board(board: &Value, players: &[String]) {
     }
 }
 
-fn print_projection(
+fn projection_text(
+    out: &mut Vec<String>,
     projection: &hanabi_search::ProjectionEvidence,
+    view: &PlayerView,
     players: &[String],
     indent: &str,
+    secured: Option<(&[SecuredCardsRecord], &[usize])>,
 ) {
-    for step in &projection.steps {
-        println!(
-            "{indent}T{} {}: {} | interpreted {} | tokens -{} +{} | score +{} | strikes {} | BDR {:?} | Save violation {:?}",
-            step.turn + 1,
-            players[step.projected.actor.index()],
-            selector(step.projected.action, players),
-            step.interpreted_identities
-                .map_or_else(|| "not recorded".to_owned(), identities),
-            step.consequences.clues_spent,
-            step.consequences.clues_gained,
-            step.consequences.score_gain,
-            step.consequences.strikes,
-            step.consequences.bottom_deck_risk,
-            step.consequences.save_principle_violation
-        );
+    let mut table = Table::new(view);
+    let mut taken = Vec::new();
+    for (index, step) in projection.steps.iter().enumerate() {
+        out.push(format!("{indent}{}", table.step(step, players)));
+        taken.push((step.projected.actor, step.projected.action));
+        let Some((records, horizons)) = secured else {
+            continue;
+        };
+        if !horizons.contains(&(index + 1)) {
+            continue;
+        }
+        if let Some(record) = records
+            .iter()
+            .find(|record| record.source_turn == view.turn && record.actions == taken)
+        {
+            let mut seen = IdentitySet::default();
+            for card in &record.cards {
+                seen = seen.union(IdentitySet::singleton(card.identity));
+            }
+            out.push(format!(
+                "{indent}  After {} actions, {} secured identities: {}",
+                index + 1,
+                seen.len(),
+                table.secured(&record.cards, players).join("; ")
+            ));
+        }
     }
-    println!(
+    out.push(format!(
         "{indent}Stop: {:?}; tokens {}; pending discard: {:?} (not necessarily forced)",
         projection.frontier, projection.resources.tokens, projection.unresolved_discard
-    );
+    ));
     for branch in &projection.clue_branches {
-        println!(
-            "{indent}Conditional touches {:?} at T{}:",
-            branch.touched,
-            branch.turn + 1
+        out.push(format!(
+            "{indent}If the clue at #{} touches {:?}:",
+            branch.turn + 1,
+            branch.touched
+        ));
+        projection_text(
+            out,
+            &branch.continuation,
+            view,
+            players,
+            &format!("{indent}  "),
+            None,
         );
-        print_projection(&branch.continuation, players, &format!("{indent}  "));
     }
     for branch in &projection.discard_branches {
-        println!(
-            "{indent}Conditional discard #{} reveals {:?} at T{}:",
-            branch.card.index(),
-            branch.identity,
-            branch.turn + 1
+        out.push(format!(
+            "{indent}If the discard at #{} reveals {}:",
+            branch.turn + 1,
+            crate::narrative::card_name(branch.identity)
+        ));
+        projection_text(
+            out,
+            &branch.continuation,
+            view,
+            players,
+            &format!("{indent}  "),
+            None,
         );
-        print_projection(&branch.continuation, players, &format!("{indent}  "));
     }
     for branch in &projection.private_branches {
-        println!(
-            "{indent}Conditional private cards {:?}, seen by P{} at T{}:",
+        out.push(format!(
+            "{indent}If {} privately holds {:?} at #{}:",
+            players[branch.actor.index()],
             branch.assignments,
-            branch.actor.index(),
             branch.turn + 1
+        ));
+        projection_text(
+            out,
+            &branch.continuation,
+            view,
+            players,
+            &format!("{indent}  "),
+            None,
         );
-        print_projection(&branch.continuation, players, &format!("{indent}  "));
     }
     if !projection.assumptions.is_empty() {
-        println!("{indent}Assumptions: {:?}", projection.assumptions);
+        out.push(format!("{indent}Assumptions: {:?}", projection.assumptions));
     }
     if !projection.alternatives.is_empty() {
-        println!("{indent}Alternatives: {:?}", projection.alternatives);
+        out.push(format!(
+            "{indent}Alternatives: {:?}",
+            projection.alternatives
+        ));
     }
     if !projection.dependencies.is_empty() {
-        println!("{indent}Dependencies: {:?}", projection.dependencies);
+        out.push(format!(
+            "{indent}Dependencies: {:?}",
+            projection.dependencies
+        ));
     }
 }
 

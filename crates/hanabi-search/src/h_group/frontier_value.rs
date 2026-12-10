@@ -115,6 +115,7 @@ fn evaluate_observed(
         ..ProjectedPositionValue::default()
     };
     let mut secured = IdentitySet::default();
+    let mut secured_cards = Vec::new();
     let mut committed = IdentitySet::default();
     let mut positional = IdentitySet::default();
     let mut clued_domains = Vec::new();
@@ -195,6 +196,7 @@ fn evaluate_observed(
                         .any(|card| card.id != chop && card.identity == Some(identity))
             });
         for card in &inferred.cards {
+            let mut card_identified = false;
             let established = card.promised_identity.or_else(|| {
                 (card.identities.len() == 1)
                     .then(|| card.identities.iter().next())
@@ -219,6 +221,7 @@ fn evaluate_observed(
                 })
             {
                 committed = committed.union(IdentitySet::singleton(identity));
+                card_identified = true;
                 if bottom_deck_chop
                     && frontier.hands[player]
                         .iter()
@@ -245,6 +248,15 @@ fn evaluate_observed(
                 })
             {
                 secured = secured.union(IdentitySet::singleton(identity));
+                if crate::diagnostics::enabled() {
+                    secured_cards.push(crate::SecuredCard {
+                        player: actor,
+                        card: card.card,
+                        identity,
+                        identified: card_identified,
+                        unseen: super::identity_of(frontier, card.card).is_none(),
+                    });
+                }
             }
             if was_clued_before(frontier, frontier.turn, card.card) {
                 clued_domains.push(card.identities);
@@ -261,6 +273,9 @@ fn evaluate_observed(
             .filter(|domain| !can_play_soon(frontier, *domain, secured))
             .count(),
     );
+    if crate::diagnostics::enabled() {
+        crate::diagnostics::record_secured(source, frontier, secured_cards);
+    }
     value.secured_future_plays = narrow(secured.len());
     value.identified_future_plays = narrow(committed.len());
     // All prerequisites must also be established, not just visible, saved,

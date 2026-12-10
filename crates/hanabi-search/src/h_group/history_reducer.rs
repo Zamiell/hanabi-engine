@@ -376,6 +376,7 @@ impl ReplayReducer {
     ) {
         crate::budget::checkpoint();
         let entry = &view.history[entry_index];
+        self.withdraw_unrevealed_bluffs(entry);
         // An ordinary clued play can decline a fresh blind response,
         // unlike fulfilling an older Finesse. The connection manager uses
         // this only for a knowledge-gated recipient Self-Finesse fallback.
@@ -829,6 +830,65 @@ impl ReplayReducer {
             }
         }
         false
+    }
+
+    /// A Bluff must be revealed by its target's immediate blind-play. If the
+    /// target's next action is anything else, the Bluff reading was wrong:
+    /// cancel its blind-play obligation and withdraw its identity claim.
+    /// The card may still have that identity; nothing is excluded.
+    /// <https://hanabi.github.io/level-11/#lie-principle>
+    fn withdraw_unrevealed_bluffs(&mut self, entry: &ObservedHistoryEntry) {
+        let (actor, played) = match &entry.event {
+            ObservedEvent::Clued { giver, .. } => (*giver, None),
+            ObservedEvent::Played { player, card, .. } => (*player, Some(*card)),
+            ObservedEvent::Discarded { player, .. } => (*player, None),
+            ObservedEvent::Drew { .. } => return,
+        };
+        let unrevealed = self
+            .signals
+            .facts()
+            .identity_claims()
+            .iter()
+            .filter(|claim| {
+                claim.source == HGroupMoveKind::Bluff
+                    && claim.target == Some(actor)
+                    && claim.turn < entry.turn
+                    && played.is_none_or(|card| !claim.cards.contains(&card))
+            })
+            .map(|claim| (claim.actor, claim.cards.clone(), claim.identity))
+            .collect::<Vec<_>>();
+        for (giver, cards, identity) in unrevealed {
+            self.pending_connections.cancel_where(
+                entry.turn,
+                ConnectionTransitionReason::Superseded,
+                |connection| {
+                    connection.actor == actor
+                        && connection.expected == identity
+                        && connection.cards.iter().all(|card| cards.contains(card))
+                },
+            );
+            for card in &cards {
+                if !self
+                    .pending_connections
+                    .iter()
+                    .any(|connection| connection.cards.contains(card))
+                {
+                    self.already_playing.remove(card);
+                    if !self.explicitly_clued.contains(card) {
+                        self.invisibly_clued.remove(card);
+                    }
+                }
+            }
+            push_signal(
+                &mut self.signals,
+                entry,
+                giver,
+                Some(actor),
+                HGroupMoveKind::UnrevealedBluff,
+                cards,
+                Some(identity),
+            );
+        }
     }
 
     #[allow(clippy::too_many_lines)]
