@@ -128,7 +128,11 @@ impl EffectBatch {
                 card: signal.cards[2],
                 turn: signal.turn,
             });
-        } else if signal.identity.is_some() {
+        } else if signal.identity.is_some()
+            || (signal.kind == HGroupMoveKind::Bluff && signal.cards.len() >= 2)
+        {
+            // A Bluff supersedes the provisional Play claim on its focus even
+            // when the observer cannot see the blind-played identity.
             effects.push(ConventionEffect::ClaimIdentity(signal.clone()));
         }
         effects.push(ConventionEffect::RecordSignal(signal));

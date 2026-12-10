@@ -518,3 +518,32 @@ fn production_transition_delta_records_exact_clue_cards() {
 
     assert_eq!(explicitly_clued, expected);
 }
+
+#[test]
+fn a_bluff_with_an_unseen_blind_card_supersedes_the_focus_play_claim() {
+    // p4v0s3 #10: Bob's purple clue to Donald is read by Cathy as a Bluff on
+    // her own (unseen) finesse card, so Donald's focus is no longer claimed
+    // as the purple 2 it would be for a direct Play Clue. Incremental facts
+    // must match a complete reduction of the same signals.
+    let (_, fixture) = expert_replays()
+        .into_iter()
+        .find(|(name, _)| *name == "game-p4v0s3")
+        .expect("p4v0s3 is an expert replay");
+    let state = fixture.state_at_turn(16).expect("turn exists");
+    let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(2)).expect("Cathy"))
+        .expect("valid deductions");
+    let replay = replay_h_group_inner(
+        &deductions,
+        HGroupProfile::Max,
+        PerspectiveDepth::ObserverOnly,
+        false,
+    );
+    assert!(replay.signals.iter().any(|signal| signal.turn == 9
+        && signal.kind == HGroupMoveKind::Bluff
+        && signal.cards == [CardId::new(11), CardId::new(12)]
+        && signal.identity.is_none()));
+    assert_eq!(
+        replay.cards.facts,
+        ConventionFacts::from_signals(&replay.signals)
+    );
+}
