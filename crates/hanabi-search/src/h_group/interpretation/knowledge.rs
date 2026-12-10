@@ -1469,28 +1469,45 @@ pub(in crate::h_group) fn snapshot_play_identities(
         && !identities
             .iter()
             .any(|identity| identity.rank.number() == stack_heights[identity.suit.index()] + 1);
+    let connected = IdentitySet::from_mask(
+        identities
+            .iter()
+            .filter(|identity| {
+                snapshot_playable(
+                    profile,
+                    *identity,
+                    giver,
+                    target,
+                    focus,
+                    view,
+                    hands,
+                    facts,
+                    gotten,
+                    already_playing,
+                    pending_connections,
+                    convention_facts,
+                    chop_moved,
+                    stack_heights,
+                    Some(HistoricalView::new(view, historical_turn)),
+                    allow_blind_reverse_empathy,
+                )
+            })
+            .fold(0, |mask, identity| mask | (1 << identity.index())),
+    );
+    // Prompts take precedence over Finesses, and Occam's Razor prefers the
+    // meaning with the fewest blind plays. The Self-Finesse fallback is only
+    // for a clue with no otherwise connected meaning (p4v0s1 #28); it must not
+    // add a blind-play alternative beside a Prompt such as Donald's clued
+    // purple 3 for Bob's 4 in p4v0s1 #17.
+    // https://hanabi.github.io/level-1/#the-prompt
+    // https://hanabi.github.io/level-15/#interaction-between-bobs-truth-principle-and-occams-razor
+    if !connected.is_empty() || !self_finesse_possible {
+        return connected;
+    }
     let mask = identities
         .iter()
         .filter(|identity| {
-            snapshot_playable(
-                profile,
-                *identity,
-                giver,
-                target,
-                focus,
-                view,
-                hands,
-                facts,
-                gotten,
-                already_playing,
-                pending_connections,
-                convention_facts,
-                chop_moved,
-                stack_heights,
-                Some(HistoricalView::new(view, historical_turn)),
-                allow_blind_reverse_empathy,
-            ) || (self_finesse_possible
-                && identity.rank.number() == stack_heights[identity.suit.index()] + 2
+            identity.rank.number() == stack_heights[identity.suit.index()] + 2
                 && hands[target.index()]
                     .iter()
                     .rev()
@@ -1501,7 +1518,7 @@ pub(in crate::h_group) fn snapshot_play_identities(
                             identity.suit,
                             Rank::ALL[usize::from(stack_heights[identity.suit.index()])],
                         ))
-                    }))
+                    })
         })
         .fold(0, |mask, identity| mask | (1 << identity.index()));
     IdentitySet::from_mask(mask)
