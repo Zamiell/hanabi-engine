@@ -3372,7 +3372,7 @@ mod tests {
         .unwrap();
         assert_eq!(fallback.best_action, completed);
         assert_eq!(fallback.exact_nodes, 7);
-        assert!(fallback.comparisons.is_empty());
+        assert_eq!(fallback.comparisons, []);
         assert_eq!(
             PlanningProgress {
                 evaluations,
@@ -3412,7 +3412,7 @@ mod tests {
             assert_eq!(line.position_value.unwrap().score, 25);
             assert_eq!(line.strikes, 0);
             assert_eq!(projection.frontier, crate::PlanFrontier::Terminal);
-            assert!(projection.assumptions.is_empty());
+            assert_eq!(projection.assumptions, []);
             assert!(projection.resources.unfunded_turn.is_none());
         }
     }
@@ -4258,7 +4258,7 @@ mod tests {
             .iter()
             .find(|c| c.action == stall_action)
             .unwrap();
-        assert!(discard.projection.steps.is_empty());
+        assert_eq!(discard.projection.steps, []);
         assert!(
             discard
                 .projection
@@ -4503,7 +4503,7 @@ mod tests {
         assert_eq!(find(three).projection.maximum_bottom_deck_risks(), 0);
         assert!(find(four).projection.maximum_bottom_deck_risks() > 0);
         let unknown_discard = find(Action::Discard(hanabi_core::CardId::new(9)));
-        assert!(unknown_discard.projection.steps.is_empty());
+        assert_eq!(unknown_discard.projection.steps, []);
         assert_eq!(
             unknown_discard
                 .projection

@@ -513,7 +513,7 @@ fn impossible_clue_obligation_retains_an_emergency_action() {
     let information = InformationSet::new(&view).unwrap();
     let analysis =
         SupportedConvention::HGroup(HGroupProfile::Max).analyze(information.deductions());
-    assert!(!analysis.actions.is_empty());
+    assert_ne!(analysis.actions, []);
     assert!(
         analysis
             .actions
@@ -546,7 +546,7 @@ fn pending_connection_does_not_remove_required_clues() {
     let information = InformationSet::new(&view).unwrap();
     let analysis =
         SupportedConvention::HGroup(HGroupProfile::Max).analyze(information.deductions());
-    assert!(!analysis.actions.is_empty());
+    assert_ne!(analysis.actions, []);
     assert!(
         analysis
             .actions

@@ -845,8 +845,8 @@ mod tests {
             [1, 0, 0, 0, 0],
             [2, 0, 0, 0, 0],
         );
-        assert!(manager.deferred_connections.is_empty());
-        assert!(manager.active.is_empty());
+        assert_eq!(manager.deferred_connections, []);
+        assert_eq!(manager.active, []);
     }
 
     #[test]

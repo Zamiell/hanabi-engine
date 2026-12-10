@@ -117,7 +117,7 @@ pub(crate) fn finish(seed: &str, turn: u32, elapsed: Duration) {
     let profile = PROFILE
         .with_borrow_mut(Option::take)
         .expect("active profiling session");
-    assert!(profile.children.is_empty());
+    assert_eq!(profile.children, []);
     eprintln!(
         "REPLAY_MEMO\t{seed}\t{turn}\thits={}\tmisses={}\trepeated_misses={}\tuntracked_misses={}\tpeak_entries={}\tflushes={}\trotations={}\tevicted_entries={}",
         profile.hits,

@@ -1818,7 +1818,7 @@ mod tests {
         assert_eq!(H_GROUP_DOCUMENTATION_SECTIONS.len(), 357);
         let mut urls = HashSet::new();
         for section in H_GROUP_DOCUMENTATION_SECTIONS {
-            assert!(!section.title.is_empty());
+            assert_ne!(section.title, "");
             assert!(section.source_url.starts_with("https://hanabi.github.io/"));
             assert!(
                 urls.insert(section.source_url),

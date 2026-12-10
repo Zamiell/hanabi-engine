@@ -615,7 +615,7 @@ fn card_deltas_report_only_flag_changes() {
     let delta = CardDelta::between(Some(&before), &after).expect("the card gained a flag");
     assert!(delta.convention.is_none());
     assert_eq!(delta.added_flags, [SnapshotFlag::Playable]);
-    assert!(delta.removed_flags.is_empty());
+    assert_eq!(delta.removed_flags, []);
 
     let mut reconstructed = before;
     delta.apply(&mut reconstructed);
@@ -675,7 +675,7 @@ fn ordinary_card_removals_and_draws_are_implicit() {
         connection: None,
     }];
 
-    assert!(position_delta(&before, &after).is_empty());
+    assert_eq!(position_delta(&before, &after), []);
     let mut reconstructed = before;
     apply_position_delta(&mut reconstructed, &[], &after);
     assert_eq!(reconstructed, after);
@@ -736,7 +736,7 @@ fn focus_expiration_is_implicit_but_refocusing_is_explicit() {
     let refocused = CardDelta::between(Some(&focused), &focused)
         .expect("a new turn must explicitly renew focus");
     assert_eq!(refocused.added_flags, [SnapshotFlag::Focused]);
-    assert!(refocused.removed_flags.is_empty());
+    assert_eq!(refocused.removed_flags, []);
 }
 
 fn render_snapshot(replay: &HanabiLiveReplay) -> String {

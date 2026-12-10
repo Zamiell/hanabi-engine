@@ -1363,7 +1363,7 @@ mod tests {
         )
         .unwrap();
         let evidence = plan.into_evidence();
-        assert!(evidence.clue_branches.is_empty());
+        assert_eq!(evidence.clue_branches, []);
         assert_eq!(evidence.steps[0].projected.action, clue);
         assert_eq!(
             evidence.steps[1].projected.action,

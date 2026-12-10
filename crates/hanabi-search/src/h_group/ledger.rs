@@ -343,13 +343,12 @@ mod tests {
         facts.insert_from(EffectSource::Event(1), card);
         facts.insert_from(EffectSource::Promise(PromiseId::from_raw(7)), card);
 
-        assert!(
-            facts
-                .retract_source(
-                    EffectSource::Promise(PromiseId::from_raw(7)),
-                    ConnectionTransitionReason::Superseded,
-                )
-                .is_empty()
+        assert_eq!(
+            facts.retract_source(
+                EffectSource::Promise(PromiseId::from_raw(7)),
+                ConnectionTransitionReason::Superseded,
+            ),
+            []
         );
         assert!(facts.contains(&card));
         assert_eq!(facts.sources(card), [EffectSource::Event(1)]);

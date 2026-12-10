@@ -3,8 +3,8 @@ fn learning_path_metadata_covers_every_cumulative_level() {
     assert_eq!(H_GROUP_LEVELS.len(), 26);
     for (index, descriptor) in H_GROUP_LEVELS.iter().enumerate() {
         assert_eq!(usize::from(descriptor.profile.effective_level()), index + 1);
-        assert!(!descriptor.title.is_empty());
-        assert!(!descriptor.effects.is_empty());
+        assert_ne!(descriptor.title, "");
+        assert_ne!(descriptor.effects, []);
     }
     assert!(
         H_GROUP_LEVELS[5]

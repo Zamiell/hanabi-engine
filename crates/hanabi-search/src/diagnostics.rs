@@ -193,7 +193,7 @@ mod tests {
             .unwrap()
         };
         let plain = run();
-        assert!(plain.convention_analysis.clue_explanations.is_empty());
+        assert_eq!(plain.convention_analysis.clue_explanations, []);
         let (mut traced, decisions) = capture_decisions(run);
         for comparison in &mut traced.planner.comparisons {
             comparison.basis = None;
@@ -203,7 +203,7 @@ mod tests {
             plain.convention_analysis.inferences,
             traced.convention_analysis.inferences
         );
-        assert!(!traced.convention_analysis.clue_explanations.is_empty());
+        assert_ne!(traced.convention_analysis.clue_explanations, []);
         assert!(!decisions.is_empty());
         for decision in decisions {
             assert!(

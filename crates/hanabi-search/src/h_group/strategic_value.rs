@@ -1298,7 +1298,7 @@ mod tests {
                 0,
                 "neither clue has to rescue Donald's blue-5 chop on this turn"
             );
-            assert!(!outcome.public_actions.is_empty());
+            assert_ne!(outcome.public_actions, []);
             for action in &outcome.public_actions {
                 assert!(allowed.contains(&action.card), "{outcome:#?}");
                 assert_eq!(

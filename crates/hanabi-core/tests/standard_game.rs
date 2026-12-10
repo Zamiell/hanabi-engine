@@ -248,7 +248,7 @@ fn third_misplay_ends_the_game_without_drawing() {
         GameStatus::Finished(EndReason::TooManyStrikes)
     );
     assert_eq!(state.final_score(), Some(0));
-    assert!(state.legal_actions().is_empty());
+    assert_eq!(state.legal_actions(), []);
     assert_eq!(
         state.apply(Action::Play(state.hand(PlayerId::new(0)).unwrap()[0])),
         Err(RuleError::GameAlreadyFinished)
@@ -325,7 +325,7 @@ fn final_round_grants_every_player_one_more_action() {
         GameStatus::Finished(EndReason::FinalRoundComplete)
     );
     assert_eq!(state.final_turns_remaining(), Some(0));
-    assert!(state.legal_actions().is_empty());
+    assert_eq!(state.legal_actions(), []);
     state.validate().unwrap();
 }
 

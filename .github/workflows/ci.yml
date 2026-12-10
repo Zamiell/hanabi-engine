@@ -38,7 +38,7 @@ jobs:
           rustup default stable
 
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -47,9 +47,9 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@7b8d4719ee4aaa279bdf55df38dacb9ebfe12a6c # v2.87.6
+        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
-          tool: nextest@0.9.143
+          tool: nextest@0.9.152
 
       - name: Install Python development dependencies
         run: |
@@ -57,12 +57,12 @@ jobs:
           .venv/bin/python -m pip install --requirement scripts/requirements-dev.txt
 
       - name: Install Hawk toolchain
-        run: rustup toolchain install 1.97.1 --profile minimal
+        run: rustup toolchain install 1.100.0 --profile minimal
 
-      - name: Install cargo-hawk 0.1.10
+      - name: Install cargo-hawk 0.1.18
         run: |
           curl --proto '=https' --tlsv1.2 -LsSf \
-            https://github.com/astral-sh/hawk/releases/download/0.1.10/cargo-hawk-installer.sh \
+            https://github.com/astral-sh/hawk/releases/download/0.1.18/cargo-hawk-installer.sh \
             | sh
 
       - name: Build, test, and lint
@@ -85,9 +85,9 @@ jobs:
           rustup default stable
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@7b8d4719ee4aaa279bdf55df38dacb9ebfe12a6c # v2.87.6
+        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
-          tool: nextest@0.9.143
+          tool: nextest@0.9.152
 
       - name: Run the slow tier
         run: >-

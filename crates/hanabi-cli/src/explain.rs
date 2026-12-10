@@ -836,7 +836,7 @@ mod tests {
         let value = exact(&candidate);
         assert_eq!(value["perfectRate"], 0.75);
         assert_eq!(value["expectedScore"], 24.75);
-        assert!(candidate.projection.steps.is_empty());
+        assert_eq!(candidate.projection.steps, []);
     }
 
     #[test]
@@ -921,6 +921,6 @@ mod tests {
             evidence["privateBranches"][0]["assignments"][0]["identity"]["rank"],
             3
         );
-        assert!(evidence["steps"].as_array().unwrap().is_empty());
+        assert_eq!(evidence["steps"], serde_json::json!([]));
     }
 }

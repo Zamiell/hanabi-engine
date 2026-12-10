@@ -514,7 +514,7 @@ fn reviewed_turn_twenty_six_discard_has_no_bottom_deck_risk() {
     .unwrap();
     assert_eq!(projection.maximum_bottom_deck_risks(), 0);
     assert!(projection.unresolved_discard.is_none());
-    assert!(!projection.discard_branches.is_empty());
+    assert_ne!(projection.discard_branches, []);
     for branch in &projection.discard_branches {
         assert_eq!(branch.continuation.resources.tokens, view.clue_tokens + 1);
         assert_eq!(branch.continuation.steps[0].consequences.discards, 1);
@@ -1677,7 +1677,7 @@ fn first_seed_blank_draw_does_not_enable_an_unsafe_double_bluff() {
         &crate::AnalysisControl::default(),
     )
     .unwrap();
-    assert!(evidence.clue_branches.is_empty());
+    assert_eq!(evidence.clue_branches, []);
     assert_eq!(outcome.strikes, 0);
     assert!(
         evidence
@@ -2749,7 +2749,7 @@ fn fifth_replay_bluff_interrupts_an_ordinary_clued_play() {
             .iter()
             .find(|root| root.action == expected)
             .expect("both the Bluff and the ordinary play must reach root search");
-        assert!(!root.projection.steps.is_empty());
+        assert_ne!(root.projection.steps, []);
     }
     let (line, evidence) = super::super::symbolic_line::project_h_group_projection(
         d.view(),
@@ -4305,7 +4305,7 @@ fn third_replay_declined_rank_four_resolves_alices_card_as_yellow_four() {
     let baseline_domain = || {
         super::super::inverse_planning::baseline(|| {
             let ordinary = replay_h_group(&deductions, HGroupProfile::Max);
-            assert!(ordinary.strategic_deductions.is_empty());
+            assert_eq!(ordinary.strategic_deductions, []);
             convention_card_inferences(&deductions, &ordinary)
                 .into_iter()
                 .find(|note| note.card == CardId::new(2))

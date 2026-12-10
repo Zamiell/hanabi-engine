@@ -421,7 +421,7 @@ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo nextest run --workspace --all-targets --all-features --locked --fail-fast
 cargo test --workspace --all-features --doc --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked
-cargo +1.97.1 hawk check --manifest-path Cargo.toml --only dead-public -D warnings
+cargo +1.100.0 hawk check --manifest-path Cargo.toml --only dead-public -D warnings
 scripts/check-exhaustive.sh
 
 .venv/bin/python -m pip install --requirement scripts/requirements-dev.txt
@@ -442,7 +442,7 @@ The ordinary suite keeps representative full-game rollouts for Levels 1, 10, 18,
 25, and Max. The exhaustive script runs the independently scheduled full-game
 matrix for every cumulative profile; CI runs it in a separate job. Rust test
 binaries use `opt-level = 2` while retaining debug assertions and overflow
-checks. The repository pins cargo-nextest 0.9.143 for fail-fast test scheduling;
+checks. The repository pins cargo-nextest 0.9.152 for fail-fast test scheduling;
 nextest's missing rustdoc support is covered by the separate `cargo test --doc`
 command.
 
@@ -460,6 +460,6 @@ The workspace also enables Rust's `dead_code` and `unreachable_pub` lints. Hawk
 treats the `hanabi-engine` binary declared in `hawk.toml` as the shipped product
 and fails CI for public items that are dead across that closed world.
 Visibility-narrowing suggestions remain an optional manual audit because
-integration tests can legitimately require public APIs. CI pins Hawk 0.1.10 and
-the Rust 1.97.1 toolchain embedded in its Linux release binary because Hawk uses
-version-specific compiler internals.
+integration tests can legitimately require public APIs. CI pins Hawk 0.1.18 and
+the Rust 1.100.0 toolchain embedded in its Linux release binary because Hawk
+uses version-specific compiler internals.

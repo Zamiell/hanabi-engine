@@ -921,7 +921,7 @@ mod tests {
         assert!(!unfunded.apply(4, 1, 1));
         assert!(!unfunded.apply(5, 0, 1));
         assert_eq!(unfunded.unfunded_turn, Some(4));
-        assert!(unfunded.transitions.is_empty());
+        assert_eq!(unfunded.transitions, []);
         let mut funded = ResourceSchedule::new(MAX_CLUE_TOKENS);
         assert!(funded.apply(4, 0, 1));
         assert_eq!(funded.tokens, MAX_CLUE_TOKENS);

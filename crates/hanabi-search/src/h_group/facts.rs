@@ -478,6 +478,6 @@ mod tests {
 
         assert_eq!(facts.known_identity(card), None);
         assert!(facts.excluded_identities(card).contains(purple_two));
-        assert!(facts.identity_claims().is_empty());
+        assert_eq!(facts.identity_claims(), []);
     }
 }

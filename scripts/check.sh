@@ -119,13 +119,13 @@ EOF
   exit 1
 fi
 
-if ! rustup run 1.97.1 cargo hawk --version >/dev/null 2>&1; then
+if ! rustup run 1.100.0 cargo hawk --version >/dev/null 2>&1; then
   cat >&2 <<'EOF'
 cargo-hawk or its Rust toolchain is missing. Set them up with:
 
-  rustup toolchain install 1.97.1 --profile minimal
+  rustup toolchain install 1.100.0 --profile minimal
   curl --proto '=https' --tlsv1.2 -LsSf \
-    https://github.com/astral-sh/hawk/releases/download/0.1.10/cargo-hawk-installer.sh \
+    https://github.com/astral-sh/hawk/releases/download/0.1.18/cargo-hawk-installer.sh \
     | sh
 EOF
   exit 1
@@ -133,10 +133,10 @@ fi
 
 if [[ "$mode" != fast ]] && ! cargo nextest --version >/dev/null 2>&1; then
   cat >&2 <<'EOF'
-cargo-nextest 0.9.143 is missing. Install its prebuilt WSL/Linux binary with:
+cargo-nextest 0.9.152 is missing. Install its prebuilt WSL/Linux binary with:
 
   curl --proto '=https' --tlsv1.2 -LsSf \
-    https://get.nexte.st/0.9.143/linux \
+    https://get.nexte.st/0.9.152/linux \
     | tar zxf - -C "$HOME/.cargo/bin"
 EOF
   exit 1
@@ -199,7 +199,7 @@ echo 'Checking the Hanabi Live bot CLI...'
 run_check 'Bot CLI' bash -c '.venv/bin/python scripts/hanabi_live_bot.py --help >/dev/null'
 
 echo 'Checking workspace-wide dead public code...'
-run_check 'Dead public code' cargo +1.97.1 hawk check \
+run_check 'Dead public code' cargo +1.100.0 hawk check \
   --manifest-path Cargo.toml \
   --only dead-public \
   -D warnings

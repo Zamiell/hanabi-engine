@@ -671,7 +671,7 @@ mod tests {
             let replay = super::super::replay_h_group(&deductions, HGroupProfile::Max);
             eprintln!("projection cache bypass={bypass}: {:?}", started.elapsed());
             BYPASS_PROJECTION_CACHE.set(false);
-            assert!(!replay.strategic_deductions.is_empty());
+            assert_ne!(replay.strategic_deductions, []);
             (
                 convention_card_inferences(&deductions, &replay),
                 replay.knowledge.effects().to_vec(),
@@ -757,7 +757,7 @@ mod tests {
         let replay = baseline(|| super::super::replay_h_group(&d, HGroupProfile::Max));
         view.hands[1][0].identity = None;
         let d = LogicalDeductions::new(view).unwrap();
-        assert!(deduce(&d, &replay, HGroupProfile::Max).is_empty());
+        assert_eq!(deduce(&d, &replay, HGroupProfile::Max), []);
     }
 
     #[test]

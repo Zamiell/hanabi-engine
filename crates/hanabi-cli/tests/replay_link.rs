@@ -106,7 +106,7 @@ fn invalid_turns_fail_without_printing_a_link() {
     for turn in ["0", "24", "-1", "not-a-turn"] {
         let output = run(turn);
         assert!(!output.status.success());
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, b"");
     }
 }
 
@@ -137,7 +137,7 @@ fn missing_replay_fails_without_printing_a_link() {
         .output()
         .unwrap();
     assert!(!output.status.success());
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, b"");
 }
 
 #[test]
@@ -177,7 +177,7 @@ fn supports_empty_and_single_action_prefixes_but_rejects_illegal_actions() {
             );
         } else {
             assert!(!output.status.success());
-            assert!(output.stdout.is_empty());
+            assert_eq!(output.stdout, b"");
         }
     }
     std::fs::remove_file(path).unwrap();
