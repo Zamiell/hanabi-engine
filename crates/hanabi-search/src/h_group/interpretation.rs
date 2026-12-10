@@ -2590,7 +2590,6 @@ pub(super) fn elimination_finesse_connection(
         })
 }
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 /// Whether an already-queued connector plays before `target` acts, counting
 /// seats after the current giver up to and including the target. The giver's
 /// own queued cards play only after this clue, so they do not count.
@@ -2629,6 +2628,7 @@ fn identity_plays_before_target(
         })
 }
 
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn delayed_connection_score(
     view: &PlayerView,
     profile: HGroupProfile,
