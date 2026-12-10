@@ -23,6 +23,7 @@ use super::{
     subjective_action_context_before, was_clued_before, was_clued_before_with,
 };
 
+#[derive(Clone, Debug)]
 struct ReplayReducer {
     hands: Vec<Vec<CardId>>,
     explicitly_clued: ProvenancedCardSet,
@@ -78,68 +79,7 @@ pub(super) fn replay_h_group_inner_uncached(
     allow_blind_reverse_empathy: bool,
 ) -> HGroupState {
     debug_assert!(rule_enabled(profile, HGroupRuleId::Basic));
-    let view = deductions.view();
-    let hand_size = if view.hands.len() <= 3 { 5 } else { 4 };
-    let hands = (0..view.hands.len())
-        .map(|player| {
-            let first = player * hand_size;
-            (first..first + hand_size).map(CardId::new).collect()
-        })
-        .collect::<Vec<Vec<CardId>>>();
-    let explicitly_clued = ProvenancedCardSet::default();
-    let invisibly_clued = ProvenancedCardSet::default();
-    let clues = Vec::<HGroupClueInterpretation>::new();
-    let public_removed = [0_u8; 25];
-    let facts = vec![ClueFacts::default(); 50];
-    let stack_heights = [0_u8; 5];
-    let historical_deck_size = view.deck_size
-        + view
-            .history
-            .iter()
-            .filter(|entry| matches!(entry.event, ObservedEvent::Drew { .. }))
-            .count();
-    let pending_connections = ConnectionManager::default();
-    let already_playing = ProvenancedCardSet::default();
-    let early_game = true;
-    let signals = ConventionJournal::default();
-    let chop_moved = ProvenancedCardSet::default();
-    let discard_now = Vec::new();
-    let must_clue = PlayerSet::default();
-    let forced_playable = ProvenancedCardSet::default();
-    let invalidated_focuses = CardSet::default();
-    let declined_direct_plays = CardSet::default();
-    let declined_direct_play_turns = Vec::<(CardId, u32)>::new();
-    let implicit_saves = Vec::new();
-    let required_fixes = FixObligations::default();
-    let transitions = Vec::new();
-    let historical_clue_tokens = MAX_CLUE_TOKENS;
-
-    ReplayReducer {
-        hands,
-        explicitly_clued,
-        invisibly_clued,
-        clues,
-        public_removed,
-        facts,
-        stack_heights,
-        historical_deck_size,
-        pending_connections,
-        already_playing,
-        early_game,
-        signals,
-        chop_moved,
-        discard_now,
-        must_clue,
-        forced_playable,
-        invalidated_focuses,
-        declined_direct_plays,
-        declined_direct_play_turns,
-        implicit_saves,
-        required_fixes,
-        transitions,
-        historical_clue_tokens,
-    }
-    .run(
+    ReplayReducer::new(deductions.view()).run(
         deductions,
         profile,
         perspective_depth,
@@ -148,6 +88,69 @@ pub(super) fn replay_h_group_inner_uncached(
 }
 
 impl ReplayReducer {
+    fn new(view: &PlayerView) -> Self {
+        let hand_size = if view.hands.len() <= 3 { 5 } else { 4 };
+        let hands = (0..view.hands.len())
+            .map(|player| {
+                let first = player * hand_size;
+                (first..first + hand_size).map(CardId::new).collect()
+            })
+            .collect::<Vec<Vec<CardId>>>();
+        let explicitly_clued = ProvenancedCardSet::default();
+        let invisibly_clued = ProvenancedCardSet::default();
+        let clues = Vec::<HGroupClueInterpretation>::new();
+        let public_removed = [0_u8; 25];
+        let facts = vec![ClueFacts::default(); 50];
+        let stack_heights = [0_u8; 5];
+        let historical_deck_size = view.deck_size
+            + view
+                .history
+                .iter()
+                .filter(|entry| matches!(entry.event, ObservedEvent::Drew { .. }))
+                .count();
+        let pending_connections = ConnectionManager::default();
+        let already_playing = ProvenancedCardSet::default();
+        let early_game = true;
+        let signals = ConventionJournal::default();
+        let chop_moved = ProvenancedCardSet::default();
+        let discard_now = Vec::new();
+        let must_clue = PlayerSet::default();
+        let forced_playable = ProvenancedCardSet::default();
+        let invalidated_focuses = CardSet::default();
+        let declined_direct_plays = CardSet::default();
+        let declined_direct_play_turns = Vec::<(CardId, u32)>::new();
+        let implicit_saves = Vec::new();
+        let required_fixes = FixObligations::default();
+        let transitions = Vec::new();
+        let historical_clue_tokens = MAX_CLUE_TOKENS;
+
+        Self {
+            hands,
+            explicitly_clued,
+            invisibly_clued,
+            clues,
+            public_removed,
+            facts,
+            stack_heights,
+            historical_deck_size,
+            pending_connections,
+            already_playing,
+            early_game,
+            signals,
+            chop_moved,
+            discard_now,
+            must_clue,
+            forced_playable,
+            invalidated_focuses,
+            declined_direct_plays,
+            declined_direct_play_turns,
+            implicit_saves,
+            required_fixes,
+            transitions,
+            historical_clue_tokens,
+        }
+    }
+
     #[allow(clippy::too_many_lines)]
     fn run(
         mut self,
@@ -157,276 +160,302 @@ impl ReplayReducer {
         allow_blind_reverse_empathy: bool,
     ) -> HGroupState {
         let view = deductions.view();
-        for (entry_index, entry) in view.history.iter().enumerate() {
-            crate::budget::checkpoint();
-            // An ordinary clued play can decline a fresh blind response,
-            // unlike fulfilling an older Finesse. The connection manager uses
-            // this only for a knowledge-gated recipient Self-Finesse fallback.
-            let ordinary_clued_play = match &entry.event {
-                ObservedEvent::Played {
-                    player,
-                    card,
-                    successful: true,
-                    ..
-                } => {
-                    self.explicitly_clued.contains(card)
-                        && !self.pending_connections.iter().any(|connection| {
-                            connection.actor == *player
-                                && connection.cards.contains(card)
-                                && connection.kind == HGroupConnectionKind::Finesse
-                                && self.pending_connections.is_active(connection)
-                        })
-                }
-                _ => false,
-            };
-            let played_obligation = match &entry.event {
-                ObservedEvent::Played { player, card, .. } => {
-                    self.forced_playable.contains(card)
-                        || self.pending_connections.iter().any(|connection| {
-                            connection.actor == *player
-                                && connection.cards.first() == Some(card)
-                                && self.pending_connections.is_active(connection)
-                        })
-                }
-                _ => false,
-            };
-            let event_connection_transition_start = self.pending_connections.transitions().len();
-            let event_card_snapshot = ConventionCardSetSnapshot::capture(
-                &self.explicitly_clued,
-                &self.invisibly_clued,
-                &self.already_playing,
-                &self.chop_moved,
-                &self.forced_playable,
-            );
-            let historical = HistoricalView::new(view, entry.turn);
-            let mut actor_saw_normal_discard = false;
-            let mut actor_known_discard_identity = None;
-            let mut declined_with_clue = None;
-            let mut required_clue_deferral = false;
-            let action_is_settled = view.history[entry_index + 1..]
-                .iter()
-                .any(|later| later.turn > entry.turn);
-            let preceding_turn = entry.turn.saturating_sub(1);
-            let source_predates_preceding_clue = |source: &EffectSource| match source {
-                EffectSource::Event(turn) | EffectSource::Rule { turn, .. } => {
-                    *turn < preceding_turn
-                }
-                EffectSource::Promise(promise) => self
-                    .pending_connections
-                    .provenance(*promise)
-                    .is_some_and(|origin| origin.created_turn < preceding_turn),
-            };
-            let older_play_obligations = self
-                .already_playing
-                .iter()
-                .chain(self.forced_playable.iter())
-                .filter(|card| {
-                    self.already_playing
-                        .sources(**card)
-                        .iter()
-                        .chain(self.forced_playable.sources(**card))
-                        .any(source_predates_preceding_clue)
-                })
-                .chain(
-                    self.pending_connections
-                        .iter()
-                        .filter(|connection| {
-                            self.pending_connections.is_active(connection)
-                                && self
-                                    .pending_connections
-                                    .provenance(connection.promise)
-                                    .is_some_and(|origin| origin.created_turn < preceding_turn)
-                        })
-                        .flat_map(|connection| connection.cards.iter()),
-                )
-                .copied()
-                .collect();
-            let before = HGroupTurnSnapshot {
-                hands: self.hands.clone(),
-                facts: self.facts.clone(),
-                stack_heights: self.stack_heights,
-                clue_tokens: self.historical_clue_tokens,
-                deck_size: self.historical_deck_size,
-                early_game: self.early_game,
-                protected: protected_cards(
-                    &self.explicitly_clued,
-                    &self.invisibly_clued,
-                    &self.chop_moved,
-                ),
-                already_playing: self.already_playing.materialized().clone(),
-                forced_playable: self.forced_playable.materialized().clone(),
-                older_play_obligations,
-            };
-            let clue_tokens_before = before.clue_tokens;
-            let mut frame = ReplayEvent {
-                event_connection_transition_start,
+        for entry_index in 0..view.history.len() {
+            self.reduce_entry(
                 view,
                 profile,
                 perspective_depth,
                 allow_blind_reverse_empathy,
                 entry_index,
-                entry,
-                historical,
-                before: &before,
-                clue_tokens_before,
-                action_is_settled,
-                outcome: ReplayEventOutcome {
-                    actor_saw_normal_discard,
-                    actor_known_discard_identity,
-                    declined_with_clue,
-                    required_clue_deferral,
-                },
-            };
-            match &entry.event {
-                ObservedEvent::Clued { .. } => self.reduce_clue(&mut frame),
-                ObservedEvent::Played { .. } => self.reduce_play(&mut frame),
-                ObservedEvent::Discarded { .. } => self.reduce_discard(&mut frame),
-                ObservedEvent::Drew { .. } => self.reduce_draw(&mut frame),
-            }
-            self.commit_settled_clue_hypotheses(view, entry.turn);
-            actor_saw_normal_discard = frame.outcome.actor_saw_normal_discard;
-            actor_known_discard_identity = frame.outcome.actor_known_discard_identity;
-            declined_with_clue = frame.outcome.declined_with_clue;
-            required_clue_deferral = frame.outcome.required_clue_deferral;
+            );
+        }
+        self.finish_events(view, profile);
+        self.finish(deductions)
+    }
 
-            let context = HGroupTurnContext {
-                entry,
-                historical,
-                before,
-                after: HGroupTurnView {
-                    hands: &self.hands,
-                    facts: &self.facts,
-                    stack_heights: self.stack_heights,
-                    clue_tokens: self.historical_clue_tokens,
-                    deck_size: self.historical_deck_size,
-                    early_game: self.early_game,
-                },
-                actor_before: ActorBeliefBefore {
-                    played_obligation,
-                    normal_chop_discard: actor_saw_normal_discard,
-                    discarded_identity: actor_known_discard_identity,
-                },
-            };
-            debug_assert_eq!(context.after.clue_tokens, self.historical_clue_tokens);
-            let mut effects = HGroupRuleEffects {
-                explicitly_clued: &self.explicitly_clued,
-                invisibly_clued: &mut self.invisibly_clued,
-                clues: &self.clues,
-                already_playing: &mut self.already_playing,
-                pending: &mut self.pending_connections,
-                chop_moved: &mut self.chop_moved,
-                must_clue: &mut self.must_clue,
-                forced_playable: &mut self.forced_playable,
-                discard_now: &mut self.discard_now,
-                implicit_saves: &mut self.implicit_saves,
-                required_fixes: &mut self.required_fixes,
-                signals: &mut self.signals,
-            };
-            let execution = RuleExecutionContext::new(&context, view, profile);
-            let mut transition = apply_post_event_rules(&execution, &mut effects);
-            let declined_actor = match entry.event {
-                ObservedEvent::Discarded { player, .. } => Some(player),
-                ObservedEvent::Clued { giver, .. }
-                    if !required_clue_deferral
-                        && !clue_permits_direct_play_deferral(&self.signals, entry.turn) =>
-                {
-                    Some(giver)
-                }
-                _ => None,
-            };
-            self.pending_connections.resolve_deferred_connections(
-                entry.turn,
-                declined_actor.unwrap_or(match entry.event {
-                    ObservedEvent::Played { player, .. } => player,
-                    _ => view.observer,
-                }),
-                declined_actor.is_some(),
-                ordinary_clued_play,
-                context.before.stack_heights,
-                self.stack_heights,
-            );
-            if action_is_settled {
-                if let Some(actor) = declined_with_clue {
-                    let recognized_deferral =
-                        clue_permits_direct_play_deferral(&self.signals, entry.turn);
-                    if !required_clue_deferral && !recognized_deferral {
-                        // A direct Play interpretation is falsified when its owner
-                        // voluntarily clues instead. Connections are excluded because
-                        // their focus can wait for an intervening Prompt/Finesse. A
-                        // recognized or required Fix is a convention-mandated
-                        // deferral rather than evidence against the prior promise.
-                        record_declined_direct_plays(
-                            actor,
-                            None,
-                            &self.hands,
-                            &self.clues,
-                            &self.already_playing,
-                            &self.pending_connections,
-                            &mut DirectPlayDeclines {
-                                cards: &mut self.declined_direct_plays,
-                                turns: &mut self.declined_direct_play_turns,
-                                // Choosing a clue does not falsify an already
-                                // exact, playable identity. Preserve the known
-                                // play instead of requiring a redundant re-clue.
-                                known_playable: self.hands[actor.index()]
-                                    .iter()
-                                    .copied()
-                                    .filter(|card| {
-                                        self.signals
-                                            .facts()
-                                            .known_identity_before(*card, entry.turn)
-                                            .is_some_and(|identity| {
-                                                super::is_playable_at(self.stack_heights, identity)
-                                            })
-                                    })
-                                    .collect(),
-                            },
-                        );
-                    }
-                }
+    /// Reduces one history entry. Reads of `view` must stay within what was
+    /// known when this entry happened (see `prefix_reuse`), so that the state
+    /// after a prefix can be shared between views with different futures.
+    #[allow(clippy::too_many_lines)]
+    fn reduce_entry(
+        &mut self,
+        view: &PlayerView,
+        profile: HGroupProfile,
+        perspective_depth: PerspectiveDepth,
+        allow_blind_reverse_empathy: bool,
+        entry_index: usize,
+    ) {
+        crate::budget::checkpoint();
+        let entry = &view.history[entry_index];
+        // An ordinary clued play can decline a fresh blind response,
+        // unlike fulfilling an older Finesse. The connection manager uses
+        // this only for a knowledge-gated recipient Self-Finesse fallback.
+        let ordinary_clued_play = match &entry.event {
+            ObservedEvent::Played {
+                player,
+                card,
+                successful: true,
+                ..
+            } => {
+                self.explicitly_clued.contains(card)
+                    && !self.pending_connections.iter().any(|connection| {
+                        connection.actor == *player
+                            && connection.cards.contains(card)
+                            && connection.kind == HGroupConnectionKind::Finesse
+                            && self.pending_connections.is_active(connection)
+                    })
             }
-            reconcile_connection_fact_lifecycles(
-                &self.pending_connections,
-                event_connection_transition_start,
-                &mut self.invisibly_clued,
-                &mut self.already_playing,
-                &mut self.forced_playable,
-            );
-            self.explicitly_clued.reconcile_mask(
-                event_card_snapshot.explicitly_clued,
-                EffectSource::Event(entry.turn),
-            );
-            self.invisibly_clued.reconcile_mask(
-                event_card_snapshot.invisibly_clued,
-                EffectSource::Event(entry.turn),
-            );
-            self.already_playing.reconcile_mask(
-                event_card_snapshot.already_playing,
-                EffectSource::Event(entry.turn),
-            );
-            self.chop_moved.reconcile_mask(
-                event_card_snapshot.chop_moved,
-                EffectSource::Event(entry.turn),
-            );
-            self.forced_playable.reconcile_mask(
-                event_card_snapshot.forced_playable,
-                EffectSource::Event(entry.turn),
-            );
-            let event_after = ConventionCardSetSnapshot::capture(
+            _ => false,
+        };
+        let played_obligation = match &entry.event {
+            ObservedEvent::Played { player, card, .. } => {
+                self.forced_playable.contains(card)
+                    || self.pending_connections.iter().any(|connection| {
+                        connection.actor == *player
+                            && connection.cards.first() == Some(card)
+                            && self.pending_connections.is_active(connection)
+                    })
+            }
+            _ => false,
+        };
+        let event_connection_transition_start = self.pending_connections.transitions().len();
+        let event_card_snapshot = ConventionCardSetSnapshot::capture(
+            &self.explicitly_clued,
+            &self.invisibly_clued,
+            &self.already_playing,
+            &self.chop_moved,
+            &self.forced_playable,
+        );
+        let historical = HistoricalView::new(view, entry.turn);
+        let mut actor_saw_normal_discard = false;
+        let mut actor_known_discard_identity = None;
+        let mut declined_with_clue = None;
+        let mut required_clue_deferral = false;
+        let action_is_settled = view.history[entry_index + 1..]
+            .iter()
+            .any(|later| later.turn > entry.turn);
+        let preceding_turn = entry.turn.saturating_sub(1);
+        let source_predates_preceding_clue = |source: &EffectSource| match source {
+            EffectSource::Event(turn) | EffectSource::Rule { turn, .. } => *turn < preceding_turn,
+            EffectSource::Promise(promise) => self
+                .pending_connections
+                .provenance(*promise)
+                .is_some_and(|origin| origin.created_turn < preceding_turn),
+        };
+        let older_play_obligations = self
+            .already_playing
+            .iter()
+            .chain(self.forced_playable.iter())
+            .filter(|card| {
+                self.already_playing
+                    .sources(**card)
+                    .iter()
+                    .chain(self.forced_playable.sources(**card))
+                    .any(source_predates_preceding_clue)
+            })
+            .chain(
+                self.pending_connections
+                    .iter()
+                    .filter(|connection| {
+                        self.pending_connections.is_active(connection)
+                            && self
+                                .pending_connections
+                                .provenance(connection.promise)
+                                .is_some_and(|origin| origin.created_turn < preceding_turn)
+                    })
+                    .flat_map(|connection| connection.cards.iter()),
+            )
+            .copied()
+            .collect();
+        let before = HGroupTurnSnapshot {
+            hands: self.hands.clone(),
+            facts: self.facts.clone(),
+            stack_heights: self.stack_heights,
+            clue_tokens: self.historical_clue_tokens,
+            deck_size: self.historical_deck_size,
+            early_game: self.early_game,
+            protected: protected_cards(
                 &self.explicitly_clued,
                 &self.invisibly_clued,
-                &self.already_playing,
                 &self.chop_moved,
-                &self.forced_playable,
-            );
-            transition.delta = ConventionTransitionDelta {
-                card_changes: event_card_snapshot.changes_to(&event_after),
-                knowledge_changes: Vec::new(),
-            };
-            if !transition.proposals.is_empty() || !transition.delta.is_empty() {
-                self.transitions.push(transition);
+            ),
+            already_playing: self.already_playing.materialized().clone(),
+            forced_playable: self.forced_playable.materialized().clone(),
+            older_play_obligations,
+        };
+        let clue_tokens_before = before.clue_tokens;
+        let mut frame = ReplayEvent {
+            event_connection_transition_start,
+            view,
+            profile,
+            perspective_depth,
+            allow_blind_reverse_empathy,
+            entry_index,
+            entry,
+            historical,
+            before: &before,
+            clue_tokens_before,
+            action_is_settled,
+            outcome: ReplayEventOutcome {
+                actor_saw_normal_discard,
+                actor_known_discard_identity,
+                declined_with_clue,
+                required_clue_deferral,
+            },
+        };
+        match &entry.event {
+            ObservedEvent::Clued { .. } => self.reduce_clue(&mut frame),
+            ObservedEvent::Played { .. } => self.reduce_play(&mut frame),
+            ObservedEvent::Discarded { .. } => self.reduce_discard(&mut frame),
+            ObservedEvent::Drew { .. } => self.reduce_draw(&mut frame),
+        }
+        self.commit_settled_clue_hypotheses(view, entry.turn);
+        actor_saw_normal_discard = frame.outcome.actor_saw_normal_discard;
+        actor_known_discard_identity = frame.outcome.actor_known_discard_identity;
+        declined_with_clue = frame.outcome.declined_with_clue;
+        required_clue_deferral = frame.outcome.required_clue_deferral;
+
+        let context = HGroupTurnContext {
+            entry,
+            historical,
+            before,
+            after: HGroupTurnView {
+                hands: &self.hands,
+                facts: &self.facts,
+                stack_heights: self.stack_heights,
+                clue_tokens: self.historical_clue_tokens,
+                deck_size: self.historical_deck_size,
+                early_game: self.early_game,
+            },
+            actor_before: ActorBeliefBefore {
+                played_obligation,
+                normal_chop_discard: actor_saw_normal_discard,
+                discarded_identity: actor_known_discard_identity,
+            },
+        };
+        debug_assert_eq!(context.after.clue_tokens, self.historical_clue_tokens);
+        let mut effects = HGroupRuleEffects {
+            explicitly_clued: &self.explicitly_clued,
+            invisibly_clued: &mut self.invisibly_clued,
+            clues: &self.clues,
+            already_playing: &mut self.already_playing,
+            pending: &mut self.pending_connections,
+            chop_moved: &mut self.chop_moved,
+            must_clue: &mut self.must_clue,
+            forced_playable: &mut self.forced_playable,
+            discard_now: &mut self.discard_now,
+            implicit_saves: &mut self.implicit_saves,
+            required_fixes: &mut self.required_fixes,
+            signals: &mut self.signals,
+        };
+        let execution = RuleExecutionContext::new(&context, view, profile);
+        let mut transition = apply_post_event_rules(&execution, &mut effects);
+        let declined_actor = match entry.event {
+            ObservedEvent::Discarded { player, .. } => Some(player),
+            ObservedEvent::Clued { giver, .. }
+                if !required_clue_deferral
+                    && !clue_permits_direct_play_deferral(&self.signals, entry.turn) =>
+            {
+                Some(giver)
+            }
+            _ => None,
+        };
+        self.pending_connections.resolve_deferred_connections(
+            entry.turn,
+            declined_actor.unwrap_or(match entry.event {
+                ObservedEvent::Played { player, .. } => player,
+                _ => view.observer,
+            }),
+            declined_actor.is_some(),
+            ordinary_clued_play,
+            context.before.stack_heights,
+            self.stack_heights,
+        );
+        if action_is_settled {
+            if let Some(actor) = declined_with_clue {
+                let recognized_deferral =
+                    clue_permits_direct_play_deferral(&self.signals, entry.turn);
+                if !required_clue_deferral && !recognized_deferral {
+                    // A direct Play interpretation is falsified when its owner
+                    // voluntarily clues instead. Connections are excluded because
+                    // their focus can wait for an intervening Prompt/Finesse. A
+                    // recognized or required Fix is a convention-mandated
+                    // deferral rather than evidence against the prior promise.
+                    record_declined_direct_plays(
+                        actor,
+                        None,
+                        &self.hands,
+                        &self.clues,
+                        &self.already_playing,
+                        &self.pending_connections,
+                        &mut DirectPlayDeclines {
+                            cards: &mut self.declined_direct_plays,
+                            turns: &mut self.declined_direct_play_turns,
+                            // Choosing a clue does not falsify an already
+                            // exact, playable identity. Preserve the known
+                            // play instead of requiring a redundant re-clue.
+                            known_playable: self.hands[actor.index()]
+                                .iter()
+                                .copied()
+                                .filter(|card| {
+                                    self.signals
+                                        .facts()
+                                        .known_identity_before(*card, entry.turn)
+                                        .is_some_and(|identity| {
+                                            super::is_playable_at(self.stack_heights, identity)
+                                        })
+                                })
+                                .collect(),
+                        },
+                    );
+                }
             }
         }
+        reconcile_connection_fact_lifecycles(
+            &self.pending_connections,
+            event_connection_transition_start,
+            &mut self.invisibly_clued,
+            &mut self.already_playing,
+            &mut self.forced_playable,
+        );
+        self.explicitly_clued.reconcile_mask(
+            event_card_snapshot.explicitly_clued,
+            EffectSource::Event(entry.turn),
+        );
+        self.invisibly_clued.reconcile_mask(
+            event_card_snapshot.invisibly_clued,
+            EffectSource::Event(entry.turn),
+        );
+        self.already_playing.reconcile_mask(
+            event_card_snapshot.already_playing,
+            EffectSource::Event(entry.turn),
+        );
+        self.chop_moved.reconcile_mask(
+            event_card_snapshot.chop_moved,
+            EffectSource::Event(entry.turn),
+        );
+        self.forced_playable.reconcile_mask(
+            event_card_snapshot.forced_playable,
+            EffectSource::Event(entry.turn),
+        );
+        let event_after = ConventionCardSetSnapshot::capture(
+            &self.explicitly_clued,
+            &self.invisibly_clued,
+            &self.already_playing,
+            &self.chop_moved,
+            &self.forced_playable,
+        );
+        transition.delta = ConventionTransitionDelta {
+            card_changes: event_card_snapshot.changes_to(&event_after),
+            knowledge_changes: Vec::new(),
+        };
+        if !transition.proposals.is_empty() || !transition.delta.is_empty() {
+            self.transitions.push(transition);
+        }
+    }
+
+    /// End-of-history steps that depend on the present view.
+    fn finish_events(&mut self, view: &PlayerView, profile: HGroupProfile) {
         if rule_enabled(profile, HGroupRuleId::SpecialDiscards) {
             for pending in self.pending_connections.iter().filter(|pending| {
                 pending.actor == view.observer
@@ -466,8 +495,6 @@ impl ReplayReducer {
                         )
                 })
         });
-
-        self.finish(deductions)
     }
 
     fn finish(self, deductions: &LogicalDeductions) -> HGroupState {
@@ -2503,5 +2530,119 @@ impl ReplayReducer {
 
         self.hands[player.index()].push(*card);
         self.historical_deck_size = self.historical_deck_size.saturating_sub(1);
+    }
+}
+
+/// Prefix reuse requires that reducing an entry reads only what was known
+/// when it happened. This check reduces the same settled prefix under a full
+/// view and under that view truncated to a later turn, and reports the first
+/// entry whose resulting state differs.
+#[cfg(test)]
+pub(super) mod prefix_reuse {
+    use super::*;
+
+    pub(in crate::h_group) struct Divergence {
+        pub(in crate::h_group) boundary_turn: u32,
+        pub(in crate::h_group) entry_index: usize,
+        pub(in crate::h_group) entry: ObservedHistoryEntry,
+        pub(in crate::h_group) full: String,
+        pub(in crate::h_group) truncated: String,
+    }
+
+    /// The first divergence for any turn boundary of `view`, if one exists.
+    pub(in crate::h_group) fn first_divergence(
+        view: &PlayerView,
+        profile: HGroupProfile,
+        perspective_depth: PerspectiveDepth,
+        allow_blind_reverse_empathy: bool,
+    ) -> Option<Divergence> {
+        let _memo = super::super::begin_analysis_replay_memo();
+        for boundary_turn in 2..=view.turn {
+            let truncated = super::super::chop_safety::before_historical_turn(view, boundary_turn);
+            // Entries before the truncated view's last turn are settled there too.
+            let settled = view
+                .history
+                .partition_point(|entry| entry.turn + 1 < boundary_turn);
+            let mut full_state = ReplayReducer::new(view);
+            let mut truncated_state = ReplayReducer::new(&truncated);
+            for entry_index in 0..settled {
+                full_state.reduce_entry(
+                    view,
+                    profile,
+                    perspective_depth,
+                    allow_blind_reverse_empathy,
+                    entry_index,
+                );
+                truncated_state.reduce_entry(
+                    &truncated,
+                    profile,
+                    perspective_depth,
+                    allow_blind_reverse_empathy,
+                    entry_index,
+                );
+                let full = format!("{full_state:#?}");
+                let truncated = format!("{truncated_state:#?}");
+                if full != truncated {
+                    return Some(Divergence {
+                        boundary_turn,
+                        entry_index,
+                        entry: view.history[entry_index].clone(),
+                        full,
+                        truncated,
+                    });
+                }
+            }
+        }
+        None
+    }
+
+    #[test]
+    #[ignore = "audit of future-dependent reads; run while making replay prefix-reusable"]
+    fn zz_report_prefix_divergences() {
+        for name in ["p4v0s1", "p4v0s2", "p4v0s3", "p4v0s9", "p4v0s415"] {
+            let path = format!(
+                "{}/../hanabi-protocol/tests/fixtures/game-{name}.json",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let replay = hanabi_protocol::HanabiLiveReplay::from_json(
+                &std::fs::read_to_string(path).unwrap(),
+            )
+            .unwrap();
+            let turn = u32::try_from(replay.actions.len()).unwrap();
+            let state = replay.state_at_turn(turn).unwrap();
+            for observer in 0..4 {
+                let view = state.view_for(PlayerId::new(observer)).unwrap();
+                for depth in [
+                    PerspectiveDepth::ObserverOnly,
+                    PerspectiveDepth::NestedRecipients,
+                ] {
+                    let Some(d) = first_divergence(&view, HGroupProfile::Max, depth, false) else {
+                        eprintln!("{name} observer {observer} {depth:?}: no divergence");
+                        continue;
+                    };
+                    let line = d
+                        .full
+                        .lines()
+                        .zip(d.truncated.lines())
+                        .position(|(a, b)| a != b)
+                        .unwrap_or(0);
+                    let context = |text: &str| {
+                        text.lines()
+                            .skip(line.saturating_sub(12))
+                            .take(18)
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    };
+                    eprintln!(
+                        "{name} observer {observer} {depth:?}: boundary #{} entry {} {:?}\n--- full\n{}\n--- truncated\n{}",
+                        d.boundary_turn + 1,
+                        d.entry_index,
+                        d.entry,
+                        context(&d.full),
+                        context(&d.truncated)
+                    );
+                }
+            }
+        }
     }
 }
