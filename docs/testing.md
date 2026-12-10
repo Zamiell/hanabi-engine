@@ -57,6 +57,14 @@ slow list when it routinely takes over 30 seconds; nextest flags such tests as
 `SLOW` in the standard run. `cargo test` ignores the tiers, so focused runs of a
 slow test work as before.
 
+Unit tests in `hanabi-search` use a 30-minute move-time ceiling instead of the
+live two-minute limit. With the live limit, an analysis that ran long returned
+an unfinished best-so-far move, so a test's result depended on machine load.
+Under the test ceiling, a planner deadline fallback fails the test with
+"analysis ran out of time" unless the test requested a short limit itself.
+Correctness tests therefore check completed decisions; engine speed for live
+play must be measured separately, not inferred from these tests passing.
+
 To find replay disagreements, use `scripts/replay_scan.py SEED` rather than the
 whole-replay Rust tests. It builds the CLI with the `scan` Cargo profile
 (release optimization without LTO, for quick incremental rebuilds) and analyzes

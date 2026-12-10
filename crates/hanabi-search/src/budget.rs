@@ -10,7 +10,29 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Live per-move ceiling. Every requested move-time limit is capped here.
+#[cfg(not(test))]
 pub(crate) const MAX_MOVE_TIME: Duration = Duration::from_secs(120);
+/// Unit tests check analysis results, not speed. A wall-clock ceiling made
+/// their outcome depend on machine load (a best-so-far fallback replaced the
+/// completed decision), so unit tests use a much higher ceiling and treat
+/// reaching it as a failure; see [`assert_explicit_test_limit`]. Live speed is
+/// measured separately, outside pass/fail correctness tests.
+#[cfg(test)]
+pub(crate) const MAX_MOVE_TIME: Duration = Duration::from_secs(30 * 60);
+
+/// Reject a deadline fallback in unit tests unless the test asked for a short
+/// limit on purpose (to exercise the fallback itself).
+#[cfg(test)]
+pub(crate) fn assert_explicit_test_limit(limit: Duration) {
+    assert!(
+        limit < MAX_MOVE_TIME,
+        "analysis ran out of time: it reached the {}s unit-test move ceiling, so the \
+         planner would return an unfinished best-so-far move instead of a completed \
+         decision. This is an engine speed problem, not a convention disagreement.",
+        MAX_MOVE_TIME.as_secs()
+    );
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Stop {
@@ -97,6 +119,18 @@ mod tests {
         checkpoint(); // The expired scope was removed on unwind.
         let ordinary = catch_unwind(|| run(|| std::panic::resume_unwind(Box::new(42_u8))));
         assert_eq!(*ordinary.unwrap_err().downcast::<u8>().unwrap(), 42);
+    }
+
+    #[test]
+    fn unit_tests_reject_fallbacks_at_the_default_ceiling_only() {
+        assert_explicit_test_limit(Duration::from_millis(100));
+        let reached = catch_unwind(|| assert_explicit_test_limit(MAX_MOVE_TIME));
+        let message = *reached.unwrap_err().downcast::<String>().unwrap();
+        assert!(message.starts_with("analysis ran out of time"), "{message}");
+        assert_eq!(
+            crate::PlannerConfig::default().move_time_limit,
+            MAX_MOVE_TIME
+        );
     }
 
     #[test]

@@ -86,7 +86,8 @@ pub struct PlannerConfig {
     pub exact_world_limit: u64,
     /// Maximum observation-group/action nodes admitted to an exact solve.
     pub exact_node_limit: u64,
-    /// Total move-calculation budget, including inference; capped at two minutes.
+    /// Total move-calculation budget, including inference; capped at two minutes
+    /// (unit tests use a higher ceiling; see `budget::MAX_MOVE_TIME`).
     pub move_time_limit: std::time::Duration,
 }
 
@@ -787,6 +788,8 @@ pub(crate) fn plan_move_with_control(
     }) {
         Ok(result) => result,
         Err(crate::budget::Stop::MoveDeadline) => {
+            #[cfg(test)]
+            crate::budget::assert_explicit_test_limit(config.move_time_limit);
             progress.fallback(analysis.preferred_action, Some(information_set.view()))
         }
         Err(stop) => Err(PlannerError::Stopped(stop.reason())),
