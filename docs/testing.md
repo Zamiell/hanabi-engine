@@ -157,6 +157,14 @@ strategic deductions including their per-world witnesses. Lightweight ordinary
 tests cover representative positions, key isolation, eviction, nesting,
 cancellation, and unwinding. None replace the existing replay assertions.
 
+Within a memo scope, the history reducer also resumes from per-round
+checkpoints keyed by the observer's view truncated at a round boundary. Each
+history entry is read with only what was known two rounds after it (plus the
+observer's own cards' identities revealed later), so views with the same past
+share those checkpoints. The `history_reducer::prefix_reuse`
+tests check that truncated views are the observer's actual past views and that
+resuming from checkpoints matches reducing every view from the start.
+
 For changes to inverse-planning projection reuse, additionally run the
 cold-cache differential certificate check:
 

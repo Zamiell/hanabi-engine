@@ -942,8 +942,13 @@ impl Drop for ReplayMemoGuard {
             H_GROUP_REPLAY_MEMO.with(|memo| {
                 memo.replace(None);
             });
+            history_reducer::clear_checkpoints();
         }
     }
+}
+
+fn replay_memo_active() -> bool {
+    H_GROUP_REPLAY_MEMO.with_borrow(Option::is_some)
 }
 
 fn begin_replay_memo(limit: usize) -> ReplayMemoGuard {

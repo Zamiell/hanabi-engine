@@ -22,6 +22,7 @@ use super::{
     snapshot_good_touch_identities, snapshot_play_identities, snapshot_save_identities,
     subjective_action_context_before, was_clued_before, was_clued_before_with,
 };
+use hanabi_core::{EndReason, GameStatus};
 
 #[derive(Clone, Debug)]
 struct ReplayReducer {
@@ -48,6 +49,127 @@ struct ReplayReducer {
     required_fixes: FixObligations,
     transitions: Vec<ConventionTransitionResult>,
     historical_clue_tokens: u8,
+}
+
+/// How many full rounds after an entry its reduction may see. With one round,
+/// three reviewed readings changed; two rounds keep every reviewed reading.
+const LOOKAHEAD_ROUNDS: u32 = 2;
+
+/// The first turn whose start view no longer limits what `entry_index` may see.
+fn entry_horizon(view: &PlayerView, entry_index: usize) -> u32 {
+    let players =
+        u32::try_from(view.hands.len()).expect("standard Hanabi has at most five players");
+    view.history[entry_index].turn + 1 + LOOKAHEAD_ROUNDS * players
+}
+
+/// The state after the entries settled by a round boundary, keyed by the
+/// view truncated there: views that share that past share the state.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+struct CheckpointKey {
+    view: PlayerView,
+    profile: HGroupProfile,
+    perspective_depth: PerspectiveDepth,
+    allow_blind_reverse_empathy: bool,
+    counterfactual: bool,
+}
+
+/// Two generations of at most `CHECKPOINT_LIMIT` entries each; reaching the
+/// bound drops cached states only. Lives only within a replay memo scope.
+#[derive(Default)]
+struct Checkpoints {
+    entries: std::collections::HashMap<CheckpointKey, ReplayReducer>,
+    previous: std::collections::HashMap<CheckpointKey, ReplayReducer>,
+}
+
+const CHECKPOINT_LIMIT: usize = 4_096;
+
+impl Checkpoints {
+    fn get(&mut self, key: &CheckpointKey) -> Option<ReplayReducer> {
+        if let Some(state) = self.entries.get(key) {
+            return Some(state.clone());
+        }
+        let state = self.previous.remove(key)?;
+        self.insert(key.clone(), state.clone());
+        Some(state)
+    }
+
+    fn insert(&mut self, key: CheckpointKey, state: ReplayReducer) {
+        if self.entries.len() >= CHECKPOINT_LIMIT {
+            self.previous = std::mem::take(&mut self.entries);
+        }
+        self.entries.insert(key, state);
+    }
+}
+
+thread_local! {
+    static CHECKPOINTS: std::cell::RefCell<Checkpoints> = std::cell::RefCell::default();
+}
+
+#[cfg(test)]
+thread_local! {
+    static DISABLE_CHECKPOINTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn checkpoints_enabled() -> bool {
+    #[cfg(test)]
+    if DISABLE_CHECKPOINTS.get() {
+        return false;
+    }
+    super::replay_memo_active()
+}
+
+pub(super) fn clear_checkpoints() {
+    CHECKPOINTS.take();
+}
+
+/// Round boundaries, oldest first, that settle at least one entry and lie
+/// within `view`'s past.
+fn checkpoint_boundaries(view: &PlayerView) -> impl DoubleEndedIterator<Item = u32> {
+    let players =
+        u32::try_from(view.hands.len()).expect("standard Hanabi has at most five players");
+    (LOOKAHEAD_ROUNDS + 1..=view.turn / players).map(move |round| round * players)
+}
+
+/// How many entries are reduced only with what was known by `boundary`.
+fn entries_settled_by(view: &PlayerView, boundary: u32) -> usize {
+    let players =
+        u32::try_from(view.hands.len()).expect("standard Hanabi has at most five players");
+    view.history
+        .partition_point(|entry| entry.turn + 1 + LOOKAHEAD_ROUNDS * players <= boundary)
+}
+
+/// The observer's view at the start of `turn`: what they knew then, with the
+/// player who was to act then.
+fn known_before_turn(view: &PlayerView, turn: u32) -> PlayerView {
+    let mut known = super::chop_safety::before_historical_turn(view, turn);
+    // The player to act then is whoever acted at that turn.
+    known.current_player =
+        view.history
+            .iter()
+            .find(|entry| entry.turn == turn)
+            .map_or(view.current_player, |entry| match entry.event {
+                ObservedEvent::Clued { giver: player, .. }
+                | ObservedEvent::Played { player, .. }
+                | ObservedEvent::Discarded { player, .. }
+                | ObservedEvent::Drew { player, .. } => player,
+            });
+    // Once the deck is empty, each later turn counted the final round down by
+    // one, except a last action that ended the game another way.
+    let ended_otherwise = matches!(view.status, GameStatus::Finished(reason) if reason != EndReason::FinalRoundComplete);
+    let counted = view.turn - turn - u32::from(ended_otherwise && turn < view.turn);
+    known.final_turns_remaining = (known.deck_size == 0)
+        .then_some(view.final_turns_remaining)
+        .flatten()
+        .map(|remaining| remaining.saturating_add(u8::try_from(counted).unwrap_or(u8::MAX)));
+    // Identities of the observer's own cards revealed later stay known: a
+    // card's identity never changes, and earlier readings already rely on it.
+    let observer = known.observer.index();
+    for card in &mut known.hands[observer] {
+        if card.identity.is_none() {
+            card.identity = super::identity::identity_of(view, card.id);
+        }
+    }
+    known
 }
 
 struct ReplayEvent<'a> {
@@ -160,22 +282,89 @@ impl ReplayReducer {
         allow_blind_reverse_empathy: bool,
     ) -> HGroupState {
         let view = deductions.view();
-        for entry_index in 0..view.history.len() {
-            self.reduce_entry(
+        let checkpoint_key = |known: PlayerView| CheckpointKey {
+            view: known,
+            profile,
+            perspective_depth,
+            allow_blind_reverse_empathy,
+            counterfactual: super::inverse_planning::is_active(),
+        };
+        // Resume from the latest checkpoint another view shares, then record
+        // the later checkpoints this view passes.
+        let mut start = 0;
+        let mut pending = Vec::new();
+        if checkpoints_enabled() {
+            for boundary in checkpoint_boundaries(view).rev() {
+                let key = checkpoint_key(known_before_turn(view, boundary));
+                if let Some(state) = CHECKPOINTS.with_borrow_mut(|memo| memo.get(&key)) {
+                    self = state;
+                    start = entries_settled_by(view, boundary);
+                    break;
+                }
+                pending.push((boundary, key));
+            }
+        }
+        while let Some((boundary, key)) = pending.pop() {
+            let end = entries_settled_by(view, boundary);
+            self.reduce_entries(
                 view,
+                profile,
+                perspective_depth,
+                allow_blind_reverse_empathy,
+                start..end,
+            );
+            start = end;
+            let state = self.clone();
+            CHECKPOINTS.with_borrow_mut(|memo| memo.insert(key, state));
+        }
+        self.reduce_entries(
+            view,
+            profile,
+            perspective_depth,
+            allow_blind_reverse_empathy,
+            start..view.history.len(),
+        );
+        self.finish_events(view, profile);
+        self.finish(deductions)
+    }
+
+    /// Reduces `entries`, each with only what was known `LOOKAHEAD_ROUNDS`
+    /// rounds after it. An entry's reading may depend on how the next players
+    /// responded (for example, who a Finesse falls to), but not on anything
+    /// later, so the state after a prefix depends only on the view truncated
+    /// at its horizon. Later events revise earlier readings when they happen.
+    fn reduce_entries(
+        &mut self,
+        view: &PlayerView,
+        profile: HGroupProfile,
+        perspective_depth: PerspectiveDepth,
+        allow_blind_reverse_empathy: bool,
+        entries: std::ops::Range<usize>,
+    ) {
+        let mut known: Option<(u32, PlayerView)> = None;
+        for entry_index in entries {
+            let horizon = entry_horizon(view, entry_index);
+            let at_entry = if horizon > view.turn {
+                view
+            } else {
+                if known.as_ref().is_none_or(|(turn, _)| *turn != horizon) {
+                    known = Some((horizon, known_before_turn(view, horizon)));
+                }
+                &known.as_ref().expect("set above").1
+            };
+            self.reduce_entry(
+                at_entry,
                 profile,
                 perspective_depth,
                 allow_blind_reverse_empathy,
                 entry_index,
             );
         }
-        self.finish_events(view, profile);
-        self.finish(deductions)
     }
 
-    /// Reduces one history entry. Reads of `view` must stay within what was
-    /// known when this entry happened (see `prefix_reuse`), so that the state
-    /// after a prefix can be shared between views with different futures.
+    /// Reduces one history entry. `view` is what was known at the entry's
+    /// horizon (see `reduce_entries`), so the state after a prefix can be
+    /// shared between views with different futures.
     #[allow(clippy::too_many_lines)]
     fn reduce_entry(
         &mut self,
@@ -2533,116 +2722,111 @@ impl ReplayReducer {
     }
 }
 
-/// Prefix reuse requires that reducing an entry reads only what was known
-/// when it happened. This check reduces the same settled prefix under a full
-/// view and under that view truncated to a later turn, and reports the first
-/// entry whose resulting state differs.
+/// Checks for bounded lookahead and prefix reuse on the expert replays.
 #[cfg(test)]
-pub(super) mod prefix_reuse {
+mod prefix_reuse {
     use super::*;
 
-    pub(in crate::h_group) struct Divergence {
-        pub(in crate::h_group) boundary_turn: u32,
-        pub(in crate::h_group) entry_index: usize,
-        pub(in crate::h_group) entry: ObservedHistoryEntry,
-        pub(in crate::h_group) full: String,
-        pub(in crate::h_group) truncated: String,
+    fn fixtures() -> Vec<(&'static str, hanabi_protocol::HanabiLiveReplay)> {
+        ["p4v0s1", "p4v0s2", "p4v0s3", "p4v0s9", "p4v0s415"]
+            .into_iter()
+            .map(|name| {
+                let path = format!(
+                    "{}/../hanabi-protocol/tests/fixtures/game-{name}.json",
+                    env!("CARGO_MANIFEST_DIR")
+                );
+                let replay = hanabi_protocol::HanabiLiveReplay::from_json(
+                    &std::fs::read_to_string(path).unwrap(),
+                )
+                .unwrap();
+                (name, replay)
+            })
+            .collect()
     }
 
-    /// The first divergence for any turn boundary of `view`, if one exists.
-    pub(in crate::h_group) fn first_divergence(
-        view: &PlayerView,
-        profile: HGroupProfile,
-        perspective_depth: PerspectiveDepth,
-        allow_blind_reverse_empathy: bool,
-    ) -> Option<Divergence> {
-        let _memo = super::super::begin_analysis_replay_memo();
-        for boundary_turn in 2..=view.turn {
-            let truncated = super::super::chop_safety::before_historical_turn(view, boundary_turn);
-            // Entries before the truncated view's last turn are settled there too.
-            let settled = view
-                .history
-                .partition_point(|entry| entry.turn + 1 < boundary_turn);
-            let mut full_state = ReplayReducer::new(view);
-            let mut truncated_state = ReplayReducer::new(&truncated);
-            for entry_index in 0..settled {
-                full_state.reduce_entry(
-                    view,
-                    profile,
-                    perspective_depth,
-                    allow_blind_reverse_empathy,
-                    entry_index,
-                );
-                truncated_state.reduce_entry(
-                    &truncated,
-                    profile,
-                    perspective_depth,
-                    allow_blind_reverse_empathy,
-                    entry_index,
-                );
-                let full = format!("{full_state:#?}");
-                let truncated = format!("{truncated_state:#?}");
-                if full != truncated {
-                    return Some(Divergence {
-                        boundary_turn,
-                        entry_index,
-                        entry: view.history[entry_index].clone(),
-                        full,
-                        truncated,
-                    });
-                }
-            }
-        }
-        None
-    }
-
+    /// A truncated view must be the view the observer actually had then (plus
+    /// their own cards' identities revealed later), and truncating twice must
+    /// equal truncating once. Then the state after a
+    /// prefix depends only on the view truncated at its horizon.
     #[test]
-    #[ignore = "audit of future-dependent reads; run while making replay prefix-reusable"]
-    fn zz_report_prefix_divergences() {
-        for name in ["p4v0s1", "p4v0s2", "p4v0s3", "p4v0s9", "p4v0s415"] {
-            let path = format!(
-                "{}/../hanabi-protocol/tests/fixtures/game-{name}.json",
-                env!("CARGO_MANIFEST_DIR")
-            );
-            let replay = hanabi_protocol::HanabiLiveReplay::from_json(
-                &std::fs::read_to_string(path).unwrap(),
-            )
-            .unwrap();
+    fn truncated_views_are_the_observers_past_views() {
+        for (name, replay) in fixtures() {
             let turn = u32::try_from(replay.actions.len()).unwrap();
             let state = replay.state_at_turn(turn).unwrap();
             for observer in 0..4 {
                 let view = state.view_for(PlayerId::new(observer)).unwrap();
-                for depth in [
-                    PerspectiveDepth::ObserverOnly,
-                    PerspectiveDepth::NestedRecipients,
-                ] {
-                    let Some(d) = first_divergence(&view, HGroupProfile::Max, depth, false) else {
-                        eprintln!("{name} observer {observer} {depth:?}: no divergence");
-                        continue;
-                    };
-                    let line = d
-                        .full
-                        .lines()
-                        .zip(d.truncated.lines())
-                        .position(|(a, b)| a != b)
-                        .unwrap_or(0);
-                    let context = |text: &str| {
-                        text.lines()
-                            .skip(line.saturating_sub(12))
-                            .take(18)
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    };
-                    eprintln!(
-                        "{name} observer {observer} {depth:?}: boundary #{} entry {} {:?}\n--- full\n{}\n--- truncated\n{}",
-                        d.boundary_turn + 1,
-                        d.entry_index,
-                        d.entry,
-                        context(&d.full),
-                        context(&d.truncated)
-                    );
+                for past in 1..turn {
+                    let mut actual = replay
+                        .state_at_turn(past)
+                        .unwrap()
+                        .view_for(PlayerId::new(observer))
+                        .unwrap();
+                    for card in &mut actual.hands[usize::from(observer)] {
+                        card.identity = card
+                            .identity
+                            .or_else(|| super::super::identity::identity_of(&view, card.id));
+                    }
+                    let truncated = known_before_turn(&view, past);
+                    assert_eq!(truncated, actual, "{name} observer {observer} turn {past}");
+                    for earlier in 1..past {
+                        assert_eq!(
+                            known_before_turn(&truncated, earlier),
+                            known_before_turn(&view, earlier),
+                            "{name} observer {observer} turns {earlier} within {past}"
+                        );
+                    }
                 }
             }
+        }
+    }
+
+    /// Resuming from checkpoints must give the same states as reducing every
+    /// view from the start, for every observer at every expert replay
+    /// position (views at later positions resume from earlier ones).
+    #[test]
+    fn checkpoints_match_reducing_from_the_start() {
+        use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+        let hash = |state: &HGroupState| {
+            BuildHasherDefault::<DefaultHasher>::default().hash_one(format!("{state:?}"))
+        };
+        for (name, replay) in fixtures() {
+            let views = (1..=u32::try_from(replay.actions.len()).unwrap())
+                .flat_map(|turn| {
+                    let state = replay.state_at_turn(turn).unwrap();
+                    (0..4).map(move |observer| state.view_for(PlayerId::new(observer)).unwrap())
+                })
+                .collect::<Vec<_>>();
+            let reduce_all = || {
+                let _memo = super::super::begin_analysis_replay_memo();
+                views
+                    .iter()
+                    .flat_map(|view| {
+                        let deductions = LogicalDeductions::new(view.clone()).unwrap();
+                        [
+                            PerspectiveDepth::ObserverOnly,
+                            PerspectiveDepth::NestedRecipients,
+                        ]
+                        .map(|depth| {
+                            hash(&replay_h_group_inner_uncached(
+                                &deductions,
+                                HGroupProfile::Max,
+                                depth,
+                                false,
+                            ))
+                        })
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let resumed = reduce_all();
+            let previous = DISABLE_CHECKPOINTS.replace(true);
+            let from_start = reduce_all();
+            DISABLE_CHECKPOINTS.set(previous);
+            let differing = resumed
+                .iter()
+                .zip(&from_start)
+                .filter(|(a, b)| a != b)
+                .count();
+            assert_eq!(differing, 0, "{name}: {differing} states differ");
         }
     }
 }
