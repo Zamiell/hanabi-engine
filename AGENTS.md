@@ -30,6 +30,12 @@ cover the change (`cargo test` ignores the nextest tier). Run inexpensive
 formatting/Clippy before launching broad tests. A failing focused test is a
 reason to keep debugging, not to start full validation.
 
+Run the standard `scripts/check.sh` at most once per task, after the code and
+its regression tests are final. While iterating, run the focused test, the tests
+near the changed code, and the tests that cover its reviewed positions. Rerun
+the standard check only if a later code change invalidates it. When a test
+routinely takes over 30 seconds, move it to the slow tier.
+
 CI runs the standard check and the slow tier as parallel jobs on each push, so
 together they are full validation, plus the existing MSRV and exhaustive profile
 jobs. Do not wait for CI unless requested or necessary for the task. Never

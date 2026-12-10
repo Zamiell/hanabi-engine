@@ -633,7 +633,13 @@ class BotConcurrencyTests(unittest.TestCase):
                 wait_until(lambda: len(socket.actions()) == 1)
 
                 table_directory = recorder.run_directory / "tables" / "7"
-                wait_until(lambda: len(list(table_directory.glob("*.result.json"))) == 1)
+                events_path = recorder.run_directory / "events.jsonl"
+                # The result file is written just before its decisionFinished
+                # event, so wait for the event rather than the file.
+                wait_until(
+                    lambda: events_path.exists()
+                    and "decisionFinished" in events_path.read_text(encoding="utf-8")
+                )
                 snapshot_path = next(table_directory.glob("*.snapshot.json"))
                 request_path = next(table_directory.glob("*.request.json"))
                 response_path = next(table_directory.glob("*.response.json"))
@@ -645,9 +651,7 @@ class BotConcurrencyTests(unittest.TestCase):
                 result = json.loads(result_path.read_text(encoding="utf-8"))
                 events = [
                     json.loads(line)
-                    for line in (recorder.run_directory / "events.jsonl")
-                    .read_text(encoding="utf-8")
-                    .splitlines()
+                    for line in events_path.read_text(encoding="utf-8").splitlines()
                 ]
 
                 self.assertEqual(snapshot["actions"], actions)
