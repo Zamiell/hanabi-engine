@@ -329,7 +329,7 @@ mod admission_tests {
     #[test]
     fn clue_admission_dependencies_do_not_take_the_non_play_shortcut() {
         let fixture = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+            "tests/fixtures/game-p4v0s1-before-turn8-revision.json"
         ))
         .unwrap();
         let state = fixture.state_at_turn(18).unwrap();

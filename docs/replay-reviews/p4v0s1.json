@@ -2586,5 +2586,23 @@
       "h_group::tests::replay::first_seed_tempo_does_not_exchange_purple_four_for_red_three"
     ],
     "coverage": "Asserts blue to Alice in the yellow-3 private branch."
+  },
+  {
+    "id": "t7-user-replaces-continuation-with-yellow-to-donald",
+    "turn": 7,
+    "positionKey": "a7c6fe40aee8e1aa56f6b4403bd2307fc4c1baeb7be516f25bc409d4b2025fc0",
+    "status": "user-explained",
+    "perspective": "Cathy deciding at position #7 (her move shows at #8). The engine preferred yellow to Donald (Play Clue on his yellow 2) over playing her known yellow 1; after the engine line was explained, the user revised the fixture to that line.",
+    "source": {
+      "conversation": "2026-12-11 current task",
+      "quote": "ok, delete all notes in the fixture that are on turn 7 and beyond. then, change the fixture to: yellow to donald, blue to bob, discard y4, r2 play, y1 play, y2 play, b3 play",
+      "boundary": "The user supplied the moves without a stated reason. 'r2 play' was implemented as Bob playing his blue 2, since Bob holds no red 2 at #11."
+    },
+    "explanation": {
+      "continuation": "#8 Cathy clues yellow to Donald; #9 Donald clues blue to Bob; #10 Alice discards yellow 4 (slot 4; she holds the other); #11 Bob plays blue 2; #12 Cathy plays yellow 1; #13 Donald plays yellow 2; #14 Alice blind-plays blue 3. The fixture now ends at position #14 (Bob to move).",
+      "fixtureRevision": "The previous continuation (b0a4fc5) is frozen as game-p4v0s1-before-turn8-revision.json, and the tests that read positions from #8 on are pinned to it. Records for later turns are stale against the current fixture."
+    },
+    "regressions": [],
+    "coverage": "No regression asserts the #7 choice; the user gave the line, not a ruling on play-first versus clue-first."
   }
 ]

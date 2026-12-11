@@ -3,15 +3,15 @@
 ```sh
 cargo run --profile scan -p hanabi-cli --bin hanabi-engine -- \
   analyze crates/hanabi-protocol/tests/fixtures/game-p4v0s1.json \
-  --turn 14 --convention h-group --h-group-level max \
+  --turn 12 --convention h-group --h-group-level max \
   --objective perfect-score --explain
 ```
 
-`--turn` is the number of **completed actions**: 14 means Hanab Live turn 15.
+`--turn` is the number of **completed actions**: 12 means Hanab Live turn 13.
 The report prints both numbers and a verified replay link. It never reads future
 card identities to label hypothetical plays.
 
-Prefer `--live-turn 15` when discussing a position with someone on Hanab Live.
+Prefer `--live-turn 13` when discussing a position with someone on Hanab Live.
 It addresses the same position without subtracting one.
 
 To request particular competing moves, use their selectors (also printed in the
@@ -20,8 +20,8 @@ candidate table):
 ```sh
 cargo run --profile scan -p hanabi-cli --bin hanabi-engine -- \
   analyze crates/hanabi-protocol/tests/fixtures/game-p4v0s1.json \
-  --live-turn 18 --convention h-group --h-group-level max \
-  --objective perfect-score --candidate purple:Donald --candidate red:Cathy \
+  --live-turn 8 --convention h-group --h-group-level max \
+  --objective perfect-score --candidate yellow:Donald --candidate 2:Donald \
   --format json > decision.json
 ```
 

@@ -479,7 +479,7 @@ mod tests {
     #[test]
     fn a_play_of_an_unclued_card_reads_as_a_blind_play() {
         let replay = HanabiLiveReplay::from_json(include_str!(
-            "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+            "../../hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-before-turn8-revision.json"
         ))
         .unwrap();
         let view = replay
@@ -527,7 +527,7 @@ mod tests {
     #[test]
     fn a_clue_names_its_connection_and_any_open_bluff_reading() {
         let replay = HanabiLiveReplay::from_json(include_str!(
-            "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+            "../../hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-before-turn8-revision.json"
         ))
         .unwrap();
         let view = replay

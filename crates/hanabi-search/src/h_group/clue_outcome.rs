@@ -685,7 +685,7 @@ mod tests {
         // Reviewed p4v0s1 turns 19 and 21: two indirect acquisitions per clue.
         // Compare every field, including untouched knowledge and protection.
         let fixture = HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+            "tests/fixtures/game-p4v0s1-before-turn8-revision.json"
         ))
         .unwrap();
         for (turn, target, clue) in [

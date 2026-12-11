@@ -3420,7 +3420,7 @@ mod tests {
         // User's runtime requirement at p4v0s1 T50: cap the entire calculation,
         // including symbolic inference, rather than only exact-world enumeration.
         let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+            "h_group/tests/fixtures/game-p4v0s1-before-turn8-revision.json"
         ))
         .unwrap();
         let state = replay.state_at_turn(49).unwrap();
@@ -3779,7 +3779,7 @@ mod tests {
         // (a Reverse Finesse on Alice's purple 2), superseding the earlier
         // 4-to-Alice ruling. The fixture supplies the move, not a reason.
         let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+            "h_group/tests/fixtures/game-p4v0s1-before-turn8-revision.json"
         ))
         .unwrap();
         let state = replay.state_at_turn(18).unwrap();
@@ -3806,7 +3806,7 @@ mod tests {
         // strictly better because it also gives negative red to Cathy's green
         // 4. The fixture plays red to Cathy.
         let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+            "h_group/tests/fixtures/game-p4v0s1-before-turn8-revision.json"
         ))
         .unwrap();
         let state = replay.state_at_turn(19).unwrap();
@@ -3895,7 +3895,7 @@ mod tests {
     #[test]
     fn reviewed_turn_eighteen_leaves_the_clue_to_a_teammate() {
         let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+            "h_group/tests/fixtures/game-p4v0s1-before-turn8-revision.json"
         ))
         .unwrap();
         let state = replay.state_at_turn(17).unwrap();
@@ -4072,7 +4072,7 @@ mod tests {
                 false,
             ),
             (
-                include_str!("../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"),
+                include_str!("h_group/tests/fixtures/game-p4v0s1-before-turn8-revision.json"),
                 17,
                 17,
                 0,

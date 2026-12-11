@@ -7,7 +7,7 @@ fn current_turn_nineteen_bluff_requires_the_reactors_response() {
     // connection after 4s to Donald. A teammate's imagined Self-Bluff cannot
     // replace that reading. 4s to Alice really does get Donald's r1 immediately.
     let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn8-revision.json"
     ))
     .unwrap();
     let state = replay.state_at_turn(18).unwrap();

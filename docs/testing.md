@@ -303,13 +303,14 @@ that the engine currently agrees with all of its moves.
 
 Further frozen copies keep tests on the positions they were written for:
 
-| Copy                                      | Version                                 | Revised by                        |
-| ----------------------------------------- | --------------------------------------- | --------------------------------- |
-| `game-p4v0s1-before-turn11-revision.json` | `e91764f^`                              | turn-11 five stall (2026-09-18)   |
-| `game-p4v0s1-before-turn34-revision.json` | `20134e7` (reviewed green continuation) | `f4d8fb8` (2026-09-19)            |
-| `game-p4v0s1-before-turn19-revision.json` | `1f6ecb8` (4s-to-Alice continuation)    | purple to Bob on #19 (2026-12-11) |
-| `game-p4v0s2-before-turn39-revision.json` | `4ccf766^`                              | 4s to Alice on turn 39            |
-| `game-p4v0s3-before-turn10-revision.json` | `2ece7a4^`                              | turn-10 Self-Bluff line           |
+| Copy                                      | Version                                 | Revised by                          |
+| ----------------------------------------- | --------------------------------------- | ----------------------------------- |
+| `game-p4v0s1-before-turn11-revision.json` | `e91764f^`                              | turn-11 five stall (2026-09-18)     |
+| `game-p4v0s1-before-turn34-revision.json` | `20134e7` (reviewed green continuation) | `f4d8fb8` (2026-09-19)              |
+| `game-p4v0s1-before-turn19-revision.json` | `1f6ecb8` (4s-to-Alice continuation)    | purple to Bob on #19 (2026-12-11)   |
+| `game-p4v0s1-before-turn8-revision.json`  | `b0a4fc5` (purple-to-Bob continuation)  | yellow to Donald on #8 (2026-12-11) |
+| `game-p4v0s2-before-turn39-revision.json` | `4ccf766^`                              | 4s to Alice on turn 39              |
+| `game-p4v0s3-before-turn10-revision.json` | `2ece7a4^`                              | turn-10 Self-Bluff line             |
 
 Revising a fixture silently moves every test that reads it at or after the first
 changed action. Before committing a revision, list the tests that load that

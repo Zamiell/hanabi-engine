@@ -23,7 +23,7 @@ fn a_finessed_player_still_has_an_unclued_chop() {
 /// assert only documented rules, not which clue is best.
 fn p4v0s1_turn_nineteen_branch(actions: &[Action]) -> hanabi_core::FullState {
     let mut state = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn8-revision.json"
     ))
     .expect("p4v0s1 fixture is valid")
     .state_at_turn(18)
@@ -254,7 +254,7 @@ fn a_double_discard_situation_stalls_instead_of_discarding_chop() {
 #[test]
 fn a_loaded_play_clue_does_not_connect_through_the_givers_unseen_card() {
     let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn8-revision.json"
     ))
     .unwrap();
     let mut state = replay.state_at_turn(18).unwrap();
@@ -307,7 +307,7 @@ fn a_loaded_play_clue_does_not_connect_through_the_givers_unseen_card() {
 #[test]
 fn permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits() {
     let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn8-revision.json"
     ))
     .unwrap();
     let card = |suit, rank| Card::new(suit, rank);
@@ -418,7 +418,7 @@ fn a_chop_move_ignition_blind_play_tells_the_chop_moved_player_to_play() {
 #[test]
 fn red_to_cathy_queues_a_finesse_behind_alices_purple_two() {
     let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn8-revision.json"
     ))
     .expect("p4v0s1 fixture is valid");
     let state = replay.state_at_turn(19).expect("p4v0s1 #20 exists");
@@ -495,7 +495,7 @@ fn red_to_cathy_queues_a_finesse_behind_alices_purple_two() {
 #[test]
 fn three_bluff_names_only_the_blind_played_card() {
     let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn8-revision.json"
     ))
     .expect("p4v0s1 fixture is valid");
     let donalds_three = CardId::new(14);
@@ -539,7 +539,7 @@ fn three_bluff_names_only_the_blind_played_card() {
 #[test]
 fn donalds_model_of_alice_keeps_her_purple_two_finesse() {
     let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn8-revision.json"
     ))
     .expect("p4v0s1 fixture is valid");
     let mut state = replay.state_at_turn(19).expect("p4v0s1 #20 exists");
@@ -582,7 +582,7 @@ fn donalds_model_of_alice_keeps_her_purple_two_finesse() {
 #[test]
 fn cathys_red_two_superposition_waits_for_the_queued_finesse() {
     let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn8-revision.json"
     ))
     .expect("p4v0s1 fixture is valid");
     let cathy = PlayerId::new(2);
@@ -635,7 +635,7 @@ fn cathys_red_two_superposition_waits_for_the_queued_finesse() {
 #[test]
 fn red_to_cathy_outranks_the_same_move_two_to_cathy() {
     let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn8-revision.json"
     ))
     .expect("p4v0s1 fixture is valid");
     let state = replay.state_at_turn(19).expect("p4v0s1 #20 exists");
