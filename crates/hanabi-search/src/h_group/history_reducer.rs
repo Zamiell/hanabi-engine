@@ -873,9 +873,11 @@ impl ReplayReducer {
                     .iter()
                     .any(|connection| connection.cards.contains(card))
                 {
-                    self.already_playing.remove(card);
+                    self.already_playing
+                        .retract_card(*card, ConnectionTransitionReason::Superseded);
                     if !self.explicitly_clued.contains(card) {
-                        self.invisibly_clued.remove(card);
+                        self.invisibly_clued
+                            .retract_card(*card, ConnectionTransitionReason::Superseded);
                     }
                 }
             }

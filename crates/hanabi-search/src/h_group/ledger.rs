@@ -100,6 +100,19 @@ impl ProvenancedCardSet {
         removed
     }
 
+    /// Withdraw a fact from every source at once, recording each retraction,
+    /// so the materialized set and its provenance stay in step.
+    pub(super) fn retract_card(&mut self, card: CardId, reason: ConnectionTransitionReason) {
+        for source in self.sources.remove(&card).unwrap_or_default() {
+            self.retractions.push(FactRetraction {
+                card,
+                source,
+                reason,
+            });
+        }
+        self.materialized.remove(&card);
+    }
+
     pub(super) fn mask(&self) -> u64 {
         self.materialized
             .iter()
@@ -364,5 +377,23 @@ mod tests {
         facts.reconcile_mask(0, EffectSource::Event(2));
         assert_eq!(facts.validate(), Ok(()));
         assert_eq!(facts.sources(card), [EffectSource::Event(2)]);
+    }
+
+    /// Withdrawing a refuted Bluff's blind play must drop the card's
+    /// provenance with it; a materialized-set removal alone left sources for
+    /// a non-materialized card and failed replay validation (CI profile
+    /// rollouts, levels 19-22).
+    #[test]
+    fn retracting_a_card_removes_every_source_and_stays_valid() {
+        let card = CardId::new(31);
+        let mut facts = ProvenancedCardSet::default();
+        facts.insert_from(EffectSource::Event(1), card);
+        facts.insert_from(EffectSource::Promise(PromiseId::from_raw(7)), card);
+
+        facts.retract_card(card, ConnectionTransitionReason::Superseded);
+        assert!(!facts.contains(&card));
+        assert_eq!(facts.sources(card), []);
+        assert_eq!(facts.retractions().len(), 2);
+        assert_eq!(facts.validate(), Ok(()));
     }
 }
