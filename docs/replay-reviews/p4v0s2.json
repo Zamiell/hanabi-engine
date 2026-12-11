@@ -65,5 +65,45 @@
       "h_group::inverse_planning::tests::incomplete_joint_enumeration_never_excludes_an_identity"
     ],
     "coverageNote": "The user named a yellow clue to Bob. The engine's proof uses 4 to Bob, because yellow also touches trash on Bob's chop."
+  },
+  {
+    "id": "t40-discard-first-finishes-a-turn-sooner",
+    "turn": 40,
+    "positionKey": null,
+    "status": "user-explained",
+    "perspective": "Donald at #40 in the pre-#39-revision fixture (crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s2-before-turn39-revision.json), 1 clue token. Bob's slot 1 green 3 is already 3-clued. The position is not in the current game-p4v0s2.json, whose #39 the user revised, so no current position key applies.",
+    "source": {
+      "conversation": "2026-12-10 current task",
+      "quote": "if donald discards, the line would be: discard (unknown), alice clues yellow to cathy, g3 plays, y5 plays, then, the obvious best move for donald is to clue green to bob. alice plays g4, bob plays g5, game ends on turn 46 ... if donald clues green ... game ends on turn 47. so the first line is better. change the fixture accordingly"
+    },
+    "explanation": {
+      "ruling": "Discarding first is better than cluing green to Bob (a Finesse on Alice's green 4) because both lines win and the discard line finishes at #46 instead of #47.",
+      "discardLine": [
+        "#40 Donald discards slot 4",
+        "#41 Alice clues yellow to Cathy",
+        "#42 Bob plays green 3",
+        "#43 Cathy plays yellow 5",
+        "#44 Donald clues green to Bob",
+        "#45 Alice plays green 4",
+        "#46 Bob plays green 5"
+      ],
+      "greenLine": [
+        "#40 Donald clues green to Bob",
+        "#41 Alice discards green 1",
+        "#42 Bob plays green 3",
+        "#43 Cathy discards red 4",
+        "#44 Donald clues yellow to Cathy",
+        "#45 Alice plays green 4",
+        "#46 Bob plays green 5",
+        "#47 Cathy plays yellow 5"
+      ],
+      "fixtureChange": "Turns #40 onward of the pre-revision fixture now follow the discard line. Tests written on the old green continuation build it as a hypothetical branch from #40 (p4v0s2_green_line_branch) with unchanged assertions.",
+      "engineFix": "The planner only certified a perfect finish for an unbranched line, so the discard (which branches on the unseen card's identity) never counted, and it treated two certain perfect finishes as equal. A discard's line now counts as a certain finish when every revealed-identity branch wins, lasting as long as its slowest branch, and the sooner certain finish is preferred."
+    },
+    "regressions": [
+      "h_group::tests::replay::third_replay_move_forty_discards_before_the_green_finesse",
+      "planner::tests::a_sooner_certain_perfect_finish_beats_a_later_one"
+    ],
+    "coverage": "The first tests the one-turn policy's choice and that the fixture line reaches 25 at #46; the second (slow tier) projects both lines and checks the certain finish lengths (7 and 8 actions). Neither runs the full planner's root selection."
   }
 ]

@@ -4534,7 +4534,11 @@ fn third_replay_move_thirty_six_prefers_occupying_play_over_save() {
 }
 
 #[test]
-fn third_replay_move_forty_uses_green_to_advance_the_final_stack() {
+/// User review (2026-12-10): at 1 clue, Donald discards first. Alice then
+/// clues yellow to Cathy, Bob plays his 3-clued green 3, Cathy plays yellow
+/// 5, and Donald gives green to Bob, finishing at #46. Cluing green first
+/// finishes at #47.
+fn third_replay_move_forty_discards_before_the_green_finesse() {
     let fixture = historical_replay_p4v0s2_before_turn39();
     let state = fixture.state_at_turn(39).expect("fixture prefix is legal");
     let view = state
@@ -4556,15 +4560,18 @@ fn third_replay_move_forty_uses_green_to_advance_the_final_stack() {
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
-        Some(Action::Clue { target, clue }),
-        "green advances the remaining green-3/4/5 stack; candidates={candidates:#?}",
+        Some(Action::Discard(CardId::new(21))),
+        "discarding first finishes a turn sooner; candidates={candidates:#?}",
     );
+    let finished = fixture
+        .state_at_turn(46)
+        .expect("the reviewed line is legal");
+    assert_eq!(finished.score(), 25);
 }
 
 #[test]
 fn third_replay_final_green_line_remains_committed_before_the_last_clue() {
-    let fixture = historical_replay_p4v0s2_before_turn39();
-    let after_clue = fixture.state_at_turn(40).expect("green clue is legal");
+    let after_clue = p4v0s2_green_line_branch(1);
     let after_clue_view = after_clue
         .view_for(PlayerId::new(0))
         .expect("Alice has a view after the clue");
@@ -4605,7 +4612,7 @@ fn third_replay_final_green_line_remains_committed_before_the_last_clue() {
         "the green clue must initially schedule Alice's green 4: {:#?}",
         after_clue_replay.pending_connections,
     );
-    let state = fixture.state_at_turn(43).expect("fixture prefix is legal");
+    let state = p4v0s2_green_line_branch(4);
     let view = state
         .view_for(state.current_player())
         .expect("Donald has a view");

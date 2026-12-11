@@ -96,21 +96,20 @@
       "receiverIndex": 1,
       "clue": { "type": "rank", "rank": 3 }
     },
-    {
-      "type": "clue",
-      "receiverIndex": 1,
-      "clue": { "type": "color", "color": 2 }
-    },
-    { "type": "discard", "order": 3 },
-    { "type": "play", "order": 40 },
-    { "type": "discard", "order": 20 },
+    { "type": "discard", "order": 21 },
     {
       "type": "clue",
       "receiverIndex": 2,
       "clue": { "type": "color", "color": 1 }
     },
+    { "type": "play", "order": 40 },
+    { "type": "play", "order": 38 },
+    {
+      "type": "clue",
+      "receiverIndex": 1,
+      "clue": { "type": "color", "color": 2 }
+    },
     { "type": "play", "order": 39 },
-    { "type": "play", "order": 23 },
-    { "type": "play", "order": 38 }
+    { "type": "play", "order": 23 }
   ]
 }

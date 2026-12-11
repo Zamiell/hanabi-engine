@@ -1586,11 +1586,29 @@ fn compare_endpoints_with_basis(
 /// ceiling. An unfinished alternative cannot earn precedence from tempo or
 /// resource heuristics. This is forecast evidence, not an exhaustive-world solve.
 fn has_unconditional_perfect_finish(candidate: &PlannerActionEvaluation) -> bool {
-    let p = &candidate.projection;
-    p.frontier == crate::PlanFrontier::Terminal
-        && !p.has_branches()
-        && p.assumptions.is_empty()
-        && p.alternatives.is_empty()
+    perfect_finish_actions(&candidate.projection).is_some()
+}
+
+/// Actions until a certain 25, or `None` when the finish is not certain. A
+/// discard of an unseen card branches on its identity; the finish is still
+/// certain when every possible identity's line wins, and lasts as long as the
+/// slowest of them.
+fn perfect_finish_actions(p: &crate::ProjectionEvidence) -> Option<usize> {
+    if !p.clue_branches.is_empty()
+        || !p.private_branches.is_empty()
+        || !p.assumptions.is_empty()
+        || !p.alternatives.is_empty()
+    {
+        return None;
+    }
+    if !p.discard_branches.is_empty() {
+        return p
+            .discard_branches
+            .iter()
+            .map(|branch| perfect_finish_actions(&branch.continuation))
+            .try_fold(0, |slowest, actions| Some(slowest.max(actions?)));
+    }
+    (p.frontier == crate::PlanFrontier::Terminal
         && p.dependencies
             .iter()
             .all(|dependency| dependency.status == crate::DependencyStatus::Supported)
@@ -1599,7 +1617,8 @@ fn has_unconditional_perfect_finish(candidate: &PlannerActionEvaluation) -> bool
         && p.maximum_strikes() == 0
         && p.checkpoints
             .last()
-            .is_some_and(|point| point.value.score == 25)
+            .is_some_and(|point| point.value.score == 25))
+    .then_some(p.steps.len())
 }
 
 /// A small timing preference within teammate-leading Priority, using actual
@@ -1689,10 +1708,18 @@ fn compare_endpoint_evidence(
     right: &PlannerActionEvaluation,
     basis: &mut Option<ComparisonBasis>,
 ) -> EndpointComparison {
-    if has_unconditional_perfect_finish(left) && has_unconditional_perfect_finish(right) {
-        // A won game has no remaining clue demand. Resource savings cannot
-        // distinguish two certain perfect finishes; use ordinary tie-breaks.
-        return EndpointComparison::Equivalent;
+    if let (Some(left_actions), Some(right_actions)) = (
+        perfect_finish_actions(&left.projection),
+        perfect_finish_actions(&right.projection),
+    ) {
+        // A won game has no remaining clue demand, so leftover tokens cannot
+        // distinguish two certain perfect finishes. The sooner finish is
+        // better (user review of p4v0s2 #40, 2026-12-10).
+        return match left_actions.cmp(&right_actions) {
+            Ordering::Less => EndpointComparison::PreferLeft(ComparisonReason::PerfectFinish),
+            Ordering::Greater => EndpointComparison::PreferRight(ComparisonReason::PerfectFinish),
+            Ordering::Equal => EndpointComparison::Equivalent,
+        };
     }
     match has_unconditional_perfect_finish(left).cmp(&has_unconditional_perfect_finish(right)) {
         Ordering::Greater => {
@@ -4560,6 +4587,40 @@ mod tests {
             Ordering::Less,
             "preserve risk at an unresolved discard inside the shared prefix"
         );
+    }
+
+    /// User review of p4v0s2 #40 (pre-#39-revision fixture): Donald's
+    /// discard of an unseen card still wins in every revealed-identity branch
+    /// and finishes at #46, a turn before cluing green first (#47).
+    #[test]
+    fn a_sooner_certain_perfect_finish_beats_a_later_one() {
+        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+            "h_group/tests/fixtures/game-p4v0s2-before-turn39-revision.json"
+        ))
+        .unwrap();
+        let state = replay.state_at_turn(39).unwrap();
+        let view = state.view_for(state.current_player()).unwrap();
+        let project = |root| {
+            crate::h_group::project_h_group_projection(
+                &view,
+                crate::HGroupProfile::Max,
+                root,
+                8,
+                &crate::AnalysisControl::default(),
+            )
+            .unwrap()
+            .1
+        };
+        let discard = project(Action::Discard(hanabi_core::CardId::new(21)));
+        let green = project(Action::Clue {
+            target: hanabi_core::PlayerId::new(1),
+            clue: Clue::Suit(hanabi_core::Suit::Green),
+        });
+        let [_, ..] = discard.discard_branches.as_slice() else {
+            panic!("the unseen discard branches on its identity");
+        };
+        assert_eq!(perfect_finish_actions(&discard), Some(7));
+        assert_eq!(perfect_finish_actions(&green), Some(8));
     }
 
     #[test]

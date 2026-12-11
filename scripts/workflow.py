@@ -17,6 +17,9 @@ STORE = ROOT / "target" / "workflow"
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 FAILURE = re.compile(r"^\s*(?:FAIL|TIMEOUT|XPASS|LEAK)\s+\[[^]]*\]\s+(?:\([^)]*\)\s+)?(.+)$")
 STAGE = re.compile(r"^CHECK TIMING: (.*): (\d+)s \(exit (\d+)\)$")
+# `gh run view --log-failed` prefixes each line with "job<TAB>step<TAB>timestamp ".
+CI_PREFIX = re.compile(r"^[^\t]*\t[^\t]*\t\ufeff?\S+Z ?")
+CARGO_TEST_FAILURE = re.compile(r"^test (\S+) \.\.\. FAILED$")
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -54,6 +57,64 @@ def parse_log(text: str) -> tuple[list[str], dict[str, dict[str, int]]]:
         if stage:
             stages[stage[1]] = {"seconds": int(stage[2]), "exit_code": int(stage[3])}
     return sorted(failures), stages
+
+
+def parse_ci_log(text: str) -> list[str]:
+    """Failing test paths in a GitHub Actions failed-job log, from nextest
+    (`FAIL [..] binary path`) and `cargo test` (`test path ... FAILED`)."""
+    failures: set[str] = set()
+    for line in ANSI.sub("", text).splitlines():
+        line = CI_PREFIX.sub("", line).strip()
+        nextest = FAILURE.match(line)
+        cargo = CARGO_TEST_FAILURE.match(line)
+        if nextest:
+            failures.add(nextest[1].split(" ", 1)[-1])
+        elif cargo:
+            failures.add(cargo[1])
+    return sorted(failures)
+
+
+def ci_status() -> int:
+    """Compare the latest finished CI run on this branch with the recorded
+    baseline. Returns 1 when it reports anything the baseline does not explain."""
+    def gh(*args: str) -> str:
+        return subprocess.check_output(["gh", *args], cwd=ROOT, text=True, stderr=subprocess.DEVNULL)
+
+    try:
+        branch = git("rev-parse", "--abbrev-ref", "HEAD")
+        runs = json.loads(gh("run", "list", "--branch", branch, "--workflow", "CI", "--limit", "20",
+                             "--json", "databaseId,status,conclusion,headSha,url"))
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError):
+        print("CI: status unavailable (gh failed); check GitHub Actions manually.")
+        return 0
+    pending = [run for run in runs if run["status"] != "completed"]
+    finished = [run for run in runs if run["status"] == "completed" and run["conclusion"] != "cancelled"]
+    if pending:
+        print(f"CI: run in progress for {pending[0]['headSha'][:7]}: {pending[0]['url']}")
+    if not finished:
+        print("CI: no finished run on this branch.")
+        return 0
+    run = finished[0]
+    where = f"{run['headSha'][:7]} ({run['url']})"
+    if run["conclusion"] == "success":
+        print(f"CI: passed at {where}.")
+        return 0
+    path = STORE / "failure-baseline.json"
+    baseline = {name.split(" ", 1)[-1] for name in read_json(path)["failures"]} if path.exists() else set()
+    run_id = str(run["databaseId"])
+    jobs = json.loads(gh("run", "view", run_id, "--json", "jobs"))["jobs"]
+    failed_jobs = [job["name"] for job in jobs if job["conclusion"] == "failure"]
+    failures = parse_ci_log(gh("run", "view", run_id, "--log-failed"))
+    new = [name for name in failures if name not in baseline]
+    print(f"CI: {run['conclusion']} at {where}; failed jobs: {', '.join(failed_jobs) or 'none'}.")
+    print(f"CI: {len(failures) - len(new)} failing tests are in the baseline.")
+    if new:
+        print("CI: NEW failures not in the baseline (fix these first):")
+        for name in new:
+            print(f"  {name}")
+    elif not failures:
+        print("CI: NEW failure outside the test suite (no failing tests parsed); read the job log.")
+    return 1 if new or not failures else 0
 
 
 def failure_delta(current: list[str], baseline: list[str]) -> dict[str, list[str]]:
@@ -163,6 +224,7 @@ def main() -> int:
     baseline.add_argument("log", type=Path)
     baseline.add_argument("--revision", required=True, help="Revision that produced the log")
     commands.add_parser("known-filter", help="Print a nextest filterset matching the baseline's failing tests")
+    commands.add_parser("ci", help="Compare the latest finished CI run on this branch with the baseline")
     run = commands.add_parser("run")
     run.add_argument("--label", required=True)
     run.add_argument("command", nargs=argparse.REMAINDER)
@@ -175,6 +237,8 @@ def main() -> int:
     if args.operation == "known-filter":
         print(known_filter())
         return 0
+    if args.operation == "ci":
+        return ci_status()
     if args.operation == "baseline":
         failures, stages = parse_log(args.log.read_text())
         if "Final ownership" not in stages or "Rust tests" not in stages:
@@ -189,6 +253,8 @@ def main() -> int:
             raise ValueError("a task is already active; finish it before starting another")
         task = {"kind": "task", "id": uuid.uuid4().hex, "label": args.label,
                 "started": time.time(), "waits": [], **identity()}
+        # The slow tier runs only in CI; surface what the last push broke.
+        ci_status()
     else:
         if not task:
             raise ValueError("no active task")

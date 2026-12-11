@@ -43,6 +43,36 @@ fn historical_replay_p4v0s2_before_turn39() -> HanabiLiveReplay {
     .expect("pre-turn-39 p4v0s2 fixture is valid")
 }
 
+/// The pre-revision line's original continuation from #40 (Donald clues
+/// green to Bob, then the green cleanup), after `actions` of its moves. The
+/// user later replaced it with a discard first (2026-12-10); these positions
+/// remain hypothetical branches for the inference tests written on them.
+fn p4v0s2_green_line_branch(actions: usize) -> FullState {
+    let mut state = historical_replay_p4v0s2_before_turn39()
+        .state_at_turn(39)
+        .expect("p4v0s2 #40 exists");
+    let line = [
+        Action::Clue {
+            target: PlayerId::new(1),
+            clue: Clue::Suit(Suit::Green),
+        },
+        Action::Discard(CardId::new(3)),
+        Action::Play(CardId::new(40)),
+        Action::Discard(CardId::new(20)),
+        Action::Clue {
+            target: PlayerId::new(2),
+            clue: Clue::Suit(Suit::Yellow),
+        },
+        Action::Play(CardId::new(39)),
+        Action::Play(CardId::new(23)),
+        Action::Play(CardId::new(38)),
+    ];
+    for action in &line[..actions] {
+        state.apply(*action).expect("legal branch action");
+    }
+    state
+}
+
 fn expert_replay_p4v0s2() -> HanabiLiveReplay {
     HanabiLiveReplay::from_json(include_str!(
         "../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
@@ -541,9 +571,7 @@ fn final_play_clues_advance_the_plan_before_surplus_known_trash_discards() {
 
 #[test]
 fn third_replay_final_play_clues_advance_before_surplus_known_trash() {
-    let state = historical_replay_p4v0s2_before_turn39()
-        .state_at_turn(43)
-        .expect("fixture prefix is legal");
+    let state = p4v0s2_green_line_branch(4);
     let actor = state.current_player();
     let deductions = LogicalDeductions::new(
         state

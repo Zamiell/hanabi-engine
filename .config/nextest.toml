@@ -57,6 +57,7 @@ not (
   test(=h_group::tests::second_replay_move_twenty_two_rejects_a_good_touch_duplicate) |
   test(=planner::majority::tests::reviewed_majority_changes_forecast_without_revealing_cards) |
   test(=planner::majority::tests::reviewed_visible_coverage_applies_to_root_and_forecast) |
+  test(=planner::tests::a_sooner_certain_perfect_finish_beats_a_later_one) |
   test(=planner::tests::every_reviewed_root_is_projected_despite_unequal_priorities) |
   test(=planner::tests::reviewed_clandestine_finesse_precedes_ejection_clarification) |
   test(=planner::tests::reviewed_convention_known_play_earns_teammate_handoff) |
@@ -115,6 +116,7 @@ default-filter = """
   test(=h_group::tests::second_replay_move_twenty_two_rejects_a_good_touch_duplicate) |
   test(=planner::majority::tests::reviewed_majority_changes_forecast_without_revealing_cards) |
   test(=planner::majority::tests::reviewed_visible_coverage_applies_to_root_and_forecast) |
+  test(=planner::tests::a_sooner_certain_perfect_finish_beats_a_later_one) |
   test(=planner::tests::every_reviewed_root_is_projected_despite_unequal_priorities) |
   test(=planner::tests::reviewed_clandestine_finesse_precedes_ejection_clarification) |
   test(=planner::tests::reviewed_convention_known_play_earns_teammate_handoff) |

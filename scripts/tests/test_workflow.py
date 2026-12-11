@@ -48,7 +48,8 @@ class WorkflowTests(unittest.TestCase):
 
     def test_task_lifecycle_and_explicit_wait(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            with patch.object(workflow, "STORE", Path(directory)):
+            with patch.object(workflow, "STORE", Path(directory)), \
+                    patch.object(workflow, "ci_status", return_value=0):
                 for args in (["start", "example"], ["wait-start"], ["wait-end"]):
                     with patch.object(sys, "argv", ["workflow", *args]):
                         self.assertEqual(workflow.main(), 0)
@@ -70,6 +71,19 @@ class WorkflowTests(unittest.TestCase):
             with patch.object(sys, "argv", ["workflow", "baseline", str(log), "--revision", "example"]):
                 with self.assertRaises(ValueError):
                     workflow.main()
+
+    def test_ci_log_failures_strip_job_prefixes(self) -> None:
+        log = "\n".join([
+            "Slow Rust test tier\tRun the slow tier\t2026-12-11T02:22:46.3924390Z "
+            "        FAIL [ 12.000s] (3/37) hanabi-search h_group::tests::replay::a",
+            "Exhaustive H-Group profile matrix\tTest\t\ufeff2026-12-11T02:22:46.3924390Z "
+            "test h_group::tests::profile_rollout_level_19 ... FAILED",
+            "Build\tRun\t2026-12-11T02:22:46.3924390Z test passing ... ok",
+        ])
+        self.assertEqual(workflow.parse_ci_log(log), [
+            "h_group::tests::profile_rollout_level_19",
+            "h_group::tests::replay::a",
+        ])
 
     def test_check_help_and_unknown_option_do_not_run_checks(self) -> None:
         script = workflow.ROOT / "scripts" / "check.sh"
