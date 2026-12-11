@@ -485,3 +485,43 @@ fn red_to_cathy_queues_a_finesse_behind_alices_purple_two() {
     );
 }
 
+
+/// p4v0s1 #1: Alice's 3 to Donald is a 3 Bluff on Bob's purple 1. The 3 Bluff
+/// signal names the blind-played purple 1, never Donald's 3 (actually purple
+/// 3). Once the 3 Bluff supersedes that clue's purple 3 reading, nothing may
+/// leave the 3 "known" as purple 1, which made Bob's #18 purple to Donald
+/// meaningless.
+/// <https://hanabi.github.io/level-13/#the-3-bluff>
+#[test]
+fn three_bluff_names_only_the_blind_played_card() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .expect("p4v0s1 fixture is valid");
+    let donalds_three = CardId::new(14);
+    let bobs_purple_one = CardId::new(7);
+    let purple_one = Card::new(Suit::Purple, Rank::One);
+    let replay_for = |state: &hanabi_core::FullState, observer: u8| {
+        replay_h_group(
+            &LogicalDeductions::new(state.view_for(PlayerId::new(observer)).unwrap()).unwrap(),
+            HGroupProfile::Max,
+        )
+    };
+    // Negative control: the Bluff does promise Bob's blind-played card.
+    let after_clue = replay.state_at_turn(1).expect("p4v0s1 #2 exists");
+    assert_eq!(
+        replay_for(&after_clue, 1)
+            .cards
+            .facts
+            .known_identity(bobs_purple_one),
+        Some(purple_one)
+    );
+    let bob_turn = replay.state_at_turn(17).expect("p4v0s1 #18 exists");
+    for observer in 0..4 {
+        assert_ne!(
+            replay_for(&bob_turn, observer).cards.facts.known_identity(donalds_three),
+            Some(purple_one),
+            "observer {observer}"
+        );
+    }
+}

@@ -182,8 +182,14 @@ impl ConventionFacts {
     fn apply_identity_claim(&mut self, signal: &HGroupSignal) {
         // A Bluff signal records the blind-played identity, not the identity
         // of its final focus card. Resolving it also supersedes any earlier
-        // provisional direct Play claim on that focus.
-        if signal.kind == HGroupMoveKind::Bluff && signal.cards.len() >= 2 {
+        // provisional direct Play claim on that focus. A 3 Bluff signal
+        // likewise names the blind-played identity, never its 3 focus.
+        // <https://hanabi.github.io/level-13/#the-3-bluff>
+        if matches!(
+            signal.kind,
+            HGroupMoveKind::Bluff | HGroupMoveKind::ThreeBluff
+        ) && signal.cards.len() >= 2
+        {
             self.apply_bluff_identity_effect(signal);
             return;
         }
