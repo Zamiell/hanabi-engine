@@ -284,10 +284,19 @@ impl ConventionFacts {
 
     fn apply_bluff_identity_effect(&mut self, signal: &HGroupSignal) {
         let focus = *signal.cards.last().expect("a Bluff has a focus");
+        // The Bluff clue's own focus reading (its Play, Context and
+        // connection claims) is superseded too: after a 3 Bluff the holder
+        // knows only that the card is a 3.
+        // <https://hanabi.github.io/level-13/#the-3-bluff>
         self.identity_claims.retain(|claim| {
-            !(claim.source == HGroupMoveKind::PlayClue
+            !(claim.cards.contains(&focus)
                 && claim.turn <= signal.turn
-                && claim.cards.contains(&focus))
+                && (claim.source == HGroupMoveKind::PlayClue
+                    || (claim.turn + 1 >= signal.turn
+                        && matches!(
+                            claim.source,
+                            HGroupMoveKind::Context | HGroupMoveKind::Prompt
+                        ))))
         });
         self.rebuild_known_identity(focus);
         let mut blind = signal.clone();

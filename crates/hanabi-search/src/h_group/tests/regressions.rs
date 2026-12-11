@@ -403,3 +403,85 @@ fn a_chop_move_ignition_blind_play_tells_the_chop_moved_player_to_play() {
             .any(|signal| signal.kind == HGroupMoveKind::ChopMoveIgnition)
     );
 }
+
+/// p4v0s1 #20 (user-authored line): Donald clues red to Cathy's red 2.
+/// - Alice's slot 1 is already finessed as purple 2 (#19), so red 1 queues
+///   on her slot 2 instead of Prompting slot 1 (Queued Finesse).
+/// - Donald's slot 2 3 got a 3 Bluff at #1 (Bob blind-played purple 1), so
+///   no one knows it as purple 3 from that clue.
+/// - At #19 no other hand shows purple 3, so Donald knows his clued 3 is
+///   the Reverse Prompt for Bob's purple 4.
+///
+/// Sources: <https://hanabi.github.io/level-5/#the-queued-finesse>,
+/// <https://hanabi.github.io/level-13/#the-3-bluff>,
+/// <https://hanabi.github.io/level-2/#the-reverse-finesse>
+#[test]
+fn red_to_cathy_queues_a_finesse_behind_alices_purple_two() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .expect("p4v0s1 fixture is valid");
+    let state = replay.state_at_turn(19).expect("p4v0s1 #20 exists");
+    let replay_for = |view: hanabi_core::PlayerView| {
+        replay_h_group(&LogicalDeductions::new(view).unwrap(), HGroupProfile::Max)
+    };
+    let donalds_three = CardId::new(14);
+    let purple_three = Card::new(Suit::Purple, Rank::Three);
+
+    // The #1 3 Bluff leaves no purple 3 claim from that clue, even for
+    // Cathy, who sees the card.
+    let cathy = replay_for(state.view_for(PlayerId::new(2)).unwrap());
+    assert_eq!(cathy.cards.facts.known_identity_before(donalds_three, 18), None);
+    // Negative control: before the #19 purple clue Donald has no such play.
+    let before = replay.state_at_turn(18).expect("p4v0s1 #19 exists");
+    assert!(
+        !replay_for(before.view_for(PlayerId::new(3)).unwrap())
+            .pending_connections
+            .iter()
+            .any(|connection| connection.expected == purple_three),
+    );
+    for observer in [2, 3] {
+        let replay = replay_for(state.view_for(PlayerId::new(observer)).unwrap());
+        assert!(
+            replay.pending_connections.iter().any(|connection| {
+                connection.actor == PlayerId::new(3)
+                    && connection.cards.first() == Some(&donalds_three)
+                    && connection.expected == purple_three
+            }),
+            "observer {observer} must hold Donald's Reverse Prompt: {:#?}",
+            replay.pending_connections,
+        );
+    }
+
+    let red_to_cathy = Action::Clue {
+        target: PlayerId::new(2),
+        clue: Clue::Suit(Suit::Red),
+    };
+    let donald =
+        LogicalDeductions::new(state.view_for(PlayerId::new(3)).unwrap()).unwrap();
+    assert!(
+        h_group_clue_candidates(&donald, HGroupProfile::Max)
+            .iter()
+            .any(|candidate| candidate.action == red_to_cathy),
+        "red to Cathy is a legal Queued Finesse for Donald",
+    );
+
+    let mut after = state.clone();
+    after.apply(red_to_cathy).unwrap();
+    let alice = replay_for(after.view_for(PlayerId::new(0)).unwrap());
+    let red_one = Card::new(Suit::Red, Rank::One);
+    assert!(
+        alice.pending_connections.iter().any(|connection| {
+            connection.expected == red_one && connection.cards.first() == Some(&CardId::new(21))
+        }),
+        "red 1 queues on Alice's slot 2: {:#?}",
+        alice.pending_connections,
+    );
+    assert!(
+        !alice.pending_connections.iter().any(|connection| {
+            connection.expected == red_one && connection.cards.contains(&CardId::new(24))
+        }),
+        "Alice's finessed slot 1 is not Prompted as red 1",
+    );
+}
+

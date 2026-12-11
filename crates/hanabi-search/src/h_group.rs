@@ -1765,7 +1765,12 @@ fn schedule_connection(
                         expected,
                         stack_heights,
                     )
-                    && identity_of(view, card) == Some(expected)
+                    && !finessed_for_another_identity(pending, card, expected)
+                    && (identity_of(view, card) == Some(expected)
+                        || (candidate_index == view.observer.index()
+                            && observer_must_hold_reverse_connector(
+                                view, turn, hands, facts, card, expected,
+                            )))
             })
         });
         let direct_reverse_connection = rule_enabled(profile, HGroupRuleId::BasicMoves)
@@ -1855,6 +1860,15 @@ fn schedule_connection(
                         && !chop_moved.contains(card)
                         && !already_playing.contains(card)
                         && !scheduled_cards.contains(card)
+                        // A card awaiting a Finesse for another identity is
+                        // not Prompted: the player's Finesse Position moves
+                        // past it, and a new connection queues behind it.
+                        // Source: https://hanabi.github.io/level-5/#the-queued-finesse
+                        && !pending.iter().any(|connection| {
+                            connection.kind == HGroupConnectionKind::Finesse
+                                && connection.cards == [*card]
+                                && connection.expected != expected
+                        })
                         && pending_card_allows_identity(
                             pending,
                             convention_facts,
@@ -2339,6 +2353,43 @@ fn extend_queued_finesse_with_playable_layers(
         layers.iter().copied(),
     );
     pending.prepend_layers(turn, connection.promise, &layers)
+}
+
+/// A card awaiting a Finesse for another identity (as any of its candidates)
+/// cannot be the observer's unseen Reverse Prompt.
+/// <https://hanabi.github.io/level-5/#the-queued-finesse>
+fn finessed_for_another_identity(
+    pending: &ConnectionManager,
+    card: CardId,
+    expected: Card,
+) -> bool {
+    pending.iter().any(|connection| {
+        connection.kind == HGroupConnectionKind::Finesse
+            && connection.cards.contains(&card)
+            && connection.expected != expected
+    })
+}
+
+/// The observer's own clued card is a Reverse Prompt when no other hand
+/// shows the connecting identity: they cannot be waiting on anyone else.
+/// A modelled view with an unknown face elsewhere proves nothing.
+/// <https://hanabi.github.io/level-2/#the-reverse-finesse>
+fn observer_must_hold_reverse_connector(
+    view: &PlayerView,
+    turn: u32,
+    hands: &[Vec<CardId>],
+    facts: &[ClueFacts],
+    card: CardId,
+    expected: Card,
+) -> bool {
+    facts[card.index()].allows(expected)
+        && HistoricalView::new(view, turn).has_unseen_copy(expected, hands)
+        && hands.iter().enumerate().all(|(player, hand)| {
+            player == view.observer.index()
+                || hand.iter().all(|other| {
+                    identity_of(view, *other).is_some_and(|identity| identity != expected)
+                })
+        })
 }
 
 /// Whether the observer may infer that their own unknown Finesse Position is
