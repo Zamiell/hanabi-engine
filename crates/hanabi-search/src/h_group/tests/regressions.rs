@@ -862,3 +862,47 @@ fn clue_excluding_a_fallback_alternative_keeps_the_double_finesse() {
         Some(Action::Play(CardId::new(24)))
     );
 }
+
+/// Hypothetical branch from p4v0s1 #20 (after the user's #19 purple to
+/// Alice): Cathy clues red to Donald, filling in his 3-clued red 3. User
+/// rulings: his slot-2 3 does not block a red Prompt because it is already
+/// known to be exactly purple 3, so this Tempo Clue is not valuable and, in a
+/// normal situation, is a TCCM. Every Donald card is gotten (Double Finesse
+/// plus the 3 clue), so the Chop Move spills over to Alice's chop.
+/// - <https://hanabi.github.io/level-6/#the-tempo-clue-chop-move-tccm>
+/// - <https://hanabi.github.io/extras/chop-moves/#spillover-chop-move>
+#[test]
+fn tempo_clue_to_a_fully_gotten_hand_spills_the_chop_move_over() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .expect("p4v0s1 fixture is valid");
+    let mut state = replay.state_at_turn(18).expect("p4v0s1 #20 exists");
+    assert_eq!(state.current_player(), PlayerId::new(2));
+    state
+        .apply(Action::Clue {
+            target: PlayerId::new(3),
+            clue: Clue::Suit(Suit::Red),
+        })
+        .unwrap();
+    let alice_chop = CardId::new(1);
+    for player in [1, 2, 3].map(PlayerId::new) {
+        let deductions = LogicalDeductions::new(state.view_for(player).unwrap()).unwrap();
+        let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
+        let kinds = reading
+            .signals
+            .iter()
+            .filter(|signal| signal.turn == 18)
+            .map(|signal| signal.kind)
+            .collect::<Vec<_>>();
+        assert!(
+            reading.signals.iter().any(|signal| signal.turn == 18
+                && signal.kind == HGroupMoveKind::SpilloverChopMove
+                && signal.target == Some(PlayerId::new(0))
+                && signal.cards == [alice_chop]),
+            "{player:?}: {kinds:?}"
+        );
+        assert!(!kinds.contains(&HGroupMoveKind::Stall), "{player:?}: {kinds:?}");
+        assert!(reading.cards.chop_moved.contains(&alice_chop), "{player:?}");
+    }
+}

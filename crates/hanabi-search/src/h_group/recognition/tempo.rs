@@ -10,6 +10,7 @@ pub(in crate::h_group) fn apply_tempo_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,
     effects: &mut HGroupRuleEffects<'_>,
+    extras_enabled: bool,
 ) {
     // Sources:
     // - https://hanabi.github.io/level-6/#the-tempo-clue
@@ -144,16 +145,46 @@ pub(in crate::h_group) fn apply_tempo_effects(
         && focus_position.is_some_and(|position| {
             target_hand.iter().rev().take(position).any(|card| {
                 was_clued_before(view, entry.turn, *card) && {
-                    let possibilities =
-                        IdentitySet::from_mask(context.before.facts[card.index()].identity_mask());
+                    // A card whose identity a pending Prompt already fixes
+                    // cannot take another suit's Prompt first. User ruling,
+                    // p4v0s1 #20: Donald's slot-2 3 is exactly purple 3, so
+                    // his red 3 can be Prompted directly.
+                    let promised = effects
+                        .pending
+                        .iter()
+                        .find(|connection| {
+                            connection.actor == *target
+                                && connection.kind == HGroupConnectionKind::Prompt
+                                && connection.cards.first() == Some(card)
+                        })
+                        .map(|connection| connection.expected);
+                    let possibilities = promised.map_or_else(
+                        || {
+                            IdentitySet::from_mask(
+                                context.before.facts[card.index()].identity_mask(),
+                            )
+                        },
+                        IdentitySet::singleton,
+                    );
                     !possibilities.is_empty()
                         && possibilities
                             .iter()
                             .any(|identity| !is_playable_at(context.before.stack_heights, identity))
+                        && promised.is_none_or(|identity| focus_possibilities.contains(identity))
                 }
             })
         });
-    let unlocks_hand = target_hand.iter().all(|card| prior_gotten.contains(card));
+    // Only a Locked Hand (every card clued and none known to play) is
+    // unlocked; a gotten hand with a pending connection already has plays.
+    // https://hanabi.github.io/level-9/#the-locked-hand-save-lhs
+    let unlocks_hand = target_hand.iter().all(|card| prior_gotten.contains(card))
+        && !effects
+            .pending
+            .iter()
+            .any(|connection| connection.actor == *target && connection.focus != tempo_focus)
+        && !target_hand
+            .iter()
+            .any(|card| *card != tempo_focus && context.before.already_playing.contains(card));
     let valuable = immediately_playable_clued >= 2 || focus_cannot_be_prompted || unlocks_hand;
 
     let giver_locked = context.before.hands[giver.index()]
@@ -164,13 +195,22 @@ pub(in crate::h_group) fn apply_tempo_effects(
         || (context.before.clue_tokens == MAX_CLUE_TOKENS && entry.turn > 0)
         || context.before.deck_size <= context.before.hands.len();
     if !valuable && !valid_stall {
-        if let Some(card) = chop(target_hand, &prior_gotten) {
+        // A receiver with every card gotten has no chop: the Chop Move skips
+        // to the next player. User ruling, p4v0s1 #20.
+        // https://hanabi.github.io/extras/chop-moves/#spillover-chop-move
+        let spillover = extras_enabled && chop(target_hand, &prior_gotten).is_none();
+        let moved_player = if spillover {
+            next_player(*target, context.before.hands.len())
+        } else {
+            *target
+        };
+        if let Some(card) = chop(&context.before.hands[moved_player.index()], &prior_gotten) {
             effects.chop_moved.insert(card);
             push_signal(
                 effects.signals,
                 entry,
                 *giver,
-                Some(*target),
+                Some(moved_player),
                 HGroupMoveKind::ChopMove,
                 vec![card],
                 None,
@@ -179,8 +219,12 @@ pub(in crate::h_group) fn apply_tempo_effects(
                 effects.signals,
                 entry,
                 *giver,
-                Some(*target),
-                HGroupMoveKind::TempoClueChopMove,
+                Some(moved_player),
+                if spillover {
+                    HGroupMoveKind::SpilloverChopMove
+                } else {
+                    HGroupMoveKind::TempoClueChopMove
+                },
                 vec![card],
                 None,
             );
@@ -804,6 +848,11 @@ pub(in crate::h_group) fn apply_stall_effects(
             effects.signals,
             entry.turn,
             HGroupMoveKind::TempoClueChopMove,
+        )
+        && !same_turn_signal(
+            effects.signals,
+            entry.turn,
+            HGroupMoveKind::SpilloverChopMove,
         )
     {
         // Preserve the generic stall effect used by downstream precedence
