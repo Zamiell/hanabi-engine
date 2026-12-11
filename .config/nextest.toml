@@ -65,6 +65,7 @@ not (
   test(=planner::tests::reviewed_endgame_followup_stops_at_a_certified_perfect_finish) |
   test(=planner::tests::reviewed_turn_eighteen_leaves_the_clue_to_a_teammate) |
   test(=planner::tests::reviewed_turn_forty_four_prefers_a_demonstrated_perfect_finish) |
+  test(=planner::tests::reviewed_turn_twenty_four_prefers_the_chop_move_ignition) |
   test(=transfer_and_clarity_do_not_invent_duplicate_cards)
 )
 """
@@ -124,6 +125,7 @@ default-filter = """
   test(=planner::tests::reviewed_endgame_followup_stops_at_a_certified_perfect_finish) |
   test(=planner::tests::reviewed_turn_eighteen_leaves_the_clue_to_a_teammate) |
   test(=planner::tests::reviewed_turn_forty_four_prefers_a_demonstrated_perfect_finish) |
+  test(=planner::tests::reviewed_turn_twenty_four_prefers_the_chop_move_ignition) |
   test(=transfer_and_clarity_do_not_invent_duplicate_cards)
 """
 

@@ -1897,9 +1897,16 @@ fn compare_endpoint_evidence(
             let timing = |a: &PlannerActionEvaluation, b: &PlannerActionEvaluation| {
                 // Earlier points are a scheduling preference, not permission
                 // to replace an endpoint's ready successors with blocked work.
+                // Only additional secured cards may account for additional
+                // blocked cards (p4v0s1 #24 Chop Move Ignition branch).
                 if !a.projection.checkpoints_at(horizon).iter().all(|a| {
                     b.projection.checkpoints_at(horizon).iter().all(|b| {
-                        a.value.blocked_clued_cards <= b.value.blocked_clued_cards
+                        a.value
+                            .blocked_clued_cards
+                            .saturating_sub(b.value.blocked_clued_cards)
+                            <= a.value
+                                .secured_future_plays
+                                .saturating_sub(b.value.secured_future_plays)
                             && a.value.visible_successors >= b.value.visible_successors
                             && (a.value.secured_future_plays != b.value.secured_future_plays
                                 || a.value
@@ -3743,6 +3750,34 @@ mod tests {
             clue: hanabi_core::Clue::Suit(hanabi_core::Suit::Purple),
         };
         assert_eq!(analysis.planner.best_action, purple);
+    }
+
+    #[test]
+    fn reviewed_turn_twenty_four_prefers_the_chop_move_ignition() {
+        // User-supplied p4v0s1 branch, #24 (Donald): 5 to Cathy is a Chop Move
+        // Ignition that gets Alice's purple 2 and Cathy's red 2 with one
+        // clue; red to Cathy gets only red 2 and red 4.
+        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+            "h_group/tests/fixtures/game-p4v0s1-chop-move-ignition-branch.json"
+        ))
+        .unwrap();
+        let state = replay.state_at_turn(23).unwrap();
+        let analysis = crate::analyze_position(
+            &state.view_for(state.current_player()).unwrap(),
+            SupportedConvention::HGroup(crate::HGroupProfile::Max),
+            PlannerConfig {
+                objective: PlanningObjective::PerfectScore,
+                ..PlannerConfig::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            analysis.planner.best_action,
+            Action::Clue {
+                target: hanabi_core::PlayerId::new(2),
+                clue: hanabi_core::Clue::Rank(hanabi_core::Rank::Five),
+            }
+        );
     }
 
     fn without_handoff_evidence(

@@ -359,3 +359,47 @@ fn permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits() {
         "Donald saw Play Clues for Alice at #5"
     );
 }
+
+#[test]
+fn a_chop_move_ignition_blind_play_tells_the_chop_moved_player_to_play() {
+    // User-supplied p4v0s1 branch, #24: Donald clues 5 to Cathy, touching
+    // her purple 5 one-away-from-chop. That Chop Moves her playable red 2,
+    // which Donald could have Play Clued directly, so it is a Chop Move
+    // Ignition: Alice blind-plays purple 2, then Cathy plays the Chop Moved
+    // card. <https://hanabi.github.io/level-21/#the-chop-move-ignition-cmi-with-1-card-chop-moved>
+    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+        "fixtures/game-p4v0s1-chop-move-ignition-branch.json"
+    ))
+    .unwrap();
+    let mut state = replay.state_at_turn(23).unwrap();
+    let five = Action::Clue {
+        target: PlayerId::new(2),
+        clue: Clue::Rank(Rank::Five),
+    };
+    state.apply(five).unwrap();
+    let red_two = CardId::new(18);
+    let purple_two = CardId::new(24);
+    let playable = |state: &hanabi_core::FullState, observer: u8| {
+        let view = state.view_for(PlayerId::new(observer)).unwrap();
+        infer_h_group(&LogicalDeductions::new(view).unwrap(), HGroupProfile::Max).playable_now
+    };
+    assert_eq!(playable(&state, 0), vec![purple_two], "Alice is ignited");
+    // Control: before the blind-play, Cathy cannot tell a 5's Chop Move from
+    // an Ignition, so her Chop Moved card is not yet playable.
+    assert!(!playable(&state, 2).contains(&red_two));
+    state.apply(Action::Play(purple_two)).unwrap();
+    state.apply(Action::Discard(CardId::new(5))).unwrap();
+    assert!(playable(&state, 2).contains(&red_two));
+
+    // Negative control, p4v0s9 #16: Donald's blind-play completes the
+    // Finesse from #10, so it is not a Chop Move Ignition of the #15 clue.
+    let state = expert_replay_p4v0s9().state_at_turn(19).unwrap();
+    let view = state.view_for(PlayerId::new(0)).unwrap();
+    let replayed = replay_h_group(&LogicalDeductions::new(view).unwrap(), HGroupProfile::Max);
+    assert!(
+        !replayed
+            .signals
+            .iter()
+            .any(|signal| signal.kind == HGroupMoveKind::ChopMoveIgnition)
+    );
+}

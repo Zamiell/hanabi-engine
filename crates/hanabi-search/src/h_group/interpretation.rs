@@ -1846,8 +1846,20 @@ pub(super) fn advanced_clue_candidates(
                         .signal_kinds(first)
                         .is_some_and(|kinds| kinds.contains(&HGroupMoveKind::DoubleBluff))
                 });
+        // A Chop Move Ignition is read by the giver's next player, who sees
+        // that the Chop Moved card was playable and could have been Play
+        // Clued directly. It replaces the apparent Bluff on that player.
+        // Source: https://hanabi.github.io/level-21/#the-chop-move-ignition-cmi-with-1-card-chop-moved
+        let chop_move_ignition = rule_enabled(profile, HGroupRuleId::Ignition)
+            && super::prospective::compiled_prospective_clue(view, profile, target, clue, &touched)
+                .and_then(|snapshot| {
+                    snapshot.signal_kinds(next_player(view.current_player, view.hands.len()))
+                })
+                .is_some_and(|kinds| kinds.contains(&HGroupMoveKind::ChopMoveIgnition));
         let classification = if double_bluff {
             Some((HGroupMoveKind::DoubleBluff, 336))
+        } else if chop_move_ignition {
+            Some((HGroupMoveKind::ChopMoveIgnition, 360))
         } else if unnecessary_ignition {
             Some((HGroupMoveKind::UnnecessaryIgnition, 360))
         } else if rule_enabled(profile, HGroupRuleId::Ignition)
@@ -2039,11 +2051,13 @@ pub(super) fn advanced_clue_candidates(
             None
         };
         let mut classifications = Vec::new();
-        if bluff_kind.is_some_and(|kind| {
-            rule_enabled(profile, HGroupRuleId::Bluffs)
-                && (kind == BluffTargetKind::Ordinary
-                    || rule_enabled(profile, HGroupRuleId::IntermediateBluffs))
-        }) {
+        if !chop_move_ignition
+            && bluff_kind.is_some_and(|kind| {
+                rule_enabled(profile, HGroupRuleId::Bluffs)
+                    && (kind == BluffTargetKind::Ordinary
+                        || rule_enabled(profile, HGroupRuleId::IntermediateBluffs))
+            })
+        {
             classifications.push((
                 HGroupMoveKind::Bluff,
                 330 + 2 * u16::try_from(newly_touched.len().saturating_add(1)).unwrap_or(u16::MAX),

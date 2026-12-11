@@ -239,10 +239,16 @@ impl Table {
                 .iter()
                 .filter(|signal| signal.kind == kind)
                 .flat_map(|signal| {
-                    signal
-                        .cards
-                        .iter()
-                        .filter_map(|card| self.promised_card(*card, signal.identity, players))
+                    // A Chop Move Ignition's identity names its blind-played
+                    // card, not the Chop Moved card listed after it.
+                    signal.cards.iter().enumerate().filter_map(|(index, card)| {
+                        let identity = if index > 0 && kind == HGroupMoveKind::ChopMoveIgnition {
+                            None
+                        } else {
+                            signal.identity
+                        };
+                        self.promised_card(*card, identity, players)
+                    })
                 })
                 .collect::<Vec<_>>();
             if targets.is_empty() {

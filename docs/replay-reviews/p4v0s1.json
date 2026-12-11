@@ -2504,5 +2504,26 @@
       "planner::tests::reviewed_turn_nineteen_prefers_the_purple_reverse_finesse"
     ],
     "coverage": "Move parity at #19 only; no reasoning is covered and later turns of the new line are unreviewed by the engine."
+  },
+  {
+    "id": "t24-chop-move-ignition-branch-five-to-cathy",
+    "turn": 24,
+    "positionKey": null,
+    "status": "user-explained",
+    "perspective": "Donald at #24 of a user-supplied p4v0s1 branch (crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-chop-move-ignition-branch.json). It follows the 4-to-Alice continuation, not the current fixture, so it has no current position key.",
+    "source": {
+      "conversation": "2026-12-11 current task",
+      "quote": "add a new test that uses this custom game state ... and on turn 24, the engine should fine the optimal move for donald of \"Chop Move Ignition\" by cluing 5 to cathy, which will get purple 2 to blind play. (if that move isn't implemented, then look at the H-Group docs and implement it)"
+    },
+    "explanation": {
+      "ruling": "5 to Cathy touches her purple 5 one-away-from-chop, Chop Moving her playable red 2, which Donald could have Play Clued directly. Per Level 21 that is a Chop Move Ignition: Alice blind-plays her Finesse Position purple 2, then Cathy plays her Chop Moved red 2.",
+      "engineFix": "(1) Cathy cannot see her red 2, so she now learns of the Ignition from Alice's unexplained blind-play on the next turn and marks the leftmost Chop Moved card playable. (2) The giver classifies the clue as a Chop Move Ignition (not a Bluff) when the next player's replay recognizes it. (3) The ProgressTiming comparison lets additional secured cards account for additional blocked clued cards, as the other development comparisons already do.",
+      "comparison": "Engine: 5 to Cathy; Alice blind-plays purple 2 at #25 and Cathy blind-plays red 2 at #27, reaching score 13 with a clue after one rotation versus 12 with none for red to Cathy, and score 15 with 7 secured cards versus 6 after ten actions. In the fixture: red to Cathy, a Play Clue on red 2 that also gets red 4; Bob later spends a clue on Alice's purple 2."
+    },
+    "regressions": [
+      "h_group::tests::a_chop_move_ignition_blind_play_tells_the_chop_moved_player_to_play",
+      "planner::tests::reviewed_turn_twenty_four_prefers_the_chop_move_ignition"
+    ],
+    "coverage": "Covers Alice's ignition, Cathy's post-blind-play inference with a pre-blind-play control, and Donald's planner choice (slow tier). Multi-card Chop Move Ignitions are not covered."
   }
 ]

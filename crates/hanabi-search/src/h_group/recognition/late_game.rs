@@ -28,6 +28,16 @@ pub(in crate::h_group) fn apply_ignition_effects(
     if let ObservedEvent::Played {
         player,
         card,
+        successful: true,
+        ..
+    } = &entry.event
+    {
+        apply_chop_move_ignition_response(context, view, effects, *player, *card);
+        return;
+    }
+    if let ObservedEvent::Played {
+        player,
+        card,
         identity,
         successful: false,
     } = &entry.event
@@ -322,6 +332,76 @@ pub(in crate::h_group) fn apply_ignition_effects(
         None,
     );
 }
+/// The Chop Moved player cannot see whether their Chop Moved card is
+/// playable, so they learn of a Chop Move Ignition from its blind-play: the
+/// giver's next player blind-plays an unclued card that nothing else about the
+/// clue explains. The leftmost Chop Moved card is then playable.
+/// <https://hanabi.github.io/level-21/#the-chop-move-ignition-cmi-with-1-card-chop-moved>
+fn apply_chop_move_ignition_response(
+    context: &HGroupTurnContext<'_>,
+    view: &PlayerView,
+    effects: &mut HGroupRuleEffects<'_>,
+    player: PlayerId,
+    card: CardId,
+) {
+    let entry = context.entry;
+    let Some(clue_turn) = entry.turn.checked_sub(1) else {
+        return;
+    };
+    let Some(ObservedEvent::Clued { giver, target, .. }) = view
+        .history
+        .iter()
+        .find(|earlier| earlier.turn == clue_turn)
+        .map(|earlier| &earlier.event)
+    else {
+        return;
+    };
+    if next_player(*giver, context.after.hands.len()) != player
+        || *target == player
+        || effects.explicitly_clued.contains(&card)
+        || effects.invisibly_clued.contains(&card)
+    {
+        return;
+    }
+    // A blind-play that completes an earlier Finesse, Bluff, or other
+    // promise is explained by that clue, not by this one.
+    let explained = effects.signals.iter().any(|signal| {
+        signal.turn <= clue_turn
+            && signal.cards.contains(&card)
+            && !matches!(
+                signal.kind,
+                HGroupMoveKind::ChopMoveIgnition | HGroupMoveKind::Ignition
+            )
+    });
+    if explained {
+        return;
+    }
+    let Some(chop_move) = effects
+        .signals
+        .iter()
+        .find(|signal| signal.turn == clue_turn && signal.kind == HGroupMoveKind::ChopMove)
+    else {
+        return;
+    };
+    let Some(moved) = context.after.hands[target.index()]
+        .iter()
+        .copied()
+        .find(|candidate| chop_move.cards.contains(candidate))
+    else {
+        return;
+    };
+    effects.forced_playable.insert(moved);
+    push_signal(
+        effects.signals,
+        entry,
+        *giver,
+        Some(*target),
+        HGroupMoveKind::ChopMoveIgnition,
+        vec![card, moved],
+        None,
+    );
+}
+
 #[allow(clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_phantom_effects(
     context: &HGroupTurnContext<'_>,
