@@ -410,11 +410,7 @@ pub(in crate::h_group) fn apply_double_bluff_effects(
     if next_player(second, hands.len()) != *target {
         return;
     }
-    let interpretation = effects
-        .clues
-        .iter()
-        .rev()
-        .find(|clue| clue.turn == entry.turn);
+    let interpretation = effects.clues.iter().rev().find(|c| c.turn == entry.turn);
     let first_blind_plays = interpretation.and_then(|clue| clue.blind_plays_for(first, identity));
     // The first reactor must actually read a Play/Finesse, not a Save or a
     // 5 Color Ejection. A Double Bluff need not already be an ordinary Bluff:
@@ -435,6 +431,7 @@ pub(in crate::h_group) fn apply_double_bluff_effects(
                 })
             },
         )
+        || interpretation.is_none_or(|clue| clue.connects_without(second, identity))
         || first_blind_plays.is_none_or(|count| count == 0)
         || (matches!(clue, Clue::Suit(_))
             && identity.rank == Rank::Five

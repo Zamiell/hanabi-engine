@@ -2386,9 +2386,15 @@ fn observer_must_hold_reverse_connector(
     facts[card.index()].allows(expected)
         && HistoricalView::new(view, turn).has_unseen_copy(expected, hands)
         && hands.iter().enumerate().all(|(player, hand)| {
+            // Another player's card is hidden from this observer only in a
+            // modelled view, where it belongs to the forecaster. The observer
+            // really sees it; under Prompt precedence an unseen card cannot
+            // outrank the observer's own clued connector, so only a visible
+            // copy breaks the elimination.
+            // <https://hanabi.github.io/level-2/#the-prompt>
             player == view.observer.index()
                 || hand.iter().all(|other| {
-                    identity_of(view, *other).is_some_and(|identity| identity != expected)
+                    identity_of(view, *other).is_none_or(|identity| identity != expected)
                 })
         })
 }

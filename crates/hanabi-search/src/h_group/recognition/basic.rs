@@ -74,9 +74,13 @@ pub(in crate::h_group) fn apply_level_two_effects(
     });
     if let Some((focus, identity)) = delayed_focus {
         let actor = next_player(*giver, hands.len());
+        // Turn order counts from the giver; seat numbers wrap around.
+        let distance = |player: hanabi_core::PlayerId| {
+            (player.index() + hands.len() - giver.index()) % hands.len()
+        };
         let kind = if actor == *target {
             HGroupMoveKind::SelfFinesse
-        } else if target.index() < actor.index() {
+        } else if distance(*target) < distance(actor) {
             HGroupMoveKind::ReverseFinesse
         } else if effects.explicitly_clued.contains(&focus) {
             HGroupMoveKind::Prompt

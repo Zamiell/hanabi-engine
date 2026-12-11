@@ -392,16 +392,19 @@ mod tests {
                 .any(|candidate| candidate.action == purple
                     && candidate.move_kind() == Some(super::super::HGroupMoveKind::Bluff))
         );
-        // The actual finesse-position card is due in inference, but the
-        // existing response policy passes it back to avoid misleading Bob.
+        // The actual finesse-position card is Donald's own due play. His clued
+        // 3 is Prompted as purple 3 (the giver's hidden cards cannot be
+        // connectors), so his Finesse plus Prompt complete the connection and
+        // he has no pass-back. The response is therefore proven.
+        // <https://hanabi.github.io/level-2/#the-prompt>
         proposal.required_response = Some((PlayerId::new(3), CardId::new(15)));
-        let passed_back = validate_proposals(&d, HGroupProfile::Max, &replay, vec![proposal]);
+        let proven = validate_proposals(&d, HGroupProfile::Max, &replay, vec![proposal]);
         assert!(
-            passed_back
+            !proven
                 .rejected
                 .iter()
                 .any(|r| r.reason == crate::ConventionRejectionReason::UnprovenResponse),
-            "{passed_back:#?}"
+            "{proven:#?}"
         );
     }
 }

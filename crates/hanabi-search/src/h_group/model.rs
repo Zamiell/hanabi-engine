@@ -147,6 +147,27 @@ impl HGroupClueInterpretation {
     /// Prompts and other players' Finesse steps do not make a 5 Color Ejection.
     /// A missing interpretation is unknown, not proof of two blind plays.
     /// <https://hanabi.github.io/level-16/#the-5-color-ejection-5ce>
+    /// Whether every reading of this focus completes its connection without
+    /// any step by `actor`. A Double Bluff needs the second reactor's blind
+    /// play; when the first reactor's own Finesse and Prompt already connect,
+    /// nobody after them is asked to blind-play.
+    /// <https://hanabi.github.io/level-15/#the-double-bluff>
+    pub(super) fn connects_without(&self, actor: PlayerId, identity: Card) -> bool {
+        let mut readings = self
+            .hypotheses
+            .iter()
+            .filter(|hypothesis| hypothesis.focus_identity == identity)
+            .peekable();
+        readings.peek().is_some()
+            && readings.all(|hypothesis| {
+                !hypothesis.connection_steps.is_empty()
+                    && hypothesis
+                        .connection_steps
+                        .iter()
+                        .all(|step| step.actor != actor)
+            })
+    }
+
     pub(super) fn blind_plays_for(&self, actor: PlayerId, identity: Card) -> Option<usize> {
         self.hypotheses
             .iter()

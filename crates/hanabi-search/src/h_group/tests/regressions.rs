@@ -653,3 +653,87 @@ fn red_to_cathy_outranks_the_same_move_two_to_cathy() {
         )]
     );
 }
+
+/// p4v0s1 #17 (user-supplied line), engine-projected branch: Alice plays her
+/// red 2 (#18, as recorded), Bob plays blue 5, and Cathy clues purple to Bob
+/// on his purple 4. Donald holds unclued purple 2 in slot 1 and the
+/// 3-clued purple 3 in slot 2.
+///
+/// The real Donald reads a Finesse on his purple 2 and a Prompt on his clued
+/// 3, so he must blind-play. Alice's model of Donald must read the same,
+/// even though Alice's own cards are blank in that model:
+/// - Alice's unseen card cannot outrank Donald's clued Prompt candidate;
+/// - Donald's clued 3s rule out a Double Bluff through Alice's blank card.
+///
+/// Before the fix, the model passed back (AFPB) and Donald discarded.
+/// Consistency invariant; the projected branch is not a reviewed line.
+/// <https://hanabi.github.io/level-2/#the-prompt>
+#[test]
+fn alices_model_of_donald_keeps_his_finesse_and_prompt() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .expect("p4v0s1 fixture is valid");
+    let mut state = replay.state_at_turn(16).expect("p4v0s1 #17 exists");
+    let purple = |rank| Card::new(Suit::Purple, rank);
+    let (alice, bob, donald) = (PlayerId::new(0), PlayerId::new(1), PlayerId::new(3));
+    let (purple_two, clued_three) = (CardId::new(24), CardId::new(14));
+    assert_eq!(state.card(purple_two), Some(purple(Rank::Two)));
+    assert_eq!(state.card(clued_three), Some(purple(Rank::Three)));
+    for action in [
+        Action::Play(CardId::new(18)),
+        Action::Play(CardId::new(17)),
+        Action::Clue {
+            target: bob,
+            clue: Clue::Suit(Suit::Purple),
+        },
+    ] {
+        state.apply(action).unwrap();
+    }
+    let reading = |deductions: &LogicalDeductions| {
+        let replay = crate::h_group::replay_h_group(deductions, HGroupProfile::Max);
+        let connections = replay
+            .pending_connections
+            .iter()
+            .filter(|connection| connection.actor == donald)
+            .map(|connection| (connection.cards[0], connection.expected))
+            .collect::<Vec<_>>();
+        let double_bluff = replay
+            .signals
+            .iter()
+            .any(|signal| signal.kind == HGroupMoveKind::DoubleBluff);
+        let decision = crate::h_group::decision::analyze_h_group_convention(
+            deductions,
+            HGroupProfile::Max,
+        );
+        (connections, double_bluff, decision.forced)
+    };
+    let expected = (
+        vec![(purple_two, purple(Rank::Two)), (clued_three, purple(Rank::Three))],
+        false,
+        Some(Action::Play(purple_two)),
+    );
+
+    // Negative control: the real Donald sees Alice's hand.
+    let real = LogicalDeductions::new(state.view_for(donald).unwrap()).unwrap();
+    assert_eq!(reading(&real), expected);
+
+    let alice_view = state.view_for(alice).unwrap();
+    let (model, _) = PerspectiveProjector::new(&alice_view, HGroupProfile::Max)
+        .project(donald, PerspectiveDepth::NestedRecipients)
+        .expect("Alice can model Donald");
+    assert!(model.view().hands[alice.index()]
+        .iter()
+        .all(|card| card.identity.is_none()));
+    assert_eq!(reading(&model), expected);
+
+    // Donald plays before Bob, so Alice's own reading is no Reverse Finesse.
+    let alice_reading = crate::h_group::replay_h_group(
+        &LogicalDeductions::new(alice_view).unwrap(),
+        HGroupProfile::Max,
+    );
+    assert!(!alice_reading
+        .signals
+        .iter()
+        .any(|signal| signal.kind == HGroupMoveKind::ReverseFinesse));
+}
