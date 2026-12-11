@@ -1849,8 +1849,18 @@ pub(super) fn advanced_clue_candidates(
         // A Chop Move Ignition is read by the giver's next player, who sees
         // that the Chop Moved card was playable and could have been Play
         // Clued directly. It replaces the apparent Bluff on that player.
+        // It promises that player an immediate blind-play, so (as in its
+        // recognizer) it has no value when they already owe a play.
         // Source: https://hanabi.github.io/level-21/#the-chop-move-ignition-cmi-with-1-card-chop-moved
-        let chop_move_ignition = rule_enabled(profile, HGroupRuleId::Ignition)
+        let ignited = next_player(view.current_player, view.hands.len());
+        let ignited_is_occupied = replay.pending_connections.iter().any(|connection| {
+            connection.actor == ignited && replay.pending_connections.is_active(connection)
+        }) || replay.hands[ignited.index()].iter().any(|card| {
+            replay.cards.already_playing.contains(card)
+                || replay.cards.forced_playable.contains(card)
+        });
+        let chop_move_ignition = !ignited_is_occupied
+            && rule_enabled(profile, HGroupRuleId::Ignition)
             && super::prospective::compiled_prospective_clue(view, profile, target, clue, &touched)
                 .and_then(|snapshot| {
                     snapshot.signal_kinds(next_player(view.current_player, view.hands.len()))

@@ -28,11 +28,11 @@ pub(in crate::h_group) fn apply_ignition_effects(
     if let ObservedEvent::Played {
         player,
         card,
+        identity,
         successful: true,
-        ..
     } = &entry.event
     {
-        apply_chop_move_ignition_response(context, view, effects, *player, *card);
+        apply_chop_move_ignition_response(context, view, effects, *player, *card, *identity);
         return;
     }
     if let ObservedEvent::Played {
@@ -343,6 +343,7 @@ fn apply_chop_move_ignition_response(
     effects: &mut HGroupRuleEffects<'_>,
     player: PlayerId,
     card: CardId,
+    identity: Card,
 ) {
     let entry = context.entry;
     let Some(clue_turn) = entry.turn.checked_sub(1) else {
@@ -360,7 +361,25 @@ fn apply_chop_move_ignition_response(
         || *target == player
         || effects.explicitly_clued.contains(&card)
         || effects.invisibly_clued.contains(&card)
+        || effects.already_playing.contains(&card)
+        || effects.forced_playable.contains(&card)
+        || effects
+            .pending
+            .iter()
+            .any(|connection| connection.cards.contains(&card) || connection.expected == identity)
     {
+        return;
+    }
+    // In a modelled perspective, a clued card the real observer would see
+    // may be unknown here, hiding the promise the blind-play completes.
+    let hidden_clued_card = context.after.hands.iter().enumerate().any(|(owner, hand)| {
+        owner != view.observer.index()
+            && hand.iter().any(|candidate| {
+                effects.explicitly_clued.contains(candidate)
+                    && context.historical.identity(*candidate).is_none()
+            })
+    });
+    if hidden_clued_card {
         return;
     }
     // A blind-play that completes an earlier Finesse, Bluff, or other
