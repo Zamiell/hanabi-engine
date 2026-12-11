@@ -1,4 +1,4 @@
-use hanabi_core::{Card, CardId, ObservedCard, PlayerView, Rank};
+use hanabi_core::{Card, CardId, ObservedCard, ObservedEvent, PlayerView, Rank};
 
 use super::CardSet;
 
@@ -120,4 +120,48 @@ pub(super) fn remove_card(hand: &mut Vec<CardId>, card: CardId) {
     if let Some(position) = hand.iter().position(|candidate| *candidate == card) {
         hand.remove(position);
     }
+}
+
+/// The card whose last copy the observer could discard next: the previous
+/// player discarded (or misplayed) a non-trash card that has exactly one copy
+/// left, the observer cannot see that copy in another hand, and the
+/// observer's clues do not rule out that identity on `chop`.
+/// Discarding chop then is a Double Discard; the team stalls instead.
+/// <https://hanabi.github.io/level-9/#double-discard-situations--double-discard-avoidance-dda-severity-2-stalling>
+/// Clue recognition applies the same test to the giver's chop.
+pub(super) fn double_discard_identity(view: &PlayerView, chop: Option<CardId>) -> Option<Card> {
+    let removed_identity = |event: &ObservedEvent| match *event {
+        ObservedEvent::Discarded { identity, .. }
+        | ObservedEvent::Played {
+            identity,
+            successful: false,
+            ..
+        } => Some(identity),
+        _ => None,
+    };
+    let previous = view
+        .history
+        .iter()
+        .rev()
+        .find(|entry| !matches!(entry.event, ObservedEvent::Drew { .. }))?;
+    let identity = removed_identity(&previous.event)?;
+    let removed = view
+        .history
+        .iter()
+        .filter(|entry| removed_identity(&entry.event) == Some(identity))
+        .count();
+    let chop = view.hands[view.observer.index()]
+        .iter()
+        .find(|card| Some(card.id) == chop)?;
+    // A remaining copy visible in someone else's hand cannot be on chop.
+    let visible_elsewhere = view
+        .hands
+        .iter()
+        .flatten()
+        .any(|card| card.identity == Some(identity));
+    (removed + 1 == usize::from(identity.rank.copies())
+        && !super::card_is_trash(view, identity)
+        && !visible_elsewhere
+        && chop.clues.allows(identity))
+    .then_some(identity)
 }

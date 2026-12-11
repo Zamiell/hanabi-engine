@@ -526,7 +526,13 @@ fn permits_stall(
             .iter()
             .all(|card| gotten.contains(&card.id))
         || source.deck_size <= source.hands.len()
-        || super::decision::secured_finish_without_discard(source, replay);
+        || super::decision::secured_finish_without_discard(source, replay)
+        // Severity 2: a Double Discard situation.
+        || super::double_discard_identity(
+            source,
+            super::chop(&replay.hands[source.observer.index()], &gotten),
+        )
+        .is_some();
     matches!(
         proposal.move_kind(),
         Some(

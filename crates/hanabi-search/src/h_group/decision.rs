@@ -1562,6 +1562,19 @@ fn positional_discard_is_valid_for(view: &PlayerView, player: PlayerId, discard:
     })
 }
 
+/// A chop discard in a Double Discard situation could throw away the last
+/// copy just exposed by the previous discard; the team stalls instead. The
+/// priority is below every clue (100 + score), so any stall wins, while the
+/// discard stays legal when no clue exists.
+/// <https://hanabi.github.io/level-9/#double-discard-situations--double-discard-avoidance-dda-severity-2-stalling>
+const DOUBLE_DISCARD_PRIORITY: i32 = 50;
+
+fn double_discard_chop(view: &PlayerView, inferred: &HGroupInferences, card: CardId) -> bool {
+    view.clue_tokens > 0
+        && inferred.chops[view.observer.index()] == Some(card)
+        && super::double_discard_identity(view, Some(card)).is_some()
+}
+
 fn scored_discard_candidate(
     view: &PlayerView,
     inferred: &HGroupInferences,
@@ -2246,6 +2259,40 @@ fn connection_response_allowed(
     })
 }
 
+/// Priority of discarding `card` when it is the actor's chosen discard.
+fn selected_discard_priority(
+    deductions: &LogicalDeductions,
+    profile: HGroupProfile,
+    analysis: &HGroupAnalysis,
+    card: CardId,
+) -> Option<i32> {
+    let inferred = &analysis.inferences;
+    let (candidate, score) = scored_discard_candidate(deductions.view(), inferred, profile)?;
+    if candidate != card {
+        return None;
+    }
+    if double_discard_chop(deductions.view(), inferred, card) {
+        return Some(DOUBLE_DISCARD_PRIORITY);
+    }
+    if direct_play_completes_without_extra_token(deductions, profile, analysis, card) {
+        // A valid transfer remains a candidate, but a surplus
+        // token cannot outweigh the simpler funded completion.
+        return Some(KNOWN_PLAY_PRIORITY - 1);
+    }
+    early_game_clue_handoff_priority(deductions, profile, analysis, card)
+        .or_else(|| {
+            super::draw_distribution::discard_priority(
+                deductions,
+                inferred,
+                profile,
+                analysis_clue_candidates(deductions, profile, analysis),
+                card,
+            )
+        })
+        .or_else(|| deferred_teamwork_priority(deductions, profile, analysis, card))
+        .or(Some(100 + i32::from(score)))
+}
+
 fn raw_h_group_action_priority(
     deductions: &LogicalDeductions,
     profile: HGroupProfile,
@@ -2309,36 +2356,8 @@ fn raw_h_group_action_priority(
         return KNOWN_PLAY_PRIORITY;
     }
     if let Action::Discard(card) = action {
-        if let Some((candidate, score)) =
-            scored_discard_candidate(deductions.view(), inferred, profile)
-        {
-            if candidate == card {
-                if direct_play_completes_without_extra_token(deductions, profile, analysis, card) {
-                    // A valid transfer remains a candidate, but a surplus
-                    // token cannot outweigh the simpler funded completion.
-                    return KNOWN_PLAY_PRIORITY - 1;
-                }
-                if let Some(priority) =
-                    early_game_clue_handoff_priority(deductions, profile, analysis, card)
-                {
-                    return priority;
-                }
-                if let Some(priority) = super::draw_distribution::discard_priority(
-                    deductions,
-                    inferred,
-                    profile,
-                    analysis_clue_candidates(deductions, profile, analysis),
-                    card,
-                ) {
-                    return priority;
-                }
-                if let Some(priority) =
-                    deferred_teamwork_priority(deductions, profile, analysis, card)
-                {
-                    return priority;
-                }
-                return 100 + i32::from(score);
-            }
+        if let Some(priority) = selected_discard_priority(deductions, profile, analysis, card) {
+            return priority;
         }
     }
     let clue_candidate = analysis_clue_candidates(deductions, profile, analysis)

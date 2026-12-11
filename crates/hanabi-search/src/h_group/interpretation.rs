@@ -1111,7 +1111,12 @@ pub(super) fn advanced_clue_candidates(
         .all(|card| gotten.contains(card) || replay.cards.chop_moved.contains(card));
     let secured_finish = super::decision::secured_finish_without_discard(view, replay);
     let endgame_stalling = view.deck_size <= view.hands.len() || secured_finish;
+    // Severity 2: a Double Discard situation permits the same stalls.
+    let double_discard =
+        super::double_discard_identity(view, chop(&replay.hands[view.observer.index()], gotten))
+            .is_some();
     let stalling = replay.early_game
+        || double_discard
         || actor_locked
         || view.clue_tokens == MAX_CLUE_TOKENS
         || endgame_stalling;
@@ -1311,6 +1316,7 @@ pub(super) fn advanced_clue_candidates(
             });
         let target_locked = layout.iter().all(|card| gotten.contains(card));
         let tempo_stall_allowed = actor_locked
+            || double_discard
             || replay.must_clue.contains(&view.observer)
             || (view.clue_tokens == MAX_CLUE_TOKENS && view.turn > 0)
             || view.deck_size <= view.hands.len();
@@ -2011,7 +2017,10 @@ pub(super) fn advanced_clue_candidates(
             Some((HGroupMoveKind::SaveClue, 50))
         } else if rule_enabled(profile, HGroupRuleId::Stalling)
             && newly_touched.is_empty()
-            && (actor_locked || view.clue_tokens == MAX_CLUE_TOKENS || endgame_stalling)
+            && (actor_locked
+                || double_discard
+                || view.clue_tokens == MAX_CLUE_TOKENS
+                || endgame_stalling)
         {
             if super::prospective::fill_in_narrows_superposition(
                 view, profile, target, clue, &touched,

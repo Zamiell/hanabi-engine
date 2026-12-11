@@ -104,8 +104,8 @@ use epistemic::{EpistemicState, owner_knowledge_read_model};
 use event_reducer::HGroupRuleEffects;
 use facts::{ConventionFacts, IdentityClaimRelation};
 use hand::{
-    chop, finesse_position, finesse_position_id, five_chop_moved_card, five_pulled_card, focus,
-    is_critical_save_identity, remove_card,
+    chop, double_discard_identity, finesse_position, finesse_position_id, five_chop_moved_card,
+    five_pulled_card, focus, is_critical_save_identity, remove_card,
 };
 use hypothesis::{InterpretationHypotheses, InterpretationSource};
 use identity::{

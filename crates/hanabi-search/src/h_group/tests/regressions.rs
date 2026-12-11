@@ -152,3 +152,94 @@ fn a_prompt_does_not_start_a_surreptitious_finesse() {
         "after the Bluff, Alice's 4 is one-away; her new card is not a self-finessed yellow 3"
     );
 }
+
+/// p4v0s3 #11, branching from the fixture's 3 clue to Donald along the
+/// engine's own forecast until Alice discards red 4 at #17, with Bob modeled
+/// from Cathy's view as in that forecast. Bob's chop could
+/// be the other red 4, so he is in a Double Discard situation and must stall
+/// rather than discard chop (user review, 2026-12-10).
+/// <https://hanabi.github.io/level-9/#double-discard-situations--double-discard-avoidance-dda-severity-2-stalling>
+#[test]
+fn a_double_discard_situation_stalls_instead_of_discarding_chop() {
+    use hanabi_core::{Card, Clue, FullState, Rank, Suit};
+    let bob = PlayerId::new(1);
+    // Card in `player`'s Hanab Live slot, read from the next player's view.
+    let slot = |state: &FullState, player: u8, slot: usize| {
+        let view = state
+            .view_for(PlayerId::new((player + 1) % 4))
+            .expect("view");
+        let hand = &view.hands[usize::from(player)];
+        hand[hand.len() - slot].id
+    };
+    // Bob as Cathy's forecast models him: Cathy's own cards stay unseen.
+    let bob_at = |state: &FullState| {
+        let cathy = state.view_for(PlayerId::new(2)).expect("Cathy's view");
+        let (deductions, _) = super::PerspectiveProjector::new(&cathy, HGroupProfile::Max)
+            .project(bob, super::PerspectiveDepth::NestedRecipients)
+            .expect("Cathy can model Bob");
+        let chop = infer_h_group(&deductions, HGroupProfile::Max).chops[bob.index()];
+        let selected = select_h_group_action(&deductions, HGroupProfile::Max);
+        (super::double_discard_identity(deductions.view(), chop), chop, selected)
+    };
+    let mut state = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+    ))
+    .expect("p4v0s3 fixture is valid")
+    .state_at_turn(10)
+    .expect("p4v0s3 #11 exists");
+    let three = Action::Clue {
+        target: PlayerId::new(3),
+        clue: Clue::Rank(Rank::Three),
+    };
+
+    // Cathy's own forecast of the 3 clue: Bob's #18 turn follows Alice's
+    // red 4 discard, and Bob must not discard his chop there.
+    let cathy = state.view_for(PlayerId::new(2)).expect("Cathy's view");
+    let (_, evidence) = super::symbolic_line::project_h_group_projection(
+        &cathy,
+        HGroupProfile::Max,
+        three,
+        8,
+        &crate::AnalysisControl::default(),
+    )
+    .expect("projection completes");
+    let at_eighteen = evidence
+        .steps
+        .iter()
+        .find(|step| step.turn == 17)
+        .expect("the forecast reaches #18");
+    assert_eq!(at_eighteen.projected.actor, bob);
+    assert!(
+        !matches!(at_eighteen.projected.action, Action::Discard(_)),
+        "Bob stalls instead: {:?}",
+        at_eighteen.projected.action
+    );
+
+    state.apply(three).expect("the fixture's 3 clue is legal");
+    // #12 Donald plays green 1; #13 Alice plays purple 1.
+    for (player, position) in [(3, 1), (0, 1)] {
+        let card = slot(&state, player, position);
+        state.apply(Action::Play(card)).expect("legal play");
+    }
+
+    // Control at #14: Alice just played, so no Double Discard situation.
+    assert_eq!(bob_at(&state).0, None);
+
+    // #14 Bob discards; #15 Cathy plays; #16 Donald plays purple 2;
+    // #17 Alice discards red 4.
+    for (player, action, position) in [
+        (1, Action::Discard as fn(CardId) -> Action, 4),
+        (2, Action::Play, 4),
+        (3, Action::Play, 4),
+        (0, Action::Discard, 2),
+    ] {
+        let card = slot(&state, player, position);
+        state.apply(action(card)).expect("legal hypothetical action");
+    }
+    let (double_discard, chop, selected) = bob_at(&state);
+    assert_eq!(double_discard, Some(Card::new(Suit::Red, Rank::Four)));
+    assert!(
+        chop.is_some() && selected.is_some() && selected != chop.map(Action::Discard),
+        "Bob must stall, not discard chop {chop:?}: {selected:?}"
+    );
+}
