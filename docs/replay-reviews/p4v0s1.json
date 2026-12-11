@@ -2604,5 +2604,23 @@
     },
     "regressions": [],
     "coverage": "No regression asserts the #7 choice; the user gave the line, not a ruling on play-first versus clue-first."
+  },
+  {
+    "id": "t31-user-extends-continuation-with-yellow-save",
+    "turn": 31,
+    "positionKey": "84f4b4762c61dabc297e29880d2b770fbf8644810bd358b6caf6ebc61f1bdbfa",
+    "status": "user-explained",
+    "perspective": "User-supplied continuation from #14 (Bob) through Cathy's move at #32.",
+    "source": {
+      "conversation": "2026-12-11 current task",
+      "quote": "actually, clue yellow to alice as a critical save on y4",
+      "boundary": "The user first supplied a 42-move list from #14. Its first 17 moves are applied as given. The 18th (Cathy discarding purple 4) was impossible, so the user replaced Cathy's #32 move with yellow to Alice. The rest of the list is not applied: it no longer fits the turn order and plays purple 5 twice."
+    },
+    "explanation": {
+      "continuation": "#15 Bob red to Alice; #16 Cathy b4; #17 Donald r1; #18 Alice r2; #19 Bob purple to Alice; #20 Cathy discards p1; #21 Donald p2; #22 Alice green to Cathy; #23 Bob b5; #24 Cathy g1; #25 Donald p3; #26 Alice discards y1; #27 Bob green to Alice; #28 Cathy discards r1; #29 Donald p4; #30 Alice p5; #31 Bob red to Donald; #32 Cathy yellow to Alice, a critical Save on her yellow 4 (the other yellow 4 was discarded at #10).",
+      "engineCheck": "At #32 the engine counts Alice's yellow 4 as secured and has Donald play his red-clued red 3."
+    },
+    "regressions": [],
+    "coverage": "Fixture continuation only; no regression asserts these moves."
   }
 ]

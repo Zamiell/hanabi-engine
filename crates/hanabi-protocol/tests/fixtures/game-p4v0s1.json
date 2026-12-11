@@ -76,6 +76,102 @@
     {
       "type": "play",
       "order": 3
+    },
+    {
+      "type": "clue",
+      "receiverIndex": 0,
+      "clue": {
+        "type": "color",
+        "color": 0
+      }
+    },
+    {
+      "type": "play",
+      "order": 11
+    },
+    {
+      "type": "play",
+      "order": 21
+    },
+    {
+      "type": "play",
+      "order": 18
+    },
+    {
+      "type": "clue",
+      "receiverIndex": 0,
+      "clue": {
+        "type": "color",
+        "color": 4
+      }
+    },
+    {
+      "type": "discard",
+      "order": 9
+    },
+    {
+      "type": "play",
+      "order": 24
+    },
+    {
+      "type": "clue",
+      "receiverIndex": 2,
+      "clue": {
+        "type": "color",
+        "color": 2
+      }
+    },
+    {
+      "type": "play",
+      "order": 17
+    },
+    {
+      "type": "play",
+      "order": 20
+    },
+    {
+      "type": "play",
+      "order": 14
+    },
+    {
+      "type": "discard",
+      "order": 1
+    },
+    {
+      "type": "clue",
+      "receiverIndex": 0,
+      "clue": {
+        "type": "color",
+        "color": 2
+      }
+    },
+    {
+      "type": "discard",
+      "order": 23
+    },
+    {
+      "type": "play",
+      "order": 12
+    },
+    {
+      "type": "play",
+      "order": 22
+    },
+    {
+      "type": "clue",
+      "receiverIndex": 3,
+      "clue": {
+        "type": "color",
+        "color": 0
+      }
+    },
+    {
+      "type": "clue",
+      "receiverIndex": 0,
+      "clue": {
+        "type": "color",
+        "color": 1
+      }
     }
   ],
   "notes": [
