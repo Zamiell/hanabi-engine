@@ -3057,7 +3057,10 @@ pub(super) fn loaded_connection_plan(
         let mut found = false;
         let mut observer_fallback = None;
         for (actor_index, hand) in hands.iter().enumerate() {
-            if actor_index == target.index() {
+            // The giver cannot see their own unclued cards, so they cannot
+            // promise a blind play from them; their known cards connect as
+            // Prompts above.
+            if actor_index == target.index() || actor_index == giver.index() {
                 continue;
             }
             let actor = PlayerId::new(

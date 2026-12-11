@@ -243,3 +243,57 @@ fn a_double_discard_situation_stalls_instead_of_discarding_chop() {
         "Bob must stall, not discard chop {chop:?}: {selected:?}"
     );
 }
+
+/// p4v0s1 #19 hypothetical branch (the engine's purple-to-Bob line): Donald
+/// clues red to Alice while she is loaded with her Reverse Finesse purple 2.
+/// The only other red 1 is Donald's own unclued card, which he cannot see, so
+/// Occam's Razor reads a direct red 1. The loaded-player check used to borrow
+/// the giver's red 1 and kept red 2 and red 4 alive, so Alice discarded at #25
+/// instead of playing it.
+/// <https://hanabi.github.io/level-11/#clue-interpretation--occams-razor>
+#[test]
+fn a_loaded_play_clue_does_not_connect_through_the_givers_unseen_card() {
+    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .unwrap();
+    let mut state = replay.state_at_turn(18).unwrap();
+    let red_one = CardId::new(21);
+    for action in [
+        Action::Clue {
+            target: PlayerId::new(1),
+            clue: Clue::Suit(Suit::Purple),
+        },
+        Action::Clue {
+            target: PlayerId::new(0),
+            clue: Clue::Suit(Suit::Red),
+        },
+        Action::Play(CardId::new(24)),
+        Action::Discard(CardId::new(16)),
+        Action::Clue {
+            target: PlayerId::new(1),
+            clue: Clue::Suit(Suit::Green),
+        },
+        Action::Play(CardId::new(14)),
+    ] {
+        state.apply(action).unwrap();
+    }
+    assert_eq!(state.card(red_one), Some(Card::new(Suit::Red, Rank::One)));
+    let view = state.view_for(PlayerId::new(0)).unwrap();
+    let deductions = LogicalDeductions::new(view).unwrap();
+    let replayed = replay_h_group(&deductions, HGroupProfile::Max);
+    let red = replayed
+        .clues
+        .iter()
+        .find(|clue| clue.turn == 19)
+        .expect("Donald's red clue is interpreted");
+    assert_eq!(red.focus, red_one);
+    assert_eq!(
+        red.focus_identities,
+        IdentitySet::singleton(Card::new(Suit::Red, Rank::One))
+    );
+    assert_eq!(
+        select_h_group_action(&deductions, HGroupProfile::Max),
+        Some(Action::Play(red_one))
+    );
+}
