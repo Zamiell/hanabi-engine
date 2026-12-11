@@ -2687,5 +2687,28 @@
       "tempo_clue_to_a_fully_gotten_hand_spills_the_chop_move_over"
     ],
     "coverage": "Bob, Cathy and Donald read a Spillover Chop Move on Alice's chop. Alice's own reading (a TCCM on Donald's slot 4, which is not promised in her view) is not asserted. The Locked Hand fix (a gotten hand with a pending connection is not locked) has no separate regression."
+  },
+  {
+    "id": "t20-cathy-does-not-chop-move-trash",
+    "turn": 20,
+    "positionKey": null,
+    "status": "user-explained",
+    "perspective": "Cathy at #20, after the user's #19 purple to Alice, considering red to Donald. Under t20-red-to-donald-is-a-spillover-tccm its Chop Move spills over to Alice's chop, which Cathy sees is yellow 1 (yellow is played to 2).",
+    "source": {
+      "conversation": "2026-12-11 current task",
+      "quote": "but what is the point of chop moving yellow 1? yellow 1 is trash, that is nonsensical, why does the engine want to do that",
+      "boundary": "Rules out giving a TCCM whose Chop Move protects only a card the giver sees is trash. It does not decide the #18 choice between purple to Alice and blue 5."
+    },
+    "explanation": {
+      "principle": "A non-valuable Tempo Clue is legal only through its Chop Move. A Chop Move that protects trash gets no new useful play or save, so the clue fails Minimum Clue Value from the giver's view. The engine had admitted it as a valuable Tempo Clue (any fully gotten receiver counted as valuable), so the Chop Move was never weighed.",
+      "docs": [
+        "https://hanabi.github.io/level-6/#the-tempo-clue-chop-move-tccm",
+        "https://hanabi.github.io/level-1/#minimum-clue-value-principle"
+      ]
+    },
+    "regressions": [
+      "giver_rejects_a_tempo_clue_whose_spillover_chop_moves_trash"
+    ],
+    "coverage": "Cathy's view at #20 only. No negative control yet for a TCCM whose Chop Move protects a useful card (existing TCCM tests still pass)."
   }
 ]

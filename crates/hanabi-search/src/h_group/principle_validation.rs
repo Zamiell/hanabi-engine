@@ -121,6 +121,78 @@ fn source_creates_false_anxiety(
         ))
 }
 
+/// The Level-6 Valuable Tempo Clue preconditions, from the giver's view.
+/// <https://hanabi.github.io/level-6/#the-valuable-tempo-clue>
+fn valuable_tempo(
+    source: &hanabi_core::PlayerView,
+    replay: &HGroupState,
+    target: hanabi_core::PlayerId,
+    gotten: &super::CardSet,
+    outcome: Option<&LineOutcome>,
+) -> bool {
+    outcome.is_some_and(|value| {
+        let tempo_plays = value
+            .newly_playable
+            .iter()
+            .filter(|(_, card)| {
+                super::was_clued_before(source, source.turn, *card)
+                    && identity_of(source, *card).is_some_and(|id| is_playable_now(source, id))
+            })
+            .collect::<Vec<_>>();
+        !tempo_plays.is_empty()
+            && (tempo_plays.len() >= 2
+                || source.hands[target.index()]
+                    .iter()
+                    .all(|card| gotten.contains(&card.id))
+                || tempo_plays.iter().any(|(owner, card)| {
+                    *owner == target
+                        && identity_of(source, *card).is_some_and(|id| id.rank != Rank::Five)
+                        && source.hands[target.index()]
+                            .iter()
+                            .rev()
+                            .take_while(|c| c.id != *card)
+                            .any(|c| {
+                                replay.promptable().contains(&c.id)
+                                    && c.identity.is_some_and(|id| !is_playable_now(source, id))
+                            })
+                }))
+    })
+}
+
+/// Cards a Tempo Clue Chop Moves in the giver's own reading (including a
+/// Spillover Chop Move, user ruling at p4v0s1 #20), and whether any is not
+/// trash. A TCCM is not a valuable Tempo Clue, and chop moving trash gets no
+/// new useful play or save.
+/// - <https://hanabi.github.io/level-6/#the-tempo-clue-chop-move-tccm>
+/// - <https://hanabi.github.io/level-1/#minimum-clue-value-principle>
+fn tempo_chop_move(
+    source: &hanabi_core::PlayerView,
+    compiled: Option<&super::prospective::CompiledProspectiveClue>,
+) -> (Vec<hanabi_core::CardId>, bool) {
+    let cards = compiled
+        .and_then(|compiled| compiled.projection(source.current_player))
+        .map(|projection| {
+            projection
+                .replay
+                .signals
+                .iter()
+                .filter(|signal| {
+                    signal.turn == source.turn
+                        && matches!(
+                            signal.kind,
+                            HGroupMoveKind::TempoClueChopMove | HGroupMoveKind::SpilloverChopMove
+                        )
+                })
+                .flat_map(|signal| signal.cards.iter().copied())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let useful = cards.iter().any(|card| {
+        identity_of(source, *card).is_some_and(|id| super::is_eventually_useful(source, id))
+    });
+    (cards, useful)
+}
+
 fn minimum_value(
     deductions: &LogicalDeductions,
     profile: HGroupProfile,
@@ -184,37 +256,15 @@ fn minimum_value(
                                 && after.inferred.connection != before.inferred.connection
                         })
                     }));
-        let valuable_tempo = outcome.is_some_and(|value| {
-            let tempo_plays = value
-                .newly_playable
-                .iter()
-                .filter(|(_, card)| {
-                    super::was_clued_before(source, source.turn, *card)
-                        && identity_of(source, *card).is_some_and(|id| is_playable_now(source, id))
-                })
-                .collect::<Vec<_>>();
-            !tempo_plays.is_empty()
-                && (tempo_plays.len() >= 2
-                    || source.hands[target.index()]
-                        .iter()
-                        .all(|card| gotten.contains(&card.id))
-                    || tempo_plays.iter().any(|(owner, card)| {
-                        *owner == target
-                            && identity_of(source, *card).is_some_and(|id| id.rank != Rank::Five)
-                            && source.hands[target.index()]
-                                .iter()
-                                .rev()
-                                .take_while(|c| c.id != *card)
-                                .any(|c| {
-                                    replay.promptable().contains(&c.id)
-                                        && c.identity.is_some_and(|id| !is_playable_now(source, id))
-                                })
-                    }))
-        });
+        let (tccm_cards, useful_tccm) = tempo_chop_move(source, compiled.as_ref());
+        let valuable_tempo =
+            tccm_cards.is_empty() && valuable_tempo(source, replay, target, &gotten, outcome);
         let exception = if repair {
             Some("https://hanabi.github.io/level-3/#the-fix-clue")
         } else if valuable_tempo {
             Some("https://hanabi.github.io/level-6/#the-valuable-tempo-clue")
+        } else if useful_tccm {
+            Some("https://hanabi.github.io/level-6/#the-tempo-clue-chop-move-tccm")
         } else if allowed_stall {
             Some("https://hanabi.github.io/level-9/#allowable-stall-clues-stall-table")
         } else {
@@ -223,8 +273,7 @@ fn minimum_value(
         if let Some(url) = exception {
             mcv.verdict = PrincipleVerdict::Exception;
             mcv.exception = Some(url);
-            mcv.evidence =
-                "A documented repair, valuable tempo, or stall has its preconditions satisfied.";
+            mcv.evidence = "A documented repair, valuable tempo, Tempo Clue Chop Move, or stall has its preconditions satisfied.";
         }
     }
 

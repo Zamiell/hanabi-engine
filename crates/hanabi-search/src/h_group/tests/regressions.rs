@@ -842,6 +842,41 @@ fn giver_admits_a_double_finesse_past_a_clued_card_that_sees_the_connector() {
     );
 }
 
+/// p4v0s1 #20, Cathy's view: red to Donald is a Tempo Clue on his red 3 whose
+/// Chop Move spills over to Alice's chop (user ruling). Cathy sees that card
+/// is yellow 1, already played, so the clue's only extra meaning protects
+/// trash. A TCCM is not a valuable Tempo Clue, and chop moving trash gets no
+/// new useful play or save, so Cathy may not give it (user: "what is the
+/// point of chop moving yellow 1? yellow 1 is trash, that is nonsensical").
+/// - <https://hanabi.github.io/level-6/#the-tempo-clue-chop-move-tccm>
+/// - <https://hanabi.github.io/level-1/#minimum-clue-value-principle>
+#[test]
+fn giver_rejects_a_tempo_clue_whose_spillover_chop_moves_trash() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .expect("p4v0s1 fixture is valid");
+    let state = replay.state_at_turn(18).expect("p4v0s1 #20 exists");
+    let cathy = PlayerId::new(2);
+    assert_eq!(state.current_player(), cathy);
+    let view = state.view_for(cathy).unwrap();
+    let alice_chop = view.hands[0][0].identity.expect("Cathy sees Alice's chop");
+    assert_eq!(alice_chop, Card::new(Suit::Yellow, Rank::One));
+    assert_eq!(view.play_stacks[Suit::Yellow.index()].len(), 2);
+    let deductions = LogicalDeductions::new(view).unwrap();
+    let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
+    let red = Action::Clue {
+        target: PlayerId::new(3),
+        clue: Clue::Suit(Suit::Red),
+    };
+    let batch =
+        crate::h_group::candidate_pipeline::compile(&deductions, HGroupProfile::Max, &reading);
+    assert!(
+        !batch.admitted.iter().any(|candidate| candidate.action == red),
+        "red to Donald was admitted"
+    );
+}
+
 /// Hypothetical branch from p4v0s1 #20 (after the user's #19 purple to
 /// Alice): Cathy clues red to Donald instead of discarding. Donald's purple 3
 /// Prompt still allows his clued 3; the red clue only excludes his slot 3
