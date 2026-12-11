@@ -419,8 +419,25 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
     let focus_identity =
         interpretation.and_then(|interpretation| identity_of(view, interpretation.focus));
     let ejection_actor = next_player(*giver, hands.len());
+    // The reactor sees this observer's hidden hand. When the observer's own
+    // complete reading supplies the connectors, count the reactor's blind
+    // plays in that reading; the reactor's response settles any doubt, and a
+    // demonstrated Ejection still retracts it below.
+    // <https://hanabi.github.io/level-16/#the-5-color-ejection-5ce>
+    let observer_supplies_connectors =
+        interpretation
+            .zip(focus_identity)
+            .is_some_and(|(interpretation, identity)| {
+                interpretation.hypotheses.iter().any(|hypothesis| {
+                    hypothesis.focus_identity == identity
+                        && hypothesis
+                            .connection_steps
+                            .iter()
+                            .any(|step| step.actor == view.observer && step.actor != ejection_actor)
+                })
+            });
     let blind_plays = interpretation
-        .filter(|_| view.observer == ejection_actor)
+        .filter(|_| view.observer == ejection_actor || observer_supplies_connectors)
         .zip(focus_identity)
         .and_then(|(interpretation, identity)| {
             interpretation.blind_plays_for(ejection_actor, identity)

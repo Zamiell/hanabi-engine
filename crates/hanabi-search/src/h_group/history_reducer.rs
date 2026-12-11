@@ -1582,9 +1582,11 @@ impl ReplayReducer {
             // https://hanabi.github.io/level-18/#the-elimination-finesse
             for identity in focus_identities.without(play_identities).iter() {
                 let height = self.stack_heights[identity.suit.index()];
-                if identity.rank.number() <= height + 2
-                    || !rule_enabled(profile, HGroupRuleId::Elimination)
-                    || !convention_facts_before_clue
+                if identity.rank.number() <= height + 2 {
+                    continue;
+                }
+                let elimination_claimed = rule_enabled(profile, HGroupRuleId::Elimination)
+                    && convention_facts_before_clue
                         .identity_claims()
                         .iter()
                         .any(|claim| {
@@ -1592,7 +1594,15 @@ impl ReplayReducer {
                                 && claim.identity.suit == identity.suit
                                 && claim.identity.rank.number() > height
                                 && claim.identity.rank.number() < identity.rank.number()
-                        })
+                        });
+                // Level 2 Double/Triple Finesses (and Prompt + Finesse) need
+                // two or more connectors that the one-connector snapshot
+                // cannot account for. Prove them with the same planner.
+                // https://hanabi.github.io/level-2/#the-double-finesse--triple-finesse--quadruple-finesse
+                // A chop focus keeps its Save/Charm meanings; only an
+                // off-chop Play Clue extends to a longer blind sequence.
+                if !elimination_claimed
+                    && (focus_was_chop || !rule_enabled(profile, HGroupRuleId::BasicMoves))
                 {
                     continue;
                 }
@@ -1637,7 +1647,13 @@ impl ReplayReducer {
                                     self.facts[candidate.index()].allows(step.expected)
                                 })
                                 && historical.has_unseen_copy(step.expected, &self.hands))
-                    })
+                    }) || (step.actor == view.observer
+                        && *giver != view.observer
+                        && step.kind == HGroupConnectionKind::Prompt
+                        && step
+                            .cards
+                            .iter()
+                            .any(|candidate| self.facts[candidate.index()].allows(step.expected)))
                 });
                 let uses_elimination = hypothesis.connection_steps.iter().any(|step| {
                     rule_enabled(profile, HGroupRuleId::Elimination)
@@ -1652,7 +1668,50 @@ impl ReplayReducer {
                         )
                         .is_some_and(|card| step.cards == [card])
                 });
-                if complete && evidenced && uses_elimination {
+                let blind_steps = hypothesis
+                    .connection_steps
+                    .iter()
+                    .filter(|step| step.kind == HGroupConnectionKind::Finesse)
+                    .count();
+                // An observer cannot complete a chain that mixes their own
+                // hidden blind plays with another player's: they keep only
+                // its visible prefix until the plays resolve it. A chain held
+                // entirely in the observer's hand (or fully visible) is
+                // complete. https://hanabi.github.io/level-5/#the-ambiguous-finesse
+                let observer_blind = hypothesis.connection_steps.iter().any(|step| {
+                    step.actor == view.observer && step.kind == HGroupConnectionKind::Finesse
+                });
+                let self_contained = !observer_blind
+                    || hypothesis.connection_steps.iter().all(|step| {
+                        step.actor == view.observer || step.kind != HGroupConnectionKind::Finesse
+                    });
+                // Too many blind plays from the very next player instead
+                // mean a 5 Color Ejection (two or more on a 5) or a 4 Charm
+                // (three or more on a 4). Prompts do not count.
+                // https://hanabi.github.io/level-16/#the-5-color-ejection-5ce
+                // https://hanabi.github.io/level-23/#the-4-charm
+                let reactor = next_player(*giver, self.hands.len());
+                let reactor_blind_steps = hypothesis
+                    .connection_steps
+                    .iter()
+                    .filter(|step| {
+                        step.actor == reactor && step.kind == HGroupConnectionKind::Finesse
+                    })
+                    .count();
+                let ejects = match identity.rank {
+                    Rank::Five => matches!(clue, Clue::Suit(_)) && reactor_blind_steps >= 2,
+                    Rank::Four => reactor_blind_steps >= 3,
+                    _ => false,
+                };
+                if complete
+                    && evidenced
+                    && (uses_elimination
+                        || (!elimination_claimed
+                            && focus_identity == Some(identity)
+                            && blind_steps >= 2
+                            && !ejects
+                            && self_contained))
+                {
                     play_identities = play_identities.union(IdentitySet::singleton(identity));
                 }
             }

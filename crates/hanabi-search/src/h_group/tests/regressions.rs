@@ -737,3 +737,59 @@ fn alices_model_of_donald_keeps_his_finesse_and_prompt() {
         .iter()
         .any(|signal| signal.kind == HGroupMoveKind::ReverseFinesse));
 }
+
+/// p4v0s1 #19 (user-supplied line): Bob clues purple to Alice on her purple 5.
+/// Donald holds unclued purple 2 (slot 1), the 3-clued purple 3 (slot 2), and
+/// unclued purple 4 (slot 4): a Double Finesse on Donald around a Prompt.
+/// Cathy, the very next player, has no blind play, so this is no 5 Color
+/// Ejection; Donald cannot see his hand but must keep the Double Finesse,
+/// and after Cathy's discard (#20) he blind-plays purple 2 (#21, as recorded).
+/// - <https://hanabi.github.io/level-2/#the-double-finesse--triple-finesse--quadruple-finesse>
+/// - <https://hanabi.github.io/level-16/#the-5-color-ejection-5ce>
+#[test]
+fn donald_reads_the_double_finesse_on_his_own_hand() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .expect("p4v0s1 fixture is valid");
+    let purple = |rank| Card::new(Suit::Purple, rank);
+    let (bob, cathy, donald) = (PlayerId::new(1), PlayerId::new(2), PlayerId::new(3));
+    let (purple_two, purple_four) = (CardId::new(24), CardId::new(12));
+    let expected = vec![
+        (purple_two, purple(Rank::Two)),
+        (CardId::new(14), purple(Rank::Three)),
+        (purple_four, purple(Rank::Four)),
+    ];
+    // After Bob's clue every non-target player, including Donald, reads the
+    // same three connections; nobody reads a 5 Color Ejection.
+    let after_clue = replay.state_at_turn(18).expect("p4v0s1 #19 exists");
+    for player in [bob, cathy, donald] {
+        let deductions = LogicalDeductions::new(after_clue.view_for(player).unwrap()).unwrap();
+        let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
+        assert_eq!(
+            reading
+                .pending_connections
+                .iter()
+                .filter(|connection| connection.actor == donald)
+                .map(|connection| (connection.cards[0], connection.expected))
+                .collect::<Vec<_>>(),
+            expected,
+            "{player:?}"
+        );
+        assert!(
+            !reading
+                .signals
+                .iter()
+                .any(|signal| signal.turn == 17 && signal.kind == HGroupMoveKind::FiveColorEjection),
+            "{player:?}"
+        );
+    }
+    // Cathy discards purple 1 (#20); Donald then blind-plays purple 2.
+    let donald_turn = replay.state_at_turn(19).expect("p4v0s1 #21 exists");
+    assert_eq!(donald_turn.current_player(), donald);
+    let deductions = LogicalDeductions::new(donald_turn.view_for(donald).unwrap()).unwrap();
+    assert_eq!(
+        select_h_group_action(&deductions, HGroupProfile::Max),
+        Some(Action::Play(purple_two))
+    );
+}

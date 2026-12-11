@@ -102,6 +102,7 @@ pub(super) fn compile_uncached(
             })
         })
     };
+    let mut provisional_connection_cards = super::CardSet::default();
     for (player, baseline) in baselines.iter().enumerate() {
         let observer =
             PlayerId::new(u8::try_from(player).expect("standard Hanabi has at most five players"));
@@ -194,6 +195,7 @@ pub(super) fn compile_uncached(
                 })
             })
             .collect::<super::CardSet>();
+        provisional_connection_cards.extend(changed_connection_cards.iter().copied());
         let commitment_caused = |card: CardId, identity: Card| {
             caused_by_clue(card, identity)
                 || after.causal_cards.contains(&card)
@@ -389,6 +391,25 @@ pub(super) fn compile_uncached(
     giver_public_actions.retain(consistent);
     value.public_actions.retain(consistent);
     value.owner_actions.retain(consistent);
+    // Likewise, a follower's provisional connection promise outside the
+    // canonical line secures nothing. At p4v0s1 #14 (pre-#11 revision) Donald
+    // provisionally reads a Double Finesse on his purple 2 and 4 until Cathy's
+    // blind-play demonstrates the Double Bluff; his purple 4 is not obtained.
+    // <https://hanabi.github.io/level-15/#the-double-bluff>
+    if matches!(
+        canonical_kind,
+        Some(
+            HGroupMoveKind::DoubleBluff
+                | HGroupMoveKind::HardDoubleBluff
+                | HGroupMoveKind::PestilentDoubleBluff
+        )
+    ) {
+        value.protected_cards.retain(|card| {
+            touched.contains(card)
+                || !provisional_connection_cards.contains(card)
+                || canonical_cards.is_none_or(|cards| cards.contains(card))
+        });
+    }
     // A canonical blind-play line commits to playing these slots, not to
     // their provisional imagined identities. For example, p2 imagined on a
     // visibly green 1 still produces a green-1 play in a Double Bluff. Count
