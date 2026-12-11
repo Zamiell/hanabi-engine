@@ -296,8 +296,10 @@ projection stops. If a move was rejected or has no available projection, explain
 that limitation rather than inventing a line.
 
 Describe every move by what it is, not just its action. For a clue, give its
-convention meaning and the cards it gets; for a play or discard, the card. Label
-the fixture's move "In the fixture", not "Reviewed". For example:
+convention meaning and the cards it gets; for a play or discard, the card. A
+play of a card no clue has touched is a blind-play: write "Alice blind-plays
+purple 2", not "Alice plays purple 2", as the explanation lines do. Label the
+fixture's move "In the fixture", not "Reviewed". For example:
 
 ```text
 Engine: purple to Bob as a Reverse Finesse on Alice's purple 2. Then Donald

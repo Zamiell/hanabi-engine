@@ -91,10 +91,11 @@ The report contains:
   and prerequisite response decision; they cannot establish that same response.
   Missing interpretations are null, not invented from the deck.
 - Each line's `narrative` renders those actions in English from the forecasting
-  observer's view: "#21 Alice plays slot 1 (purple 2)". Slots are tracked
-  through the line; projected draws and the observer's own cards are "unseen",
-  never filled from the deck. A play or discard whose actor holds a different
-  belief adds it ("which Bob thinks could be red 1 / red 2 …").
+  observer's view: "#21 Alice blind-plays slot 1 (purple 2)" (a play of a card
+  no clue has touched is a blind-play). Slots are tracked through the line;
+  projected draws and the observer's own cards are "unseen", never filled from
+  the deck. A play or discard whose actor holds a different belief adds it
+  ("which Bob thinks could be red 1 / red 2 …").
 - Each projected clue states the giver's reading, captured from the giver's own
   inference after the clue: "purple to Bob … as a Reverse Finesse on Alice's
   purple 2". Connections name the cards that must blind-play or be prompted; a

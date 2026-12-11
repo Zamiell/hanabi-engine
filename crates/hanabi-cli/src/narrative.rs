@@ -13,6 +13,10 @@ pub(crate) struct Table {
     hands: Vec<Vec<(CardId, Option<Card>)>>,
     deck: usize,
     next_id: usize,
+    /// Cards known never to have been touched by a clue. Playing one is a
+    /// blind-play. A clue's effect on the forecaster's unseen cards is
+    /// unknown, so those leave this set rather than being guessed.
+    untouched: Vec<CardId>,
 }
 
 pub(crate) fn card_name(card: Card) -> String {
@@ -44,6 +48,13 @@ impl Table {
                 .map(|hand| hand.iter().map(|card| (card.id, card.identity)).collect())
                 .collect(),
             deck: view.deck_size,
+            untouched: view
+                .hands
+                .iter()
+                .flatten()
+                .filter(|card| card.clues.is_untouched())
+                .map(|card| card.id)
+                .collect(),
             next_id: held
                 .chain(discarded)
                 .chain(historical)
@@ -75,6 +86,7 @@ impl Table {
         if self.deck > 0 {
             self.deck -= 1;
             hand.push((CardId::new(self.next_id), None));
+            self.untouched.push(CardId::new(self.next_id));
             self.next_id += 1;
         }
     }
@@ -92,10 +104,11 @@ impl Table {
         let mut text = match step.projected.action {
             Action::Play(card) | Action::Discard(card) => {
                 let verb = if matches!(step.projected.action, Action::Play(_)) {
-                    if consequences.strikes > 0 {
-                        "misplays"
-                    } else {
-                        "plays"
+                    match (consequences.strikes > 0, self.untouched.contains(&card)) {
+                        (true, true) => "blind-misplays",
+                        (true, false) => "misplays",
+                        (false, true) => "blind-plays",
+                        (false, false) => "plays",
                     }
                 } else {
                     "discards"
@@ -112,6 +125,11 @@ impl Table {
             }
             Action::Clue { target, clue } => {
                 let hand = &self.hands[target.index()];
+                self.untouched.retain(|id| {
+                    !hand.iter().any(|(card, face)| {
+                        card == id && face.is_none_or(|face| clue.matches(face))
+                    })
+                });
                 let mut touched = Vec::new();
                 let mut unseen = Vec::new();
                 for (index, (_, face)) in hand.iter().enumerate().rev() {
@@ -447,6 +465,55 @@ mod tests {
             cards: cards.iter().map(|card| CardId::new(*card)).collect(),
             identity: Some(identity),
         }
+    }
+
+    /// p4v0s1 #19, Cathy's view: an unclued card is blind-played (Donald's
+    /// red 1 for a Bluff); a clued card is simply played (his 3-clued purple
+    /// 3); a card a projected clue touches is no longer blind.
+    #[test]
+    fn a_play_of_an_unclued_card_reads_as_a_blind_play() {
+        let replay = HanabiLiveReplay::from_json(include_str!(
+            "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        ))
+        .unwrap();
+        let view = replay
+            .state_at_turn(18)
+            .unwrap()
+            .view_for(PlayerId::new(2))
+            .unwrap();
+        let mut table = Table::new(&view);
+        let players = ["Alice", "Bob", "Cathy", "Donald"].map(str::to_owned);
+        let step = |turn, actor, action| PlanStep {
+            interpreted_identities: None,
+            turn,
+            projected: hanabi_search::ProjectedAction {
+                actor: PlayerId::new(actor),
+                action,
+            },
+            depends_on: None,
+            consequences: hanabi_search::ProjectedConsequences::default(),
+        };
+        let donald = |turn, card| step(turn, 3, Action::Play(CardId::new(card)));
+        assert!(
+            table
+                .step(&donald(19, 23), &players, None)
+                .starts_with("#20 Donald blind-plays slot 1 (red 1)")
+        );
+        assert!(
+            table
+                .step(&donald(23, 14), &players, None)
+                .starts_with("#24 Donald plays slot 2 (purple 3)")
+        );
+        let red = Action::Clue {
+            target: PlayerId::new(0),
+            clue: Clue::Suit(Suit::Red),
+        };
+        table.step(&step(24, 2, red), &players, None);
+        assert!(
+            table
+                .step(&step(25, 0, Action::Play(CardId::new(21))), &players, None)
+                .starts_with("#26 Alice plays slot 2 (red 1)")
+        );
     }
 
     /// Rendering only: the signals copy the shape the giver's inference
