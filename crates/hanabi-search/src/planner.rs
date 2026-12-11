@@ -4563,61 +4563,6 @@ mod tests {
     }
 
     #[test]
-    fn reviewed_turn_eleven_self_bluff_avoids_the_blue_three_bottom_deck_risk() {
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
-        ))
-        .unwrap();
-        let state = replay.state_at_turn(10).unwrap();
-        let view = state.view_for(state.current_player()).unwrap();
-        let information = InformationSet::new(&view).unwrap();
-        let result = plan_move(
-            &information,
-            SupportedConvention::HGroup(crate::HGroupProfile::Max),
-            PlannerConfig::default(),
-        )
-        .unwrap();
-        let three = Action::Clue {
-            target: hanabi_core::PlayerId::new(3),
-            clue: Clue::Rank(hanabi_core::Rank::Three),
-        };
-        let four = Action::Clue {
-            target: hanabi_core::PlayerId::new(1),
-            clue: Clue::Rank(hanabi_core::Rank::Four),
-        };
-        let find = |action| {
-            result
-                .root_actions
-                .iter()
-                .find(|root| root.action == action)
-                .unwrap()
-        };
-        assert_eq!(find(three).projection.maximum_bottom_deck_risks(), 0);
-        assert!(find(four).projection.maximum_bottom_deck_risks() > 0);
-        let unknown_discard = find(Action::Discard(hanabi_core::CardId::new(9)));
-        assert_eq!(unknown_discard.projection.steps, []);
-        assert_eq!(
-            unknown_discard
-                .projection
-                .unresolved_discard
-                .map(|discard| (discard.card, discard.bottom_deck_risk)),
-            Some((hanabi_core::CardId::new(9), true))
-        );
-        assert_eq!(
-            unknown_discard.projection.maximum_bottom_deck_risks(),
-            0,
-            "an unknown identity must not become a known loss"
-        );
-        assert!(matches!(
-            compare_endpoints(find(three), find(four)),
-            EndpointComparison::PreferLeft(
-                ComparisonReason::BottomDeckRisk | ComparisonReason::SavePrinciple
-            )
-        ));
-        assert_eq!(result.best_action, three, "{:#?}", result.comparisons);
-    }
-
-    #[test]
     fn unfinished_sibling_does_not_erase_a_witnessed_conditional_loss() {
         // Algorithm invariant, not a synthetic convention ruling.
         let step = crate::PlanStep {

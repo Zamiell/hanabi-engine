@@ -13,12 +13,11 @@
       "ruling": "After Alice discards red 4 at #17, Bob's unclued chop could be the other red 4, so Bob is in a Double Discard situation and stalls instead of discarding chop.",
       "documentation": "https://hanabi.github.io/level-9/#double-discard-situations--double-discard-avoidance-dda-severity-2-stalling",
       "bug": "The engine recognized a Double Discard Avoidance clue when one was given, but its move policy never applied the situation: the chop discard kept its ordinary priority, and Severity 2 did not permit stall clues in candidate generation or principle validation. The forecast therefore had Bob discard his green 4.",
-      "result": "Bob now stalls at #18 (purple to Donald as a Burn) in the forecast, and the engine selects the fixture's 3 clue at #11. The test's separate assertion that the 3-clue line has no Bottom Deck Risk losses still fails: the longer forecast reaches Alice's #17 red 4 discard, which every line shares. Whether to restate that assertion is left to the user."
+      "result": "Bob now stalls at #18 (purple to Donald as a Burn) in the forecast, and the engine selects the fixture's 3 clue at #11. The user then had the old planner test planner::tests::reviewed_turn_eleven_self_bluff_avoids_the_blue_three_bottom_deck_risk deleted (2026-12-10): its assertion that the 3-clue line loses no Bottom Deck Risk card had become false once forecasts reached Alice's #17 red 4 discard, which every line shares."
     },
     "regressions": [
-      "h_group::tests::a_double_discard_situation_stalls_instead_of_discarding_chop",
-      "planner::tests::reviewed_turn_eleven_self_bluff_avoids_the_blue_three_bottom_deck_risk"
+      "h_group::tests::a_double_discard_situation_stalls_instead_of_discarding_chop"
     ],
-    "coverage": "The regression projects Cathy's forecast and requires Bob not to discard at #18; it also checks the Double Discard identity is red 4 and that no situation exists after Alice's #13 play (negative control). A remaining copy visible in another hand ends the situation; the p4v0s1 #29 timing regression (planner::tests::reviewed_turn_twenty_nine_clarification_preserves_save_timing) covers that case, where Cathy sees Donald's purple 4 after Bob discards the other."
+    "coverage": "The regression projects Cathy's forecast and requires Bob not to discard at #18; it also checks the Double Discard identity is red 4 and that no situation exists after Alice's #13 play (negative control). A remaining copy visible in another hand ends the situation; the p4v0s1 #29 timing regression (planner::tests::reviewed_turn_twenty_nine_clarification_preserves_save_timing) covers that case, where Cathy sees Donald's purple 4 after Bob discards the other. No remaining test asserts the #11 root choice itself."
   }
 ]
