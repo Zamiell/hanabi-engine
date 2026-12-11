@@ -223,8 +223,20 @@ impl Table {
                 cards.join(" and ")
             )
         };
+        // A Tempo Clue is the specific reading of what was admitted as a
+        // generic Play Clue; its Chop Move is named after it.
+        // https://hanabi.github.io/level-6/#the-tempo-clue-chop-move-tccm
+        let tempo = record
+            .signals
+            .iter()
+            .any(|signal| signal.kind == HGroupMoveKind::TempoClue);
         let mut text = if chosen.is_empty() {
-            let kind = record.kind.or_else(|| {
+            let kind = if tempo && matches!(record.kind, None | Some(HGroupMoveKind::PlayClue)) {
+                Some(HGroupMoveKind::TempoClue)
+            } else {
+                record.kind
+            }
+            .or_else(|| {
                 record
                     .signals
                     .iter()
@@ -262,10 +274,13 @@ impl Table {
                 chosen.iter().map(phrase).collect::<Vec<_>>().join(" and ")
             )
         };
+        text += &self.chop_moves(record, players);
         if let Some(kind) = record.kind {
-            let shown = chosen
-                .iter()
-                .any(|(shown, _)| format!("{shown:?}").ends_with(&format!("{kind:?}")))
+            let implied_tempo = tempo && kind == HGroupMoveKind::PlayClue;
+            let shown = implied_tempo
+                || chosen
+                    .iter()
+                    .any(|(shown, _)| format!("{shown:?}").ends_with(&format!("{kind:?}")))
                 || (chosen.is_empty() && text.contains(&move_name(kind)));
             let implied = kind == HGroupMoveKind::PlayClue && !chosen.is_empty();
             if !shown && !implied {
@@ -278,6 +293,30 @@ impl Table {
                 " (until ruled out, it could also read as {})",
                 open.iter().map(phrase).collect::<Vec<_>>().join(" or ")
             );
+        }
+        text
+    }
+
+    /// A Tempo Clue's Chop Move, named after the clue's reading.
+    fn chop_moves(&self, record: &ClueMeaningRecord, players: &[String]) -> String {
+        let mut text = String::new();
+        for signal in record.signals.iter().filter(|signal| {
+            matches!(
+                signal.kind,
+                HGroupMoveKind::TempoClueChopMove | HGroupMoveKind::SpilloverChopMove
+            )
+        }) {
+            let cards = signal
+                .cards
+                .iter()
+                .filter_map(|card| self.owned_card(*card, players))
+                .collect::<Vec<_>>();
+            let name = with_article(&move_name(signal.kind));
+            if cards.is_empty() {
+                let _ = write!(text, " and {name}");
+            } else {
+                let _ = write!(text, " and {name} on {}", cards.join(" and "));
+            }
         }
         text
     }
@@ -589,6 +628,52 @@ mod tests {
         assert_eq!(
             table.clue_meaning(&bluff, &players),
             format!(" as a Bluff on Bob's {face}")
+        );
+    }
+
+    /// Rendering only, in the signal shape the engine records for Cathy's
+    /// red to Donald in the p4v0s1 #20 branch (user ruling: a non-valuable
+    /// Tempo Clue whose Chop Move spills over to Alice). The admitted generic
+    /// Play Clue must not hide the Tempo Clue and its Chop Move.
+    #[test]
+    fn a_tempo_clue_names_its_spillover_chop_move() {
+        let replay = HanabiLiveReplay::from_json(include_str!(
+            "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        ))
+        .unwrap();
+        let view = replay
+            .state_at_turn(18)
+            .unwrap()
+            .view_for(PlayerId::new(1))
+            .unwrap();
+        let table = Table::new(&view);
+        let players = ["Alice", "Bob", "Cathy", "Donald"].map(str::to_owned);
+        let red_three = Card::new(Suit::Red, Rank::Three);
+        let unnamed = |kind, target, card| HGroupSignal {
+            identity: None,
+            ..signal(kind, target, &[card], red_three)
+        };
+        let record = ClueMeaningRecord {
+            source_turn: 18,
+            actions: vec![(
+                PlayerId::new(2),
+                Action::Clue {
+                    target: PlayerId::new(3),
+                    clue: Clue::Suit(Suit::Red),
+                },
+            )],
+            kind: Some(HGroupMoveKind::PlayClue),
+            response: None,
+            signals: vec![
+                unnamed(HGroupMoveKind::PlayClue, 3, 13),
+                unnamed(HGroupMoveKind::TempoClue, 3, 13),
+                unnamed(HGroupMoveKind::ChopMove, 0, 1),
+                unnamed(HGroupMoveKind::SpilloverChopMove, 0, 1),
+            ],
+        };
+        assert_eq!(
+            table.clue_meaning(&record, &players),
+            " as a Tempo Clue on Donald's red 3 and a Spillover Chop Move on Alice's yellow 1"
         );
     }
 }
