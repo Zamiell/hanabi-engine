@@ -727,6 +727,16 @@ fn alices_model_of_donald_keeps_his_finesse_and_prompt() {
         .all(|card| card.identity.is_none()));
     assert_eq!(reading(&model), expected);
 
+    // Donald plays before Bob, so Cathy's clue is no Reverse Finesse.
+    // https://hanabi.github.io/level-2/#the-reverse-finesse
+    let alice_reading = crate::h_group::replay_h_group(
+        &LogicalDeductions::new(alice_view).unwrap(),
+        HGroupProfile::Max,
+    );
+    assert!(!alice_reading
+        .signals
+        .iter()
+        .any(|signal| signal.turn == 16 && signal.kind == HGroupMoveKind::ReverseFinesse));
 }
 
 /// p4v0s1 #19 (user-supplied line): Bob clues purple to Alice on her purple 5.
@@ -772,6 +782,15 @@ fn donald_reads_the_double_finesse_on_his_own_hand() {
                 .signals
                 .iter()
                 .any(|signal| signal.turn == 17 && signal.kind == HGroupMoveKind::FiveColorEjection),
+            "{player:?}"
+        );
+        // Donald acts before Alice: a Finesse, never a Reverse Finesse.
+        // https://hanabi.github.io/level-2/#the-reverse-finesse
+        assert!(
+            !reading
+                .signals
+                .iter()
+                .any(|signal| signal.turn == 17 && signal.kind == HGroupMoveKind::ReverseFinesse),
             "{player:?}"
         );
     }

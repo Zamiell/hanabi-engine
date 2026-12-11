@@ -2971,11 +2971,18 @@ pub(super) fn delayed_connection_score(
         // connector in another player's hand (other than the giver's, which
         // the giver cannot promise) answers the clue for them. User ruling,
         // p4v0s1 #18: Cathy's clued 4 is not Prompted as purple 4 while she
-        // sees it in Donald's Finesse Position behind his purple 2.
+        // sees it in Donald's Finesse Position behind his purple 2. A visibly
+        // clued copy elsewhere likewise answers it (Good Touch).
         // https://hanabi.github.io/beginner/finesse
         let seen_elsewhere = |owner: usize| {
             player_order.iter().copied().any(|player| {
                 player != owner && player != target.index() && finesse_connects(player, needed)
+            }) || view.hands.iter().enumerate().any(|(player, hand)| {
+                // Good Touch: a visibly clued copy elsewhere excludes it.
+                player != owner
+                    && hand.iter().any(|card| {
+                        explicitly_clued.contains(&card.id) && card.identity == Some(needed)
+                    })
             })
         };
         let false_prompt = view.hands.iter().enumerate().any(|(owner, hand)| {

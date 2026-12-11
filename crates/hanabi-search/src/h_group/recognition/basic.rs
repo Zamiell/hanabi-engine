@@ -74,14 +74,34 @@ pub(in crate::h_group) fn apply_level_two_effects(
     });
     if let Some((focus, identity)) = delayed_focus {
         let actor = next_player(*giver, hands.len());
+        // A Reverse Finesse is one whose connecting card is held by a player
+        // who acts after the clue receiver. Count turn order from the giver
+        // over this clue's recorded connections; seat numbers wrap around.
+        // Without a recorded connection, keep the established seat test.
+        // https://hanabi.github.io/level-2/#the-reverse-finesse
+        let distance = |player: hanabi_core::PlayerId| {
+            (player.index() + hands.len() - giver.index()) % hands.len()
+        };
+        let mut holders = effects
+            .pending
+            .iter()
+            .filter(|connection| connection.focus == focus)
+            .map(|connection| connection.actor)
+            .peekable();
+        let reverse = if holders.peek().is_some() {
+            holders.any(|holder| distance(holder) > distance(*target))
+        } else {
+            target.index() < actor.index()
+        };
+        // Ordinary Finesse and Prompt steps are labelled per connection by
+        // the reducer. Otherwise this signal only records the delayed
+        // focus's identity, so name it as the Play Clue it is.
         let kind = if actor == *target {
             HGroupMoveKind::SelfFinesse
-        } else if target.index() < actor.index() {
+        } else if reverse {
             HGroupMoveKind::ReverseFinesse
-        } else if effects.explicitly_clued.contains(&focus) {
-            HGroupMoveKind::Prompt
         } else {
-            HGroupMoveKind::Finesse
+            HGroupMoveKind::PlayClue
         };
         push_signal(
             effects.signals,
