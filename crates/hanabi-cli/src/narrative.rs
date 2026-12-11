@@ -272,6 +272,16 @@ impl Table {
             if !is_connection(signal.kind) {
                 continue;
             }
+            // In a forecast, a reading that needs a card the forecaster cannot
+            // see is only a hypothesis about that card, not the giver's meaning.
+            if signal.cards.iter().any(|card| {
+                !focus.contains(card)
+                    && self
+                        .locate(*card)
+                        .is_some_and(|(_, _, face)| face.is_none())
+            }) {
+                continue;
+            }
             let cards = signal
                 .cards
                 .iter()
@@ -289,6 +299,17 @@ impl Table {
             match groups.iter_mut().find(|(existing, _)| *existing == kind) {
                 Some((_, existing)) => existing.extend(cards),
                 None => groups.push((kind, cards)),
+            }
+        }
+        // The admitted Bluff names its target directly: the next player's
+        // finesse-position card, which they blind-play.
+        if record.kind == Some(HGroupMoveKind::Bluff) {
+            if let Some(card) = record
+                .response
+                .and_then(|(_, card)| self.owned_card(card, players))
+            {
+                groups.retain(|(kind, _)| *kind != HGroupMoveKind::Bluff);
+                groups.insert(0, (HGroupMoveKind::Bluff, vec![card]));
             }
         }
         groups
@@ -430,6 +451,7 @@ mod tests {
                 },
             )],
             kind: Some(HGroupMoveKind::PlayClue),
+            response: None,
             signals: vec![
                 signal(HGroupMoveKind::PlayClue, 1, &[5], purple(Rank::Four)),
                 signal(HGroupMoveKind::Finesse, 0, &[24], purple(Rank::Two)),
@@ -444,5 +466,31 @@ mod tests {
              a Bluff on Donald's red 1)"
         );
         assert_eq!(move_name(HGroupMoveKind::ReverseFinesse), "Reverse Finesse");
+
+        // A Bluff names the card its target blind-plays. A reading that needs
+        // one of the forecaster's own (unseen) cards is only a hypothesis.
+        let bob_slot_one = view.hands[1].last().unwrap().id;
+        let cathy_slot_one = view.hands[2].last().unwrap().id;
+        let bluff = ClueMeaningRecord {
+            source_turn: 18,
+            actions: vec![(
+                PlayerId::new(0),
+                Action::Clue {
+                    target: PlayerId::new(3),
+                    clue: Clue::Suit(Suit::Purple),
+                },
+            )],
+            kind: Some(HGroupMoveKind::Bluff),
+            response: Some((PlayerId::new(1), bob_slot_one)),
+            signals: vec![HGroupSignal {
+                cards: vec![cathy_slot_one],
+                ..signal(HGroupMoveKind::Finesse, 2, &[], purple(Rank::Two))
+            }],
+        };
+        let face = card_name(view.hands[1].last().unwrap().identity.unwrap());
+        assert_eq!(
+            table.clue_meaning(&bluff, &players),
+            format!(" as a Bluff on Bob's {face}")
+        );
     }
 }

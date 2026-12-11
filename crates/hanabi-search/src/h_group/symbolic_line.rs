@@ -213,17 +213,19 @@ fn continue_plan<const REUSE_SELECTED: bool>(
         let actor_deductions = projected.deductions;
         let actor_replay = projected.replay;
         let mut clue_kind = None;
+        let mut clue_response = None;
         if matches!(current, Action::Clue { .. }) {
             let compiled =
                 super::with_prospective_analysis_cache(actor_deductions.view(), profile, || {
                     super::candidate_pipeline::compile(&actor_deductions, profile, &actor_replay)
                 });
             if crate::diagnostics::enabled() {
-                clue_kind = compiled
+                let admitted = compiled
                     .admitted
                     .iter()
-                    .find(|candidate| candidate.action == current)
-                    .and_then(|candidate| candidate.move_kind());
+                    .find(|candidate| candidate.action == current);
+                clue_kind = admitted.and_then(|candidate| candidate.move_kind());
+                clue_response = admitted.and_then(|candidate| candidate.required_response);
             }
             let checks = compiled
                 .admitted
@@ -470,7 +472,15 @@ fn continue_plan<const REUSE_SELECTED: bool>(
             }
         }
         if matches!(current, Action::Clue { .. }) && crate::diagnostics::enabled() {
-            record_clue_meaning(source, &public, &after, profile, actor, current, clue_kind);
+            record_clue_meaning(
+                source,
+                &public,
+                &after,
+                profile,
+                (actor, current),
+                clue_kind,
+                clue_response,
+            );
         }
         plan.push(
             public.turn,
@@ -601,9 +611,9 @@ fn record_clue_meaning(
     before: &PlayerView,
     after: &PlayerView,
     profile: HGroupProfile,
-    giver: PlayerId,
-    action: Action,
+    (giver, action): (PlayerId, Action),
     kind: Option<crate::HGroupMoveKind>,
+    response: Option<(PlayerId, hanabi_core::CardId)>,
 ) {
     let signals = PerspectiveProjector::new(after, profile)
         .project_with_evidence(giver, PerspectiveDepth::NestedRecipients)
@@ -615,7 +625,7 @@ fn record_clue_meaning(
                 .collect()
         })
         .unwrap_or_default();
-    crate::diagnostics::record_clue_meaning(source, before, giver, action, kind, signals);
+    crate::diagnostics::record_clue_meaning(source, before, giver, action, kind, response, signals);
 }
 
 pub(super) fn important_discard(

@@ -47,6 +47,9 @@ pub struct ClueMeaningRecord {
     pub source_turn: u32,
     pub actions: Vec<(PlayerId, Action)>,
     pub kind: Option<crate::HGroupMoveKind>,
+    /// The blind-play the giver's admitted clue requires next (a Bluff's
+    /// target card), when it has one.
+    pub response: Option<(PlayerId, CardId)>,
     pub signals: Vec<crate::HGroupSignal>,
 }
 
@@ -158,6 +161,7 @@ pub(crate) fn record_clue_meaning(
     giver: PlayerId,
     action: Action,
     kind: Option<crate::HGroupMoveKind>,
+    response: Option<(PlayerId, CardId)>,
     signals: Vec<crate::HGroupSignal>,
 ) {
     CAPTURE.with(|state| {
@@ -176,6 +180,7 @@ pub(crate) fn record_clue_meaning(
                 source_turn: source.turn,
                 actions,
                 kind,
+                response,
                 signals,
             });
         }
