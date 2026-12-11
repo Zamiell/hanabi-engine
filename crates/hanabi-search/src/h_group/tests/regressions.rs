@@ -297,3 +297,65 @@ fn a_loaded_play_clue_does_not_connect_through_the_givers_unseen_card() {
         Some(Action::Play(red_one))
     );
 }
+
+/// User review (p4v0s1 #19, 2026-12-11): Bob's #11 play in the Early Game
+/// gave Cathy Permission to Discard, so at #19 she knows the only useful
+/// non-trash card her chop (slot 4, actually purple 1) can be is green 3.
+/// An obvious clue still waiting elsewhere, such as a 5 Save on the chop of
+/// the player after the observer, blocks the inference.
+/// <https://hanabi.github.io/level-9/#permission-to-discard-ptd>
+#[test]
+fn permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits() {
+    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .unwrap();
+    let card = |suit, rank| Card::new(suit, rank);
+    let chop = CardId::new(9);
+    let state = replay.state_at_turn(18).unwrap();
+    let cathy = state.view_for(PlayerId::new(2)).unwrap();
+    let deductions = LogicalDeductions::new(cathy).unwrap();
+    let replayed = replay_h_group(&deductions, HGroupProfile::Max);
+    let excluded = replayed.cards.facts.excluded_identities(chop);
+    for saved in [
+        card(Suit::Red, Rank::One),
+        card(Suit::Red, Rank::Two),
+        card(Suit::Red, Rank::Five),
+        card(Suit::Purple, Rank::Two),
+        card(Suit::Purple, Rank::Five),
+    ] {
+        assert!(excluded.contains(saved), "{saved:?} excluded={excluded:?}");
+    }
+    assert!(!excluded.contains(card(Suit::Green, Rank::Three)));
+
+    // p4v0s3 #19: Bob plays while Donald's chop is blue 5. That obvious
+    // 5 Save may have been left for Cathy, so she learns nothing.
+    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+    ))
+    .unwrap();
+    let state = replay.state_at_turn(18).unwrap();
+    let cathy = state.view_for(PlayerId::new(2)).unwrap();
+    let deductions = LogicalDeductions::new(cathy).unwrap();
+    let replayed = replay_h_group(&deductions, HGroupProfile::Max);
+    assert!(
+        !replayed.signals.iter().any(|signal| {
+            signal.kind == HGroupMoveKind::PermissionToDiscard && signal.turn == 17
+        }),
+        "Donald's blue 5 Save was still available at #19"
+    );
+
+    // p4v0s9 #5 (user ruling): Donald plays, but he sees clean Play Clues for
+    // Alice to give (Bob's green 1, Cathy's purple 1 or red 1), so Alice
+    // learns nothing about her chop.
+    let state = expert_replay_p4v0s9().state_at_turn(6).unwrap();
+    let alice = state.view_for(PlayerId::new(0)).unwrap();
+    let deductions = LogicalDeductions::new(alice).unwrap();
+    let replayed = replay_h_group(&deductions, HGroupProfile::Max);
+    assert!(
+        !replayed.signals.iter().any(|signal| {
+            signal.kind == HGroupMoveKind::PermissionToDiscard && signal.turn == 3
+        }),
+        "Donald saw Play Clues for Alice at #5"
+    );
+}

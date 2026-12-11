@@ -623,5 +623,24 @@
       "scope": "No fixture edits, replay-wide rescan or full Rust suite. Fast validation recorded after completion. No push attempted while the user is on an airplane.",
       "fast": "scripts/check.sh --fast passes, including build, Clippy, documentation, Python and dead-code checks. Ordinary full Rust suite not run."
     }
+  },
+  {
+    "id": "t5-permission-to-discard-needs-no-clue-left-for-the-next-player",
+    "turn": 5,
+    "positionKey": "eb52ee6ee5c9ae2c8609e31c6485b9ff97b9109d0023df526f298a64aa596300",
+    "status": "user-explained",
+    "perspective": "Alice after Donald's #5 play, reasoning about her own chop.",
+    "source": {
+      "conversation": "2026-12-11 current task",
+      "quote": "after the OCM, alice's chop is blue 1, not red 2. so you probably are not taking that into account ... but actually, importantly, even if donald did not OCM, donald sees a clue for alice to give, so no chop inference can be made. because donald sees that alice will clue either bob's green 1, cathy's purple 1, or cathy's red 1, all 3 of which are cluable cleanly, and alice is guaraunteed to do so because of the rules of the early game. furthermore, EVEN IF none of that were visible, donald knows that alice is obligated to 5 stall in cathy's hand."
+    },
+    "explanation": {
+      "ruling": "Donald's #5 play gives Alice no information about her chop. Donald sees clean Play Clues for Alice to give (Bob's green 1, Cathy's purple 1 or red 1), and failing those Alice would have to 5 Stall on Cathy's 5. Permission to Discard applies only when the actor sees no Play Clue, Save Clue, or required 5 Stall for the next player to give. Separately, the chop must be read after the action's own effects: Donald's play is an Order Chop Move, after which Alice's chop is blue 1, not red 2.",
+      "engineFix": "The PTD inference now runs after the action's effects, applies only to the next player, and is skipped when the actor sees, in hands both can see, a chop needing a Save Clue, a clean Play Clue, or (before any 5 Stall) a 5 to stall on. A protected card of unknown identity no longer counts as a Good Touch duplicate in that check."
+    },
+    "regressions": [
+      "h_group::tests::permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits"
+    ],
+    "coverage": "Asserts no PermissionToDiscard signal from Donald's #5 play in Alice's view. Related ruling: p4v0s1 t19-permission-to-discard-clears-cathys-chop."
   }
 ]

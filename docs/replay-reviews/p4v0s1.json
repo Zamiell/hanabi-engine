@@ -2421,5 +2421,25 @@
       "h_group::tests::a_prompt_does_not_start_a_surreptitious_finesse"
     ],
     "coverage": "Tests the refuted-Bluff claim withdrawal with a revealed-Bluff negative control, and the Prompt exclusion from the Surreptitious Finesse with the resulting #24 Bluff recognition. The root choice among 4 to Alice, purple to Bob and 4 to Bob is not covered here."
+  },
+  {
+    "id": "t19-permission-to-discard-clears-cathys-chop",
+    "turn": 19,
+    "positionKey": "7192b8f6632d1a50cda603f7fde9f1bf32159d0e1dd138562fff6a1311c9e66b",
+    "status": "user-explained",
+    "perspective": "Cathy at #19, reasoning about her own chop (slot 4, actually purple 1), which she has held since the deal.",
+    "source": {
+      "conversation": "2026-12-11 current task",
+      "quote": "cathy has PTD on #11. thus, on #19, cathy knows that the only non-trash card that is useful to the team that could be on her chop is g3. ... actually, that is not quite true, it would only do that if there are no other visible clues to give (from the perspective of the discarding player at least) ... well it should be some obvious clue, like a 5 save on the very next player"
+    },
+    "explanation": {
+      "ruling": "In the Early Game, a player who plays or discards instead of cluing has extinguished every Play and Save Clue outside the previous player's hand. Unless, from the acting player's perspective, an obvious clue was waiting elsewhere (such as a 5 Save on the chop of the player after the observer), the next players learn their chops held nothing Play- or Save-clueable. Bob's #11 play tells Cathy her chop is not a then-playable card, a 5, a critical card, or an unduplicated 2; at #19 the only useful non-trash identity left is green 3.",
+      "engineFix": "The engine used PTD only to excuse a 5 Stall. The history reducer now records a PermissionToDiscard exclusion on the next player's chop (read after the action's effects) after such a play or discard. It is skipped for a Guide Principle blind-play, with no clue tokens, when that player holds two clued 1s (Order Chop Move), and when the actor sees, in hands both can see, a chop needing a Save Clue, a clean Play Clue, or a 5 to stall on (refined by p4v0s9 t5-permission-to-discard-needs-no-clue-left-for-the-next-player).",
+      "effectAtT19": "Cathy's chop now reads green 3 / blue 1 / blue 3 / purple 1 / purple 3. Discarding it can still lose a green 3 (bottom-deck risk), so both #19 lines still stop at that discard; the 4-to-Alice versus purple-to-Bob question stays open."
+    },
+    "regressions": [
+      "h_group::tests::permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits"
+    ],
+    "coverage": "Covers Cathy's #19 chop exclusions, a negative control at p4v0s3 #19 (Bob plays while Donald's chop is blue 5), and p4v0s9 #5 (Donald sees Play Clues for Alice). Does not cover the #19 move choice."
   }
 ]

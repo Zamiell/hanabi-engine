@@ -633,7 +633,7 @@ fn candidate_is_five_stall(candidate: &CompiledClueAction) -> bool {
     candidate.move_kind() == Some(HGroupMoveKind::FiveStall)
 }
 
-fn guided_blind_play(kind: HGroupMoveKind) -> bool {
+pub(super) fn guided_blind_play(kind: HGroupMoveKind) -> bool {
     matches!(
         kind,
         HGroupMoveKind::Finesse

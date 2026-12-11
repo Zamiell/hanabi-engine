@@ -377,6 +377,7 @@ impl ReplayReducer {
         crate::budget::checkpoint();
         let entry = &view.history[entry_index];
         self.withdraw_unrevealed_bluffs(entry);
+        let permission_to_discard = self.permission_to_discard_actor(view, profile, entry_index);
         // An ordinary clued play can decline a fresh blind response,
         // unlike fulfilling an older Finesse. The connection manager uses
         // this only for a knowledge-gated recipient Self-Finesse fallback.
@@ -628,6 +629,9 @@ impl ReplayReducer {
             event_card_snapshot.forced_playable,
             EffectSource::Event(entry.turn),
         );
+        if let Some((actor, _)) = permission_to_discard {
+            self.apply_permission_to_discard(view, entry_index, actor);
+        }
         let event_after = ConventionCardSetSnapshot::capture(
             &self.explicitly_clued,
             &self.invisibly_clued,
@@ -837,6 +841,163 @@ impl ReplayReducer {
     /// cancel its blind-play obligation and withdraw its identity claim.
     /// The card may still have that identity; nothing is excluded.
     /// <https://hanabi.github.io/level-11/#lie-principle>
+    /// Permission to Discard: in the Early Game, a player who plays or
+    /// discards without cluing tells the next player that they see no Play
+    /// Clue, Save Clue, or required 5 Stall for that next player to give.
+    /// The next player may then discard, so the actor would have protected
+    /// their chop if it held a card worth a Play or Save Clue: a playable
+    /// card a clue could touch without breaking Good Touch, a 5, a critical
+    /// card, or a 2 with no other copy visible to the actor. The chop is read
+    /// after the action's own effects, such as an Order Chop Move. When the
+    /// actor sees a clue the next player must give, that player will not
+    /// discard anyway, and nothing follows about their chop.
+    ///
+    /// Sources:
+    /// - <https://hanabi.github.io/level-9/#permission-to-discard-ptd>
+    /// - <https://hanabi.github.io/level-9/#extinguishing-every-clue>
+    /// - User review of p4v0s1 #19 and p4v0s9 #5 (2026-12-11)
+    fn apply_permission_to_discard(
+        &mut self,
+        view: &PlayerView,
+        entry_index: usize,
+        actor: PlayerId,
+    ) {
+        let entry = &view.history[entry_index];
+        let observer = view.observer;
+        let active_invisible =
+            active_invisibly_clued(&self.invisibly_clued, &self.pending_connections);
+        let gotten = protected_cards(&self.explicitly_clued, &active_invisible, &self.chop_moved);
+        let Some(chop_card) = chop(&self.hands[observer.index()], &gotten) else {
+            return;
+        };
+        // Extinguishing every clue excludes cards an upcoming player holding
+        // two or more clued 1s will almost certainly Order Chop Move.
+        let clued_ones = self.hands[observer.index()]
+            .iter()
+            .filter(|card| self.facts[card.index()].has_positive_clue(Clue::Rank(Rank::One)))
+            .count();
+        if clued_ones >= 2 {
+            return;
+        }
+        let historical = HistoricalView::new(view, entry.turn + 1);
+        let (discarded, five_stalled) = discards_and_five_stall(&view.history[..=entry_index]);
+        let stacks = self.stack_heights;
+        // Hands both the actor and the observer can see.
+        let shared = |player: usize| player != actor.index() && player != observer.index();
+        let face = |card: CardId| historical.identity(card);
+        let gotten_copy = |identity: Card, except: CardId| {
+            gotten.iter().any(|card| {
+                *card != except
+                    && historical.identity(*card).map_or_else(
+                        || self.signals.facts().known_identity(*card) == Some(identity),
+                        |known| known == identity,
+                    )
+            })
+        };
+        let useful = |identity: Card| identity.rank.number() > stacks[identity.suit.index()];
+        let needs_save = |identity: Card| {
+            let rank = identity.rank.number();
+            useful(identity)
+                && (rank == 5
+                    || discarded[identity.index()] + 1 >= identity.rank.copies()
+                    || (rank == 2
+                        && !self.hands.iter().enumerate().any(|(player, hand)| {
+                            shared(player)
+                                && hand.iter().any(|card| face(*card) == Some(identity))
+                                && chop(hand, &gotten)
+                                    .is_none_or(|chop| face(chop) != Some(identity))
+                        })))
+        };
+        let playable = |identity: Card| identity.rank.number() == stacks[identity.suit.index()] + 1;
+        // A clue to `hand` that touches only new useful cards, no duplicate.
+        let clean = |hand: &[CardId], clue: Clue| {
+            let touched = hand
+                .iter()
+                .filter(|card| face(**card).is_some_and(|identity| clue.matches(identity)))
+                .collect::<Vec<_>>();
+            touched.iter().enumerate().all(|(index, card)| {
+                gotten.contains(*card)
+                    || face(**card).is_some_and(|identity| {
+                        useful(identity)
+                            && !gotten_copy(identity, **card)
+                            && !touched[..index]
+                                .iter()
+                                .any(|other| historical.identity(**other) == Some(identity))
+                    })
+            })
+        };
+        let clue_to_give = self.hands.iter().enumerate().any(|(player, hand)| {
+            shared(player)
+                && (chop(hand, &gotten).and_then(face).is_some_and(needs_save)
+                    || hand.iter().any(|card| {
+                        !gotten.contains(card)
+                            && face(*card).is_some_and(|known| {
+                                (playable(known) || (!five_stalled && known.rank == Rank::Five))
+                                    && [Clue::Suit(known.suit), Clue::Rank(known.rank)]
+                                        .into_iter()
+                                        .any(|clue| clean(hand, clue))
+                            })
+                    }))
+        });
+        if clue_to_give {
+            return;
+        }
+        let excluded = Suit::ALL
+            .into_iter()
+            .flat_map(|suit| Rank::ALL.into_iter().map(move |rank| Card::new(suit, rank)))
+            .filter(|identity| {
+                (playable(*identity) && !gotten_copy(*identity, chop_card)) || needs_save(*identity)
+            })
+            .collect::<Vec<_>>();
+        for identity in excluded {
+            push_signal(
+                &mut self.signals,
+                entry,
+                actor,
+                Some(observer),
+                HGroupMoveKind::PermissionToDiscard,
+                vec![chop_card],
+                Some(identity),
+            );
+        }
+    }
+
+    /// The actor and their previous player when this entry is an Early Game
+    /// play or discard that grants the observer Permission to Discard.
+    fn permission_to_discard_actor(
+        &self,
+        view: &PlayerView,
+        profile: HGroupProfile,
+        entry_index: usize,
+    ) -> Option<(PlayerId, PlayerId)> {
+        let entry = &view.history[entry_index];
+        let (actor, played) = match &entry.event {
+            ObservedEvent::Played { player, card, .. } => (*player, Some(*card)),
+            ObservedEvent::Discarded { player, .. } => (*player, None),
+            _ => return None,
+        };
+        let player_count = self.hands.len();
+        let previous = PlayerId::new(
+            u8::try_from((actor.index() + player_count - 1) % player_count)
+                .expect("standard Hanabi has at most five players"),
+        );
+        let guided = played.is_some_and(|card| {
+            rule_enabled(profile, HGroupRuleId::Bluffs)
+                && !was_clued_before(view, entry.turn, card)
+                && self.signals.iter().any(|signal| {
+                    signal.turn < entry.turn
+                        && signal.cards.contains(&card)
+                        && super::decision::guided_blind_play(signal.kind)
+                })
+        });
+        (self.early_game
+            && rule_enabled(profile, HGroupRuleId::Stalling)
+            && self.historical_clue_tokens > 0
+            && view.observer == next_player(actor, player_count)
+            && !guided)
+            .then_some((actor, previous))
+    }
+
     fn withdraw_unrevealed_bluffs(&mut self, entry: &ObservedHistoryEntry) {
         let (actor, played) = match &entry.event {
             ObservedEvent::Clued { giver, .. } => (*giver, None),
@@ -2785,6 +2946,29 @@ impl ReplayReducer {
 }
 
 /// Checks for bounded lookahead and prefix reuse on the expert replays.
+/// Copies of each identity lost so far, and whether anyone has given a 5
+/// Stall, in `history`.
+fn discards_and_five_stall(history: &[ObservedHistoryEntry]) -> ([u8; 25], bool) {
+    let mut discarded = [0_u8; 25];
+    let mut five_stalled = false;
+    for earlier in history {
+        match &earlier.event {
+            ObservedEvent::Discarded { identity, .. }
+            | ObservedEvent::Played {
+                identity,
+                successful: false,
+                ..
+            } => discarded[identity.index()] += 1,
+            ObservedEvent::Clued {
+                clue: Clue::Rank(Rank::Five),
+                ..
+            } => five_stalled = true,
+            _ => {}
+        }
+    }
+    (discarded, five_stalled)
+}
+
 #[cfg(test)]
 mod prefix_reuse {
     use super::*;

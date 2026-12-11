@@ -213,6 +213,10 @@ impl ConventionReducer {
                                     && existing.actor == signal.actor
                                     && existing.kind == signal.kind
                                     && existing.cards == signal.cards
+                                    // Each Permission to Discard signal
+                                    // excludes a different identity.
+                                    && (signal.kind != HGroupMoveKind::PermissionToDiscard
+                                        || existing.identity == signal.identity)
                             });
                     if !duplicate {
                         journal.signals.push(signal);

@@ -521,6 +521,12 @@ pub enum HGroupMoveKind {
     /// ([Lie Principle](https://hanabi.github.io/level-11/#lie-principle)).
     /// Audit metadata, not a playable convention level.
     UnrevealedBluff,
+    /// In the Early Game, a player who plays or discards instead of cluing
+    /// has extinguished every Play and Save Clue outside the previous
+    /// player's hand. The observer's chop therefore excludes this identity
+    /// ([Permission to Discard](https://hanabi.github.io/level-9/#permission-to-discard-ptd)).
+    /// Audit metadata, not a playable convention level.
+    PermissionToDiscard,
 }
 
 /// Machine-readable coverage metadata for one cumulative learning-path level.

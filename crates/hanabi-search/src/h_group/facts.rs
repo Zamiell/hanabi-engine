@@ -160,6 +160,25 @@ impl ConventionFacts {
         }
     }
 
+    /// A disproved reading (Retraction) or an identity the observer's chop
+    /// cannot hold (Permission to Discard): exclude it and drop its claims.
+    fn exclude_identity(&mut self, signal: &HGroupSignal, identity: Card) {
+        let retracted = IdentitySet::singleton(identity);
+        for card in &signal.cards {
+            self.excluded_identities[card.index()] =
+                self.excluded_identities[card.index()].union(retracted);
+        }
+        self.identity_claims.retain(|claim| {
+            claim.identity != identity
+                || !claim.cards.iter().any(|card| signal.cards.contains(card))
+        });
+        for card in &signal.cards {
+            self.rebuild_known_identity(*card);
+        }
+        self.exact_transfers
+            .retain(|(card, claimed)| !signal.cards.contains(card) || *claimed != identity);
+    }
+
     fn apply_identity_claim(&mut self, signal: &HGroupSignal) {
         // A Bluff signal records the blind-played identity, not the identity
         // of its final focus card. Resolving it also supersedes any earlier
@@ -171,21 +190,11 @@ impl ConventionFacts {
         let Some(identity) = signal.identity else {
             return;
         };
-        if signal.kind == HGroupMoveKind::Retraction {
-            let retracted = IdentitySet::singleton(identity);
-            for card in &signal.cards {
-                self.excluded_identities[card.index()] =
-                    self.excluded_identities[card.index()].union(retracted);
-            }
-            self.identity_claims.retain(|claim| {
-                claim.identity != identity
-                    || !claim.cards.iter().any(|card| signal.cards.contains(card))
-            });
-            for card in &signal.cards {
-                self.rebuild_known_identity(*card);
-            }
-            self.exact_transfers
-                .retain(|(card, claimed)| !signal.cards.contains(card) || *claimed != identity);
+        if matches!(
+            signal.kind,
+            HGroupMoveKind::Retraction | HGroupMoveKind::PermissionToDiscard
+        ) {
+            self.exclude_identity(signal, identity);
             return;
         }
         if signal.kind == HGroupMoveKind::GentlemansDiscard {
