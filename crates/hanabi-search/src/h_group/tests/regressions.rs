@@ -819,3 +819,46 @@ fn giver_admits_a_double_finesse_past_a_clued_card_that_sees_the_connector() {
             .collect::<Vec<_>>()
     );
 }
+
+/// Hypothetical branch from p4v0s1 #20 (after the user's #19 purple to
+/// Alice): Cathy clues red to Donald instead of discarding. Donald's purple 3
+/// Prompt still allows his clued 3; the red clue only excludes his slot 3
+/// fallback alternative. Donald keeps the Double Finesse and, by Finesse
+/// urgency, blind-plays purple 2 before his newly clued red 3.
+/// - <https://hanabi.github.io/level-2/#the-prompt--finesse>
+/// - <https://hanabi.github.io/beginner/finesse>
+#[test]
+fn clue_excluding_a_fallback_alternative_keeps_the_double_finesse() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .expect("p4v0s1 fixture is valid");
+    let donald = PlayerId::new(3);
+    let purple = |rank| Card::new(Suit::Purple, rank);
+    let mut state = replay.state_at_turn(18).expect("p4v0s1 #20 exists");
+    assert_eq!(state.current_player(), PlayerId::new(2));
+    state
+        .apply(Action::Clue {
+            target: donald,
+            clue: Clue::Suit(Suit::Red),
+        })
+        .unwrap();
+    let deductions = LogicalDeductions::new(state.view_for(donald).unwrap()).unwrap();
+    let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
+    assert_eq!(
+        reading
+            .pending_connections
+            .iter()
+            .map(|connection| (connection.cards.clone(), connection.expected))
+            .collect::<Vec<_>>(),
+        vec![
+            (vec![CardId::new(24)], purple(Rank::Two)),
+            (vec![CardId::new(14)], purple(Rank::Three)),
+            (vec![CardId::new(12)], purple(Rank::Four)),
+        ]
+    );
+    assert_eq!(
+        select_h_group_action(&deductions, HGroupProfile::Max),
+        Some(Action::Play(CardId::new(24)))
+    );
+}

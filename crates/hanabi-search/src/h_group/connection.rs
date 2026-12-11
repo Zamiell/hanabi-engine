@@ -548,6 +548,52 @@ impl ConnectionManager {
         );
     }
 
+    /// Drops later alternatives that a clue's information excludes, keeping
+    /// a connection whose first candidate is still possible. Returns the
+    /// dropped cards. A disproved first candidate is left for the caller to
+    /// treat as a Fix.
+    pub(super) fn exclude_alternatives(
+        &mut self,
+        turn: u32,
+        actor: PlayerId,
+        mut excluded: impl FnMut(&ConnectionObligation, CardId) -> bool,
+    ) -> Vec<CardId> {
+        let mut dropped = Vec::new();
+        let mut narrowed = Vec::new();
+        for connection in &mut self.active {
+            if connection.actor != actor {
+                continue;
+            }
+            let Some((&first, rest)) = connection.cards.split_first() else {
+                continue;
+            };
+            if excluded(connection, first) {
+                continue;
+            }
+            let removed = rest
+                .iter()
+                .copied()
+                .filter(|card| excluded(connection, *card))
+                .collect::<Vec<_>>();
+            if removed.is_empty() {
+                continue;
+            }
+            connection.cards.retain(|card| !removed.contains(card));
+            dropped.extend(removed);
+            narrowed.push(connection.clone());
+        }
+        for connection in narrowed {
+            self.record(
+                turn,
+                &connection,
+                ConnectionStatus::Pending,
+                ConnectionStatus::Pending,
+                ConnectionTransitionReason::IdentityRevealed,
+            );
+        }
+        dropped
+    }
+
     /// Applies Prompt precedence when a connection layer becomes active.
     ///
     /// A later clue can make one candidate Promptable while the layer waits

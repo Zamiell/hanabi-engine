@@ -546,26 +546,40 @@ pub(in crate::h_group) fn apply_extra_effects(
                 );
             }
             if !continuation {
+                let disproved = |connection: &ConnectionObligation, pending_card: CardId| {
+                    view.hands[target.index()]
+                        .iter()
+                        .find(|card| card.id == pending_card)
+                        .is_some_and(|card| !card.clues.allows(connection.expected))
+                };
+                // Excluding a later alternative only narrows the connection:
+                // its first candidate still carries the promise. At p4v0s1
+                // #20, Cathy's red clue shows Donald's slot 3 is not his
+                // fallback purple 3, while his clued 3 still can be.
+                // https://hanabi.github.io/level-2/#the-prompt--finesse
+                let mut narrowed = effects
+                    .pending
+                    .exclude_alternatives(entry.turn, *target, disproved);
                 let invalidated = effects
                     .pending
                     .iter()
                     .filter(|connection| connection.actor == *target)
                     .filter(|connection| {
-                        connection.cards.iter().any(|pending_card| {
-                            view.hands[target.index()]
-                                .iter()
-                                .find(|card| card.id == *pending_card)
-                                .is_some_and(|card| !card.clues.allows(connection.expected))
-                        })
+                        connection
+                            .cards
+                            .iter()
+                            .any(|pending_card| disproved(connection, *pending_card))
                     })
                     .map(|connection| connection.focus)
                     .collect::<CardSet>();
-                let released = effects
-                    .pending
-                    .iter()
-                    .filter(|connection| invalidated.contains(&connection.focus))
-                    .flat_map(|connection| connection.cards.iter().copied())
-                    .collect::<CardSet>();
+                narrowed.extend(
+                    effects
+                        .pending
+                        .iter()
+                        .filter(|connection| invalidated.contains(&connection.focus))
+                        .flat_map(|connection| connection.cards.iter().copied()),
+                );
+                let released = narrowed.into_iter().collect::<CardSet>();
                 effects.pending.cancel_where(
                     entry.turn,
                     ConnectionTransitionReason::FocusInvalidated,
