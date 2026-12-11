@@ -11,8 +11,8 @@ use std::{
     time::Instant,
 };
 
-use hanabi_core::{Action, Clue};
-use hanabi_protocol::HanabiLiveReplay;
+use hanabi_core::Action;
+use hanabi_protocol::{HanabiLiveReplay, hanabi_live::HanabiLiveAction};
 use hanabi_search::{
     H_GROUP_RULESET_REVISION, HGroupProfile, InformationSet, PlannerConfig, PlanningObjective,
     SupportedConvention, plan_move,
@@ -59,19 +59,9 @@ fn config() -> PlannerConfig {
     }
 }
 
+/// The action in Hanab Live's current replay format.
 fn action_json(action: Action) -> serde_json::Value {
-    match action {
-        Action::Play(card) => serde_json::json!({"type": 0, "target": card.index()}),
-        Action::Discard(card) => serde_json::json!({"type": 1, "target": card.index()}),
-        Action::Clue { target, clue } => match clue {
-            Clue::Suit(suit) => {
-                serde_json::json!({"type": 2, "target": target.index(), "value": suit.index()})
-            }
-            Clue::Rank(rank) => {
-                serde_json::json!({"type": 3, "target": target.index(), "value": rank.number()})
-            }
-        },
-    }
+    serde_json::to_value(HanabiLiveAction::from(action)).expect("engine actions serialize")
 }
 
 fn play(seed: usize, active: &std::path::Path) -> GameResult {
@@ -91,10 +81,8 @@ fn play(seed: usize, active: &std::path::Path) -> GameResult {
         // or interrupted decision has an independently reproducible position.
         fs::write(
             active.join(format!("{seed}.json")),
-            serde_json::json!({
-                "seed": seed, "players": ["Alice", "Bob", "Cathy", "Donald"], "actions": actions,
-            })
-            .to_string(),
+            // Hanab Live names the seed's players Alice, Bob, and so on.
+            serde_json::json!({"seed": seed, "actions": actions}).to_string(),
         )
         .unwrap();
         if state.turn() >= 200 {

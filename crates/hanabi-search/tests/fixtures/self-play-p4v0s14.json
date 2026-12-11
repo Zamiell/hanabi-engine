@@ -2,94 +2,64 @@
   "seed": "p4v0s14",
   "actions": [
     {
-      "target": 2,
-      "type": 3,
-      "value": 1
+      "type": "clue",
+      "receiverIndex": 2,
+      "clue": { "type": "rank", "rank": 1 }
     },
     {
-      "target": 3,
-      "type": 2,
-      "value": 0
+      "type": "clue",
+      "receiverIndex": 3,
+      "clue": { "type": "color", "color": 0 }
+    },
+    { "type": "play", "order": 9 },
+    {
+      "type": "clue",
+      "receiverIndex": 1,
+      "clue": { "type": "rank", "rank": 5 }
+    },
+    { "type": "discard", "order": 0 },
+    {
+      "type": "clue",
+      "receiverIndex": 0,
+      "clue": { "type": "color", "color": 4 }
+    },
+    { "type": "play", "order": 10 },
+    { "type": "play", "order": 15 },
+    { "type": "play", "order": 17 },
+    {
+      "type": "clue",
+      "receiverIndex": 2,
+      "clue": { "type": "rank", "rank": 2 }
     },
     {
-      "target": 9,
-      "type": 0
+      "type": "clue",
+      "receiverIndex": 1,
+      "clue": { "type": "color", "color": 4 }
+    },
+    { "type": "discard", "order": 12 },
+    { "type": "discard", "order": 1 },
+    {
+      "type": "clue",
+      "receiverIndex": 2,
+      "clue": { "type": "rank", "rank": 5 }
     },
     {
-      "target": 1,
-      "type": 3,
-      "value": 5
+      "type": "clue",
+      "receiverIndex": 0,
+      "clue": { "type": "rank", "rank": 3 }
+    },
+    { "type": "play", "order": 21 },
+    { "type": "discard", "order": 20 },
+    { "type": "play", "order": 6 },
+    {
+      "type": "clue",
+      "receiverIndex": 3,
+      "clue": { "type": "rank", "rank": 4 }
     },
     {
-      "target": 0,
-      "type": 1
-    },
-    {
-      "target": 0,
-      "type": 2,
-      "value": 4
-    },
-    {
-      "target": 10,
-      "type": 0
-    },
-    {
-      "target": 15,
-      "type": 0
-    },
-    {
-      "target": 17,
-      "type": 0
-    },
-    {
-      "target": 2,
-      "type": 3,
-      "value": 2
-    },
-    {
-      "target": 1,
-      "type": 2,
-      "value": 4
-    },
-    {
-      "target": 12,
-      "type": 1
-    },
-    {
-      "target": 1,
-      "type": 1
-    },
-    {
-      "target": 2,
-      "type": 3,
-      "value": 5
-    },
-    {
-      "target": 0,
-      "type": 3,
-      "value": 3
-    },
-    {
-      "target": 21,
-      "type": 0
-    },
-    {
-      "target": 20,
-      "type": 1
-    },
-    {
-      "target": 6,
-      "type": 0
-    },
-    {
-      "target": 3,
-      "type": 3,
-      "value": 4
-    },
-    {
-      "target": 1,
-      "type": 2,
-      "value": 0
+      "type": "clue",
+      "receiverIndex": 1,
+      "clue": { "type": "color", "color": 0 }
     }
   ]
 }

@@ -2,227 +2,131 @@
   "seed": "p4v0s24",
   "actions": [
     {
-      "target": 2,
-      "type": 3,
-      "value": 2
+      "type": "clue",
+      "receiverIndex": 2,
+      "clue": { "type": "rank", "rank": 2 }
     },
     {
-      "target": 3,
-      "type": 2,
-      "value": 3
+      "type": "clue",
+      "receiverIndex": 3,
+      "clue": { "type": "color", "color": 3 }
+    },
+    { "type": "play", "order": 11 },
+    { "type": "play", "order": 12 },
+    {
+      "type": "clue",
+      "receiverIndex": 3,
+      "clue": { "type": "color", "color": 4 }
     },
     {
-      "target": 11,
-      "type": 0
+      "type": "clue",
+      "receiverIndex": 3,
+      "clue": { "type": "rank", "rank": 2 }
     },
     {
-      "target": 12,
-      "type": 0
+      "type": "clue",
+      "receiverIndex": 0,
+      "clue": { "type": "rank", "rank": 5 }
     },
     {
-      "target": 3,
-      "type": 2,
-      "value": 4
+      "type": "clue",
+      "receiverIndex": 1,
+      "clue": { "type": "rank", "rank": 1 }
     },
     {
-      "target": 3,
-      "type": 3,
-      "value": 2
+      "type": "clue",
+      "receiverIndex": 1,
+      "clue": { "type": "color", "color": 0 }
     },
     {
-      "target": 0,
-      "type": 3,
-      "value": 5
+      "type": "clue",
+      "receiverIndex": 2,
+      "clue": { "type": "rank", "rank": 5 }
+    },
+    { "type": "discard", "order": 16 },
+    {
+      "type": "clue",
+      "receiverIndex": 2,
+      "clue": { "type": "color", "color": 2 }
+    },
+    { "type": "discard", "order": 0 },
+    { "type": "play", "order": 5 },
+    { "type": "play", "order": 18 },
+    { "type": "play", "order": 14 },
+    {
+      "type": "clue",
+      "receiverIndex": 3,
+      "clue": { "type": "color", "color": 0 }
+    },
+    { "type": "discard", "order": 20 },
+    {
+      "type": "clue",
+      "receiverIndex": 0,
+      "clue": { "type": "rank", "rank": 3 }
+    },
+    { "type": "discard", "order": 22 },
+    {
+      "type": "clue",
+      "receiverIndex": 1,
+      "clue": { "type": "color", "color": 4 }
+    },
+    { "type": "discard", "order": 7 },
+    {
+      "type": "clue",
+      "receiverIndex": 0,
+      "clue": { "type": "color", "color": 2 }
+    },
+    { "type": "discard", "order": 24 },
+    {
+      "type": "clue",
+      "receiverIndex": 1,
+      "clue": { "type": "rank", "rank": 3 }
+    },
+    { "type": "discard", "order": 23 },
+    { "type": "discard", "order": 21 },
+    {
+      "type": "clue",
+      "receiverIndex": 2,
+      "clue": { "type": "rank", "rank": 2 }
     },
     {
-      "target": 1,
-      "type": 3,
-      "value": 1
+      "type": "clue",
+      "receiverIndex": 2,
+      "clue": { "type": "rank", "rank": 2 }
     },
+    { "type": "discard", "order": 25 },
     {
-      "target": 1,
-      "type": 2,
-      "value": 0
+      "type": "clue",
+      "receiverIndex": 3,
+      "clue": { "type": "rank", "rank": 1 }
     },
+    { "type": "play", "order": 15 },
+    { "type": "play", "order": 3 },
+    { "type": "discard", "order": 27 },
+    { "type": "play", "order": 10 },
+    { "type": "play", "order": 13 },
+    { "type": "play", "order": 1 },
+    { "type": "discard", "order": 4 },
     {
-      "target": 2,
-      "type": 3,
-      "value": 5
+      "type": "clue",
+      "receiverIndex": 0,
+      "clue": { "type": "color", "color": 1 }
     },
+    { "type": "play", "order": 34 },
+    { "type": "discard", "order": 35 },
+    { "type": "play", "order": 36 },
+    { "type": "discard", "order": 33 },
+    { "type": "discard", "order": 26 },
     {
-      "target": 16,
-      "type": 1
+      "type": "clue",
+      "receiverIndex": 2,
+      "clue": { "type": "color", "color": 1 }
     },
-    {
-      "target": 2,
-      "type": 2,
-      "value": 2
-    },
-    {
-      "target": 0,
-      "type": 1
-    },
-    {
-      "target": 5,
-      "type": 0
-    },
-    {
-      "target": 18,
-      "type": 0
-    },
-    {
-      "target": 14,
-      "type": 0
-    },
-    {
-      "target": 3,
-      "type": 2,
-      "value": 0
-    },
-    {
-      "target": 20,
-      "type": 1
-    },
-    {
-      "target": 0,
-      "type": 3,
-      "value": 3
-    },
-    {
-      "target": 22,
-      "type": 1
-    },
-    {
-      "target": 1,
-      "type": 2,
-      "value": 4
-    },
-    {
-      "target": 7,
-      "type": 1
-    },
-    {
-      "target": 0,
-      "type": 2,
-      "value": 2
-    },
-    {
-      "target": 24,
-      "type": 1
-    },
-    {
-      "target": 1,
-      "type": 3,
-      "value": 3
-    },
-    {
-      "target": 23,
-      "type": 1
-    },
-    {
-      "target": 21,
-      "type": 1
-    },
-    {
-      "target": 2,
-      "type": 3,
-      "value": 2
-    },
-    {
-      "target": 2,
-      "type": 3,
-      "value": 2
-    },
-    {
-      "target": 25,
-      "type": 1
-    },
-    {
-      "target": 3,
-      "type": 3,
-      "value": 1
-    },
-    {
-      "target": 15,
-      "type": 0
-    },
-    {
-      "target": 3,
-      "type": 0
-    },
-    {
-      "target": 27,
-      "type": 1
-    },
-    {
-      "target": 10,
-      "type": 0
-    },
-    {
-      "target": 13,
-      "type": 0
-    },
-    {
-      "target": 1,
-      "type": 0
-    },
-    {
-      "target": 4,
-      "type": 1
-    },
-    {
-      "target": 0,
-      "type": 2,
-      "value": 1
-    },
-    {
-      "target": 34,
-      "type": 0
-    },
-    {
-      "target": 35,
-      "type": 1
-    },
-    {
-      "target": 36,
-      "type": 0
-    },
-    {
-      "target": 33,
-      "type": 1
-    },
-    {
-      "target": 26,
-      "type": 1
-    },
-    {
-      "target": 2,
-      "type": 2,
-      "value": 1
-    },
-    {
-      "target": 6,
-      "type": 1
-    },
-    {
-      "target": 28,
-      "type": 0
-    },
-    {
-      "target": 17,
-      "type": 0
-    },
-    {
-      "target": 38,
-      "type": 1
-    },
-    {
-      "target": 29,
-      "type": 1
-    },
-    {
-      "target": 9,
-      "type": 1
-    }
+    { "type": "discard", "order": 6 },
+    { "type": "play", "order": 28 },
+    { "type": "play", "order": 17 },
+    { "type": "discard", "order": 38 },
+    { "type": "discard", "order": 29 },
+    { "type": "discard", "order": 9 }
   ]
 }

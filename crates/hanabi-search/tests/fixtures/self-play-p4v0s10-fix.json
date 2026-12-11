@@ -1,102 +1,63 @@
 {
+  "seed": "p4v0s10",
   "actions": [
     {
-      "target": 2,
-      "type": 2,
-      "value": 0
+      "type": "clue",
+      "receiverIndex": 2,
+      "clue": { "type": "color", "color": 0 }
     },
     {
-      "target": 0,
-      "type": 2,
-      "value": 2
+      "type": "clue",
+      "receiverIndex": 0,
+      "clue": { "type": "color", "color": 2 }
+    },
+    { "type": "play", "order": 10 },
+    { "type": "play", "order": 15 },
+    {
+      "type": "clue",
+      "receiverIndex": 1,
+      "clue": { "type": "color", "color": 3 }
     },
     {
-      "target": 10,
-      "type": 0
+      "type": "clue",
+      "receiverIndex": 3,
+      "clue": { "type": "color", "color": 2 }
+    },
+    { "type": "play", "order": 16 },
+    { "type": "play", "order": 14 },
+    {
+      "type": "clue",
+      "receiverIndex": 2,
+      "clue": { "type": "color", "color": 2 }
+    },
+    { "type": "discard", "order": 5 },
+    { "type": "play", "order": 18 },
+    {
+      "type": "clue",
+      "receiverIndex": 1,
+      "clue": { "type": "color", "color": 3 }
+    },
+    { "type": "play", "order": 3 },
+    { "type": "play", "order": 20 },
+    { "type": "discard", "order": 9 },
+    { "type": "play", "order": 19 },
+    {
+      "type": "clue",
+      "receiverIndex": 3,
+      "clue": { "type": "color", "color": 1 }
     },
     {
-      "target": 15,
-      "type": 0
+      "type": "clue",
+      "receiverIndex": 2,
+      "clue": { "type": "color", "color": 1 }
     },
+    { "type": "play", "order": 24 },
+    { "type": "play", "order": 17 },
+    { "type": "play", "order": 22 },
     {
-      "target": 1,
-      "type": 2,
-      "value": 3
-    },
-    {
-      "target": 3,
-      "type": 2,
-      "value": 2
-    },
-    {
-      "target": 16,
-      "type": 0
-    },
-    {
-      "target": 14,
-      "type": 0
-    },
-    {
-      "target": 2,
-      "type": 2,
-      "value": 2
-    },
-    {
-      "target": 5,
-      "type": 1
-    },
-    {
-      "target": 18,
-      "type": 0
-    },
-    {
-      "target": 1,
-      "type": 2,
-      "value": 3
-    },
-    {
-      "target": 3,
-      "type": 0
-    },
-    {
-      "target": 20,
-      "type": 0
-    },
-    {
-      "target": 9,
-      "type": 1
-    },
-    {
-      "target": 19,
-      "type": 0
-    },
-    {
-      "target": 3,
-      "type": 2,
-      "value": 1
-    },
-    {
-      "target": 2,
-      "type": 2,
-      "value": 1
-    },
-    {
-      "target": 24,
-      "type": 0
-    },
-    {
-      "target": 17,
-      "type": 0
-    },
-    {
-      "target": 22,
-      "type": 0
-    },
-    {
-      "target": 2,
-      "type": 2,
-      "value": 4
+      "type": "clue",
+      "receiverIndex": 2,
+      "clue": { "type": "color", "color": 4 }
     }
-  ],
-  "seed": "p4v0s10"
+  ]
 }
