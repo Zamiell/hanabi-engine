@@ -525,3 +525,45 @@ fn three_bluff_names_only_the_blind_played_card() {
         );
     }
 }
+
+/// p4v0s1 #20, engine line green to Bob. The user's review: Alice
+/// blind-plays purple 2 at #21 because of #19's purple to Bob.
+/// - Donald cannot see his own two clued 3s, but his replay holds the #19
+///   Prompt on his slot 2 3 (actually purple 3). Alice sees that card, so
+///   Donald's model of her shows it as purple 3 under that hypothesis.
+/// - His other cards, including the other 3 (actually red 3), stay unknown.
+/// - The projected Alice therefore reads #19 and blind-plays purple 2
+///   instead of discarding.
+///
+/// Source: <https://hanabi.github.io/level-2/#the-reverse-finesse>
+#[test]
+fn donalds_model_of_alice_keeps_her_purple_two_finesse() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .expect("p4v0s1 fixture is valid");
+    let mut state = replay.state_at_turn(19).expect("p4v0s1 #20 exists");
+    state
+        .apply(Action::Clue {
+            target: PlayerId::new(1),
+            clue: Clue::Suit(Suit::Green),
+        })
+        .unwrap();
+    let source = state.view_for(PlayerId::new(3)).unwrap();
+    let alice_slot_one = CardId::new(24);
+    let donalds_prompted_three = CardId::new(14);
+    let (deductions, replay) = crate::h_group::PerspectiveProjector::new(&source, HGroupProfile::Max)
+        .project(PlayerId::new(0), crate::h_group::PerspectiveDepth::NestedRecipients)
+        .unwrap();
+    for card in &deductions.view().hands[3] {
+        let expected = (card.id == donalds_prompted_three)
+            .then(|| Card::new(Suit::Purple, Rank::Three));
+        assert_eq!(card.identity, expected, "Donald's {:?}", card.id);
+    }
+    let inferred = infer_h_group_from_replay(&deductions, replay, HGroupProfile::Max);
+    assert_eq!(inferred.playable_now, vec![alice_slot_one]);
+    assert_eq!(
+        select_h_group_action(&deductions, HGroupProfile::Max),
+        Some(Action::Play(alice_slot_one))
+    );
+}

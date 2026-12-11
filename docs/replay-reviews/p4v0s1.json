@@ -2525,5 +2525,25 @@
       "planner::tests::reviewed_turn_twenty_four_prefers_the_chop_move_ignition"
     ],
     "coverage": "Covers Alice's ignition, Cathy's post-blind-play inference with a pre-blind-play control, and Donald's planner choice (slow tier). Multi-card Chop Move Ignitions are not covered."
+  },
+  {
+    "id": "t20-green-line-alice-plays-purple-two",
+    "turn": 20,
+    "positionKey": "c672eba042bb36d0de38f75291c4a7539ecc7c432959695a5c72efbb58841c97",
+    "status": "user-explained",
+    "perspective": "Donald at #20 projecting the engine's green-to-Bob line; the ruling concerns Alice's #21 response, not the choice of clue at #20.",
+    "source": {
+      "conversation": "2026-12-11 current task",
+      "quote": "why would alice discard her yellow 1? alice is blind playing p2 in this line because of turn 19"
+    },
+    "explanation": {
+      "ruling": "After #19's purple to Bob (Reverse Finesse on Alice's purple 2, Prompt on Donald's purple 3), Alice owes her purple 2 blind-play at #21 when Donald clues green to Bob instead of continuing that chain.",
+      "engineFix": "Donald cannot see his own two clued 3s, so his model of Alice showed them blank: #19 became unreadable to her and she discarded. The projector now lends a modelled teammate the card that the source's own pending connection names (Donald's Prompted slot 2 3 as purple 3), the same 'if our convention promises are right' hypothesis already used for singleton notes. The other 3 stays unknown.",
+      "openQuestion": "The engine still prefers green to Bob over the fixture's red to Cathy through a preference cycle involving 2 to Cathy; that is a separate question."
+    },
+    "regressions": [
+      "h_group::tests::donalds_model_of_alice_keeps_her_purple_two_finesse"
+    ],
+    "coverage": "Covers Donald's model of Alice at #21 in the green-to-Bob line. The #20 clue choice is not covered."
   }
 ]

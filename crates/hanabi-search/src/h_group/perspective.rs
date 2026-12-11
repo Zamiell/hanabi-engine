@@ -71,7 +71,7 @@ impl<'a> PerspectiveProjector<'a> {
             PerspectiveDepth::ObserverOnly,
             false,
         );
-        convention_card_inferences(&source_deductions, &source_replay)
+        let mut known = convention_card_inferences(&source_deductions, &source_replay)
             .into_iter()
             .filter_map(|note| {
                 if note.identities.len() != 1 {
@@ -94,7 +94,53 @@ impl<'a> PerspectiveProjector<'a> {
                     },
                 ))
             })
-            .collect::<HashMap<_, _>>()
+            .collect::<HashMap<_, _>>();
+        // The source's own pending connection names the clued card it will
+        // play for that identity, such as the leftmost clued 3 a Prompt
+        // selects, even when the card's note alone still has alternatives.
+        // Every teammate sees that face, so under the same hypothesis they
+        // see the connector rather than a blank card. Unclued Finesse slots
+        // are left to the notes above: a forecast's blank draws can occupy
+        // them, so naming a slot is not evidence of its face.
+        // <https://hanabi.github.io/level-2/#the-prompt>
+        let own_hand = &self.source.hands[self.source.observer.index()];
+        for connection in source_replay.pending_connections.iter() {
+            // A later step of a chain still names its card; it is merely
+            // waiting for an earlier connector.
+            if connection.actor != self.source.observer {
+                continue;
+            }
+            let Some(&card) = connection.cards.first() else {
+                continue;
+            };
+            let clued = self.source.history.iter().any(|entry| {
+                matches!(&entry.event, ObservedEvent::Clued { touched, .. } if touched.contains(&card))
+            });
+            if !clued
+                || known.contains_key(&card)
+                || own_hand.iter().all(|observed| observed.id != card)
+                || known
+                    .values()
+                    .any(|assumed| assumed.identity == connection.expected)
+                || !source_deductions
+                    .possible_identities(card)
+                    .is_some_and(|domain| domain.contains(connection.expected))
+            {
+                continue;
+            }
+            known.insert(
+                card,
+                AssumedIdentity {
+                    identity: connection.expected,
+                    dependencies: super::hypothesis::identity_dependencies(
+                        self.source,
+                        &source_replay,
+                        card,
+                    ),
+                },
+            );
+        }
+        known
     }
 
     pub(super) fn project_with_evidence(
