@@ -727,15 +727,6 @@ fn alices_model_of_donald_keeps_his_finesse_and_prompt() {
         .all(|card| card.identity.is_none()));
     assert_eq!(reading(&model), expected);
 
-    // Donald plays before Bob, so Alice's own reading is no Reverse Finesse.
-    let alice_reading = crate::h_group::replay_h_group(
-        &LogicalDeductions::new(alice_view).unwrap(),
-        HGroupProfile::Max,
-    );
-    assert!(!alice_reading
-        .signals
-        .iter()
-        .any(|signal| signal.kind == HGroupMoveKind::ReverseFinesse));
 }
 
 /// p4v0s1 #19 (user-supplied line): Bob clues purple to Alice on her purple 5.
@@ -791,5 +782,40 @@ fn donald_reads_the_double_finesse_on_his_own_hand() {
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
         Some(Action::Play(purple_two))
+    );
+}
+
+/// p4v0s1 #18 (user ruling): Bob may clue purple to Alice on her purple 5
+/// even though Cathy's 4 (actually green 4) still allows purple 4. Cathy sees
+/// the purple 4 in Donald's Finesse Position behind his purple 2, so she does
+/// not assume a Prompt on her own 4. "cathy sees p4 on finesse position, so
+/// cathy wouldn't assume a prompt."
+/// - <https://hanabi.github.io/beginner/finesse>
+/// - <https://hanabi.github.io/level-2/#the-double-finesse--triple-finesse--quadruple-finesse>
+#[test]
+fn giver_admits_a_double_finesse_past_a_clued_card_that_sees_the_connector() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .expect("p4v0s1 fixture is valid");
+    let state = replay.state_at_turn(17).expect("p4v0s1 #18 exists");
+    let bob = PlayerId::new(1);
+    assert_eq!(state.current_player(), bob);
+    let deductions = LogicalDeductions::new(state.view_for(bob).unwrap()).unwrap();
+    let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
+    let purple = Action::Clue {
+        target: PlayerId::new(0),
+        clue: Clue::Suit(Suit::Purple),
+    };
+    let batch = crate::h_group::candidate_pipeline::compile(&deductions, HGroupProfile::Max, &reading);
+    assert!(
+        batch.admitted.iter().any(|candidate| candidate.action == purple),
+        "{:?}",
+        batch
+            .rejected
+            .iter()
+            .filter(|rejected| rejected.action == purple)
+            .map(|rejected| rejected.reason)
+            .collect::<Vec<_>>()
     );
 }

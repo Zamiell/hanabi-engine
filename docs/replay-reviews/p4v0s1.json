@@ -2639,5 +2639,29 @@
     },
     "regressions": [],
     "coverage": "Fixture continuation only; no regression asserts these moves."
+  },
+  {
+    "id": "t18-cathy-sees-purple-four-on-finesse-position",
+    "turn": 18,
+    "positionKey": "729c50cbf3b659bee161932b31a9e7563e4f76f8c4f743816bdb3128669ea942",
+    "status": "user-explained",
+    "perspective": "Bob deciding at #18, weighing purple to Alice (focus her purple 5) while Cathy's 4 in slot 3 (actually green 4) still allows purple 4 and his own slot 4 is unknown to him.",
+    "source": {
+      "conversation": "2026-12-11 current task",
+      "quote": "no, that is not how this works. cathy sees p4 on finesse position, so cathy wouldn't assume a prompt. re-read the beginners guide and levels 1 and 2",
+      "boundary": "Answers whether Prompt precedence makes Cathy take her clued 4 as the purple 4 connector. It does not decide between purple to Alice and Bob playing blue 5."
+    },
+    "explanation": {
+      "principle": "A player assumes a Prompt on their own clued card only when they do not see the connector elsewhere. Cathy sees Donald's purple 4 in his Finesse Position (behind his purple 2), so the clue is no Wrong Prompt risk on her 4.",
+      "docs": [
+        "https://hanabi.github.io/beginner/finesse",
+        "https://hanabi.github.io/level-2/#the-double-finesse--triple-finesse--quadruple-finesse"
+      ]
+    },
+    "regressions": [
+      "giver_admits_a_double_finesse_past_a_clued_card_that_sees_the_connector",
+      "donald_reads_the_double_finesse_on_his_own_hand"
+    ],
+    "coverage": "The giver-side admission of purple to Alice at #18 and every non-target player's #19 reading are covered. The root choice between purple to Alice and playing blue 5 is not."
   }
 ]

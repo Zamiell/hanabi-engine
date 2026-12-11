@@ -2966,20 +2966,34 @@ pub(super) fn delayed_connection_score(
             // play before the delayed focus.
             continue;
         }
-        let false_prompt = view.hands.iter().any(|hand| {
-            hand.iter()
-                .rev()
-                .filter(|card| {
-                    card.id != focus
-                        && explicitly_clued.contains(&card.id)
-                        && !already_playing.contains(&card.id)
-                        && prompt_allows(card, needed)
-                })
-                .take_while(|card| card.identity != Some(needed))
-                .any(|card| {
-                    card.identity
-                        .is_some_and(|actual| !is_playable_now(view, actual))
-                })
+        // A player assumes a Prompt on their own clued card only when they do
+        // not see the connector elsewhere. A visible Finesse Position
+        // connector in another player's hand (other than the giver's, which
+        // the giver cannot promise) answers the clue for them. User ruling,
+        // p4v0s1 #18: Cathy's clued 4 is not Prompted as purple 4 while she
+        // sees it in Donald's Finesse Position behind his purple 2.
+        // https://hanabi.github.io/beginner/finesse
+        let seen_elsewhere = |owner: usize| {
+            player_order.iter().copied().any(|player| {
+                player != owner && player != target.index() && finesse_connects(player, needed)
+            })
+        };
+        let false_prompt = view.hands.iter().enumerate().any(|(owner, hand)| {
+            !seen_elsewhere(owner)
+                && hand
+                    .iter()
+                    .rev()
+                    .filter(|card| {
+                        card.id != focus
+                            && explicitly_clued.contains(&card.id)
+                            && !already_playing.contains(&card.id)
+                            && prompt_allows(card, needed)
+                    })
+                    .take_while(|card| card.identity != Some(needed))
+                    .any(|card| {
+                        card.identity
+                            .is_some_and(|actual| !is_playable_now(view, actual))
+                    })
         });
         if false_prompt {
             // Only cards before the correct connector in the hand's Prompt
