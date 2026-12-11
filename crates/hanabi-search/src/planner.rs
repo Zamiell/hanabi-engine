@@ -190,7 +190,7 @@ pub struct PlannerActionEvaluation {
     pub projection: crate::ProjectionEvidence,
     pub exact: Option<ExactActionValue>,
     /// Admitted clues that this clue outranks as the same convention move
-    /// with more relevant information (see `same_move_preferences`).
+    /// as the color clue of the pair (see `same_move_preferences`).
     pub outranks_same_move: Vec<Action>,
 }
 
@@ -614,7 +614,7 @@ pub enum ComparisonReason {
     MajorityCoverage,
     KnownCoverageScheduling,
     ConventionPreference,
-    /// Same touched cards and convention line; more relevant information.
+    /// Same touched cards and convention line; color over rank.
     SameMoveInformation,
     PreferredAction,
     LineProgress,
@@ -1563,7 +1563,7 @@ const fn is_line_evidence(reason: ComparisonReason) -> bool {
     )
 }
 
-/// The same convention move with more relevant information outranks its
+/// The same convention move as a color clue outranks its rank
 /// twin before forecast noise between their otherwise identical lines.
 fn same_move_comparison(
     left: &PlannerActionEvaluation,

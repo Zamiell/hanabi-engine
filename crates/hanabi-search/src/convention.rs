@@ -258,7 +258,7 @@ pub struct ConventionAnalysis {
     pub forced_action: Option<hanabi_core::Action>,
     pub belief_constraints: BeliefConstraints,
     /// `(better, worse)` admitted clues that touch the same cards and set up
-    /// the same convention line, ordered by the information they also give.
+    /// the same convention line, color before rank.
     pub same_move_preferences: Vec<(hanabi_core::Action, hanabi_core::Action)>,
 }
 

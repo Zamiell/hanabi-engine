@@ -1107,10 +1107,7 @@ pub(crate) fn analyze_h_group_convention(
         forced,
         belief_constraints,
         same_move_preferences: super::same_move::same_move_preferences(
-            deductions,
-            profile,
-            &analysis,
-            &analysis.replay,
+            deductions, profile, &analysis,
         ),
     }
 }

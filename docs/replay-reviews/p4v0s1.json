@@ -2558,7 +2558,7 @@
     },
     "explanation": {
       "ruling": "2 to Cathy puts her red 2 into green 2 / red 2 (if Alice's red 1 is finessed). Red to Cathy gives red 1 / red 2 (if Alice's red 1 is finessed). Alice's #21 purple 2 blind-play does not collapse either superposition because the red 1 Finesse could be queued, so Cathy waits another round. Both clues are the same move, but red also gives negative red to Cathy's green 4, so red is strictly better.",
-      "engineFix": "Cathy's superpositions and waiting were already correct. The planner had preferred 2 to Cathy over red through forecast noise (FundedProgress), forming a cycle that green to Bob won. Admitted clues to one player that touch the same cards with the same move kind and the same resulting connections are now ordered by the relevance of their negative information (SameMoveInformation), ahead of the forecasts."
+      "engineFix": "Cathy's superpositions and waiting were already correct. The planner had preferred 2 to Cathy over red through forecast noise (FundedProgress), forming a cycle that green to Bob won. Admitted clues to one player that touch the same cards with the same move kind and the same resulting connections are now one move, and the color clue outranks the rank clue (SameMoveInformation), ahead of the forecasts. An intermediate weighted-information version was replaced by color over rank after the user's ruling in t4-branch-same-move-color-over-rank."
     },
     "regressions": [
       "h_group::tests::cathys_red_two_superposition_waits_for_the_queued_finesse",
@@ -2566,5 +2566,25 @@
       "planner::tests::reviewed_turn_twenty_prefers_red_over_the_same_move_two_to_cathy"
     ],
     "coverage": "Covers Cathy's notes through #26 for red and through #23 for the hypothetical 2 branch, and the same-move pairing at #20. The planner regression (slow tier) asserts the engine plays red to Cathy at #20 by SameMoveInformation."
+  },
+  {
+    "id": "t4-branch-same-move-color-over-rank",
+    "turn": 4,
+    "positionKey": "97c1d56c1c016637e00d9b82fe790d2dd01ddef48192a24d324156924c179ce2",
+    "status": "user-explained",
+    "perspective": "Hypothetical branch from Donald's #4 decision: Donald clues 1 to Alice (#5), Alice plays yellow 1 (#6), Bob plays his slot 4 1 (#7). Cathy chooses at #8 in one private branch of Donald's forecast, where Donald's hidden slot 3 is purple 3 and slot 2 is yellow 3. Those are local branch conditions Cathy can see, not facts Donald knows. Blue to Alice and 3 to Alice both touch only Alice's blue 3 in slot 1 with the same connections.",
+    "source": {
+      "conversation": "2026-12-11 current task",
+      "quote": "well, it depends what alice's slot 1 is, but if slot 1 is considered to be blank, then both would be a 1-for-1 clue and would be otherwise equivalent. it would be about giving negative information to the rest of the hand, and negative blue is generally better than negative 3, so in this case the general \"color over rank\" tiebreaker should win (unless the engine has found some other specific reason that it shouldn't)."
+    },
+    "explanation": {
+      "ruling": "Two clues that are the same move differ only in the negative information they give to the rest of the hand. Negative color is generally better than negative rank, so the color clue wins unless a specific reason says otherwise.",
+      "documentation": "https://hanabi.github.io/beginner/other-general-strategy#prefer-color-clues",
+      "engineFix": "The same-move pairing now prefers the color clue outright. A relevance-weighted information score had briefly preferred 3 here (52 vs 48), which the user rejected."
+    },
+    "regressions": [
+      "h_group::tests::replay::first_seed_tempo_does_not_exchange_purple_four_for_red_three"
+    ],
+    "coverage": "Asserts blue to Alice in the yellow-3 private branch."
   }
 ]

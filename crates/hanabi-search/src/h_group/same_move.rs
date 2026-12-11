@@ -5,18 +5,18 @@
 //! the same resulting connections. The team then gets the same plays either
 //! way; only what the recipient learns about their other cards differs. Long
 //! forecasts of the two can still diverge through incidental scheduling, so
-//! that noise must not decide between them. The clue whose negative
-//! information is more relevant wins.
+//! that noise must not decide between them. What remains is the negative
+//! information to the rest of the hand, where negative color is generally
+//! better than negative rank, so the color clue wins.
+//! <https://hanabi.github.io/beginner/other-general-strategy#prefer-color-clues>
 //!
-//! Reviewed p4v0s1 #20: red to Cathy and 2 to Cathy both touch only her red 2
-//! as a Queued Finesse on Alice's red 1. Red also tells her green 4 it is not
-//! red, which makes it strictly better.
-//! <https://hanabi.github.io/level-1/#good-touch-principle>
+//! User-reviewed p4v0s1 #20: red to Cathy and 2 to Cathy both touch only her
+//! red 2 as a Queued Finesse on Alice's red 1. Red also tells her green 4 it is
+//! not red, which makes it strictly better.
 
 use super::decision::{HGroupAnalysis, analysis_clue_candidates};
 use super::{
-    Action, CardId, HGroupProfile, HGroupState, LogicalDeductions, PlayerView,
-    compiled_prospective_clue, convention_information_value,
+    Action, CardId, Clue, HGroupProfile, LogicalDeductions, PlayerView, compiled_prospective_clue,
 };
 
 #[derive(PartialEq, Eq)]
@@ -71,7 +71,6 @@ pub(super) fn same_move_preferences(
     deductions: &LogicalDeductions,
     profile: HGroupProfile,
     analysis: &HGroupAnalysis,
-    replay: &HGroupState,
 ) -> Vec<(Action, Action)> {
     let view = deductions.view();
     let candidates = analysis_clue_candidates(deductions, profile, analysis)
@@ -113,16 +112,10 @@ pub(super) fn same_move_preferences(
             if left_line != right_line {
                 continue;
             }
-            let information = |clue, touched: &[CardId]| {
-                convention_information_value(view, profile, replay, left_target, clue, touched)
-                    .weighted_eliminations
-            };
-            let left_information = information(left_clue, left_touched);
-            let right_information = information(right_clue, right_touched);
-            match left_information.cmp(&right_information) {
-                core::cmp::Ordering::Greater => preferences.push((*left, *right)),
-                core::cmp::Ordering::Less => preferences.push((*right, *left)),
-                core::cmp::Ordering::Equal => {}
+            match (left_clue, right_clue) {
+                (Clue::Suit(_), Clue::Rank(_)) => preferences.push((*left, *right)),
+                (Clue::Rank(_), Clue::Suit(_)) => preferences.push((*right, *left)),
+                _ => {}
             }
         }
     }

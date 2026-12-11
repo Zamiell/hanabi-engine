@@ -1092,16 +1092,14 @@ fn first_seed_tempo_does_not_exchange_purple_four_for_red_three() {
             Card::new(Suit::Blue, Rank::Three),
             Action::Discard(CardId::new(8)),
         ),
-        // Blue and 3 to Alice are the same move on her blue 3. The 3 also
-        // removes useful 3s from her yellow 4s and new card, where blue
-        // removes fewer useful blues. This follows the p4v0s1 #20 same-move
-        // ruling (red over 2 to Cathy); it was formerly blue only by the
-        // color tie-break.
+        // Blue and 3 to Alice are the same 1-for-1 move on her blue 3.
+        // Negative blue is generally better than negative 3 for the rest of
+        // her hand, so color wins (user review, 2026-12-11).
         (
             Card::new(Suit::Yellow, Rank::Three),
             Action::Clue {
                 target: PlayerId::new(0),
-                clue: Clue::Rank(Rank::Three),
+                clue: Clue::Suit(Suit::Blue),
             },
         ),
     ] {
