@@ -2622,5 +2622,22 @@
     },
     "regressions": [],
     "coverage": "Fixture continuation only; no regression asserts these moves."
+  },
+  {
+    "id": "t32-user-completes-continuation-to-twenty-five",
+    "turn": 32,
+    "positionKey": "8c6601284da29036e8799f6611b48655dc5f7c137c0ebceb434a66cbb615ac8c",
+    "status": "user-explained",
+    "perspective": "User-supplied continuation from #33 (Donald) to the end of the game.",
+    "source": {
+      "conversation": "2026-12-11 current task",
+      "quote": "r3 play, g2 play, r4 play, 5 to donald, r5 play, b2 discard, p4 discard, r2 discard, p3 discard, yellow to donald, r3 discard, 5s to bob, y3 play, y4 play, green to donald, y2 discard, g3 play, g1 discard, yellow to donald, g4 play, y5 play, green to bob, g5 play",
+      "boundary": "Moves supplied without stated reasons. 'g1 discard' (#49, Alice) holds two unclued trash green 1s and is applied as her chop in slot 4. 'g4 play' (#51, Cathy) is applied as her green-clued green 4 in slot 4."
+    },
+    "explanation": {
+      "result": "The game ends with 25 points, no strikes, and 6 clue tokens."
+    },
+    "regressions": [],
+    "coverage": "Fixture continuation only; no regression asserts these moves."
   }
 ]
