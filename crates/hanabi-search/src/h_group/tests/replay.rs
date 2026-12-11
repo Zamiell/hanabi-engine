@@ -476,7 +476,7 @@ fn reviewed_turn_twenty_six_discard_has_no_bottom_deck_risk() {
     // User-reviewed current p4v0s1 turn 26: y3/g3 would have been play
     // clued; all other useful possibilities have visible replacements.
     let fixture = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-revision.json"
     ))
     .unwrap();
     let state = fixture.state_at_turn(25).unwrap();
@@ -552,7 +552,7 @@ fn reviewed_save_principle_exclusions_apply_after_plays_and_clues() {
     // it is a derived regression, not a separate human optimal-move ruling.
     // Turn 44 covers a predecessor's voluntary trash discard with tokens.
     let current = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-revision.json"
     ))
     .unwrap();
     let historical = historical_replay_p4v0s1_before_turn34();
@@ -5792,7 +5792,7 @@ fn current_turn_twenty_one_purple_bluffs_bobs_green_two() {
     // need not be truthful: Bob immediately demonstrates the Bluff.
     // https://hanabi.github.io/level-11/#bluffs-through-already-clued-cards
     let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-revision.json"
     ))
     .unwrap();
     let state = replay.state_at_turn(20).unwrap();
@@ -5835,10 +5835,10 @@ fn current_turn_twenty_one_purple_bluffs_bobs_green_two() {
 }
 
 fn reviewed_turn_twenty_seven_projection() -> (LogicalDeductions, super::super::HGroupState) {
-    // User-reviewed branch of current p4v0s1: Bob discards p4 at turn26.
+    // User-reviewed branch of the pre-#19-revision p4v0s1: Bob discards p4 at turn26.
     // The reveal is a conditional outcome; his replacement draw stays unknown.
     let fixture = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-revision.json"
     ))
     .unwrap();
     let state = fixture.state_at_turn(25).unwrap();
@@ -6067,7 +6067,7 @@ fn reviewed_purple_play_with_known_duplicate_collateral() {
     // p4v0s1 live turn 30: user confirms purple to Cathy is the normal
     // Play Clue after Alice plays p2, despite touching Cathy's duplicate p3.
     let fixture = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-revision.json"
     ))
     .unwrap();
     let state = fixture.state_at_turn(29).unwrap();
@@ -6147,7 +6147,7 @@ fn reviewed_purple_connectors_survive_their_public_plays() {
     // Donald's established p3/p4. A hypothetical p3-first response must not
     // rewrite that old clue as an Ejection or turn his p4 into p1.
     let fixture = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-revision.json"
     ))
     .unwrap();
     let state = fixture.state_at_turn(28).unwrap();
@@ -6254,7 +6254,7 @@ fn reviewed_known_purple_connector_is_not_a_new_prompt() {
     // normal turn30 purple Play Clue. Level1: an already-known play is
     // not a new Prompt, so it must not exclude Donald's ordinary r3 play.
     let fixture = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-revision.json"
     ))
     .unwrap();
     for turn in [29, 31] {
@@ -6286,7 +6286,7 @@ fn reviewed_priority_requires_a_clued_teammate_successor() {
     // clued r4; p3 leads to Donald's own p4. Bob's unclued p4 does not
     // promote p3 into the teammate category.
     let fixture = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-revision.json"
     ))
     .unwrap();
     let state = fixture.state_at_turn(31).unwrap();
@@ -6314,7 +6314,7 @@ fn reviewed_lighter_hand_can_delegate_a_save_with_one_known_play() {
     // The same Save can be given by Bob before Cathy acts in every safe
     // discard branch; neither Alice's unknown chop nor new draw is exposed.
     let fixture = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-revision.json"
     ))
     .unwrap();
     let state = fixture.state_at_turn(32).unwrap();
@@ -6369,7 +6369,7 @@ fn reviewed_lighter_hand_can_delegate_a_save_with_one_known_play() {
 #[test]
 fn reviewed_red_three_priority_prompt_reaches_cathy() {
     let f = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-revision.json"
     ))
     .unwrap();
     for observer in [1, 2, 3] {
@@ -6399,7 +6399,7 @@ fn reviewed_red_three_priority_prompt_reaches_cathy() {
 #[test]
 fn reviewed_clarification_releases_priority_projection_dependency() {
     let f = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-revision.json"
     ))
     .unwrap();
     let state = f.state_at_turn(33).unwrap();
@@ -6434,7 +6434,7 @@ fn reviewed_turn_forty_three_bluff_retracts_the_hidden_green_finesse() {
     // Bob, then Alice's visible y3 demonstrates a Bluff. Cathy's g4 is
     // known through public Good Touch, without exposing her hidden faces.
     let f = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-revision.json"
     ))
     .unwrap();
     let state = f.state_at_turn(42).unwrap();
@@ -6498,7 +6498,7 @@ fn reviewed_turn_forty_three_bluff_retracts_the_hidden_green_finesse() {
 fn reviewed_good_touch_identities_reach_priority_and_bluff_consumers() {
     type IdentityConsumerCase = (u32, u8, usize, Card, fn());
     let fixture = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-revision.json"
     ))
     .unwrap();
     let cases: [IdentityConsumerCase; 2] = [
@@ -6550,7 +6550,7 @@ fn reviewed_yellow_clue_cannot_duplicate_its_own_new_finesse() {
     // Hypothetical continuation of reviewed p4v0s1 turn43. A Promise
     // Clue needs an earlier Finesse; this yellow clue creates Alice's y3.
     let f = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-revision.json"
     ))
     .unwrap();
     let state = f.state_at_turn(42).unwrap();
@@ -6591,7 +6591,7 @@ fn reviewed_yellow_clue_cannot_duplicate_its_own_new_finesse() {
 #[test]
 fn reviewed_yellow_out_of_order_fix_uses_bobs_connector() {
     let f = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-revision.json"
     ))
     .unwrap();
     let state = f.state_at_turn(42).unwrap();
@@ -6659,7 +6659,7 @@ fn reviewed_yellow_out_of_order_fix_uses_bobs_connector() {
 #[test]
 fn reviewed_endgame_burn_is_not_blocked_by_a_removed_fix_focus() {
     let fixture = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-revision.json"
     ))
     .unwrap();
     // Both successful plays and discards retire the obligation. Discarding

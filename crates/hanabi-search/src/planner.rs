@@ -3445,7 +3445,7 @@ mod tests {
     #[test]
     fn reviewed_endgame_followup_stops_at_a_certified_perfect_finish() {
         let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+            "h_group/tests/fixtures/game-p4v0s1-before-turn19-revision.json"
         ))
         .unwrap();
         for turn in [51, 52] {
@@ -3477,7 +3477,7 @@ mod tests {
     #[allow(clippy::too_many_lines)]
     fn reviewed_turn_forty_four_prefers_a_demonstrated_perfect_finish() {
         let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+            "h_group/tests/fixtures/game-p4v0s1-before-turn19-revision.json"
         ))
         .unwrap();
         let state = replay.state_at_turn(43).unwrap();
@@ -3587,7 +3587,7 @@ mod tests {
         // User-reviewed p4v0s1 turn29: negative5 on Cathy's red4 is not
         // worth accelerating Bob's discards and the yellow5 Save deadline.
         let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+            "h_group/tests/fixtures/game-p4v0s1-before-turn19-revision.json"
         ))
         .unwrap();
         let state = replay.state_at_turn(28).unwrap();
@@ -3720,7 +3720,10 @@ mod tests {
     }
 
     #[test]
-    fn reviewed_turn_nineteen_prefers_two_two_for_one_clues() {
+    fn reviewed_turn_nineteen_prefers_the_purple_reverse_finesse() {
+        // p4v0s1 #19, Cathy: the user's revised fixture plays purple to Bob
+        // (a Reverse Finesse on Alice's purple 2), superseding the earlier
+        // 4-to-Alice ruling. The fixture supplies the move, not a reason.
         let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
             "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
         ))
@@ -3735,63 +3738,11 @@ mod tests {
             },
         )
         .unwrap();
-        let four = Action::Clue {
-            target: hanabi_core::PlayerId::new(0),
-            clue: hanabi_core::Clue::Rank(hanabi_core::Rank::Four),
-        };
         let purple = Action::Clue {
             target: hanabi_core::PlayerId::new(1),
             clue: hanabi_core::Clue::Suit(hanabi_core::Suit::Purple),
         };
-        let candidate = |action| {
-            analysis
-                .planner
-                .root_actions
-                .iter()
-                .find(|c| c.action == action)
-                .unwrap()
-        };
-        let a = candidate(four).symbolic_line.position_value.unwrap();
-        let b = candidate(purple).symbolic_line.position_value.unwrap();
-        assert_eq!(a.score, b.score);
-        assert_eq!(a.clues, b.clues);
-        assert_eq!(a.secured_future_plays, b.secured_future_plays + 1);
-        assert_eq!(
-            candidate(four).projection.steps[3].projected.action,
-            Action::Play(hanabi_core::CardId::new(25))
-        );
-        assert!(a.clue_efficiency_preference(b));
-        assert_eq!(analysis.planner.best_action, four);
-        // This is not permission to lose points, resources,
-        // or safety for a longer queue. Nor does equal coverage beat a
-        // genuinely better successor opportunity.
-        for worse in [
-            ProjectedPositionValue {
-                score: b.score - 1,
-                ..a
-            },
-            ProjectedPositionValue {
-                secured_future_plays: b.secured_future_plays,
-                ..a
-            },
-            ProjectedPositionValue {
-                exposed_critical_chops: b.exposed_critical_chops + 1,
-                ..a
-            },
-        ] {
-            assert!(!worse.clue_efficiency_preference(b));
-        }
-        assert!(!a.clue_efficiency_preference(ProjectedPositionValue {
-            clues: b.clues + 1,
-            ..b
-        }));
-        assert!(
-            !ProjectedPositionValue {
-                clue_demand: b.clue_demand + 1,
-                ..a
-            }
-            .clue_efficiency_preference(b)
-        );
+        assert_eq!(analysis.planner.best_action, purple);
     }
 
     fn without_handoff_evidence(

@@ -775,7 +775,7 @@ mod tests {
         // Hypothetical continuation of the user's p4v0s1 turn-24 red clue,
         // not a preferred-move oracle: a 5 Save also disambiguates r4/r5.
         let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+            "tests/fixtures/game-p4v0s1-before-turn19-revision.json"
         ))
         .unwrap();
         let mut state = replay.state_at_turn(25).unwrap();
@@ -866,7 +866,7 @@ mod tests {
         // User-reviewed p4v0s1 turn 19: 4s to Alice and purple to Donald
         // are both 2-for-1s. Releasing already-clued p3 is not a new card.
         let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+            "tests/fixtures/game-p4v0s1-before-turn19-revision.json"
         ))
         .unwrap();
         let source = replay

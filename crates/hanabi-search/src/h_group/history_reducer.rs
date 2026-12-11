@@ -841,6 +841,13 @@ impl ReplayReducer {
     /// cancel its blind-play obligation and withdraw its identity claim.
     /// The card may still have that identity; nothing is excluded.
     /// <https://hanabi.github.io/level-11/#lie-principle>
+    fn clued_ones(&self, player: PlayerId) -> usize {
+        self.hands[player.index()]
+            .iter()
+            .filter(|card| self.facts[card.index()].has_positive_clue(Clue::Rank(Rank::One)))
+            .count()
+    }
+
     /// Permission to Discard: in the Early Game, a player who plays or
     /// discards without cluing tells the next player that they see no Play
     /// Clue, Save Clue, or required 5 Stall for that next player to give.
@@ -872,11 +879,7 @@ impl ReplayReducer {
         };
         // Extinguishing every clue excludes cards an upcoming player holding
         // two or more clued 1s will almost certainly Order Chop Move.
-        let clued_ones = self.hands[observer.index()]
-            .iter()
-            .filter(|card| self.facts[card.index()].has_positive_clue(Clue::Rank(Rank::One)))
-            .count();
-        if clued_ones >= 2 {
+        if self.clued_ones(observer) >= 2 {
             return;
         }
         let historical = HistoricalView::new(view, entry.turn + 1);
@@ -926,6 +929,16 @@ impl ReplayReducer {
                     })
             })
         };
+        // In a modelled perspective a hand the actor saw may be unknown here;
+        // an unseen card could have been the clue the actor left.
+        if self
+            .hands
+            .iter()
+            .enumerate()
+            .any(|(player, hand)| shared(player) && hand.iter().any(|card| face(*card).is_none()))
+        {
+            return;
+        }
         let clue_to_give = self.hands.iter().enumerate().any(|(player, hand)| {
             shared(player)
                 && (chop(hand, &gotten).and_then(face).is_some_and(needs_save)

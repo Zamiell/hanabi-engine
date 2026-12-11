@@ -1222,7 +1222,7 @@
     "id": "t19-two-bluffs-have-higher-clue-efficiency",
     "turn": 19,
     "positionKey": "ee5daa8560702db2a691291ccb787b74716f8efd14342bba307fd68132253c71",
-    "status": "user-explained",
+    "status": "superseded",
     "perspective": "Cathy compares two four-action forecasts at turn 19, with her hand and future draws unknown.",
     "source": {
       "conversation": "2026-09-24 current task, user explains efficiency after correcting Bob’s projected response",
@@ -1239,10 +1239,10 @@
     },
     "regressions": [
       "h_group::frontier_value::tests::reviewed_two_bluffs_secure_both_fours",
-      "h_group::strategic_value::tests::reviewed_turn_nineteen_counts_new_cards_not_old_connectors",
-      "planner::tests::reviewed_turn_nineteen_prefers_two_two_for_one_clues"
+      "h_group::strategic_value::tests::reviewed_turn_nineteen_counts_new_cards_not_old_connectors"
     ],
-    "coverage": "Tests Donald’s p4 inference, five secured future cards, a pre-clue cutoff that cannot borrow the new suit information, and the user’s four clue-efficiency counts."
+    "coverage": "Tests Donald’s p4 inference, five secured future cards, a pre-clue cutoff that cannot borrow the new suit information, and the user’s four clue-efficiency counts.",
+    "supersededBy": "t19-user-replaces-continuation-with-purple-to-bob"
   },
   {
     "id": "t19-projected-bluff-cannot-prove-its-own-alternative",
@@ -1368,7 +1368,7 @@
     "id": "t19-user-replaces-continuation-with-four-bluff",
     "turn": 19,
     "positionKey": "ee5daa8560702db2a691291ccb787b74716f8efd14342bba307fd68132253c71",
-    "status": "user-explained",
+    "status": "superseded",
     "perspective": "User-supplied recorded continuation, not an omniscient engine forecast or a new rule for weighting alternative strategies.",
     "source": {
       "conversation": "2026-09-23, current task, turn-19 replacement and explicit correction confirmations",
@@ -1433,7 +1433,8 @@
       "planner::tests::reviewed_turn_eighteen_leaves_the_clue_to_a_teammate",
       "h_group::tests::replay::current_turn_nineteen_bluff_requires_the_reactors_response"
     ],
-    "coverageNote": "These regressions cover unchanged turn-18 scheduling and turn-19 Bluff interpretation, not action parity for the replacement continuation. The expert manifest retains legality-only coverage for p4v0s1; no optimal-move or full parity assertion has been added."
+    "coverageNote": "These regressions cover unchanged turn-18 scheduling and turn-19 Bluff interpretation, not action parity for the replacement continuation. The expert manifest retains legality-only coverage for p4v0s1; no optimal-move or full parity assertion has been added.",
+    "supersededBy": "t19-user-replaces-continuation-with-purple-to-bob"
   },
   {
     "id": "t19-bluff-reactor-consistency-and-purple-distribution",
@@ -2434,12 +2435,74 @@
     },
     "explanation": {
       "ruling": "In the Early Game, a player who plays or discards instead of cluing has extinguished every Play and Save Clue outside the previous player's hand. Unless, from the acting player's perspective, an obvious clue was waiting elsewhere (such as a 5 Save on the chop of the player after the observer), the next players learn their chops held nothing Play- or Save-clueable. Bob's #11 play tells Cathy her chop is not a then-playable card, a 5, a critical card, or an unduplicated 2; at #19 the only useful non-trash identity left is green 3.",
-      "engineFix": "The engine used PTD only to excuse a 5 Stall. The history reducer now records a PermissionToDiscard exclusion on the next player's chop (read after the action's effects) after such a play or discard. It is skipped for a Guide Principle blind-play, with no clue tokens, when that player holds two clued 1s (Order Chop Move), and when the actor sees, in hands both can see, a chop needing a Save Clue, a clean Play Clue, or a 5 to stall on (refined by p4v0s9 t5-permission-to-discard-needs-no-clue-left-for-the-next-player).",
+      "engineFix": "The engine used PTD only to excuse a 5 Stall. The history reducer now records a PermissionToDiscard exclusion on the next player's chop (read after the action's effects) after such a play or discard. It is skipped for a Guide Principle blind-play, with no clue tokens, when that player holds two clued 1s (Order Chop Move), and when the actor sees, in hands both can see, a chop needing a Save Clue, a clean Play Clue, or a 5 to stall on (refined by p4v0s9 t5-permission-to-discard-needs-no-clue-left-for-the-next-player). In a modelled perspective where a hand the actor could see contains an unknown card, no inference is made: that card could have been the clue the actor left (self-play p4v0s18 #38 regression, transfer_and_clarity_do_not_invent_duplicate_cards).",
       "effectAtT19": "Cathy's chop now reads green 3 / blue 1 / blue 3 / purple 1 / purple 3. Discarding it can still lose a green 3 (bottom-deck risk), so both #19 lines still stop at that discard; the 4-to-Alice versus purple-to-Bob question stays open."
     },
     "regressions": [
       "h_group::tests::permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits"
     ],
     "coverage": "Covers Cathy's #19 chop exclusions, a negative control at p4v0s3 #19 (Bob plays while Donald's chop is blue 5), and p4v0s9 #5 (Donald sees Play Clues for Alice). Does not cover the #19 move choice."
+  },
+  {
+    "id": "t19-user-replaces-continuation-with-purple-to-bob",
+    "turn": 19,
+    "positionKey": "7192b8f6632d1a50cda603f7fde9f1bf32159d0e1dd138562fff6a1311c9e66b",
+    "status": "user-explained",
+    "perspective": "User-supplied recorded continuation, not an omniscient engine forecast or a new rule for weighting alternative strategies.",
+    "source": {
+      "conversation": "2026-12-11 current task, after the assistant asked whether 4 to Alice still wins when Cathy must discard her unseen chop at #23 instead of #27",
+      "quote": "delete all the fixture notes starting at 19. then, change the fixture moves, starting on #19: * purple to bob * red to cathy * p2 play ..."
+    },
+    "explanation": {
+      "ruling": "Preserve #1-#18. Replace #19-#58 with the user's sequence, starting with purple to Bob instead of 4s to Alice, and delete Alice's fixture notes for #19 onward. This supersedes t19-user-replaces-continuation-with-four-bluff and t19-two-bluffs-have-higher-clue-efficiency. No additional strategic rationale was supplied.",
+      "line": [
+        "purple to bob",
+        "red to cathy",
+        "p2 play",
+        "r3 discard",
+        "green to bob",
+        "p3 play",
+        "r1 play",
+        "g2 play",
+        "r2 play",
+        "r3 play",
+        "y1 discard",
+        "p4 play",
+        "4s to alice",
+        "p4 discard",
+        "5s to bob",
+        "p3 discard",
+        "4s to donald",
+        "r4 play",
+        "r2 discard",
+        "5s to cathy",
+        "p5 play",
+        "5s to alice",
+        "r5 play",
+        "g1 discard",
+        "p1 discard",
+        "r1 discard",
+        "3 to donald",
+        "b4 discard",
+        "3s to bob",
+        "y3 play",
+        "y4 play",
+        "g3 play",
+        "g4 play",
+        "yellow to bob",
+        "yellow to bob",
+        "y5 play",
+        "discard b2",
+        "discard p2",
+        "discard y2",
+        "g5 play"
+      ],
+      "anchorAudit": "#19 keeps the same setup and preceding actions. Tests that examine the previous continuation after #19 now read game-p4v0s1-before-turn19-revision.json; their records keep their historical anchors and are not refreshed.",
+      "validation": "Protocol replay is legal through all 58 actions, ends at score 25 with zero strikes, and every play/discard named one card unambiguously."
+    },
+    "regressions": [
+      "planner::tests::reviewed_turn_nineteen_prefers_the_purple_reverse_finesse"
+    ],
+    "coverage": "Move parity at #19 only; no reasoning is covered and later turns of the new line are unreviewed by the engine."
   }
 ]

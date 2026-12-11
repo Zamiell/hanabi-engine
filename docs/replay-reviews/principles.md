@@ -197,10 +197,12 @@ At equal realized points and clue resources, an additional secured future card
 is a concrete efficiency gain; an unclued visible successor must not by itself
 veto that gain. Readiness of already secured cards is a tempo benefit, not
 additional clue efficiency. Retain guards for realized points, clue costs,
-future clue demand and safety.
-`reviewed_turn_nineteen_prefers_two_two_for_one_clues` checks the actual planner
-choice and endpoint counts, with controls for lost points, extra clue cost, lost
-committed plays, exposed critical cards and equal secured coverage.
+future clue demand and safety. The planner-level regression
+`reviewed_turn_nineteen_prefers_two_two_for_one_clues` was removed when the user
+replaced #19 with purple to Bob
+(`t19-user-replaces-continuation-with-purple-to-bob`, 2026-12-11), without a
+stated rationale. The principle itself was not revised, but it currently has no
+planner-level coverage.
 
 ## Minimum clue value is an admission requirement
 
