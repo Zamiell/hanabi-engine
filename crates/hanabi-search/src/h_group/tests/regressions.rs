@@ -784,13 +784,16 @@ fn donald_reads_the_double_finesse_on_his_own_hand() {
                 .any(|signal| signal.turn == 17 && signal.kind == HGroupMoveKind::FiveColorEjection),
             "{player:?}"
         );
-        // Donald acts before Alice: a Finesse, never a Reverse Finesse.
-        // https://hanabi.github.io/level-2/#the-reverse-finesse
+        // Donald acts before Alice, and his Prompted 3 really is purple 3:
+        // a Prompt + Finesse, neither a Reverse nor a Hidden Finesse.
+        // - https://hanabi.github.io/level-2/#the-reverse-finesse
+        // - https://hanabi.github.io/level-5/#the-hidden-finesse
         assert!(
-            !reading
-                .signals
-                .iter()
-                .any(|signal| signal.turn == 17 && signal.kind == HGroupMoveKind::ReverseFinesse),
+            !reading.signals.iter().any(|signal| signal.turn == 17
+                && matches!(
+                    signal.kind,
+                    HGroupMoveKind::ReverseFinesse | HGroupMoveKind::HiddenFinesse
+                )),
             "{player:?}"
         );
     }

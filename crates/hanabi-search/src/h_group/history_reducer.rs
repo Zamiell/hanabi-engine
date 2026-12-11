@@ -2371,8 +2371,18 @@ impl ReplayReducer {
                         } else if connection.cards.len() > 1 {
                             Some(HGroupMoveKind::LayeredFinesse)
                         } else if new_connections.iter().any(|other| {
+                            // Hidden only when the Prompted card is not the
+                            // promised card: it plays as something else and
+                            // the Finesse follows. A correct Prompt beside a
+                            // Finesse is the Level-2 Prompt + Finesse.
+                            // https://hanabi.github.io/level-5/#the-hidden-finesse
                             other.actor == connection.actor
                                 && other.kind == HGroupConnectionKind::Prompt
+                                && other
+                                    .cards
+                                    .first()
+                                    .and_then(|card| historical.identity(*card))
+                                    .is_some_and(|identity| identity != other.expected)
                         }) {
                             Some(HGroupMoveKind::HiddenFinesse)
                         } else {
