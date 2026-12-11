@@ -239,7 +239,9 @@ impl Table {
             )
         };
         if let Some(kind) = record.kind {
-            let shown = chosen.iter().any(|(shown, _)| *shown == kind)
+            let shown = chosen
+                .iter()
+                .any(|(shown, _)| format!("{shown:?}").ends_with(&format!("{kind:?}")))
                 || (chosen.is_empty() && text.contains(&move_name(kind)));
             let implied = kind == HGroupMoveKind::PlayClue && !chosen.is_empty();
             if !shown && !implied {
@@ -310,6 +312,29 @@ impl Table {
             {
                 groups.retain(|(kind, _)| *kind != HGroupMoveKind::Bluff);
                 groups.insert(0, (HGroupMoveKind::Bluff, vec![card]));
+            }
+        }
+        // One reading can carry several labels for the same cards (Bluff,
+        // Self Bluff, 3 Bluff). Name it once, by its first specific label.
+        let mut index = 0;
+        while index < groups.len() {
+            let (kind, cards) = &groups[index];
+            let generic = format!("{kind:?}");
+            let redundant = groups
+                .iter()
+                .enumerate()
+                .any(|(other, (other_kind, other_cards))| {
+                    let name = format!("{other_kind:?}");
+                    other != index
+                        && other_cards == cards
+                        && ((name != generic && name.ends_with(&generic))
+                            || (other < index
+                                && name.ends_with("Bluff") == generic.ends_with("Bluff")))
+                });
+            if redundant {
+                groups.remove(index);
+            } else {
+                index += 1;
             }
         }
         groups
