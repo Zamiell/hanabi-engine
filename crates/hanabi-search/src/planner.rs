@@ -189,6 +189,9 @@ pub struct PlannerActionEvaluation {
     pub symbolic_line: SymbolicLineOutcome,
     pub projection: crate::ProjectionEvidence,
     pub exact: Option<ExactActionValue>,
+    /// Admitted clues that this clue outranks as the same convention move
+    /// with more relevant information (see `same_move_preferences`).
+    pub outranks_same_move: Vec<Action>,
 }
 
 /// Consequences of the deterministic policy before an unresolved identity
@@ -611,6 +614,8 @@ pub enum ComparisonReason {
     MajorityCoverage,
     KnownCoverageScheduling,
     ConventionPreference,
+    /// Same touched cards and convention line; more relevant information.
+    SameMoveInformation,
     PreferredAction,
     LineProgress,
     PlayCertainty,
@@ -634,9 +639,10 @@ impl ComparisonReason {
     #[must_use]
     pub const fn authority(self) -> ComparisonAuthority {
         match self {
-            Self::SavePrinciple | Self::PolicyTier | Self::ConventionPlayOrder => {
-                ComparisonAuthority::Policy
-            }
+            Self::SavePrinciple
+            | Self::PolicyTier
+            | Self::ConventionPlayOrder
+            | Self::SameMoveInformation => ComparisonAuthority::Policy,
             Self::BottomDeckRisk
             | Self::ForecastBottomDeckRisk
             | Self::FundedProgress
@@ -798,7 +804,12 @@ pub(crate) fn plan_move_with_control(
         evaluations: candidates
             .iter()
             .copied()
-            .map(|action| symbolic_evaluation(information_set.deductions(), action))
+            .map(|action| {
+                with_same_move_preferences(
+                    symbolic_evaluation(information_set.deductions(), action),
+                    analysis,
+                )
+            })
             .collect(),
         count: None,
         exact_nodes: 0,
@@ -1176,7 +1187,8 @@ pub(crate) fn choose_projected_follow_up_from(
     let mut evaluations = Vec::with_capacity(candidates.len());
     for candidate in candidates.iter().copied() {
         control.checkpoint()?;
-        let mut evaluation = symbolic_evaluation(deductions, candidate);
+        let mut evaluation =
+            with_same_move_preferences(symbolic_evaluation(deductions, candidate), &analysis);
         (evaluation.symbolic_line, evaluation.projection) =
             crate::h_group::symbolic_line::project_leaf_projection(
                 deductions.view(),
@@ -1367,7 +1379,21 @@ fn symbolic_evaluation(
         symbolic_line: SymbolicLineOutcome::default(),
         projection: crate::ProjectionEvidence::default(),
         exact: None,
+        outranks_same_move: Vec::new(),
     }
+}
+
+fn with_same_move_preferences(
+    mut evaluation: PlannerActionEvaluation,
+    analysis: &ConventionAnalysis,
+) -> PlannerActionEvaluation {
+    evaluation.outranks_same_move = analysis
+        .same_move_preferences
+        .iter()
+        .filter(|(better, _)| *better == evaluation.action)
+        .map(|(_, worse)| *worse)
+        .collect();
+    evaluation
 }
 
 fn clue_effects(view: &PlayerView, target: usize, clue: Clue) -> (u8, u8, u8, bool) {
@@ -1438,7 +1464,8 @@ fn compare_symbolic_candidates_in_view(
         for right in left + 1..count {
             let a = &evaluations[left];
             let b = &evaluations[right];
-            let (mut endpoint, mut basis) = compare_endpoints_with_basis(a, b);
+            let (mut endpoint, mut basis) = same_move_comparison(a, b)
+                .map_or_else(|| compare_endpoints_with_basis(a, b), |e| (e, None));
             if matches!(
                 endpoint,
                 EndpointComparison::Equivalent
@@ -1453,22 +1480,10 @@ fn compare_symbolic_candidates_in_view(
                 }
             }
             match endpoint {
-                EndpointComparison::PreferLeft(
-                    ComparisonReason::PerfectFinish
-                    | ComparisonReason::FundedProgress
-                    | ComparisonReason::ClueEfficiency
-                    | ComparisonReason::ProgressTiming
-                    | ComparisonReason::BottomDeckRisk,
-                ) => {
+                EndpointComparison::PreferLeft(reason) if is_line_evidence(reason) => {
                     evidence_reaches[left][right] = true;
                 }
-                EndpointComparison::PreferRight(
-                    ComparisonReason::PerfectFinish
-                    | ComparisonReason::FundedProgress
-                    | ComparisonReason::ClueEfficiency
-                    | ComparisonReason::ProgressTiming
-                    | ComparisonReason::BottomDeckRisk,
-                ) => {
+                EndpointComparison::PreferRight(reason) if is_line_evidence(reason) => {
                     evidence_reaches[right][left] = true;
                 }
                 _ => {}
@@ -1533,6 +1548,38 @@ fn compare_symbolic_candidates_in_view(
             .max_by(fallback)
     });
     (selected, comparisons)
+}
+
+/// Edges that may override the policy's baseline selection.
+const fn is_line_evidence(reason: ComparisonReason) -> bool {
+    matches!(
+        reason,
+        ComparisonReason::SameMoveInformation
+            | ComparisonReason::PerfectFinish
+            | ComparisonReason::FundedProgress
+            | ComparisonReason::ClueEfficiency
+            | ComparisonReason::ProgressTiming
+            | ComparisonReason::BottomDeckRisk
+    )
+}
+
+/// The same convention move with more relevant information outranks its
+/// twin before forecast noise between their otherwise identical lines.
+fn same_move_comparison(
+    left: &PlannerActionEvaluation,
+    right: &PlannerActionEvaluation,
+) -> Option<EndpointComparison> {
+    if left.outranks_same_move.contains(&right.action) {
+        Some(EndpointComparison::PreferLeft(
+            ComparisonReason::SameMoveInformation,
+        ))
+    } else if right.outranks_same_move.contains(&left.action) {
+        Some(EndpointComparison::PreferRight(
+            ComparisonReason::SameMoveInformation,
+        ))
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -3750,6 +3797,48 @@ mod tests {
             clue: hanabi_core::Clue::Suit(hanabi_core::Suit::Purple),
         };
         assert_eq!(analysis.planner.best_action, purple);
+    }
+
+    #[test]
+    fn reviewed_turn_twenty_prefers_red_over_the_same_move_two_to_cathy() {
+        // p4v0s1 #20, Donald: red to Cathy and 2 to Cathy both touch only her
+        // red 2 as a Queued Finesse on Alice's red 1. The user ruled red
+        // strictly better because it also gives negative red to Cathy's green
+        // 4. The fixture plays red to Cathy.
+        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+            "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        ))
+        .unwrap();
+        let state = replay.state_at_turn(19).unwrap();
+        let analysis = crate::analyze_position(
+            &state.view_for(state.current_player()).unwrap(),
+            SupportedConvention::HGroup(crate::HGroupProfile::Max),
+            PlannerConfig {
+                objective: PlanningObjective::PerfectScore,
+                ..PlannerConfig::default()
+            },
+        )
+        .unwrap();
+        let cathy = hanabi_core::PlayerId::new(2);
+        let red = Action::Clue {
+            target: cathy,
+            clue: hanabi_core::Clue::Suit(hanabi_core::Suit::Red),
+        };
+        let two = Action::Clue {
+            target: cathy,
+            clue: hanabi_core::Clue::Rank(hanabi_core::Rank::Two),
+        };
+        assert_eq!(analysis.planner.best_action, red);
+        let comparison = analysis
+            .planner
+            .comparisons
+            .iter()
+            .find(|c| [c.left, c.right] == [red, two] || [c.left, c.right] == [two, red])
+            .expect("red and 2 to Cathy are compared");
+        assert_eq!(
+            (comparison.preferred, comparison.reason),
+            (red, ComparisonReason::SameMoveInformation)
+        );
     }
 
     #[test]

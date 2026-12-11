@@ -2545,5 +2545,26 @@
       "h_group::tests::donalds_model_of_alice_keeps_her_purple_two_finesse"
     ],
     "coverage": "Covers Donald's model of Alice at #21 in the green-to-Bob line. The #20 clue choice is not covered."
+  },
+  {
+    "id": "t20-red-versus-two-to-cathy",
+    "turn": 20,
+    "positionKey": "c672eba042bb36d0de38f75291c4a7539ecc7c432959695a5c72efbb58841c97",
+    "status": "user-explained",
+    "perspective": "Donald at #20 choosing between red to Cathy (in the fixture) and 2 to Cathy; Cathy's read of her red 2 in slot 2 through #23.",
+    "source": {
+      "conversation": "2026-12-11 current task",
+      "quote": "that is incorrect. the card should go into a superposition of \"g2, r2 if r1 f\". after alice blind-plays purple 2, the superposition would not be collapsed yet, cathy would have to wait another round to find out (because the finesse could be queued). this is similar to how, after a red clue instead of a 2 clue, the card would go into a superposition of \"r1, r2 if r1 f\". but the red clue gives negative red to the green 4, so it seems to be strictly better. make sure the engine knows all of that"
+    },
+    "explanation": {
+      "ruling": "2 to Cathy puts her red 2 into green 2 / red 2 (if Alice's red 1 is finessed). Red to Cathy gives red 1 / red 2 (if Alice's red 1 is finessed). Alice's #21 purple 2 blind-play does not collapse either superposition because the red 1 Finesse could be queued, so Cathy waits another round. Both clues are the same move, but red also gives negative red to Cathy's green 4, so red is strictly better.",
+      "engineFix": "Cathy's superpositions and waiting were already correct. The planner had preferred 2 to Cathy over red through forecast noise (FundedProgress), forming a cycle that green to Bob won. Admitted clues to one player that touch the same cards with the same move kind and the same resulting connections are now ordered by the relevance of their negative information (SameMoveInformation), ahead of the forecasts."
+    },
+    "regressions": [
+      "h_group::tests::cathys_red_two_superposition_waits_for_the_queued_finesse",
+      "h_group::tests::red_to_cathy_outranks_the_same_move_two_to_cathy",
+      "planner::tests::reviewed_turn_twenty_prefers_red_over_the_same_move_two_to_cathy"
+    ],
+    "coverage": "Covers Cathy's notes through #26 for red and through #23 for the hypothetical 2 branch, and the same-move pairing at #20. The planner regression (slow tier) asserts the engine plays red to Cathy at #20 by SameMoveInformation."
   }
 ]

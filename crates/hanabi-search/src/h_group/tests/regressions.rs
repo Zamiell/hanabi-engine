@@ -567,3 +567,89 @@ fn donalds_model_of_alice_keeps_her_purple_two_finesse() {
         Some(Action::Play(alice_slot_one))
     );
 }
+
+/// p4v0s1 #20, user review of red to Cathy versus 2 to Cathy. Both touch only
+/// Cathy's red 2:
+/// - red puts it in the superposition red 1 / red 2 (if Alice's red 1 is
+///   finessed);
+/// - 2 puts it in green 2 / red 2 (if red 1 is finessed).
+///
+/// Alice's #21 blind-play of purple 2 does not collapse either one, because
+/// the red 1 Finesse could be queued behind it, so Cathy waits another round.
+/// The recorded line collapses red to red 2 when Alice blind-plays red 1 at
+/// #25. The 2 branch is hypothetical and replays the recorded #21 and #22.
+/// <https://hanabi.github.io/level-5/#the-queued-finesse>
+#[test]
+fn cathys_red_two_superposition_waits_for_the_queued_finesse() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .expect("p4v0s1 fixture is valid");
+    let cathy = PlayerId::new(2);
+    let red_two = CardId::new(18);
+    let card = |suit, rank| Card::new(suit, rank);
+    let cathys_note = |state: &hanabi_core::FullState| {
+        let deductions = LogicalDeductions::new(state.view_for(cathy).unwrap()).unwrap();
+        let inferred = infer_h_group(&deductions, HGroupProfile::Max);
+        let note = inferred
+            .cards
+            .iter()
+            .find(|note| note.card == red_two)
+            .expect("Cathy has a note on her red 2")
+            .identities
+            .iter()
+            .collect::<Vec<_>>();
+        (note, inferred.playable_now.contains(&red_two))
+    };
+
+    let red_superposition = vec![card(Suit::Red, Rank::One), card(Suit::Red, Rank::Two)];
+    for turn in 20..=24 {
+        let state = replay.state_at_turn(turn).expect("recorded position exists");
+        assert_eq!(cathys_note(&state), (red_superposition.clone(), false), "#{}", turn + 1);
+    }
+    let after_red_one = replay.state_at_turn(25).expect("p4v0s1 #26 exists");
+    assert_eq!(
+        cathys_note(&after_red_one),
+        (vec![card(Suit::Red, Rank::Two)], true)
+    );
+
+    let mut two_branch = replay.state_at_turn(19).expect("p4v0s1 #20 exists");
+    two_branch
+        .apply(Action::Clue {
+            target: cathy,
+            clue: Clue::Rank(Rank::Two),
+        })
+        .unwrap();
+    let two_superposition = vec![card(Suit::Red, Rank::Two), card(Suit::Green, Rank::Two)];
+    for recorded in [Action::Play(CardId::new(24)), Action::Discard(CardId::new(16))] {
+        assert_eq!(cathys_note(&two_branch), (two_superposition.clone(), false));
+        two_branch.apply(recorded).unwrap();
+    }
+    assert_eq!(cathys_note(&two_branch), (two_superposition, false));
+}
+
+/// p4v0s1 #20: red to Cathy and 2 to Cathy are the same move (same touched
+/// red 2, same Queued Finesse on Alice's red 1). Red also tells Cathy's green
+/// 4 it is not red, so it outranks 2. Green to Bob is a different move and is
+/// not paired with either.
+#[test]
+fn red_to_cathy_outranks_the_same_move_two_to_cathy() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .expect("p4v0s1 fixture is valid");
+    let state = replay.state_at_turn(19).expect("p4v0s1 #20 exists");
+    let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(3)).unwrap()).unwrap();
+    let decision = crate::h_group::decision::analyze_h_group_convention(&deductions, HGroupProfile::Max);
+    let clue = |target, clue| Action::Clue {
+        target: PlayerId::new(target),
+        clue,
+    };
+    assert_eq!(
+        decision.same_move_preferences,
+        vec![(
+            clue(2, Clue::Suit(Suit::Red)),
+            clue(2, Clue::Rank(Rank::Two))
+        )]
+    );
+}

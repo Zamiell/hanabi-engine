@@ -1,0 +1,130 @@
+//! Clues that are the same convention move in different words.
+//!
+//! Two admitted clues to one player can touch exactly the same cards and set
+//! up exactly the same convention line for the giver: the same move kind and
+//! the same resulting connections. The team then gets the same plays either
+//! way; only what the recipient learns about their other cards differs. Long
+//! forecasts of the two can still diverge through incidental scheduling, so
+//! that noise must not decide between them. The clue whose negative
+//! information is more relevant wins.
+//!
+//! Reviewed p4v0s1 #20: red to Cathy and 2 to Cathy both touch only her red 2
+//! as a Queued Finesse on Alice's red 1. Red also tells her green 4 it is not
+//! red, which makes it strictly better.
+//! <https://hanabi.github.io/level-1/#good-touch-principle>
+
+use super::decision::{HGroupAnalysis, analysis_clue_candidates};
+use super::{
+    Action, CardId, HGroupProfile, HGroupState, LogicalDeductions, PlayerView,
+    compiled_prospective_clue, convention_information_value,
+};
+
+#[derive(PartialEq, Eq)]
+struct LineSignature {
+    kind: Option<super::HGroupMoveKind>,
+    connections: Vec<(usize, Vec<CardId>, usize)>,
+}
+
+fn touched_cards(view: &PlayerView, action: Action) -> Option<Vec<CardId>> {
+    let Action::Clue { target, clue } = action else {
+        return None;
+    };
+    let mut touched = view.hands[target.index()]
+        .iter()
+        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
+        .map(|card| card.id)
+        .collect::<Vec<_>>();
+    touched.sort_unstable();
+    Some(touched)
+}
+
+fn line_signature(
+    view: &PlayerView,
+    profile: HGroupProfile,
+    action: Action,
+    touched: &[CardId],
+    kind: Option<super::HGroupMoveKind>,
+) -> Option<LineSignature> {
+    let Action::Clue { target, clue } = action else {
+        return None;
+    };
+    let compiled = compiled_prospective_clue(view, profile, target, clue, touched)?;
+    let giver = compiled.projection(view.observer)?;
+    let mut connections = giver
+        .replay
+        .pending_connections
+        .iter()
+        .map(|connection| {
+            (
+                connection.actor.index(),
+                connection.cards.clone(),
+                connection.expected.index(),
+            )
+        })
+        .collect::<Vec<_>>();
+    connections.sort_unstable();
+    Some(LineSignature { kind, connections })
+}
+
+/// `(better, worse)` pairs among admitted clues that are the same move.
+pub(super) fn same_move_preferences(
+    deductions: &LogicalDeductions,
+    profile: HGroupProfile,
+    analysis: &HGroupAnalysis,
+    replay: &HGroupState,
+) -> Vec<(Action, Action)> {
+    let view = deductions.view();
+    let candidates = analysis_clue_candidates(deductions, profile, analysis)
+        .iter()
+        .filter_map(|candidate| {
+            let touched = touched_cards(view, candidate.action)?;
+            Some((candidate.action, candidate.move_kind(), touched))
+        })
+        .collect::<Vec<_>>();
+    let mut preferences = Vec::new();
+    for (index, (left, left_kind, left_touched)) in candidates.iter().enumerate() {
+        for (right, right_kind, right_touched) in candidates.iter().skip(index + 1) {
+            let (
+                Action::Clue {
+                    target: left_target,
+                    clue: left_clue,
+                },
+                Action::Clue {
+                    target: right_target,
+                    clue: right_clue,
+                },
+            ) = (*left, *right)
+            else {
+                continue;
+            };
+            if left_target != right_target
+                || left_touched != right_touched
+                || left_touched.is_empty()
+                || left_kind != right_kind
+            {
+                continue;
+            }
+            let (Some(left_line), Some(right_line)) = (
+                line_signature(view, profile, *left, left_touched, *left_kind),
+                line_signature(view, profile, *right, right_touched, *right_kind),
+            ) else {
+                continue;
+            };
+            if left_line != right_line {
+                continue;
+            }
+            let information = |clue, touched: &[CardId]| {
+                convention_information_value(view, profile, replay, left_target, clue, touched)
+                    .weighted_eliminations
+            };
+            let left_information = information(left_clue, left_touched);
+            let right_information = information(right_clue, right_touched);
+            match left_information.cmp(&right_information) {
+                core::cmp::Ordering::Greater => preferences.push((*left, *right)),
+                core::cmp::Ordering::Less => preferences.push((*right, *left)),
+                core::cmp::Ordering::Equal => {}
+            }
+        }
+    }
+    preferences
+}

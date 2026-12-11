@@ -928,6 +928,7 @@ mod tests {
             projection: ProjectionEvidence::default(),
             projection_evaluated: false,
             exact: None,
+            outranks_same_move: Vec::new(),
         }
     }
 

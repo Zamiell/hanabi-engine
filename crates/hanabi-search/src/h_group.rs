@@ -72,6 +72,7 @@ mod public_layers;
 mod recognition;
 mod rule_engine;
 mod rules;
+mod same_move;
 mod strategic_value;
 pub(crate) mod symbolic_line;
 mod transition;

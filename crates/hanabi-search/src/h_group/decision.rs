@@ -1012,6 +1012,8 @@ pub(crate) struct HGroupConventionDecision {
     pub(crate) preferred: Option<Action>,
     pub(crate) forced: Option<Action>,
     pub(crate) belief_constraints: BeliefConstraints,
+    /// `(better, worse)` admitted clues that are the same convention move.
+    pub(crate) same_move_preferences: Vec<(Action, Action)>,
 }
 
 pub(crate) fn analyze_h_group_convention(
@@ -1104,6 +1106,12 @@ pub(crate) fn analyze_h_group_convention(
         preferred,
         forced,
         belief_constraints,
+        same_move_preferences: super::same_move::same_move_preferences(
+            deductions,
+            profile,
+            &analysis,
+            &analysis.replay,
+        ),
     }
 }
 

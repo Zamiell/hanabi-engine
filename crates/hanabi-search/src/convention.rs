@@ -257,6 +257,9 @@ pub struct ConventionAnalysis {
     pub preferred_action: Option<hanabi_core::Action>,
     pub forced_action: Option<hanabi_core::Action>,
     pub belief_constraints: BeliefConstraints,
+    /// `(better, worse)` admitted clues that touch the same cards and set up
+    /// the same convention line, ordered by the information they also give.
+    pub same_move_preferences: Vec<(hanabi_core::Action, hanabi_core::Action)>,
 }
 
 /// Bounded evidence that a duplicate touch becomes harmless before it can
@@ -374,6 +377,7 @@ impl SupportedConvention {
                 preferred_action: ConventionAgnosticPolicy.select_action(deductions).ok(),
                 forced_action: None,
                 belief_constraints: BeliefConstraints::default(),
+                same_move_preferences: Vec::new(),
             },
             Self::HGroup(profile) => {
                 let decision = crate::h_group::analyze_h_group_convention(deductions, profile);
@@ -385,6 +389,7 @@ impl SupportedConvention {
                     preferred_action: decision.preferred,
                     forced_action: decision.forced,
                     belief_constraints: decision.belief_constraints,
+                    same_move_preferences: decision.same_move_preferences,
                 }
             }
         }
