@@ -3,8 +3,8 @@
 mod analysis;
 mod diagnostics;
 pub use diagnostics::{
-    CapturedEvidence, ProjectedDecision, SecuredCard, SecuredCardsRecord, capture_decisions,
-    capture_evidence,
+    CapturedEvidence, ClueMeaningRecord, ProjectedDecision, SecuredCard, SecuredCardsRecord,
+    capture_decisions, capture_evidence,
 };
 mod budget;
 mod control;

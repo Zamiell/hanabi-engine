@@ -212,11 +212,19 @@ fn continue_plan<const REUSE_SELECTED: bool>(
         plan.record_assumptions(&projected.assumptions);
         let actor_deductions = projected.deductions;
         let actor_replay = projected.replay;
+        let mut clue_kind = None;
         if matches!(current, Action::Clue { .. }) {
             let compiled =
                 super::with_prospective_analysis_cache(actor_deductions.view(), profile, || {
                     super::candidate_pipeline::compile(&actor_deductions, profile, &actor_replay)
                 });
+            if crate::diagnostics::enabled() {
+                clue_kind = compiled
+                    .admitted
+                    .iter()
+                    .find(|candidate| candidate.action == current)
+                    .and_then(|candidate| candidate.move_kind());
+            }
             let checks = compiled
                 .admitted
                 .iter()
@@ -461,6 +469,9 @@ fn continue_plan<const REUSE_SELECTED: bool>(
                 }
             }
         }
+        if matches!(current, Action::Clue { .. }) && crate::diagnostics::enabled() {
+            record_clue_meaning(source, &public, &after, profile, actor, current, clue_kind);
+        }
         plan.push(
             public.turn,
             ProjectedAction {
@@ -583,6 +594,30 @@ fn continue_plan<const REUSE_SELECTED: bool>(
 /// Sources:
 /// <https://hanabi.github.io/beginner/save-principle/>
 /// <https://hanabi.github.io/level-22/#phantom-playable-cards>
+/// Diagnostics only: the giver's reading of a forecast clue, from the giver's
+/// own perspective after the clue (they see every hand but their own).
+fn record_clue_meaning(
+    source: &PlayerView,
+    before: &PlayerView,
+    after: &PlayerView,
+    profile: HGroupProfile,
+    giver: PlayerId,
+    action: Action,
+    kind: Option<crate::HGroupMoveKind>,
+) {
+    let signals = PerspectiveProjector::new(after, profile)
+        .project_with_evidence(giver, PerspectiveDepth::NestedRecipients)
+        .map(|projected| {
+            infer_h_group_from_replay(&projected.deductions, projected.replay, profile)
+                .signals
+                .into_iter()
+                .filter(|signal| signal.turn == before.turn)
+                .collect()
+        })
+        .unwrap_or_default();
+    crate::diagnostics::record_clue_meaning(source, before, giver, action, kind, signals);
+}
+
 pub(super) fn important_discard(
     source: &PlayerView,
     profile: HGroupProfile,

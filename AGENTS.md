@@ -288,6 +288,19 @@ actions in each line, and clearly mark conditional assumptions and where the
 projection stops. If a move was rejected or has no available projection, explain
 that limitation rather than inventing a line.
 
+Describe every move by what it is, not just its action. For a clue, give its
+convention meaning and the cards it gets; for a play or discard, the card. Label
+the fixture's move "In the fixture", not "Reviewed". For example:
+
+```text
+Engine: purple to Bob as a Reverse Finesse on Alice's purple 2. Then Donald
+clues red to Alice as a Play Clue on her red 1.
+In the fixture: 4 to Alice as a Bluff on Donald's red 1.
+```
+
+Take the meanings from the engine's explanation lines, which state each
+projected clue's reading; do not substitute your own interpretation.
+
 Explain why the engine prefers its move over the fixture move, using the actual
 comparison evidence and both projected lines.
 

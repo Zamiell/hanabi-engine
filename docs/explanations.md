@@ -95,6 +95,12 @@ The report contains:
   through the line; projected draws and the observer's own cards are "unseen",
   never filled from the deck. A play or discard whose actor holds a different
   belief adds it ("which Bob thinks could be red 1 / red 2 …").
+- Each projected clue states the giver's reading, captured from the giver's own
+  inference after the clue: "purple to Bob … as a Reverse Finesse on Alice's
+  purple 2". Connections name the cards that must blind-play or be prompted; a
+  plain clue names its focus. A Bluff reading the giver still holds open beside
+  a true connection is listed as "until ruled out", and an admission kind the
+  reading does not show is noted as "admitted as …".
 - At each compared checkpoint and the endpoint, the narrative lists the cards
   behind the secured count ("After 6 actions, 5 secured identities: Alice's red
   1 in slot 2; …"), marking unseen cards counted from a convention claim and

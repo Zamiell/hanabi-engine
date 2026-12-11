@@ -4,8 +4,9 @@ use std::{collections::BTreeMap, process::Command, time::Instant};
 use hanabi_core::{Action, PlayerView};
 use hanabi_protocol::{HanabiLiveActionCommand, HanabiLiveReplay};
 use hanabi_search::{
-    CandidateComparison, ConventionAnalysis, IdentitySet, PlannerActionEvaluation, PlannerConfig,
-    PositionAnalysis, ProjectedDecision, SecuredCardsRecord, analyze_position, capture_evidence,
+    CandidateComparison, ClueMeaningRecord, ConventionAnalysis, IdentitySet,
+    PlannerActionEvaluation, PlannerConfig, PositionAnalysis, ProjectedDecision,
+    SecuredCardsRecord, analyze_position, capture_evidence,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -153,6 +154,7 @@ pub(crate) fn run(
         &analysis,
         &evidence.decisions,
         &evidence.secured,
+        &evidence.clue_meanings,
         &requested,
         started.elapsed().as_secs_f64(),
     );
@@ -373,6 +375,7 @@ fn report(
     analysis: &PositionAnalysis,
     decisions: &[ProjectedDecision],
     secured: &[SecuredCardsRecord],
+    meanings: &[ClueMeaningRecord],
     requested: &[Action],
     elapsed: f64,
 ) -> Report {
@@ -431,7 +434,11 @@ fn report(
                     view,
                     &replay.players,
                     "  ",
-                    Some((secured, &horizons)),
+                    Some(LineEvidence {
+                        secured,
+                        meanings,
+                        horizons: &horizons,
+                    }),
                 );
                 text
             } else {
@@ -749,20 +756,58 @@ fn print_board(board: &Value, players: &[String]) {
     }
 }
 
+/// "After N actions, K secured identities: …", for one checkpoint.
+fn secured_line(
+    table: &Table,
+    record: &SecuredCardsRecord,
+    actions: usize,
+    players: &[String],
+) -> String {
+    let mut seen = IdentitySet::default();
+    for card in &record.cards {
+        seen = seen.union(IdentitySet::singleton(card.identity));
+    }
+    format!(
+        "After {actions} actions, {} secured identities: {}",
+        seen.len(),
+        table.secured(&record.cards, players).join("; ")
+    )
+}
+
+/// Captured evidence keyed by a root line's actions.
+#[derive(Clone, Copy)]
+struct LineEvidence<'a> {
+    secured: &'a [SecuredCardsRecord],
+    meanings: &'a [ClueMeaningRecord],
+    /// Action counts after which to list the secured cards.
+    horizons: &'a [usize],
+}
+
 fn projection_text(
     out: &mut Vec<String>,
     projection: &hanabi_search::ProjectionEvidence,
     view: &PlayerView,
     players: &[String],
     indent: &str,
-    secured: Option<(&[SecuredCardsRecord], &[usize])>,
+    evidence: Option<LineEvidence<'_>>,
 ) {
     let mut table = Table::new(view);
     let mut taken = Vec::new();
     for (index, step) in projection.steps.iter().enumerate() {
-        out.push(format!("{indent}{}", table.step(step, players)));
         taken.push((step.projected.actor, step.projected.action));
-        let Some((records, horizons)) = secured else {
+        let meaning = evidence.and_then(|evidence| {
+            evidence
+                .meanings
+                .iter()
+                .find(|record| record.source_turn == view.turn && record.actions == taken)
+        });
+        out.push(format!("{indent}{}", table.step(step, players, meaning)));
+        let Some(LineEvidence {
+            secured: records,
+            horizons,
+            ..
+        }) = evidence
+        else {
             continue;
         };
         if !horizons.contains(&(index + 1)) {
@@ -772,15 +817,9 @@ fn projection_text(
             .iter()
             .find(|record| record.source_turn == view.turn && record.actions == taken)
         {
-            let mut seen = IdentitySet::default();
-            for card in &record.cards {
-                seen = seen.union(IdentitySet::singleton(card.identity));
-            }
             out.push(format!(
-                "{indent}  After {} actions, {} secured identities: {}",
-                index + 1,
-                seen.len(),
-                table.secured(&record.cards, players).join("; ")
+                "{indent}  {}",
+                secured_line(&table, record, index + 1, players)
             ));
         }
     }

@@ -4,7 +4,7 @@
 use core::fmt::Write as _;
 
 use hanabi_core::{Action, Card, CardId, Clue, ObservedEvent, PlayerId, PlayerView};
-use hanabi_search::{IdentitySet, PlanStep, SecuredCard};
+use hanabi_search::{ClueMeaningRecord, HGroupMoveKind, IdentitySet, PlanStep, SecuredCard};
 
 /// Hands as the forecasting observer sees them while a line is replayed.
 #[derive(Clone)]
@@ -80,7 +80,12 @@ impl Table {
     }
 
     /// Describe one step at Hanab Live position `#N`, then apply it.
-    pub(crate) fn step(&mut self, step: &PlanStep, players: &[String]) -> String {
+    pub(crate) fn step(
+        &mut self,
+        step: &PlanStep,
+        players: &[String],
+        meaning: Option<&ClueMeaningRecord>,
+    ) -> String {
         let actor = step.projected.actor;
         let name = &players[actor.index()];
         let consequences = step.consequences;
@@ -127,6 +132,9 @@ impl Table {
                 if !touched.is_empty() {
                     let _ = write!(text, ", touching {}", touched.join(", "));
                 }
+                if let Some(meaning) = meaning {
+                    text += &self.clue_meaning(meaning, players);
+                }
                 if !unseen.is_empty() {
                     let _ = write!(
                         text,
@@ -146,6 +154,164 @@ impl Table {
             let _ = write!(text, " [Save Principle violation: {violation:?}]");
         }
         format!("#{} {text}", step.turn + 1)
+    }
+
+    /// "Alice's purple 2" or "Alice's unseen slot 1".
+    fn owned_card(&self, card: CardId, players: &[String]) -> Option<String> {
+        let (player, slot, face) = self.locate(card)?;
+        Some(match face {
+            Some(face) => format!("{}'s {}", players[player], card_name(face)),
+            None => format!("{}'s unseen slot {slot}", players[player]),
+        })
+    }
+
+    /// The giver's reading of a clue about to be applied, such as " as a
+    /// Reverse Finesse on Alice's purple 2". Connections name the cards that
+    /// must blind-play or be prompted; a plain clue names its focus.
+    /// Readings the giver still holds open (such as a Bluff the next player
+    /// must first rule out) are listed separately rather than merged.
+    pub(crate) fn clue_meaning(&self, record: &ClueMeaningRecord, players: &[String]) -> String {
+        // Cards the clue visibly touches, and any focus its reading names.
+        let mut focus = record
+            .signals
+            .iter()
+            .filter(|signal| !is_connection(signal.kind) && !is_annotation(signal.kind))
+            .flat_map(|signal| signal.cards.iter().copied())
+            .collect::<Vec<_>>();
+        if let Some((_, Action::Clue { target, clue })) = record.actions.last() {
+            focus.extend(
+                self.hands[target.index()]
+                    .iter()
+                    .filter(|(_, face)| face.is_some_and(|face| clue.matches(face)))
+                    .map(|(id, _)| *id),
+            );
+        }
+        let groups = self.connections(record, &focus, players);
+        // A Bluff reading beside a true connection is an ambiguity the Bluff
+        // target resolves by not blind-playing (Lie Principle).
+        let (open, mut chosen): (Vec<_>, Vec<_>) = groups.into_iter().partition(|(kind, _)| {
+            *kind == HGroupMoveKind::Bluff && record.kind != Some(HGroupMoveKind::Bluff)
+        });
+        let open = if chosen.is_empty() {
+            chosen = open;
+            Vec::new()
+        } else {
+            open
+        };
+        let phrase = |(kind, cards): &(HGroupMoveKind, Vec<String>)| {
+            format!(
+                "{} on {}",
+                with_article(&move_name(*kind)),
+                cards.join(" and ")
+            )
+        };
+        let mut text = if chosen.is_empty() {
+            let kind = record.kind.or_else(|| {
+                record
+                    .signals
+                    .iter()
+                    .find(|signal| !is_annotation(signal.kind))
+                    .map(|signal| signal.kind)
+            });
+            let Some(kind) = kind else {
+                return " (no convention meaning recorded)".to_owned();
+            };
+            let targets = record
+                .signals
+                .iter()
+                .filter(|signal| signal.kind == kind)
+                .flat_map(|signal| {
+                    signal
+                        .cards
+                        .iter()
+                        .filter_map(|card| self.promised_card(*card, signal.identity, players))
+                })
+                .collect::<Vec<_>>();
+            if targets.is_empty() {
+                format!(" as {}", with_article(&move_name(kind)))
+            } else {
+                format!(" as {}", phrase(&(kind, targets)))
+            }
+        } else {
+            format!(
+                " as {}",
+                chosen.iter().map(phrase).collect::<Vec<_>>().join(" and ")
+            )
+        };
+        if let Some(kind) = record.kind {
+            let shown = chosen.iter().any(|(shown, _)| *shown == kind)
+                || (chosen.is_empty() && text.contains(&move_name(kind)));
+            let implied = kind == HGroupMoveKind::PlayClue && !chosen.is_empty();
+            if !shown && !implied {
+                let _ = write!(text, " (admitted as {})", with_article(&move_name(kind)));
+            }
+        }
+        if !open.is_empty() {
+            let _ = write!(
+                text,
+                " (until ruled out, it could also read as {})",
+                open.iter().map(phrase).collect::<Vec<_>>().join(" or ")
+            );
+        }
+        text
+    }
+
+    /// Connection moves and the non-focus cards each concerns, in order.
+    fn connections(
+        &self,
+        record: &ClueMeaningRecord,
+        focus: &[CardId],
+        players: &[String],
+    ) -> Vec<(HGroupMoveKind, Vec<String>)> {
+        let reverse = record.signals.iter().any(|signal| {
+            signal.kind == HGroupMoveKind::ReverseFinesse
+                && signal.cards.iter().all(|card| focus.contains(card))
+        });
+        let mut groups: Vec<(HGroupMoveKind, Vec<String>)> = Vec::new();
+        for signal in &record.signals {
+            if !is_connection(signal.kind) {
+                continue;
+            }
+            let cards = signal
+                .cards
+                .iter()
+                .filter(|card| !focus.contains(card))
+                .filter_map(|card| self.promised_card(*card, signal.identity, players))
+                .collect::<Vec<_>>();
+            if cards.is_empty() {
+                continue;
+            }
+            let kind = if reverse && signal.kind == HGroupMoveKind::Finesse {
+                HGroupMoveKind::ReverseFinesse
+            } else {
+                signal.kind
+            };
+            match groups.iter_mut().find(|(existing, _)| *existing == kind) {
+                Some((_, existing)) => existing.extend(cards),
+                None => groups.push((kind, cards)),
+            }
+        }
+        groups
+    }
+
+    /// "Alice's purple 2", or "Cathy's unseen slot 1 (as purple 2)" when the
+    /// observer cannot see the promised card.
+    fn promised_card(
+        &self,
+        card: CardId,
+        identity: Option<Card>,
+        players: &[String],
+    ) -> Option<String> {
+        let mut text = self.owned_card(card, players)?;
+        let face = self.locate(card).and_then(|(_, _, face)| face);
+        if let Some(identity) = identity {
+            if face.is_none() {
+                let _ = write!(text, " (as {})", card_name(identity));
+            } else if face != Some(identity) {
+                let _ = write!(text, " (read as {})", card_name(identity));
+            }
+        }
+        Some(text)
     }
 
     /// One phrase per secured card, marking unseen cards and duplicates.
@@ -177,5 +343,106 @@ impl Table {
                 text
             })
             .collect()
+    }
+}
+
+/// `ReverseFinesse` -> "Reverse Finesse".
+fn move_name(kind: HGroupMoveKind) -> String {
+    let debug = format!("{kind:?}");
+    let mut name = String::new();
+    for (index, character) in debug.chars().enumerate() {
+        if index > 0 && character.is_ascii_uppercase() {
+            name.push(' ');
+        }
+        name.push(character);
+    }
+    name
+}
+
+fn with_article(phrase: &str) -> String {
+    let vowel = phrase
+        .chars()
+        .next()
+        .is_some_and(|first| "AEIOU".contains(first));
+    format!("{} {phrase}", if vowel { "an" } else { "a" })
+}
+
+/// Moves that connect other cards to a clue's focus.
+fn is_connection(kind: HGroupMoveKind) -> bool {
+    let name = format!("{kind:?}");
+    kind == HGroupMoveKind::Prompt || name.ends_with("Finesse") || name.ends_with("Bluff")
+}
+
+/// Signals that annotate a reading rather than give it.
+fn is_annotation(kind: HGroupMoveKind) -> bool {
+    matches!(
+        kind,
+        HGroupMoveKind::Context
+            | HGroupMoveKind::Extra
+            | HGroupMoveKind::SuboptimalConnection
+            | HGroupMoveKind::FocusInversion
+            | HGroupMoveKind::Priority
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hanabi_core::{Rank, Suit};
+    use hanabi_protocol::HanabiLiveReplay;
+    use hanabi_search::HGroupSignal;
+
+    fn signal(kind: HGroupMoveKind, target: u8, cards: &[usize], identity: Card) -> HGroupSignal {
+        HGroupSignal {
+            turn: 18,
+            actor: PlayerId::new(2),
+            target: Some(PlayerId::new(target)),
+            kind,
+            cards: cards.iter().map(|card| CardId::new(*card)).collect(),
+            identity: Some(identity),
+        }
+    }
+
+    /// Rendering only: the signals copy the shape the giver's inference
+    /// records for this clue, so the wording names connections, not focus.
+    #[test]
+    fn a_clue_names_its_connection_and_any_open_bluff_reading() {
+        let replay = HanabiLiveReplay::from_json(include_str!(
+            "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        ))
+        .unwrap();
+        let view = replay
+            .state_at_turn(18)
+            .unwrap()
+            .view_for(PlayerId::new(2))
+            .unwrap();
+        let table = Table::new(&view);
+        let players = ["Alice", "Bob", "Cathy", "Donald"].map(str::to_owned);
+        let purple = |rank| Card::new(Suit::Purple, rank);
+        let red_one = Card::new(Suit::Red, Rank::One);
+        let record = ClueMeaningRecord {
+            source_turn: 18,
+            actions: vec![(
+                PlayerId::new(2),
+                Action::Clue {
+                    target: PlayerId::new(1),
+                    clue: Clue::Suit(Suit::Purple),
+                },
+            )],
+            kind: Some(HGroupMoveKind::PlayClue),
+            signals: vec![
+                signal(HGroupMoveKind::PlayClue, 1, &[5], purple(Rank::Four)),
+                signal(HGroupMoveKind::Finesse, 0, &[24], purple(Rank::Two)),
+                signal(HGroupMoveKind::ReverseFinesse, 1, &[5], purple(Rank::Four)),
+                signal(HGroupMoveKind::Bluff, 3, &[23, 5], red_one),
+                signal(HGroupMoveKind::Context, 1, &[5], purple(Rank::Four)),
+            ],
+        };
+        assert_eq!(
+            table.clue_meaning(&record, &players),
+            " as a Reverse Finesse on Alice's purple 2 (until ruled out, it could also read as \
+             a Bluff on Donald's red 1)"
+        );
+        assert_eq!(move_name(HGroupMoveKind::ReverseFinesse), "Reverse Finesse");
     }
 }

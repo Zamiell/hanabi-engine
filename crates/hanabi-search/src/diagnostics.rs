@@ -38,11 +38,24 @@ pub struct SecuredCardsRecord {
     pub cards: Vec<SecuredCard>,
 }
 
+/// What a forecast clue means to its giver: the convention move it is admitted
+/// as and the signals the giver's own inference reads from it, keyed like
+/// [`SecuredCardsRecord`] by the actions since the source position (ending
+/// with this clue).
+#[derive(Clone, Debug)]
+pub struct ClueMeaningRecord {
+    pub source_turn: u32,
+    pub actions: Vec<(PlayerId, Action)>,
+    pub kind: Option<crate::HGroupMoveKind>,
+    pub signals: Vec<crate::HGroupSignal>,
+}
+
 /// Everything captured while analyzing one position.
 #[derive(Clone, Debug, Default)]
 pub struct CapturedEvidence {
     pub decisions: Vec<ProjectedDecision>,
     pub secured: Vec<SecuredCardsRecord>,
+    pub clue_meanings: Vec<ClueMeaningRecord>,
 }
 
 #[derive(Default)]
@@ -50,6 +63,7 @@ struct Capture {
     root: Option<Action>,
     decisions: Vec<ProjectedDecision>,
     secured: Vec<SecuredCardsRecord>,
+    clue_meanings: Vec<ClueMeaningRecord>,
     safety_continuations:
         std::collections::HashMap<(PlayerView, Action), crate::ClueSafetyContinuation>,
     meanings: std::collections::HashMap<(PlayerView, Action), crate::HGroupClueInterpretation>,
@@ -111,36 +125,70 @@ pub(crate) fn meaning(
     })
 }
 
+fn actions_since(source: &PlayerView, frontier: &PlayerView) -> Vec<(PlayerId, Action)> {
+    frontier
+        .history
+        .iter()
+        .filter(|entry| entry.turn >= source.turn)
+        .filter_map(|entry| match &entry.event {
+            ObservedEvent::Clued {
+                giver,
+                target,
+                clue,
+                ..
+            } => Some((
+                *giver,
+                Action::Clue {
+                    target: *target,
+                    clue: *clue,
+                },
+            )),
+            ObservedEvent::Played { player, card, .. } => Some((*player, Action::Play(*card))),
+            ObservedEvent::Discarded { player, card, .. } => {
+                Some((*player, Action::Discard(*card)))
+            }
+            ObservedEvent::Drew { .. } => None,
+        })
+        .collect()
+}
+
+pub(crate) fn record_clue_meaning(
+    source: &PlayerView,
+    before: &PlayerView,
+    giver: PlayerId,
+    action: Action,
+    kind: Option<crate::HGroupMoveKind>,
+    signals: Vec<crate::HGroupSignal>,
+) {
+    CAPTURE.with(|state| {
+        let mut state = state.borrow_mut();
+        let Some(capture) = state.as_mut() else {
+            return;
+        };
+        let mut actions = actions_since(source, before);
+        actions.push((giver, action));
+        if !capture
+            .clue_meanings
+            .iter()
+            .any(|record| record.source_turn == source.turn && record.actions == actions)
+        {
+            capture.clue_meanings.push(ClueMeaningRecord {
+                source_turn: source.turn,
+                actions,
+                kind,
+                signals,
+            });
+        }
+    });
+}
+
 pub(crate) fn record_secured(source: &PlayerView, frontier: &PlayerView, cards: Vec<SecuredCard>) {
     CAPTURE.with(|state| {
         let mut state = state.borrow_mut();
         let Some(capture) = state.as_mut() else {
             return;
         };
-        let actions = frontier
-            .history
-            .iter()
-            .filter(|entry| entry.turn >= source.turn)
-            .filter_map(|entry| match &entry.event {
-                ObservedEvent::Clued {
-                    giver,
-                    target,
-                    clue,
-                    ..
-                } => Some((
-                    *giver,
-                    Action::Clue {
-                        target: *target,
-                        clue: *clue,
-                    },
-                )),
-                ObservedEvent::Played { player, card, .. } => Some((*player, Action::Play(*card))),
-                ObservedEvent::Discarded { player, card, .. } => {
-                    Some((*player, Action::Discard(*card)))
-                }
-                ObservedEvent::Drew { .. } => None,
-            })
-            .collect::<Vec<_>>();
+        let actions = actions_since(source, frontier);
         if !capture
             .secured
             .iter()
@@ -193,6 +241,7 @@ pub fn capture_evidence<T>(analyze: impl FnOnce() -> T) -> (T, CapturedEvidence)
         CapturedEvidence {
             decisions: std::mem::take(&mut capture.decisions),
             secured: std::mem::take(&mut capture.secured),
+            clue_meanings: std::mem::take(&mut capture.clue_meanings),
         }
     });
     (result, evidence)
