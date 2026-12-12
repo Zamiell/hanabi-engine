@@ -168,6 +168,32 @@ impl HGroupClueInterpretation {
             })
     }
 
+    /// Whether, in every reading of this focus identity, `first`'s blind play
+    /// waits behind a Prompt on `second`'s clued card.
+    pub(super) fn blind_play_waits_for_prompt(
+        &self,
+        first: PlayerId,
+        second: PlayerId,
+        identity: Card,
+    ) -> bool {
+        let mut readings = self
+            .hypotheses
+            .iter()
+            .filter(|hypothesis| hypothesis.focus_identity == identity)
+            .peekable();
+        readings.peek().is_some()
+            && readings.all(|hypothesis| {
+                let steps = &hypothesis.connection_steps;
+                let prompt = steps.iter().position(|step| {
+                    step.actor == second && step.kind == HGroupConnectionKind::Prompt
+                });
+                let finesse = steps.iter().position(|step| {
+                    step.actor == first && step.kind == HGroupConnectionKind::Finesse
+                });
+                matches!((prompt, finesse), (Some(prompt), Some(finesse)) if prompt < finesse)
+            })
+    }
+
     pub(super) fn blind_plays_for(&self, actor: PlayerId, identity: Card) -> Option<usize> {
         self.hypotheses
             .iter()

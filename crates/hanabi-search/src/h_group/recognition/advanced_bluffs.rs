@@ -432,6 +432,12 @@ pub(in crate::h_group) fn apply_double_bluff_effects(
             },
         )
         || interpretation.is_none_or(|clue| clue.connects_without(second, identity))
+        // A Double Bluff starts with the first player's immediate blind play.
+        // When that play must wait behind a Prompt on the second player, the
+        // clue is an ordinary Prompt + Finesse: Donald's 4 to Cathy at p4v0s1
+        // #5 Prompts Bob's blue 2, then Finesses Alice's blue 3.
+        || interpretation
+            .is_some_and(|clue| clue.blind_play_waits_for_prompt(first, second, identity))
         || first_blind_plays.is_none_or(|count| count == 0)
         || (matches!(clue, Clue::Suit(_))
             && identity.rank == Rank::Five

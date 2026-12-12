@@ -1294,3 +1294,44 @@ fn cathy_keeps_her_red_four_finesse_behind_donalds_prompt() {
         );
     }
 }
+
+/// p4v0s1 #5: Donald's 4 to Cathy Prompts Bob's clued blue 2, then Finesses
+/// Alice's blue 3. A Double Bluff starts with the first player's immediate
+/// blind play, so it does not apply when Alice must wait for Bob's Prompt, even
+/// in Bob's own model of Alice, where his Finesse Position is hidden.
+/// Otherwise that model forces Alice to blind-play before Bob's blue 2.
+/// <https://hanabi.github.io/level-15/#the-double-bluff>
+#[test]
+fn a_blind_play_behind_a_prompt_is_not_a_double_bluff() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .expect("p4v0s1 fixture is valid");
+    let state = replay.state_at_turn(6).expect("position after Bob's blue 1");
+    let alice = PlayerId::new(0);
+    let bob_view = state.view_for(PlayerId::new(1)).unwrap();
+    let (deductions, modelled) = PerspectiveProjector::new(&bob_view, HGroupProfile::Max)
+        .project(alice, PerspectiveDepth::NestedRecipients)
+        .expect("Bob can model Alice");
+    assert!(
+        !modelled
+            .signals
+            .iter()
+            .any(|signal| signal.kind == HGroupMoveKind::DoubleBluff),
+        "Donald's 4 to Cathy is a Prompt + Finesse, not a Double Bluff"
+    );
+    assert!(
+        modelled.pending_connections.iter().any(|connection| {
+            connection.actor == alice
+                && connection.kind == HGroupConnectionKind::Finesse
+                && connection.expected == Card::new(Suit::Blue, Rank::Three)
+        }),
+        "Alice still reads the Finesse on her blue 3"
+    );
+    let inferred = infer_h_group_from_replay(&deductions, modelled, HGroupProfile::Max);
+    assert!(
+        inferred.playable_now.is_empty(),
+        "Alice waits for Bob's blue 2: {:?}",
+        inferred.playable_now
+    );
+}
