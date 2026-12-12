@@ -3906,6 +3906,52 @@ mod tests {
         );
     }
 
+    #[test]
+    fn turn_eighteen_forecast_lets_bob_play_blue_five_after_the_purple_clue() {
+        // p4v0s1 #18 (user review): in the forecast of the fixture's purple to
+        // Alice, Bob discarded at #23 instead of playing his known blue 5. In
+        // that forecast Alice misplayed her purple 5 as purple 4 without
+        // waiting for Donald's purple 4 on his Finesse Position. A receiver who
+        // cannot rule out the shorter reading waits for that blind play.
+        // https://hanabi.github.io/level-2/#the-double-finesse--triple-finesse--quadruple-finesse
+        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+            "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        ))
+        .unwrap();
+        let state = replay.state_at_turn(17).unwrap();
+        let analysis = crate::analyze_position(
+            &state.view_for(state.current_player()).unwrap(),
+            SupportedConvention::HGroup(crate::HGroupProfile::Max),
+            PlannerConfig {
+                objective: PlanningObjective::PerfectScore,
+                ..PlannerConfig::default()
+            },
+        )
+        .unwrap();
+        let purple = Action::Clue {
+            target: hanabi_core::PlayerId::new(0),
+            clue: hanabi_core::Clue::Suit(hanabi_core::Suit::Purple),
+        };
+        let projection = &analysis
+            .planner
+            .root_actions
+            .iter()
+            .find(|candidate| candidate.action == purple)
+            .expect("purple to Alice is evaluated")
+            .projection;
+        let bob_next = projection
+            .steps
+            .iter()
+            .skip(1)
+            .find(|step| step.projected.actor == hanabi_core::PlayerId::new(1))
+            .expect("the forecast reaches Bob's next turn");
+        assert_eq!(
+            bob_next.projected.action,
+            Action::Play(hanabi_core::CardId::new(17))
+        );
+        assert_eq!(projection.maximum_strikes(), 0);
+    }
+
     fn without_handoff_evidence(
         candidate: &PlannerActionEvaluation,
         missing: &str,

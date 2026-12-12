@@ -494,6 +494,20 @@ impl ReplayReducer {
                 required_clue_deferral,
             },
         };
+        let (event_actor, played) = match &entry.event {
+            ObservedEvent::Clued { giver, .. } => (Some(*giver), None),
+            ObservedEvent::Played { player, card, .. } => (Some(*player), Some(*card)),
+            ObservedEvent::Discarded { player, .. } => (Some(*player), None),
+            ObservedEvent::Drew { .. } => (None, None),
+        };
+        if let Some(actor) = event_actor {
+            for extension in self
+                .pending_connections
+                .resolve_double_finesse_extensions(entry.turn, actor, played)
+            {
+                frame_reread_double_finesse(&mut self.signals, &mut self.clues, entry, extension);
+            }
+        }
         match &entry.event {
             ObservedEvent::Clued { .. } => self.reduce_clue(&mut frame),
             ObservedEvent::Played { .. } => self.reduce_play(&mut frame),
@@ -1673,6 +1687,29 @@ impl ReplayReducer {
                     .iter()
                     .filter(|step| step.kind == HGroupConnectionKind::Finesse)
                     .count();
+                // The receiver cannot see the focus but can see every blind
+                // connector of this longer chain on teammates' hands. When
+                // every copy of the next-lower identity is also visible, the
+                // shorter reading is impossible and this Double Finesse is
+                // the receiver's reading (p4v0s1 #19: Alice sees both purple
+                // 4s, so her purple card is purple 5, not purple 4). While a
+                // lower copy is unseen, the receiver reads the shorter chain
+                // and waits for the optional last step instead.
+                // https://hanabi.github.io/level-2/#the-double-finesse--triple-finesse--quadruple-finesse
+                let shorter = Rank::ALL
+                    .get(usize::from(identity.rank.number()).saturating_sub(2))
+                    .map(|rank| Card::new(identity.suit, *rank));
+                let receiver_sees_every_blind_connector = focus_identity.is_none()
+                    && *target == view.observer
+                    && shorter
+                        .is_some_and(|shorter| !historical.has_unseen_copy(shorter, &self.hands))
+                    && hypothesis.connection_steps.iter().all(|step| {
+                        step.actor != view.observer
+                            && step
+                                .cards
+                                .iter()
+                                .all(|card| historical.identity(*card) == Some(step.expected))
+                    });
                 // An observer cannot complete a chain that mixes their own
                 // hidden blind plays with another player's: they keep only
                 // its visible prefix until the plays resolve it. A chain held
@@ -1707,7 +1744,8 @@ impl ReplayReducer {
                     && evidenced
                     && (uses_elimination
                         || (!elimination_claimed
-                            && focus_identity == Some(identity)
+                            && (focus_identity == Some(identity)
+                                || receiver_sees_every_blind_connector)
                             && blind_steps >= 2
                             && !ejects
                             && self_contained))
@@ -2243,6 +2281,25 @@ impl ReplayReducer {
                     &mut self.pending_connections,
                     &mut self.invisibly_clued,
                 );
+                if focus_identity.is_none() && *target == view.observer {
+                    if let Some(extension) = double_finesse_extension(
+                        connection_identity,
+                        *clue,
+                        focus,
+                        &new_connections,
+                        &self.hands,
+                        &gotten,
+                        &self.already_playing,
+                        &historical,
+                        self.facts[focus.index()],
+                    ) {
+                        self.pending_connections.start_double_finesse_extension(
+                            entry.turn,
+                            extension,
+                            connection_identity.expect("an extension extends a reading"),
+                        );
+                    }
+                }
                 // The hypothesis is the canonical speculative result.
                 // Commit materializes its connection graph, but must
                 // not independently invent a repair obligation after
@@ -3025,6 +3082,116 @@ impl ReplayReducer {
         self.hands[player.index()].push(*card);
         self.historical_deck_size = self.historical_deck_size.saturating_sub(1);
     }
+}
+
+/// Level 2: a receiver who cannot see the focus but sees the next connector
+/// on the last blind actor's Finesse Position keeps the Double Finesse open
+/// ("she sees that when the clue happened, there was a red 2 next to the
+/// red 1. Thus, Cathy discards, giving Bob a chance to blind-play the red
+/// 2"). Returns that optional last step.
+/// <https://hanabi.github.io/level-2/#the-double-finesse--triple-finesse--quadruple-finesse>
+#[allow(clippy::too_many_arguments)]
+fn double_finesse_extension(
+    reading: Option<Card>,
+    clue: Clue,
+    focus: CardId,
+    chain: &[ConnectionObligation],
+    hands: &[Vec<CardId>],
+    gotten: &CardSet,
+    already_playing: &CardSet,
+    historical: &HistoricalView<'_>,
+    focus_facts: hanabi_core::ClueFacts,
+) -> Option<ConnectionObligation> {
+    let reading = reading?;
+    let last_blind = chain
+        .iter()
+        .filter(|step| step.focus == focus && step.kind == HGroupConnectionKind::Finesse)
+        .max_by_key(|step| step.step)?;
+    let rank = Rank::ALL.get(usize::from(reading.rank.number()))?;
+    let extended = Card::new(reading.suit, *rank);
+    if !clue.matches(extended) || !focus_facts.allows(extended) {
+        return None;
+    }
+    let mut excluded = gotten.clone();
+    excluded.extend(already_playing.iter().copied());
+    for step in chain {
+        excluded.extend(step.cards.iter().copied());
+    }
+    let next = finesse_position_id(&hands[last_blind.actor.index()], &excluded, 0)?;
+    (historical.identity(next) == Some(reading)).then(|| ConnectionObligation {
+        promise: PromiseId::UNASSIGNED,
+        actor: last_blind.actor,
+        cards: vec![next],
+        expected: reading,
+        focus_identity: extended,
+        kind: HGroupConnectionKind::Finesse,
+        focus,
+        step: chain
+            .iter()
+            .filter(|step| step.focus == focus)
+            .map(|step| step.step)
+            .max()
+            .unwrap_or(0)
+            + 1,
+    })
+}
+
+/// The receiver's optional Double Finesse step was blind-played: the focus is
+/// the higher identity, not the fallback.
+fn frame_reread_double_finesse(
+    signals: &mut ConventionJournal,
+    clues: &mut [HGroupClueInterpretation],
+    entry: &ObservedHistoryEntry,
+    extension: super::connection::DoubleFinesseExtension,
+) {
+    let Some(clue) = clues
+        .iter_mut()
+        .rev()
+        .find(|clue| clue.focus == extension.focus)
+    else {
+        return;
+    };
+    push_signal(
+        signals,
+        entry,
+        clue.giver,
+        Some(clue.target),
+        HGroupMoveKind::Retraction,
+        vec![extension.focus],
+        Some(extension.fallback),
+    );
+    push_signal(
+        signals,
+        entry,
+        clue.giver,
+        Some(clue.target),
+        HGroupMoveKind::PlayClue,
+        vec![extension.focus],
+        Some(extension.extended),
+    );
+    clue.focus_identities = IdentitySet::singleton(extension.extended);
+    clue.play_identities = clue.focus_identities;
+    let extended = clue
+        .hypotheses
+        .iter()
+        .find(|hypothesis| hypothesis.focus_identity == extension.extended)
+        .cloned()
+        .or_else(|| {
+            let mut longer = clue
+                .hypotheses
+                .iter()
+                .find(|hypothesis| hypothesis.focus_identity == extension.fallback)?
+                .clone();
+            longer.focus_identity = extension.extended;
+            longer.connection_steps.push(ClueConnectionStep {
+                actor: extension.actor,
+                cards: vec![extension.card],
+                expected: extension.fallback,
+                kind: HGroupConnectionKind::Finesse,
+            });
+            Some(longer)
+        });
+    clue.hypotheses = extended.into_iter().collect();
 }
 
 /// Checks for bounded lookahead and prefix reuse on the expert replays.

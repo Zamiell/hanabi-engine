@@ -1154,3 +1154,49 @@ fn bluff_variants_never_claim_their_focus_is_the_blind_identity() {
     }
     assert!(checked > 50, "{checked}");
 }
+
+/// p4v0s1 #18, branching from the reviewed position along the engine's own
+/// forecast of the fixture move: Bob clues purple to Alice (#19), Cathy
+/// discards (#20), Donald blind-plays purple 2 (#21), Alice clues green to
+/// Cathy (#22), Bob plays blue 5 (#23), Cathy plays green 1 (#24), Donald
+/// plays his Prompted purple 3 (#25). Alice sees both purple 4s (Donald's
+/// and Bob's), so her purple card cannot be purple 4: it is purple 5,
+/// through Donald's purple 4 on his Finesse Position. She must neither
+/// discard it as the already-played purple 2 nor play it before Donald's
+/// purple 4. Before the fix the reading never considered purple 5 for the
+/// receiver and fell back to purple 2, and she discarded it.
+/// <https://hanabi.github.io/level-2/#the-double-finesse--triple-finesse--quadruple-finesse>
+#[test]
+fn alice_reads_purple_five_when_she_sees_both_purple_fours() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "fixtures/game-p4v0s1-turn18-purple-double-finesse-branch.json"
+    ))
+    .unwrap();
+    let purple = CardId::new(22);
+    let alice = PlayerId::new(0);
+    let state = replay.state_at_turn(24).unwrap();
+    let deductions = LogicalDeductions::new(state.view_for(alice).unwrap()).unwrap();
+    let inferred = infer_h_group(&deductions, HGroupProfile::Max);
+    let identities = inferred
+        .cards
+        .iter()
+        .find(|card| card.card == purple)
+        .unwrap()
+        .identities;
+    assert_eq!(
+        identities,
+        IdentitySet::singleton(Card::new(Suit::Purple, Rank::Five))
+    );
+    let action = select_h_group_action(&deductions, HGroupProfile::Max).unwrap();
+    assert_ne!(action, Action::Discard(purple));
+    assert_ne!(action, Action::Play(purple));
+    // Negative control: before Donald's blind play the direct purple 2 is
+    // still a live reading, so the clue is not yet settled as purple 5.
+    let state = replay.state_at_turn(18).unwrap();
+    let deductions = LogicalDeductions::new(state.view_for(alice).unwrap()).unwrap();
+    let inferred = infer_h_group(&deductions, HGroupProfile::Max);
+    assert_ne!(
+        inferred.cards.iter().find(|card| card.card == purple).unwrap().identities,
+        IdentitySet::singleton(Card::new(Suit::Purple, Rank::Five))
+    );
+}

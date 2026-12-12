@@ -2710,5 +2710,29 @@
       "giver_rejects_a_tempo_clue_whose_spillover_chop_moves_trash"
     ],
     "coverage": "Cathy's view at #20 only. No negative control yet for a TCCM whose Chop Move protects a useful card (existing TCCM tests still pass)."
+  },
+  {
+    "id": "t18-bob-plays-blue-five-in-purple-forecast",
+    "turn": 18,
+    "positionKey": null,
+    "status": "user-explained",
+    "perspective": "The forecast of the fixture's #19 purple to Alice. Bob's next turn (#23) holds his known blue 5.",
+    "source": {
+      "conversation": "2026-12-12 current task",
+      "quote": "thats a bug, shouldn't bob play b5 in this line?",
+      "boundary": "Bob plays his known blue 5 in that forecast. It does not decide the #18 choice between purple to Alice and blue 5."
+    },
+    "explanation": {
+      "principle": "Bob discarded because the play's forecast had Alice misplay her purple 5 as purple 4 right after Donald's Prompted purple 3, without giving Donald the chance to blind-play the purple 4 on his Finesse Position. Alice sees both purple 4s, so her card cannot be purple 4: the Double Finesse is her reading. Separately, a receiver who cannot yet rule out the shorter reading waits for the optional last Finesse step; Donald's blind play re-reads the focus one rank higher, and any other action by Donald confirms the shorter reading.",
+      "docs": [
+        "https://hanabi.github.io/level-2/#the-double-finesse--triple-finesse--quadruple-finesse"
+      ]
+    },
+    "regressions": [
+      "turn_eighteen_forecast_lets_bob_play_blue_five_after_the_purple_clue",
+      "alice_reads_purple_five_when_she_sees_both_purple_fours",
+      "a_double_finesse_extension_resolves_on_its_actors_due_turn"
+    ],
+    "coverage": "The branch fixture game-p4v0s1-turn18-purple-double-finesse-branch.json follows the engine's own forecast of the fixture move from #19 to #25; it is not a recorded game. Alice's view at #25, with a negative control at #19."
   }
 ]

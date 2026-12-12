@@ -100,6 +100,22 @@ pub(super) struct ConnectionManager {
     provenance: Vec<PromiseProvenance>,
     next_promise: u32,
     deferred_connections: Vec<(PromiseId, ConnectionObligation)>,
+    double_finesse_extensions: Vec<DoubleFinesseExtension>,
+}
+
+/// A receiver's optional last Finesse step: the clue may be a Double
+/// Finesse through a connector the receiver sees on a teammate's Finesse
+/// Position. If the teammate blind-plays it, the focus is `extended`;
+/// if the teammate acts otherwise while it is due, the focus is `fallback`.
+/// <https://hanabi.github.io/level-2/#the-double-finesse--triple-finesse--quadruple-finesse>
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct DoubleFinesseExtension {
+    pub(super) promise: PromiseId,
+    pub(super) focus: CardId,
+    pub(super) fallback: Card,
+    pub(super) extended: Card,
+    pub(super) actor: PlayerId,
+    pub(super) card: CardId,
 }
 
 /// Semantic relationship between a clue and an existing connection chain.
@@ -166,6 +182,77 @@ impl ConnectionManager {
                 self.deferred_connections.push((visible, fallback));
             }
         }
+    }
+
+    /// Starts a receiver's optional Double Finesse step (see
+    /// [`DoubleFinesseExtension`]).
+    pub(super) fn start_double_finesse_extension(
+        &mut self,
+        turn: u32,
+        obligation: ConnectionObligation,
+        fallback: Card,
+    ) {
+        let focus = obligation.focus;
+        let extended = obligation.focus_identity;
+        let actor = obligation.actor;
+        let Some(card) = obligation.cards.first().copied() else {
+            return;
+        };
+        let promise = self.start(turn, obligation);
+        if promise != PromiseId::UNASSIGNED {
+            self.double_finesse_extensions.push(DoubleFinesseExtension {
+                promise,
+                focus,
+                fallback,
+                extended,
+                actor,
+                card,
+            });
+        }
+    }
+
+    /// Resolves optional Double Finesse steps before `actor`'s action. A due
+    /// step whose card is blind-played re-reads its focus (returned); any
+    /// other action by its actor declines it, leaving the fallback reading.
+    pub(super) fn resolve_double_finesse_extensions(
+        &mut self,
+        turn: u32,
+        actor: PlayerId,
+        played: Option<CardId>,
+    ) -> Vec<DoubleFinesseExtension> {
+        let mut demonstrated = Vec::new();
+        let mut declined = Vec::new();
+        for extension in &self.double_finesse_extensions {
+            let Some(connection) = self
+                .active
+                .iter()
+                .find(|connection| connection.promise == extension.promise)
+            else {
+                continue;
+            };
+            if connection.actor != actor || !self.is_active(connection) {
+                continue;
+            }
+            if played.is_some() && connection.cards.first() == played.as_ref() {
+                demonstrated.push(*extension);
+            } else {
+                declined.push(extension.promise);
+            }
+        }
+        self.cancel_where(
+            turn,
+            ConnectionTransitionReason::VisibleFinesseDeclined,
+            |connection| declined.contains(&connection.promise),
+        );
+        let active = &self.active;
+        self.double_finesse_extensions.retain(|extension| {
+            !declined.contains(&extension.promise)
+                && !demonstrated.contains(extension)
+                && active
+                    .iter()
+                    .any(|connection| connection.promise == extension.promise)
+        });
+        demonstrated
     }
 
     pub(super) fn iter(&self) -> impl Iterator<Item = &ConnectionObligation> {
@@ -854,6 +941,64 @@ mod tests {
             focus: CardId::new(9),
             step: 0,
         }
+    }
+
+    /// Level 2 Double Finesse: the receiver's optional last step resolves
+    /// only on its actor's turn once it is due. Blind-playing its card
+    /// re-reads the focus; any other action declines it.
+    /// <https://hanabi.github.io/level-2/#the-double-finesse--triple-finesse--quadruple-finesse>
+    #[test]
+    fn a_double_finesse_extension_resolves_on_its_actors_due_turn() {
+        let red = |rank| Card::new(Suit::Red, rank);
+        let start = |manager: &mut ConnectionManager| {
+            let mut first = obligation(vec![CardId::new(5)]);
+            first.kind = HGroupConnectionKind::Finesse;
+            first.focus_identity = red(Rank::Two);
+            first.expected = red(Rank::One);
+            manager.start(3, first);
+            let mut extension = obligation(vec![CardId::new(6)]);
+            extension.kind = HGroupConnectionKind::Finesse;
+            extension.expected = red(Rank::Two);
+            extension.step = 1;
+            manager.start_double_finesse_extension(3, extension, red(Rank::Two));
+        };
+        let mut manager = ConnectionManager::default();
+        start(&mut manager);
+        // Before the first blind play the extension is not due yet.
+        assert_eq!(
+            manager.resolve_double_finesse_extensions(4, PlayerId::new(1), Some(CardId::new(5))),
+            vec![]
+        );
+        manager.advance_play(4, PlayerId::new(1), CardId::new(5), red(Rank::One), true);
+        let demonstrated =
+            manager.resolve_double_finesse_extensions(8, PlayerId::new(1), Some(CardId::new(6)));
+        assert_eq!(demonstrated.len(), 1);
+        assert_eq!(demonstrated[0].extended, red(Rank::Three));
+        assert_eq!(demonstrated[0].fallback, red(Rank::Two));
+
+        let mut manager = ConnectionManager::default();
+        start(&mut manager);
+        manager.advance_play(4, PlayerId::new(1), CardId::new(5), red(Rank::One), true);
+        // Another player's turn is not the actor's chance.
+        assert_eq!(
+            manager.resolve_double_finesse_extensions(5, PlayerId::new(2), None),
+            vec![]
+        );
+        assert!(
+            manager
+                .iter()
+                .any(|connection| connection.cards == [CardId::new(6)])
+        );
+        // The actor acts otherwise: the optional step is dropped.
+        assert_eq!(
+            manager.resolve_double_finesse_extensions(8, PlayerId::new(1), None),
+            vec![]
+        );
+        assert!(
+            !manager
+                .iter()
+                .any(|connection| connection.cards == [CardId::new(6)])
+        );
     }
 
     #[test]
