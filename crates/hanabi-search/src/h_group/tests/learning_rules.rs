@@ -1187,10 +1187,10 @@ fn reviewed_projected_twos_respect_givers_ambiguous_good_touch() {
 
 #[test]
 fn reviewed_five_pull_requires_the_recipients_response() {
-    // p4v0s9 T5: the hypothetical 5s-to-Cathy proposal claims to pull p1 #10.
-    // The shared recipient interpreter currently reads a Stall. A proposed
-    // convention cannot bypass that reading merely because it has a 5 label:
-    // no player reads a 5 Pull, so it has no convention meaning.
+    // p4v0s9 T5: 5s to Cathy would physically pull p1 #10, but the shared
+    // recipient interpreter reads a Stall. The generator takes the 5
+    // technique from that reading, so it never claims a 5 Pull (or its
+    // response) that no player reads, and the clue is not admitted.
     let state = expert_replay_p4v0s9().state_at_turn(4).unwrap();
     let d = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
     let action = Action::Clue { target: PlayerId::new(2), clue: Clue::Rank(Rank::Five) };
@@ -1198,11 +1198,9 @@ fn reviewed_five_pull_requires_the_recipients_response() {
     let proposals = crate::h_group::interpretation::h_group_clue_candidates_from_replay_inner(
         &d, HGroupProfile::Max, &replay,
     );
-    let pull = proposals.iter().find(|candidate| candidate.action == action).unwrap();
-    assert_eq!(pull.required_response, Some((PlayerId::new(2), CardId::new(10))));
-    let compiled = crate::h_group::candidate_pipeline::compile(&d, HGroupProfile::Max, &replay);
-    assert!(compiled.rejected.iter().any(|candidate| candidate.action == action
-        && candidate.reason == crate::ConventionRejectionReason::NoConventionMeaning));
+    assert!(proposals.iter().filter(|candidate| candidate.action == action).all(|candidate| {
+        candidate.move_kind() != Some(HGroupMoveKind::FivePull) && candidate.required_response.is_none()
+    }));
     let clues = h_group_clue_candidates(&d, HGroupProfile::Max);
     assert!(!clues.iter().any(|candidate| candidate.action == action));
     assert!(clues.iter().any(|candidate| candidate.action == replay_action_at_turn(&expert_replay_p4v0s9(), 4)));

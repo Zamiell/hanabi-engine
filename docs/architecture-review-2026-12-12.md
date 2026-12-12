@@ -113,3 +113,47 @@ a reviewed reason.
   `commit_play_connections` (committing the chosen reading), with `FixPhase` and
   `PlayCommit` as the typed hand-offs. Behavior is identical on every baseline
   turn.
+- **Candidate generation asks recognition through one `ClueReading`.** The
+  advanced generator built the prospective reading up to eight times per clue
+  with separate ad hoc lookups. Each legal clue now gets one `ClueReading`
+  (`reads(player, kind)`, `anyone_reads(kind)`), used for the 5 Color Ejection,
+  Unknown Trash/Dupe Discharge, Unnecessary Ignition, Trash Push Discharge,
+  Distribution Clue, Double Bluff and Chop Move Ignition checks.
+- **The 5 technique comes from recognition.** The generator's own 27-line
+  classifier for 5 Pull, 5 Number Ejection and 5 Number Discharge is deleted;
+  the kind is whatever a player reads. The generator used to propose a 5 Pull
+  that no player read, which the admission guard then rejected (p4v0s9 #5); it
+  no longer proposes it. Every baseline turn is unchanged.
+
+## Measured and not landed
+
+- **4 Charm from recognition.** Replacing the generator's Charm test with the
+  reactor's reading passes every test but changes two openings: p4v0s1 #1
+  (reviewed 3 to Donald becomes purple to Donald) and p4v0s3 #1 (the
+  disagreement disappears: yellow to Donald is chosen). Generation and
+  recognition disagree about a 4 Charm on the first turn, and the reviewed
+  positions point in opposite directions, so the generator's test stays until
+  that is reviewed.
+- **Elimination from recognition.** No test or replay turn proposes an
+  Elimination candidate, so the swap could not be verified and was not made.
+- **Forecast branches for the forecaster's own chop.** Implemented as an
+  exhaustive split over the chop's possible identities, offered to the last free
+  teammate before the owner, and only when that teammate's move depends on the
+  card. Result: 11 default-tier tests fail, among them reviewed decisions
+  (p4v0s3 #10 changes from the reviewed play to a clue; the #14 and #29 planner
+  tests change), and the suite runs 1.6 times slower. The cause is not the split
+  itself: a forecast that ends in private branches is compared by its worst
+  branch, so adding branches changes comparisons that used to be made on one
+  unbranched line. This needs the planner to compare branched forecasts world by
+  world first; it is not a refactor.
+
+## Still proposed
+
+1. The rest of the advanced generator's hand-written recognition: Bluff target
+   kind, Fix, Out-of-Order, Trash Chop Move, 5's Chop Move, 8 Clue Save, 5 Stall
+   and the Ignition variants. Each conversion is one `ClueReading` lookup plus
+   the giver-side safety and value checks that remain. Convert one at a time
+   against the baseline table, as above.
+2. The remaining 834 lines of `reduce_clue`: the stall and Save inputs and the
+   non-focus identity bookkeeping are the next two phases.
+3. World-by-world comparison of branched forecasts, then the own-chop split.

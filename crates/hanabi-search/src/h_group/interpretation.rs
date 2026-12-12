@@ -1094,6 +1094,55 @@ pub(super) fn creates_false_anxiety(
     })
 }
 
+/// What each player would read if one legal clue were given.
+///
+/// Recognition (the history reducer run on the position after the clue) is
+/// the only place a clue's convention meaning is decided. Candidate
+/// generation asks it here, then adds only what recognition cannot know: the
+/// giver's safety checks and the clue's value.
+struct ClueReading {
+    compiled: Option<super::prospective::CompiledProspectiveClue>,
+}
+
+impl ClueReading {
+    fn new(
+        view: &PlayerView,
+        profile: HGroupProfile,
+        target: PlayerId,
+        clue: Clue,
+        touched: &[CardId],
+    ) -> Self {
+        Self {
+            compiled: super::prospective::compiled_prospective_clue(
+                view, profile, target, clue, touched,
+            ),
+        }
+    }
+
+    /// The full prospective analysis, for checks beyond a signal's kind.
+    const fn compiled(&self) -> Option<&super::prospective::CompiledProspectiveClue> {
+        self.compiled.as_ref()
+    }
+
+    /// True when `reader` records a signal of `kind` for this clue.
+    fn reads(&self, reader: PlayerId, kind: HGroupMoveKind) -> bool {
+        self.compiled
+            .as_ref()
+            .and_then(|compiled| compiled.signal_kinds(reader))
+            .is_some_and(|kinds| kinds.contains(&kind))
+    }
+
+    /// True when any player records a signal of `kind` for this clue.
+    fn anyone_reads(&self, view: &PlayerView, kind: HGroupMoveKind) -> bool {
+        (0..view.hands.len()).any(|player| {
+            self.reads(
+                PlayerId::new(u8::try_from(player).expect("standard player count")),
+                kind,
+            )
+        })
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 pub(super) fn advanced_clue_candidates(
     view: &PlayerView,
@@ -1137,6 +1186,7 @@ pub(super) fn advanced_clue_candidates(
         if touched.is_empty() {
             continue;
         }
+        let reading = ClueReading::new(view, profile, target, clue, &touched);
         let newly_touched = touched
             .iter()
             .copied()
@@ -1223,33 +1273,18 @@ pub(super) fn advanced_clue_candidates(
         let five_pulled = off_chop_five
             .then(|| five_pulled_card(layout, &touched, gotten))
             .flatten();
-        let five_tech_kind = five_pulled
-            .and_then(|card| identity_of(view, card))
-            .and_then(|identity| {
-                let height = view.play_stacks[identity.suit.index()].len();
-                let rank = usize::from(identity.rank.number());
-                let actor = next_player(view.current_player, view.hands.len());
-                if rank <= height {
-                    finesse_position(&view.hands[actor.index()], gotten, 2)
-                        .and_then(|card| card.identity)
-                        .is_some_and(|candidate| is_playable_now(view, candidate))
-                        .then_some(HGroupMoveKind::FiveNumberDischarge)
-                } else if rank == height + 1 {
-                    Some(HGroupMoveKind::FivePull)
-                } else if rank == height + 2 {
-                    let connector = Card::new(identity.suit, Rank::ALL[height]);
-                    (actor != target
-                        && finesse_position(&view.hands[actor.index()], gotten, 0)
-                            .and_then(|card| card.identity)
-                            == Some(connector))
-                    .then_some(HGroupMoveKind::FivePull)
-                } else {
-                    finesse_position(&view.hands[actor.index()], gotten, 1)
-                        .and_then(|card| card.identity)
-                        .is_some_and(|candidate| is_playable_now(view, candidate))
-                        .then_some(HGroupMoveKind::FiveNumberEjection)
-                }
-            });
+        // Recognition decides which 5 technique an off-chop 5 clue is; the
+        // generator only nominates the clue and scores it.
+        // https://hanabi.github.io/level-19/
+        let five_tech_kind = five_pulled.and_then(|_| {
+            [
+                HGroupMoveKind::FiveNumberDischarge,
+                HGroupMoveKind::FivePull,
+                HGroupMoveKind::FiveNumberEjection,
+            ]
+            .into_iter()
+            .find(|kind| reading.anyone_reads(view, *kind))
+        });
         let clue_focus = focus(layout, &touched, chop(layout, gotten), gotten);
         let recipient_known_playable = subjective_convention_cards(view, profile, target)
             .map_or_else(CardSet::default, |cards| {
@@ -1416,9 +1451,7 @@ pub(super) fn advanced_clue_candidates(
         // missing ranks across the team a second time here.
         // https://hanabi.github.io/level-16/#the-5-color-ejection-5ce
         let five_ejection = matches!(clue, Clue::Suit(_))
-            && super::prospective::compiled_prospective_clue(view, profile, target, clue, &touched)
-                .and_then(|compiled| compiled.signal_kinds(ejection_actor))
-                .is_some_and(|kinds| kinds.contains(&HGroupMoveKind::FiveColorEjection));
+            && reading.reads(ejection_actor, HGroupMoveKind::FiveColorEjection);
         let ejection_playable = finesse_position(
             &view.hands[ejection_actor.index()],
             &replay.cards.explicitly_clued,
@@ -1439,18 +1472,9 @@ pub(super) fn advanced_clue_candidates(
         // Discharge. Its blind response must be established by the reactor's
         // interpretation, not invented by candidate admission from touch count.
         // https://hanabi.github.io/level-16/#the-unknown-trash-discharge-1-for-1-form-utd
-        let unknown_discharge =
-            super::prospective::compiled_prospective_clue(view, profile, target, clue, &touched)
-                .and_then(|compiled| compiled.signal_kinds(ejection_actor))
-                .is_some_and(|kinds| {
-                    kinds.iter().any(|kind| {
-                        matches!(
-                            kind,
-                            HGroupMoveKind::UnknownTrashDischarge
-                                | HGroupMoveKind::UnknownDupeDischarge
-                        )
-                    })
-                });
+        let unknown_discharge = reading
+            .reads(ejection_actor, HGroupMoveKind::UnknownTrashDischarge)
+            || reading.reads(ejection_actor, HGroupMoveKind::UnknownDupeDischarge);
         let all_touched_trash = identities.len() == touched.len()
             && identities
                 .iter()
@@ -1481,11 +1505,10 @@ pub(super) fn advanced_clue_candidates(
             && identities
                 .iter()
                 .all(|identity| !is_eventually_useful(view, *identity))
-            && super::prospective::compiled_prospective_clue(view, profile, target, clue, &touched)
-                .and_then(|compiled| compiled.signal_kinds(view.observer))
-                .is_some_and(|kinds| kinds.contains(&HGroupMoveKind::UnnecessaryIgnition));
+            && reading.reads(view.observer, HGroupMoveKind::UnnecessaryIgnition);
         if unnecessary_ignition
-            && super::prospective::compiled_prospective_clue(view, profile, target, clue, &touched)
+            && reading
+                .compiled()
                 .is_some_and(|compiled| compiled.unnecessary_ignition_duplicates_play(view))
         {
             // Recognition still describes what an illegal clue would promise.
@@ -1754,22 +1777,21 @@ pub(super) fn advanced_clue_candidates(
             // a receiver's hypothetical y3 cannot supply its own evidence.
             // https://hanabi.github.io/extras/discharges/#the-trash-push-discharge-tpd
             let actor = next_player(view.observer, view.hands.len());
-            let safe = super::prospective::compiled_prospective_clue(
-                view, profile, target, clue, &touched,
-            )
-            .and_then(|compiled| compiled.projection(actor))
-            .is_some_and(|projection| {
-                projection.replay.signals.iter().any(|signal| {
-                    signal.turn == view.turn
-                        && signal.kind == HGroupMoveKind::TrashPushDischarge
-                        && signal.target == Some(actor)
-                        && signal
-                            .cards
-                            .first()
-                            .and_then(|card| identity_of(view, *card))
-                            .is_some_and(|identity| is_playable_now(view, identity))
-                })
-            });
+            let safe = reading
+                .compiled()
+                .and_then(|compiled| compiled.projection(actor))
+                .is_some_and(|projection| {
+                    projection.replay.signals.iter().any(|signal| {
+                        signal.turn == view.turn
+                            && signal.kind == HGroupMoveKind::TrashPushDischarge
+                            && signal.target == Some(actor)
+                            && signal
+                                .cards
+                                .first()
+                                .and_then(|card| identity_of(view, *card))
+                                .is_some_and(|identity| is_playable_now(view, identity))
+                    })
+                });
             if !safe {
                 continue;
             }
@@ -1793,40 +1815,37 @@ pub(super) fn advanced_clue_candidates(
         let poke_ignition = all_previously_touched && all_touched_trash && !stalling;
         let distribution = rule_enabled(profile, HGroupRuleId::EndGame)
             && view.deck_size <= view.hands.len()
-            && super::prospective::compiled_prospective_clue(view, profile, target, clue, &touched)
-                .and_then(|compiled| compiled.signal_kinds(view.observer))
-                .is_some_and(|kinds| kinds.contains(&HGroupMoveKind::DistributionClue));
+            && reading.reads(view.observer, HGroupMoveKind::DistributionClue);
         let double_bluff = rule_enabled(profile, HGroupRuleId::DoubleBluffs)
-            && super::prospective::compiled_prospective_clue(view, profile, target, clue, &touched)
-                .is_some_and(|compiled| {
-                    // Receiver recognition alone is not giver-side safety:
-                    // the first reactor cannot see their own finesse card.
-                    // Both immediate blind plays must work in the giver's
-                    // view, not merely be imaginable by the receiver.
-                    // https://hanabi.github.io/level-15/#the-double-bluff
-                    let first = next_player(view.current_player, view.hands.len());
-                    let second = next_player(first, view.hands.len());
-                    let mut heights = core::array::from_fn(|index| {
-                        u8::try_from(view.play_stacks[index].len()).expect("stack fits in u8")
-                    });
-                    [first, second].into_iter().all(|player| {
-                        let Some(identity) = finesse_position(
-                            &view.hands[player.index()],
-                            &replay.cards.explicitly_clued,
-                            0,
-                        )
-                        .and_then(|card| card.identity) else {
-                            return false;
-                        };
-                        if !is_playable_at(heights, identity) {
-                            return false;
-                        }
-                        heights[identity.suit.index()] = identity.rank.number();
-                        true
-                    }) && compiled
-                        .signal_kinds(first)
-                        .is_some_and(|kinds| kinds.contains(&HGroupMoveKind::DoubleBluff))
+            && reading.compiled().is_some_and(|compiled| {
+                // Receiver recognition alone is not giver-side safety:
+                // the first reactor cannot see their own finesse card.
+                // Both immediate blind plays must work in the giver's
+                // view, not merely be imaginable by the receiver.
+                // https://hanabi.github.io/level-15/#the-double-bluff
+                let first = next_player(view.current_player, view.hands.len());
+                let second = next_player(first, view.hands.len());
+                let mut heights = core::array::from_fn(|index| {
+                    u8::try_from(view.play_stacks[index].len()).expect("stack fits in u8")
                 });
+                [first, second].into_iter().all(|player| {
+                    let Some(identity) = finesse_position(
+                        &view.hands[player.index()],
+                        &replay.cards.explicitly_clued,
+                        0,
+                    )
+                    .and_then(|card| card.identity) else {
+                        return false;
+                    };
+                    if !is_playable_at(heights, identity) {
+                        return false;
+                    }
+                    heights[identity.suit.index()] = identity.rank.number();
+                    true
+                }) && compiled
+                    .signal_kinds(first)
+                    .is_some_and(|kinds| kinds.contains(&HGroupMoveKind::DoubleBluff))
+            });
         // A Chop Move Ignition is read by the giver's next player, who sees
         // that the Chop Moved card was playable and could have been Play
         // Clued directly. It replaces the apparent Bluff on that player.
@@ -1842,11 +1861,7 @@ pub(super) fn advanced_clue_candidates(
         });
         let chop_move_ignition = !ignited_is_occupied
             && rule_enabled(profile, HGroupRuleId::Ignition)
-            && super::prospective::compiled_prospective_clue(view, profile, target, clue, &touched)
-                .and_then(|snapshot| {
-                    snapshot.signal_kinds(next_player(view.current_player, view.hands.len()))
-                })
-                .is_some_and(|kinds| kinds.contains(&HGroupMoveKind::ChopMoveIgnition));
+            && reading.reads(ignited, HGroupMoveKind::ChopMoveIgnition);
         let classification = if double_bluff {
             Some((HGroupMoveKind::DoubleBluff, 336))
         } else if chop_move_ignition {
