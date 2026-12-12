@@ -687,6 +687,20 @@ impl ConnectionManager {
     /// Removes a discarded candidate even when its obligation is blocked by
     /// an earlier step, then invalidates every exhausted or discarded focus.
     pub(super) fn discard(&mut self, turn: u32, player: PlayerId, card: CardId) {
+        // A deferred fallback names the actor's cards as they were when the
+        // clue was given. A discarded Finesse Position cannot be revived by
+        // a later decline (level-12 self-play: Bob discarded his deferred
+        // yellow 2 before Alice declined the visible Finesse).
+        self.deferred_connections.retain_mut(|(_, fallback)| {
+            if fallback.actor == player {
+                if fallback.cards.first() == Some(&card) {
+                    fallback.cards.clear();
+                } else {
+                    fallback.cards.retain(|candidate| *candidate != card);
+                }
+            }
+            !fallback.cards.is_empty() && fallback.focus != card
+        });
         for connection in &mut self.active {
             if connection.actor != player {
                 continue;
@@ -727,6 +741,14 @@ impl ConnectionManager {
             })
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
+        // A played card has left the hand: a deferred fallback can no longer
+        // name it.
+        self.deferred_connections.retain_mut(|(_, fallback)| {
+            if fallback.actor == player {
+                fallback.cards.retain(|candidate| *candidate != card);
+            }
+            !fallback.cards.is_empty() && fallback.focus != card
+        });
         let mut transitions = Vec::new();
         for index in active {
             let connection = &mut self.active[index];

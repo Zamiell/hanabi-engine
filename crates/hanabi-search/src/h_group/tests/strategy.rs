@@ -78,3 +78,31 @@ profile_rollout_test!(profile_rollout_level_23, HGroupProfile::Level(HGroupLevel
 profile_rollout_test!(profile_rollout_level_24, HGroupProfile::Level(HGroupLevel::Level24));
 profile_rollout_test!(profile_rollout_level_25, HGroupProfile::Level(HGroupLevel::Level25));
 profile_rollout_test!(profile_rollout_max, HGroupProfile::Max);
+
+/// Self-play reproduction (level-12 profile matrix), invariant only. Bob
+/// holds a deferred Finesse fallback on his yellow 2 while Alice is tried
+/// first. Bob discards that card at index 28; Alice declines at index 30.
+/// The fallback must not revive a connection on a card no longer in Bob's
+/// hand.
+#[test]
+fn a_discarded_finesse_position_is_not_revived_by_a_later_decline() {
+    use hanabi_core::{Action::*, Clue::*};
+    let p = |i| PlayerId::new(i);
+    let c = CardId::new;
+    let actions = vec![Clue { target: p(1), clue: Suit(hanabi_core::Suit::Green) }, Play(c(9)), Discard(c(10)), Clue { target: p(1), clue: Rank(hanabi_core::Rank::Three) }, Discard(c(6)), Clue { target: p(1), clue: Suit(hanabi_core::Suit::Yellow) }, Discard(c(0)), Clue { target: p(0), clue: Rank(hanabi_core::Rank::Five) }, Play(c(16)), Clue { target: p(1), clue: Suit(hanabi_core::Suit::Green) }, Discard(c(5)), Play(c(14)), Clue { target: p(1), clue: Rank(hanabi_core::Rank::One) }, Play(c(20)), Clue { target: p(0), clue: Rank(hanabi_core::Rank::One) }, Play(c(1)), Discard(c(22)), Clue { target: p(1), clue: Suit(hanabi_core::Suit::Blue) }, Play(c(23)), Discard(c(24)), Clue { target: p(1), clue: Suit(hanabi_core::Suit::Blue) }, Play(c(25)), Discard(c(26)), Clue { target: p(1), clue: Suit(hanabi_core::Suit::Blue) }, Play(c(27)), Play(c(28)), Clue { target: p(1), clue: Rank(hanabi_core::Rank::Five) }, Play(c(29)), Discard(c(30)), Clue { target: p(1), clue: Rank(hanabi_core::Rank::Two) }, Discard(c(2))];
+    let mut deck = standard_deck();
+    deck.rotate_left(11);
+    let mut state = FullState::new_standard(3, deck).unwrap();
+    let profile = HGroupProfile::Level(HGroupLevel::Level12);
+    for action in actions {
+        state.apply(action).unwrap();
+    }
+    for player in 0..3u8 {
+        let deductions = LogicalDeductions::new(state.view_for(p(player)).unwrap()).unwrap();
+        let reading = crate::h_group::replay_h_group(&deductions, profile);
+        reading.validate().unwrap();
+        for connection in reading.pending_connections.iter() {
+            assert_ne!(connection.cards, vec![c(30)], "{connection:?}");
+        }
+    }
+}
