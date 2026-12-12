@@ -141,11 +141,17 @@ pub(in crate::h_group) fn apply_ignition_effects(
         .iter()
         .map(|card| context.historical.identity(*card))
         .collect::<Option<Vec<_>>>();
+    // A Replay Double Ignition re-clues a *globally known* playable card.
+    // Seeing that a card is playable is not enough: Donald's 3-clued red 3
+    // at p4v0s1 #26 is not known to him as red 3, so red is a Tempo Clue.
+    // https://hanabi.github.io/level-21/#the-replay-double-ignition-rdi
     let globally_playable = touched_identities.as_ref().is_some_and(|identities| {
         identities
             .iter()
             .all(|identity| is_playable_at(stack_heights, *identity))
-    });
+    }) && touched
+        .iter()
+        .all(|card| super::tempo::holder_knew_playable(context, effects, *card));
     let globally_trash = touched_identities.as_ref().is_some_and(|identities| {
         identities
             .iter()

@@ -501,11 +501,21 @@ impl ReplayReducer {
             ObservedEvent::Drew { .. } => (None, None),
         };
         if let Some(actor) = event_actor {
-            for extension in self
+            let resolution = self
                 .pending_connections
-                .resolve_double_finesse_extensions(entry.turn, actor, played)
-            {
+                .resolve_double_finesse_extensions(entry.turn, actor, played);
+            for extension in resolution.demonstrated {
                 frame_reread_double_finesse(&mut self.signals, &mut self.clues, entry, extension);
+            }
+            for released in resolution.released {
+                if !self.explicitly_clued.contains(&released)
+                    && !self
+                        .pending_connections
+                        .iter()
+                        .any(|connection| connection.cards.contains(&released))
+                {
+                    self.invisibly_clued.remove(&released);
+                }
             }
         }
         match &entry.event {
@@ -1494,6 +1504,7 @@ impl ReplayReducer {
                         && self.pending_connections.is_active(connection)
                 })
                 .map(|connection| connection.expected);
+            let mut impossible_shorter_readings = IdentitySet::from_mask(0);
             let mut play_identities = active_connector_identity.map_or_else(
                 || {
                     snapshot_play_identities(
@@ -1751,6 +1762,12 @@ impl ReplayReducer {
                             && self_contained))
                 {
                     play_identities = play_identities.union(IdentitySet::singleton(identity));
+                    if receiver_sees_every_blind_connector && focus_identity != Some(identity) {
+                        if let Some(shorter) = shorter {
+                            impossible_shorter_readings =
+                                impossible_shorter_readings.union(IdentitySet::singleton(shorter));
+                        }
+                    }
                 }
             }
             let mut intermediate_bluff = false;
@@ -1998,7 +2015,7 @@ impl ReplayReducer {
                     })
                     .fold(0, |mask, identity| mask | (1 << identity.index())),
             );
-            let connection_hypotheses = play_identities
+            let mut connection_hypotheses = play_identities
                 .iter()
                 .map(|identity| {
                     connection_context.simulate(
@@ -2036,6 +2053,19 @@ impl ReplayReducer {
                         hypothesis.focus_identity,
                         required,
                     );
+                }
+            }
+            // When the receiver reads the longer Double Finesse because every
+            // copy of the shorter identity is visible, that shorter reading
+            // is impossible: Alice sees both purple 4s at p4v0s1 #19, so her
+            // purple card reads as purple 2 or purple 5 and the delayed
+            // purple 5 connection is unique.
+            if !impossible_shorter_readings.is_empty() {
+                let possible = play_identities.without(impossible_shorter_readings);
+                if !possible.is_empty() {
+                    play_identities = possible;
+                    connection_hypotheses
+                        .retain(|hypothesis| play_identities.contains(hypothesis.focus_identity));
                 }
             }
             let inferred_connection_identity = focus_identity
@@ -2281,7 +2311,10 @@ impl ReplayReducer {
                     &mut self.pending_connections,
                     &mut self.invisibly_clued,
                 );
-                if focus_identity.is_none() && *target == view.observer {
+                // Anyone who cannot see the focus (the receiver, or a
+                // modeled player who shares that blindness) waits for the
+                // optional last blind play before settling the reading.
+                if focus_identity.is_none() {
                     if let Some(extension) = double_finesse_extension(
                         connection_identity,
                         *clue,
@@ -2293,11 +2326,15 @@ impl ReplayReducer {
                         &historical,
                         self.facts[focus.index()],
                     ) {
-                        self.pending_connections.start_double_finesse_extension(
+                        // The optional step's card is reserved like any
+                        // other blind connector until its actor declines it.
+                        if let Some(card) = self.pending_connections.start_double_finesse_extension(
                             entry.turn,
                             extension,
                             connection_identity.expect("an extension extends a reading"),
-                        );
+                        ) {
+                            self.invisibly_clued.insert(card);
+                        }
                     }
                 }
                 // The hypothesis is the canonical speculative result.

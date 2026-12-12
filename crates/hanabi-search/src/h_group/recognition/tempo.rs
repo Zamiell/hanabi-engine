@@ -5,6 +5,33 @@ use super::{
     next_player, protected_cards, push_signal, same_turn_signal, was_clued_before,
 };
 
+/// Whether the holder already knew this card was playable before the clue:
+/// every identity their facts allow is playable, or an earlier Play clue on
+/// it promised only playable identities. This separates a Tempo Clue (the
+/// card was not known playable) from a Burn or a Replay Double Ignition (it
+/// was). <https://hanabi.github.io/level-6/#the-tempo-clue>
+/// <https://hanabi.github.io/level-21/#the-replay-double-ignition-rdi>
+pub(in crate::h_group) fn holder_knew_playable(
+    context: &HGroupTurnContext<'_>,
+    effects: &HGroupRuleEffects<'_>,
+    card: CardId,
+) -> bool {
+    let before = IdentitySet::from_mask(context.before.facts[card.index()].identity_mask());
+    (!before.is_empty()
+        && before
+            .iter()
+            .all(|identity| is_playable_at(context.before.stack_heights, identity)))
+        || effects.clues.iter().any(|interpretation| {
+            interpretation.turn < context.entry.turn
+                && interpretation.focus == card
+                && !interpretation.play_identities.is_empty()
+                && interpretation
+                    .play_identities
+                    .iter()
+                    .all(|identity| is_playable_at(context.before.stack_heights, identity))
+        })
+}
+
 #[allow(clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_tempo_effects(
     context: &HGroupTurnContext<'_>,
@@ -82,22 +109,7 @@ pub(in crate::h_group) fn apply_tempo_effects(
     };
     let focus_possibilities =
         IdentitySet::from_mask(context.after.facts[tempo_focus.index()].identity_mask());
-    let recipient_already_knew_playable = {
-        let before =
-            IdentitySet::from_mask(context.before.facts[tempo_focus.index()].identity_mask());
-        !before.is_empty()
-            && before
-                .iter()
-                .all(|identity| is_playable_at(context.before.stack_heights, identity))
-    } || effects.clues.iter().any(|interpretation| {
-        interpretation.turn < entry.turn
-            && interpretation.focus == tempo_focus
-            && !interpretation.play_identities.is_empty()
-            && interpretation
-                .play_identities
-                .iter()
-                .all(|identity| is_playable_at(context.before.stack_heights, identity))
-    });
+    let recipient_already_knew_playable = holder_knew_playable(context, effects, tempo_focus);
     if recipient_already_knew_playable
         || super::super::primary::prior_play_is_ready(
             tempo_focus,

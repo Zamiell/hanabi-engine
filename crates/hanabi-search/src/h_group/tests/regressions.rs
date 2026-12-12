@@ -1190,6 +1190,15 @@ fn alice_reads_purple_five_when_she_sees_both_purple_fours() {
     let action = select_h_group_action(&deductions, HGroupProfile::Max).unwrap();
     assert_ne!(action, Action::Discard(purple));
     assert_ne!(action, Action::Play(purple));
+    // She still expects Donald's purple 4 Finesse: that card is reserved,
+    // not Donald's chop.
+    let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
+    assert!(reading.pending_connections.iter().any(|connection| {
+        connection.actor == PlayerId::new(3)
+            && connection.cards == [CardId::new(12)]
+            && connection.expected == Card::new(Suit::Purple, Rank::Four)
+            && connection.kind == HGroupConnectionKind::Finesse
+    }));
     // Negative control: before Donald's blind play the direct purple 2 is
     // still a live reading, so the clue is not yet settled as purple 5.
     let state = replay.state_at_turn(18).unwrap();
@@ -1199,4 +1208,47 @@ fn alice_reads_purple_five_when_she_sees_both_purple_fours() {
         inferred.cards.iter().find(|card| card.card == purple).unwrap().identities,
         IdentitySet::singleton(Card::new(Suit::Purple, Rank::Five))
     );
+}
+
+/// Continuing that branch: Alice clues red to Donald at #26 on his red 3,
+/// which he knows only as a 3. It is a Tempo Clue, and its Chop Move lands
+/// on his yellow 5, not on the purple 4 still reserved by the Double
+/// Finesse. Nobody reads a Replay Double Ignition: that needs a re-clue of a
+/// card already globally known to be playable.
+/// <https://hanabi.github.io/level-6/#the-tempo-clue-chop-move-tccm>
+/// <https://hanabi.github.io/level-21/#the-replay-double-ignition-rdi>
+#[test]
+fn red_to_donald_after_the_double_finesse_is_a_tccm_on_his_chop() {
+    let mut fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/game-p4v0s1-turn18-purple-double-finesse-branch.json"
+    ))
+    .unwrap();
+    fixture["actions"].as_array_mut().unwrap().push(serde_json::json!(
+        {"type": "clue", "receiverIndex": 3, "clue": {"type": "color", "color": 0}}
+    ));
+    let replay = HanabiLiveReplay::from_json(&fixture.to_string()).unwrap();
+    let state = replay.state_at_turn(25).unwrap();
+    for observer in 0..4 {
+        let deductions =
+            LogicalDeductions::new(state.view_for(PlayerId::new(observer)).unwrap()).unwrap();
+        let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
+        let at_clue = |kind| {
+            reading
+                .signals
+                .iter()
+                .find(|signal| signal.turn == 24 && signal.kind == kind)
+                .map(|signal| signal.cards.clone())
+        };
+        assert_eq!(
+            at_clue(HGroupMoveKind::TempoClueChopMove),
+            Some(vec![CardId::new(27)]),
+            "observer {observer}"
+        );
+        for kind in [
+            HGroupMoveKind::ReplayDoubleIgnition,
+            HGroupMoveKind::ChopMoveIgnition,
+        ] {
+            assert_eq!(at_clue(kind), None, "observer {observer} {kind:?}");
+        }
+    }
 }

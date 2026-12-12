@@ -2734,5 +2734,32 @@
       "a_double_finesse_extension_resolves_on_its_actors_due_turn"
     ],
     "coverage": "The branch fixture game-p4v0s1-turn18-purple-double-finesse-branch.json follows the engine's own forecast of the fixture move from #19 to #25; it is not a recorded game. Alice's view at #25, with a negative control at #19."
+  },
+  {
+    "id": "t18-purple-forecast-does-not-stop-at-alices-move",
+    "turn": 18,
+    "positionKey": null,
+    "status": "user-explained",
+    "perspective": "The forecast of the fixture's #19 purple to Alice, which stopped before Alice's #26 move.",
+    "source": {
+      "conversation": "2026-12-12 current task",
+      "quote": "it would just be a discard, right? why can't it settle?",
+      "boundary": "Flags the stop as a bug. Neither this nor the fix decides the #18 choice between purple to Alice and blue 5."
+    },
+    "explanation": {
+      "principle": "The forecast stopped because Alice's chosen move, red to Donald, failed a response-safety check: the modeled readings put its Chop Move on Donald's purple 4 and built a Chop Move Ignition on Bob's unknown new card. Three reading bugs caused that. (1) Alice sees both purple 4s, so purple 4 is impossible for her card; leaving it as a reading kept her purple 5 connection from being started at all. (2) The optional last Double Finesse step did not reserve its card, so that card could be chop-moved. (3) A Replay Double Ignition needs a re-clue of a card already globally known to be playable; it was recognized from the observer's sight of the card. Donald knows his red 3 only as a 3, so red is a Tempo Clue whose Chop Move lands on his yellow 5.",
+      "docs": [
+        "https://hanabi.github.io/level-2/#the-double-finesse--triple-finesse--quadruple-finesse",
+        "https://hanabi.github.io/level-6/#the-tempo-clue-chop-move-tccm",
+        "https://hanabi.github.io/level-21/#the-replay-double-ignition-rdi"
+      ]
+    },
+    "regressions": [
+      "alice_reads_purple_five_when_she_sees_both_purple_fours",
+      "red_to_donald_after_the_double_finesse_is_a_tccm_on_his_chop",
+      "a_double_finesse_extension_resolves_on_its_actors_due_turn",
+      "turn_eighteen_forecast_lets_bob_play_blue_five_after_the_purple_clue"
+    ],
+    "coverage": "Real-branch readings from all four views at #26, and the #18 forecast. The forecast's models of Bob and Donald still assume Alice's card is purple 4 (her own belief), so in that forecast the optional purple 4 step does not start for them; no current move depends on it."
   }
 ]

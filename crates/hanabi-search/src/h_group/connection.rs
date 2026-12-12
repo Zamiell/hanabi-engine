@@ -118,6 +118,13 @@ pub(super) struct DoubleFinesseExtension {
     pub(super) card: CardId,
 }
 
+/// What resolving the due optional Double Finesse steps changed.
+#[derive(Debug, Default)]
+pub(super) struct ExtensionResolution {
+    pub(super) demonstrated: Vec<DoubleFinesseExtension>,
+    pub(super) released: Vec<CardId>,
+}
+
 /// Semantic relationship between a clue and an existing connection chain.
 ///
 /// Keeping this classification inside the lifecycle owner prevents callers
@@ -191,15 +198,13 @@ impl ConnectionManager {
         turn: u32,
         obligation: ConnectionObligation,
         fallback: Card,
-    ) {
+    ) -> Option<CardId> {
         let focus = obligation.focus;
         let extended = obligation.focus_identity;
         let actor = obligation.actor;
-        let Some(card) = obligation.cards.first().copied() else {
-            return;
-        };
+        let card = obligation.cards.first().copied()?;
         let promise = self.start(turn, obligation);
-        if promise != PromiseId::UNASSIGNED {
+        (promise != PromiseId::UNASSIGNED).then(|| {
             self.double_finesse_extensions.push(DoubleFinesseExtension {
                 promise,
                 focus,
@@ -208,18 +213,20 @@ impl ConnectionManager {
                 actor,
                 card,
             });
-        }
+            card
+        })
     }
 
     /// Resolves optional Double Finesse steps before `actor`'s action. A due
-    /// step whose card is blind-played re-reads its focus (returned); any
-    /// other action by its actor declines it, leaving the fallback reading.
+    /// step whose card is blind-played re-reads its focus (`demonstrated`);
+    /// any other action by its actor declines it, leaving the fallback
+    /// reading and releasing its card (`released`).
     pub(super) fn resolve_double_finesse_extensions(
         &mut self,
         turn: u32,
         actor: PlayerId,
         played: Option<CardId>,
-    ) -> Vec<DoubleFinesseExtension> {
+    ) -> ExtensionResolution {
         let mut demonstrated = Vec::new();
         let mut declined = Vec::new();
         for extension in &self.double_finesse_extensions {
@@ -244,6 +251,12 @@ impl ConnectionManager {
             ConnectionTransitionReason::VisibleFinesseDeclined,
             |connection| declined.contains(&connection.promise),
         );
+        let released = self
+            .double_finesse_extensions
+            .iter()
+            .filter(|extension| declined.contains(&extension.promise))
+            .map(|extension| extension.card)
+            .collect();
         let active = &self.active;
         self.double_finesse_extensions.retain(|extension| {
             !declined.contains(&extension.promise)
@@ -252,7 +265,10 @@ impl ConnectionManager {
                     .iter()
                     .any(|connection| connection.promise == extension.promise)
         });
-        demonstrated
+        ExtensionResolution {
+            demonstrated,
+            released,
+        }
     }
 
     pub(super) fn iter(&self) -> impl Iterator<Item = &ConnectionObligation> {
@@ -966,12 +982,15 @@ mod tests {
         start(&mut manager);
         // Before the first blind play the extension is not due yet.
         assert_eq!(
-            manager.resolve_double_finesse_extensions(4, PlayerId::new(1), Some(CardId::new(5))),
+            manager
+                .resolve_double_finesse_extensions(4, PlayerId::new(1), Some(CardId::new(5)))
+                .demonstrated,
             vec![]
         );
         manager.advance_play(4, PlayerId::new(1), CardId::new(5), red(Rank::One), true);
-        let demonstrated =
-            manager.resolve_double_finesse_extensions(8, PlayerId::new(1), Some(CardId::new(6)));
+        let demonstrated = manager
+            .resolve_double_finesse_extensions(8, PlayerId::new(1), Some(CardId::new(6)))
+            .demonstrated;
         assert_eq!(demonstrated.len(), 1);
         assert_eq!(demonstrated[0].extended, red(Rank::Three));
         assert_eq!(demonstrated[0].fallback, red(Rank::Two));
@@ -981,7 +1000,9 @@ mod tests {
         manager.advance_play(4, PlayerId::new(1), CardId::new(5), red(Rank::One), true);
         // Another player's turn is not the actor's chance.
         assert_eq!(
-            manager.resolve_double_finesse_extensions(5, PlayerId::new(2), None),
+            manager
+                .resolve_double_finesse_extensions(5, PlayerId::new(2), None)
+                .released,
             vec![]
         );
         assert!(
@@ -991,8 +1012,10 @@ mod tests {
         );
         // The actor acts otherwise: the optional step is dropped.
         assert_eq!(
-            manager.resolve_double_finesse_extensions(8, PlayerId::new(1), None),
-            vec![]
+            manager
+                .resolve_double_finesse_extensions(8, PlayerId::new(1), None)
+                .released,
+            vec![CardId::new(6)]
         );
         assert!(
             !manager

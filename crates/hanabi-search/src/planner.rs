@@ -3939,16 +3939,24 @@ mod tests {
             .find(|candidate| candidate.action == purple)
             .expect("purple to Alice is evaluated")
             .projection;
-        let bob_next = projection
+        // Bob may clue first, but he plays his known blue 5 before he ever
+        // discards (the user's ruling), and no one strikes.
+        let bob_moves = projection
             .steps
             .iter()
             .skip(1)
-            .find(|step| step.projected.actor == hanabi_core::PlayerId::new(1))
-            .expect("the forecast reaches Bob's next turn");
-        assert_eq!(
-            bob_next.projected.action,
-            Action::Play(hanabi_core::CardId::new(17))
-        );
+            .filter(|step| step.projected.actor == hanabi_core::PlayerId::new(1))
+            .map(|step| step.projected.action)
+            .collect::<Vec<_>>();
+        let blue_five = Action::Play(hanabi_core::CardId::new(17));
+        let first_discard = bob_moves
+            .iter()
+            .position(|action| matches!(action, Action::Discard(_)));
+        let blue_five_at = bob_moves
+            .iter()
+            .position(|action| *action == blue_five)
+            .expect("Bob plays blue 5 in the forecast");
+        assert!(first_discard.is_none_or(|discard| blue_five_at < discard));
         assert_eq!(projection.maximum_strikes(), 0);
     }
 
