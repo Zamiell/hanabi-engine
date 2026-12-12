@@ -240,9 +240,14 @@ Documentation/workflow-only requests do not authorize additional engine fixes.
 
 ### Replay Link
 
-Always include a generated clickable Hanab Live replay link, the seed, the
-one-based turn, and the competing actions or concrete issue. This applies even
-when reporting status rather than explicitly asking a question.
+Link only positions that need the user's call: an open convention or strategy
+question, or a review the user must make. For each, include a generated
+clickable Hanab Live replay link, the seed, the one-based turn, and the
+competing actions. This applies in status reports and recaps too, even if the
+link was given earlier.
+
+Do not link positions that need no decision from the user, such as a fixed bug,
+a regression test's position, or an example. Name those by seed and turn only.
 
 Use a normal solo replay (`/replay-json/`), not a shared replay
 (`/shared-replay-json/`), unless the user explicitly requests a shared replay.
