@@ -54,6 +54,199 @@ pub(in crate::h_group) struct TempoRecord {
     pub(in crate::h_group) reading: TempoReading,
 }
 
+/// What a signal's identity claims about the cards it lists. Every kind must
+/// declare this: the generic "each listed card is this identity" reading was
+/// wrong for Bluff kinds that list the blind-played card and then the focus
+/// (0de072b fixed it for the 3 Bluff only).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ClaimScope {
+    /// Every listed card has the identity.
+    Each,
+    /// One of the listed cards has it (Elimination).
+    OneOf,
+    /// A connection step: one card, or one of several alternatives.
+    ConnectionStep,
+    /// `[blind-played card, focus]`: only the blind-played card has the
+    /// identity, and resolving it supersedes the focus's provisional claims.
+    /// <https://hanabi.github.io/level-2/#the-bluff>
+    BlindPlayThenFocus,
+    /// Only the first listed card has the identity (later cards are other
+    /// blind plays).
+    FirstCardOnly,
+    /// A disproved identity: exclude it and drop its claims.
+    Exclude,
+    /// Withdraw an unrevealed Bluff's own claim.
+    WithdrawBluff,
+}
+
+#[allow(clippy::too_many_lines)]
+const fn claim_scope(kind: HGroupMoveKind) -> ClaimScope {
+    match kind {
+        HGroupMoveKind::Bluff
+        | HGroupMoveKind::ThreeBluff
+        | HGroupMoveKind::SelfBluff
+        | HGroupMoveKind::CriticalColorBluff
+        | HGroupMoveKind::HardBluff
+        | HGroupMoveKind::GoodTouchBluff => ClaimScope::BlindPlayThenFocus,
+        HGroupMoveKind::SelfColorDoubleBluff => ClaimScope::FirstCardOnly,
+        HGroupMoveKind::SarcasticDiscard
+        | HGroupMoveKind::Prompt
+        | HGroupMoveKind::Finesse
+        | HGroupMoveKind::ReverseFinesse
+        | HGroupMoveKind::SelfFinesse
+        | HGroupMoveKind::LayeredFinesse
+        | HGroupMoveKind::HiddenFinesse
+        | HGroupMoveKind::ClandestineFinesse
+        | HGroupMoveKind::QueuedFinesse
+        | HGroupMoveKind::AmbiguousFinesse => ClaimScope::ConnectionStep,
+        HGroupMoveKind::Elimination
+        | HGroupMoveKind::EliminationFinesse
+        | HGroupMoveKind::EliminationRewrite => ClaimScope::OneOf,
+        HGroupMoveKind::Retraction | HGroupMoveKind::PermissionToDiscard => ClaimScope::Exclude,
+        HGroupMoveKind::UnrevealedBluff => ClaimScope::WithdrawBluff,
+        HGroupMoveKind::PlayClue
+        | HGroupMoveKind::SaveClue
+        | HGroupMoveKind::FiveStall
+        | HGroupMoveKind::FixClue
+        | HGroupMoveKind::ChopMove
+        | HGroupMoveKind::OrderChopMove
+        | HGroupMoveKind::TrashChopMove
+        | HGroupMoveKind::FiveChopMove
+        | HGroupMoveKind::TempoClue
+        | HGroupMoveKind::TempoClueChopMove
+        | HGroupMoveKind::ScreamDiscard
+        | HGroupMoveKind::ShoutDiscard
+        | HGroupMoveKind::GenerationDiscard
+        | HGroupMoveKind::PositionalDiscard
+        | HGroupMoveKind::PositionalMisplay
+        | HGroupMoveKind::DoublePositionalMisplay
+        | HGroupMoveKind::DistributionClue
+        | HGroupMoveKind::Stall
+        | HGroupMoveKind::EarlyGameStall
+        | HGroupMoveKind::DoubleDiscardAvoidance
+        | HGroupMoveKind::LockedHandSave
+        | HGroupMoveKind::FillInClue
+        | HGroupMoveKind::AnxietyPlay
+        | HGroupMoveKind::EightClueSave
+        | HGroupMoveKind::Burn
+        | HGroupMoveKind::TransferDiscard
+        | HGroupMoveKind::GentlemansDiscard
+        | HGroupMoveKind::LayeredGentlemansDiscard
+        | HGroupMoveKind::BatonDiscard
+        | HGroupMoveKind::SarcasticFinesse
+        | HGroupMoveKind::CertainFinesse
+        | HGroupMoveKind::CertainDiscard
+        | HGroupMoveKind::CompositionFinesse
+        | HGroupMoveKind::Clarity
+        | HGroupMoveKind::DoubleBluff
+        | HGroupMoveKind::HardDoubleBluff
+        | HGroupMoveKind::PestilentDoubleBluff
+        | HGroupMoveKind::SelfishClue
+        | HGroupMoveKind::SelfishFinesse
+        | HGroupMoveKind::StaleOnesClue
+        | HGroupMoveKind::FocusInversion
+        | HGroupMoveKind::Context
+        | HGroupMoveKind::TrashPush
+        | HGroupMoveKind::TrashPushPrompt
+        | HGroupMoveKind::TrashPushFinesse
+        | HGroupMoveKind::TrashFinesse
+        | HGroupMoveKind::ReverseTrashFinesse
+        | HGroupMoveKind::ForcedGentlemansDiscardChopMove
+        | HGroupMoveKind::TrashBluff
+        | HGroupMoveKind::TrashOrderChopMove
+        | HGroupMoveKind::Ejection
+        | HGroupMoveKind::Discharge
+        | HGroupMoveKind::FiveColorEjection
+        | HGroupMoveKind::UnknownTrashDischarge
+        | HGroupMoveKind::UnknownDupeDischarge
+        | HGroupMoveKind::Duplication
+        | HGroupMoveKind::DuplicitousValue
+        | HGroupMoveKind::DuplicitousBlindPlay
+        | HGroupMoveKind::DuplicitousTempo
+        | HGroupMoveKind::AssistedTrashChopMove
+        | HGroupMoveKind::TimeTravelChopMove
+        | HGroupMoveKind::EliminationBlindPlay
+        | HGroupMoveKind::EliminationPlayClue
+        | HGroupMoveKind::EliminationRiding
+        | HGroupMoveKind::EliminationSelfChopMove
+        | HGroupMoveKind::TrashTouchElimination
+        | HGroupMoveKind::FivePull
+        | HGroupMoveKind::FiveNumberEjection
+        | HGroupMoveKind::FiveNumberDischarge
+        | HGroupMoveKind::OccupiedPlay
+        | HGroupMoveKind::OutOfOrderPlay
+        | HGroupMoveKind::OutOfOrderFinesse
+        | HGroupMoveKind::SuboptimalConnection
+        | HGroupMoveKind::NoInformationFinesse
+        | HGroupMoveKind::NoInformationDoubleBluff
+        | HGroupMoveKind::Ignition
+        | HGroupMoveKind::ReplayDoubleIgnition
+        | HGroupMoveKind::TrashDoubleIgnition
+        | HGroupMoveKind::PokeDoubleIgnition
+        | HGroupMoveKind::ChopMoveIgnition
+        | HGroupMoveKind::BombDoubleIgnition
+        | HGroupMoveKind::BombTripleIgnition
+        | HGroupMoveKind::PhantomPlayable
+        | HGroupMoveKind::SacrificeDiscard
+        | HGroupMoveKind::EchoScreamDiscard
+        | HGroupMoveKind::CompositionDiscard
+        | HGroupMoveKind::RebelliousDiscard
+        | HGroupMoveKind::Charm
+        | HGroupMoveKind::BlazeDiscard
+        | HGroupMoveKind::HesitationBlindPlay
+        | HGroupMoveKind::UnnecessaryMove
+        | HGroupMoveKind::UnnecessaryIgnition
+        | HGroupMoveKind::UnnecessaryChopMove
+        | HGroupMoveKind::UnnecessaryTrashPush
+        | HGroupMoveKind::Priority
+        | HGroupMoveKind::Extra
+        | HGroupMoveKind::TransferChopMove
+        | HGroupMoveKind::MisplayChopMove
+        | HGroupMoveKind::DoubleOrderChopMove
+        | HGroupMoveKind::SpilloverChopMove
+        | HGroupMoveKind::NegativeSelfChopMove
+        | HGroupMoveKind::OutOfPositionEjection
+        | HGroupMoveKind::StackedEjection
+        | HGroupMoveKind::DoubleEjection
+        | HGroupMoveKind::PromiseClue
+        | HGroupMoveKind::PromiseDiscard
+        | HGroupMoveKind::TrashPushDischarge
+        | HGroupMoveKind::TrashPushEjection
+        | HGroupMoveKind::BadChopMoveEjection
+        | HGroupMoveKind::RankChoiceEjection
+        | HGroupMoveKind::TrashEjection
+        | HGroupMoveKind::ReplayEjection
+        | HGroupMoveKind::PokeEjection
+        | HGroupMoveKind::CautiousGenerationDiscard
+        | HGroupMoveKind::UnknownTrashCharm
+        | HGroupMoveKind::JunkCharm
+        | HGroupMoveKind::OutOfPositionDischarge
+        | HGroupMoveKind::StackedDischarge
+        | HGroupMoveKind::BadTrashFinesseEjection
+        | HGroupMoveKind::TrashFinessePushEjection
+        | HGroupMoveKind::JustInTimeFix
+        | HGroupMoveKind::NegativeBlindPlay
+        | HGroupMoveKind::ContinuationClue
+        | HGroupMoveKind::TrashPull
+        | HGroupMoveKind::FakeSave
+        | HGroupMoveKind::UnpromptablePredecessorSave
+        | HGroupMoveKind::SelfColorBluff
+        | HGroupMoveKind::EliminationBluff
+        | HGroupMoveKind::KnownPriorityBluff
+        | HGroupMoveKind::PestilentTripleBluff
+        | HGroupMoveKind::PassBluff
+        | HGroupMoveKind::PurgeBluff
+        | HGroupMoveKind::AmbiguousFinessePassBack
+        | HGroupMoveKind::CertainPriorityFinesse
+        | HGroupMoveKind::PatchFinesse
+        | HGroupMoveKind::SurreptitiousFinesse
+        | HGroupMoveKind::InvertedPriorityFinesse
+        | HGroupMoveKind::LieComponentFinesse
+        | HGroupMoveKind::DeclinedFiveFinesse
+        | HGroupMoveKind::RankChoiceSaveFinesse => ClaimScope::Each,
+    }
+}
+
 /// Current convention facts derived from the append-only explanation log.
 ///
 /// `HGroupSignal` answers "why did we infer this?"; this type answers "what is
@@ -183,11 +376,11 @@ impl ConventionFacts {
     }
 
     pub(super) fn apply_identity_effect(&mut self, signal: &HGroupSignal) {
-        match (signal.kind, signal.identity) {
-            (HGroupMoveKind::UnrevealedBluff, Some(identity)) => {
+        match (claim_scope(signal.kind), signal.identity) {
+            (ClaimScope::WithdrawBluff, Some(identity)) => {
                 self.withdraw_bluff_claim(signal, identity);
             }
-            (HGroupMoveKind::UnrevealedBluff, None) => {}
+            (ClaimScope::WithdrawBluff, None) => {}
             _ => self.apply_identity_claim(signal),
         }
     }
@@ -217,22 +410,22 @@ impl ConventionFacts {
         // provisional direct Play claim on that focus. A 3 Bluff signal
         // likewise names the blind-played identity, never its 3 focus.
         // <https://hanabi.github.io/level-13/#the-3-bluff>
-        if matches!(
-            signal.kind,
-            HGroupMoveKind::Bluff | HGroupMoveKind::ThreeBluff
-        ) && signal.cards.len() >= 2
-        {
+        let scope = claim_scope(signal.kind);
+        if scope == ClaimScope::BlindPlayThenFocus && signal.cards.len() >= 2 {
             self.apply_bluff_identity_effect(signal);
             return;
         }
         let Some(identity) = signal.identity else {
             return;
         };
-        if matches!(
-            signal.kind,
-            HGroupMoveKind::Retraction | HGroupMoveKind::PermissionToDiscard
-        ) {
+        if scope == ClaimScope::Exclude {
             self.exclude_identity(signal, identity);
+            return;
+        }
+        if scope == ClaimScope::FirstCardOnly && signal.cards.len() > 1 {
+            let mut first = signal.clone();
+            first.cards.truncate(1);
+            self.apply_identity_claim(&first);
             return;
         }
         if signal.kind == HGroupMoveKind::GentlemansDiscard {
@@ -256,30 +449,10 @@ impl ConventionFacts {
                     ))
             });
         }
-        let ambiguous_connection = signal.cards.len() > 1
-            && matches!(
-                signal.kind,
-                HGroupMoveKind::SarcasticDiscard
-                    | HGroupMoveKind::Prompt
-                    | HGroupMoveKind::Finesse
-                    | HGroupMoveKind::ReverseFinesse
-                    | HGroupMoveKind::SelfFinesse
-                    | HGroupMoveKind::LayeredFinesse
-                    | HGroupMoveKind::HiddenFinesse
-                    | HGroupMoveKind::ClandestineFinesse
-                    | HGroupMoveKind::QueuedFinesse
-                    | HGroupMoveKind::AmbiguousFinesse
-            );
-        let relation = if ambiguous_connection
-            || matches!(
-                signal.kind,
-                HGroupMoveKind::Elimination
-                    | HGroupMoveKind::EliminationFinesse
-                    | HGroupMoveKind::EliminationRewrite
-            ) {
-            IdentityClaimRelation::OneOf
-        } else {
-            IdentityClaimRelation::Each
+        let relation = match scope {
+            ClaimScope::OneOf => IdentityClaimRelation::OneOf,
+            ClaimScope::ConnectionStep if signal.cards.len() > 1 => IdentityClaimRelation::OneOf,
+            _ => IdentityClaimRelation::Each,
         };
         let claim = ConventionIdentityClaim {
             turn: signal.turn,

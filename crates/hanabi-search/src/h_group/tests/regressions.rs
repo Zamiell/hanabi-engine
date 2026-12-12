@@ -1095,3 +1095,62 @@ fn a_tempo_clue_chop_move_onto_a_useful_card_has_value() {
     assert_eq!(value.verdict, crate::PrincipleVerdict::Pass);
     assert_eq!(value.new_cards, 1);
 }
+
+/// A Bluff signal lists `[blind-played card, focus]` and names the blind
+/// card's identity. Every Bluff variant (Self, Hard, Critical Color, Good
+/// Touch, 3) must claim only the blind card, never its focus: a Bluff's focus
+/// is one-away, not the blind-played identity. 0de072b fixed this for the 3
+/// Bluff only; the generic claim path still claimed the focus for the others.
+/// <https://hanabi.github.io/level-2/#the-bluff>
+#[test]
+fn bluff_variants_never_claim_their_focus_is_the_blind_identity() {
+    let fixtures = [
+        include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"),
+        include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"),
+        include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"),
+        include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"),
+        include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s9.json"),
+    ];
+    let bluff_kinds = [
+        HGroupMoveKind::Bluff,
+        HGroupMoveKind::ThreeBluff,
+        HGroupMoveKind::SelfBluff,
+        HGroupMoveKind::HardBluff,
+        HGroupMoveKind::CriticalColorBluff,
+        HGroupMoveKind::GoodTouchBluff,
+    ];
+    let mut checked = 0;
+    for json in fixtures {
+        let replay = HanabiLiveReplay::from_json(json).unwrap();
+        let last = u32::try_from(replay.actions.len()).unwrap();
+        for turn in [last / 2, last] {
+            let state = replay.state_at_turn(turn).unwrap();
+            for player in 0..4u8 {
+                let deductions =
+                    LogicalDeductions::new(state.view_for(PlayerId::new(player)).unwrap())
+                        .unwrap();
+                let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
+                for signal in reading.signals.iter().filter(|signal| {
+                    bluff_kinds.contains(&signal.kind)
+                        && signal.cards.len() >= 2
+                        && signal.identity.is_some()
+                }) {
+                    checked += 1;
+                    let focus = *signal.cards.last().unwrap();
+                    assert!(
+                        !reading.cards.facts.identity_claims().iter().any(|claim| {
+                            claim.turn == signal.turn
+                                && claim.source == signal.kind
+                                && claim.cards.contains(&focus)
+                        }),
+                        "{:?} at turn {} claims its focus is {:?}",
+                        signal.kind,
+                        signal.turn,
+                        signal.identity
+                    );
+                }
+            }
+        }
+    }
+    assert!(checked > 50, "{checked}");
+}
