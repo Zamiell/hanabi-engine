@@ -963,3 +963,86 @@ fn tempo_clue_to_a_fully_gotten_hand_spills_the_chop_move_over() {
         assert!(reading.cards.chop_moved.contains(&alice_chop), "{player:?}");
     }
 }
+
+/// Recognition is the single source of a Tempo Clue's meaning. At each
+/// position, every admitted clue's kind must agree with the giver's own
+/// prospective reading: a clue read as a Tempo Clue is admitted as the Tempo
+/// kind that reading names (or a kind the reading also records), and a Tempo
+/// kind needs that reading.
+/// - p4v0s415 #30 and #31: blue to Alice on her clued blue 5 reads as a TCCM
+///   on her purple 3; generation also proposed it as a Play Clue.
+/// - p4v0s1 #20: Cathy's red to Donald reads as a Spillover TCCM onto trash
+///   (user rulings), so no Tempo kind may be admitted for it.
+/// - <https://hanabi.github.io/level-6/#the-tempo-clue>
+#[test]
+fn admitted_clue_kinds_agree_with_the_givers_tempo_reading() {
+    let positions = [
+        (
+            include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"),
+            29,
+        ),
+        (
+            include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"),
+            30,
+        ),
+        (
+            include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"),
+            18,
+        ),
+    ];
+    let tempo_kinds = [HGroupMoveKind::TempoClue, HGroupMoveKind::TempoClueChopMove];
+    let mut checked_tempo = 0;
+    for (json, turn) in positions {
+        let replay = HanabiLiveReplay::from_json(json).unwrap();
+        let state = replay.state_at_turn(turn).unwrap();
+        let player = state.current_player();
+        let deductions = LogicalDeductions::new(state.view_for(player).unwrap()).unwrap();
+        let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
+        let batch =
+            crate::h_group::candidate_pipeline::compile(&deductions, HGroupProfile::Max, &reading);
+        let view = deductions.view();
+        for candidate in &batch.admitted {
+            let Action::Clue { target, clue } = candidate.action else {
+                continue;
+            };
+            let Some(kind) = candidate.move_kind() else {
+                continue;
+            };
+            let touched = view.hands[target.index()]
+                .iter()
+                .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
+                .map(|card| card.id)
+                .collect::<Vec<_>>();
+            let tempo = crate::h_group::prospective::prospective_tempo_reading(
+                view,
+                HGroupProfile::Max,
+                target,
+                clue,
+                &touched,
+            );
+            let signals = crate::h_group::prospective::compiled_prospective_clue(
+                view,
+                HGroupProfile::Max,
+                target,
+                clue,
+                &touched,
+            )
+            .and_then(|compiled| compiled.signal_kinds(player))
+            .unwrap_or_default();
+            let context = format!("#{} {:?}: {kind:?}, reading {tempo:?}", turn + 1, candidate.action);
+            match tempo.map(|record| record.reading) {
+                None => assert!(!tempo_kinds.contains(&kind), "{context}"),
+                Some(reading) => {
+                    checked_tempo += 1;
+                    let named = if matches!(reading, crate::h_group::facts::TempoReading::ChopMove { .. }) {
+                        HGroupMoveKind::TempoClueChopMove
+                    } else {
+                        HGroupMoveKind::TempoClue
+                    };
+                    assert!(kind == named || (!tempo_kinds.contains(&kind) && signals.contains(&kind)), "{context}");
+                }
+            }
+        }
+    }
+    assert!(checked_tempo > 0, "no admitted Tempo Clue was checked");
+}

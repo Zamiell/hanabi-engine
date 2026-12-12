@@ -63,6 +63,50 @@ pub(super) fn compile(
     compilation
 }
 
+/// Recognition is the single source of a Tempo Clue's meaning. A proposal may
+/// not admit a clue under a kind the giver's own reading contradicts: a clue
+/// read as a Tempo Clue carries a Tempo kind (or another kind that reading
+/// also records), and a Tempo kind needs that reading.
+/// <https://hanabi.github.io/level-6/#the-tempo-clue>
+fn contradicts_tempo_reading(
+    view: &hanabi_core::PlayerView,
+    profile: HGroupProfile,
+    proposal: &ClueProposal,
+) -> bool {
+    let hanabi_core::Action::Clue { target, clue } = proposal.action else {
+        return false;
+    };
+    let Some(kind) = proposal.move_kind() else {
+        return false;
+    };
+    let tempo_kind = matches!(
+        kind,
+        super::HGroupMoveKind::TempoClue | super::HGroupMoveKind::TempoClueChopMove
+    );
+    let touched = view.hands[target.index()]
+        .iter()
+        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
+        .map(|card| card.id)
+        .collect::<Vec<_>>();
+    let Some(record) =
+        super::prospective::prospective_tempo_reading(view, profile, target, clue, &touched)
+    else {
+        return tempo_kind;
+    };
+    let named = match record.reading {
+        super::facts::TempoReading::Valuable | super::facts::TempoReading::Stall => {
+            super::HGroupMoveKind::TempoClue
+        }
+        super::facts::TempoReading::ChopMove { .. } => super::HGroupMoveKind::TempoClueChopMove,
+    };
+    if tempo_kind {
+        return kind != named;
+    }
+    !super::prospective::compiled_prospective_clue(view, profile, target, clue, &touched)
+        .and_then(|compiled| compiled.signal_kinds(view.current_player))
+        .is_some_and(|kinds| kinds.contains(&kind))
+}
+
 fn validate_proposals(
     deductions: &LogicalDeductions,
     profile: HGroupProfile,
@@ -75,6 +119,14 @@ fn validate_proposals(
     for mut proposal in proposals {
         crate::budget::checkpoint();
         assert!(proposal.validate().is_ok(), "malformed clue proposal");
+        if contradicts_tempo_reading(deductions.view(), profile, &proposal) {
+            rejected.push(RejectedConventionAction {
+                action: proposal.action,
+                reason: crate::ConventionRejectionReason::NoConventionMeaning,
+                validation: None,
+            });
+            continue;
+        }
         let outcome =
             super::clue_outcome::scheduled_clue_outcome(deductions.view(), profile, &proposal);
         let validation = super::principle_validation::validate(

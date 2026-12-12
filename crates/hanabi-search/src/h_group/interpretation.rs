@@ -1294,32 +1294,13 @@ pub(super) fn advanced_clue_candidates(
                     && identity_of(view, *card)
                         .is_some_and(|identity| is_playable_now(view, identity))
             });
-        let tempo_focus_is_blocked_from_prompt = clue_focus
-            .and_then(|focus| {
-                identity_of(view, focus).map(|identity| {
-                    (
-                        focus,
-                        identity,
-                        layout.iter().rev().position(|card| *card == focus),
-                    )
-                })
+        // Cheap pre-filter only; recognition decides whether this is a Tempo
+        // Clue and what it means.
+        let tempo_reading = (rule_enabled(profile, HGroupRuleId::TempoCluesAndClarity) && tempo)
+            .then(|| {
+                super::prospective::prospective_tempo_reading(view, profile, target, clue, &touched)
             })
-            .is_some_and(|(_focus, identity, position)| {
-                identity.rank != Rank::Five
-                    && position.is_some_and(|position| {
-                        layout.iter().rev().take(position).any(|card| {
-                            promptable.contains(card)
-                                && identity_of(view, *card)
-                                    .is_some_and(|identity| !is_playable_now(view, identity))
-                        })
-                    })
-            });
-        let target_locked = layout.iter().all(|card| gotten.contains(card));
-        let tempo_stall_allowed = actor_locked
-            || double_discard
-            || replay.must_clue.contains(&view.observer)
-            || (view.clue_tokens == MAX_CLUE_TOKENS && view.turn > 0)
-            || view.deck_size <= view.hands.len();
+            .flatten();
         let fills_in = touched.iter().copied().any(|card| {
             hand.iter()
                 .find(|candidate| candidate.id == card)
@@ -1946,22 +1927,20 @@ pub(super) fn advanced_clue_candidates(
                 145
             };
             Some((kind, score))
-        } else if rule_enabled(profile, HGroupRuleId::TempoCluesAndClarity) && tempo {
-            // https://hanabi.github.io/level-6/#the-valuable-tempo-clue
-            // https://hanabi.github.io/level-6/#the-tempo-clue-chop-move-tccm
-            // Tempo is valuable only for the three enumerated reasons. Merely
-            // adding focus information does not satisfy Minimum Clue Value.
-            // This branch intentionally precedes Trash Chop Move: Level 6
-            // explicitly gives a clue with both appearances the Tempo meaning.
-            let valuable = playable >= 2 || tempo_focus_is_blocked_from_prompt || target_locked;
-            if valuable {
-                Some((HGroupMoveKind::TempoClue, 205))
-            } else if tempo_stall_allowed {
-                // https://hanabi.github.io/level-6/#the-tempo-clue-stall-a-non-valuable-tempo-clue
-                Some((HGroupMoveKind::TempoClue, 90))
-            } else {
-                Some((HGroupMoveKind::TempoClueChopMove, 180))
-            }
+        } else if let Some(reading) = tempo_reading {
+            // The giver's own recognition decides valuable, Stall or Chop
+            // Move; this branch only names it. It precedes Trash Chop Move:
+            // Level 6 gives a clue with both appearances the Tempo meaning.
+            // - https://hanabi.github.io/level-6/#the-valuable-tempo-clue
+            // - https://hanabi.github.io/level-6/#the-tempo-clue-stall-a-non-valuable-tempo-clue
+            // - https://hanabi.github.io/level-6/#the-tempo-clue-chop-move-tccm
+            Some(match reading.reading {
+                super::facts::TempoReading::Valuable => (HGroupMoveKind::TempoClue, 205),
+                super::facts::TempoReading::Stall => (HGroupMoveKind::TempoClue, 90),
+                super::facts::TempoReading::ChopMove { .. } => {
+                    (HGroupMoveKind::TempoClueChopMove, 180)
+                }
+            })
         } else if trash_chop_move
             && !trash_chop_move_saves_a_needed_card(
                 view,
@@ -3309,12 +3288,26 @@ pub(super) fn tempo_clue_candidates(
             // https://hanabi.github.io/level-6/#the-tempo-clue
             // A Tempo Clue accelerates an already-clued card that was not
             // already known to be playable. Re-cluing a card already bound to
-            // play is a Burn Clue and is not admitted by this fallback.
+            // play is a Burn Clue and is not admitted by this fallback. The
+            // giver's own recognition names its kind.
+            let Some(reading) = super::prospective::prospective_tempo_reading(
+                view, profile, target, clue, &touched,
+            ) else {
+                continue;
+            };
+            let (kind, purpose) = match reading.reading {
+                super::facts::TempoReading::Valuable | super::facts::TempoReading::Stall => {
+                    (HGroupMoveKind::TempoClue, CluePurpose::Tempo)
+                }
+                super::facts::TempoReading::ChopMove { .. } => {
+                    (HGroupMoveKind::TempoClueChopMove, CluePurpose::Advanced)
+                }
+            };
             candidates.push(ClueProposal::new(
                 action,
-                Some(HGroupMoveKind::TempoClue),
+                Some(kind),
                 ClueValue::new(100 + u16::from(matches!(clue, Clue::Suit(_)))),
-                CluePurpose::Tempo,
+                purpose,
                 ClueSchedule::new(false, true),
                 0,
             ));

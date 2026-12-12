@@ -907,6 +907,24 @@ pub(super) fn prospective_clue_signal_kinds(
 /// connector recognize a Clandestine Finesse. Candidate classification must
 /// retain those signals even when the recipient can only write the ordinary
 /// delayed Play interpretation.
+/// The giver's own recognition of a Tempo Clue, compiled prospectively. This
+/// is the single meaning candidate generation and Minimum Clue Value use.
+/// <https://hanabi.github.io/level-6/#the-tempo-clue>
+pub(super) fn prospective_tempo_reading(
+    source: &PlayerView,
+    profile: HGroupProfile,
+    target: PlayerId,
+    clue: Clue,
+    touched: &[CardId],
+) -> Option<super::facts::TempoRecord> {
+    compiled_prospective_clue(source, profile, target, clue, touched)?
+        .projection(source.current_player)?
+        .replay
+        .cards
+        .facts
+        .tempo_reading(source.turn)
+}
+
 pub(super) fn prospective_team_clue_signal_kinds(
     source: &PlayerView,
     profile: HGroupProfile,

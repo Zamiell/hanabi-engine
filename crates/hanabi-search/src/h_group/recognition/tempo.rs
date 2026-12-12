@@ -194,6 +194,21 @@ pub(in crate::h_group) fn apply_tempo_effects(
         || giver_locked
         || (context.before.clue_tokens == MAX_CLUE_TOKENS && entry.turn > 0)
         || context.before.deck_size <= context.before.hands.len();
+    let record = |reading| crate::h_group::facts::TempoRecord {
+        turn: entry.turn,
+        target: *target,
+        focus: tempo_focus,
+        reading,
+    };
+    if valuable {
+        effects
+            .signals
+            .record_tempo(record(crate::h_group::facts::TempoReading::Valuable));
+    } else if valid_stall {
+        effects
+            .signals
+            .record_tempo(record(crate::h_group::facts::TempoReading::Stall));
+    }
     if !valuable && !valid_stall {
         // A receiver with every card gotten has no chop: the Chop Move skips
         // to the next player. User ruling, p4v0s1 #20.
@@ -204,7 +219,15 @@ pub(in crate::h_group) fn apply_tempo_effects(
         } else {
             *target
         };
-        if let Some(card) = chop(&context.before.hands[moved_player.index()], &prior_gotten) {
+        let moved = chop(&context.before.hands[moved_player.index()], &prior_gotten);
+        effects
+            .signals
+            .record_tempo(record(crate::h_group::facts::TempoReading::ChopMove {
+                player: moved_player,
+                card: moved,
+                spillover,
+            }));
+        if let Some(card) = moved {
             effects.chop_moved.insert(card);
             push_signal(
                 effects.signals,

@@ -24,6 +24,36 @@ pub(super) struct ConventionIdentityClaim {
     pub(super) relation: IdentityClaimRelation,
 }
 
+/// How recognition read a Tempo Clue. Recognition is the only producer;
+/// candidate generation, Minimum Clue Value and explanations read this
+/// record instead of re-deriving the meaning, so they cannot disagree.
+/// <https://hanabi.github.io/level-6/#the-tempo-clue>
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::h_group) enum TempoReading {
+    /// <https://hanabi.github.io/level-6/#the-valuable-tempo-clue>
+    Valuable,
+    /// <https://hanabi.github.io/level-6/#the-tempo-clue-stall-a-non-valuable-tempo-clue>
+    Stall,
+    /// A Tempo Clue Chop Move; `spillover` when the receiver had no chop and
+    /// the Chop Move went to the next player (user ruling, p4v0s1 #20).
+    /// - <https://hanabi.github.io/level-6/#the-tempo-clue-chop-move-tccm>
+    /// - <https://hanabi.github.io/extras/chop-moves/#spillover-chop-move>
+    ChopMove {
+        player: PlayerId,
+        card: Option<CardId>,
+        spillover: bool,
+    },
+}
+
+/// A Tempo Clue reading for the clue given on `turn`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::h_group) struct TempoRecord {
+    pub(in crate::h_group) turn: u32,
+    pub(in crate::h_group) target: PlayerId,
+    pub(in crate::h_group) focus: CardId,
+    pub(in crate::h_group) reading: TempoReading,
+}
+
 /// Current convention facts derived from the append-only explanation log.
 ///
 /// `HGroupSignal` answers "why did we infer this?"; this type answers "what is
@@ -43,6 +73,7 @@ pub(super) struct ConventionFacts {
     /// the explanation journal.
     exact_transfers: Vec<(CardId, Card)>,
     identity_claims: Vec<ConventionIdentityClaim>,
+    tempo: Vec<TempoRecord>,
 }
 
 impl Default for ConventionFacts {
@@ -57,6 +88,7 @@ impl Default for ConventionFacts {
             active_priority: CardSet::default(),
             exact_transfers: Vec::new(),
             identity_claims: Vec::new(),
+            tempo: Vec::new(),
         }
     }
 }
@@ -282,6 +314,20 @@ impl ConventionFacts {
                 identity,
             );
         }
+    }
+
+    /// Recognition's reading of the Tempo Clue given on `turn`, if any.
+    pub(in crate::h_group) fn tempo_reading(&self, turn: u32) -> Option<TempoRecord> {
+        self.tempo
+            .iter()
+            .rev()
+            .find(|record| record.turn == turn)
+            .copied()
+    }
+
+    pub(super) fn record_tempo(&mut self, record: TempoRecord) {
+        self.tempo.retain(|existing| existing.turn != record.turn);
+        self.tempo.push(record);
     }
 
     pub(super) const fn fixed_cards(&self) -> &CardSet {

@@ -162,6 +162,11 @@ impl ConventionJournal {
         self.signals.len()
     }
 
+    /// Only Tempo Clue recognition records this reading.
+    pub(super) fn record_tempo(&mut self, record: super::facts::TempoRecord) {
+        self.facts.record_tempo(record);
+    }
+
     /// Iterates provenance when a rule genuinely needs a cross-kind causal
     /// history query. Current-state consumers must use `facts`; same-kind and
     /// same-turn recognizers should use the indexed methods below.
