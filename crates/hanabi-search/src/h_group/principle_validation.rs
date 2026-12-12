@@ -121,14 +121,11 @@ fn source_creates_false_anxiety(
         ))
 }
 
-/// The Minimum Clue Value exception a Tempo Clue earns, from the giver's own
-/// recognition (the same reading generation and explanations use). A TCCM's
-/// value is its Chop Move, so it must protect a card that is not trash: chop
-/// moving trash gets no new useful play or save (user ruling, p4v0s1 #20).
-/// A Tempo Clue Stall is handled by the stall permission.
-/// - <https://hanabi.github.io/level-6/#the-valuable-tempo-clue>
-/// - <https://hanabi.github.io/level-6/#the-tempo-clue-chop-move-tccm>
-/// - <https://hanabi.github.io/level-1/#minimum-clue-value-principle>
+/// The Minimum Clue Value exception a valuable Tempo Clue earns, from the
+/// giver's own recognition (the same reading generation and explanations
+/// use). A TCCM is valued by its Chop Move, a Tempo Clue Stall by the stall
+/// permission.
+/// <https://hanabi.github.io/level-6/#the-valuable-tempo-clue>
 fn tempo_exception(
     source: &hanabi_core::PlayerView,
     profile: HGroupProfile,
@@ -142,15 +139,48 @@ fn tempo_exception(
         super::facts::TempoReading::Valuable => {
             Some("https://hanabi.github.io/level-6/#the-valuable-tempo-clue")
         }
-        super::facts::TempoReading::ChopMove {
-            card: Some(card), ..
-        } if identity_of(source, card)
-            .is_some_and(|id| super::is_eventually_useful(source, id)) =>
-        {
-            Some("https://hanabi.github.io/level-6/#the-tempo-clue-chop-move-tccm")
-        }
-        _ => None,
+        // A TCCM is valued by its Chop Move, which `chop_move_value` credits
+        // like any other Chop Move.
+        super::facts::TempoReading::ChopMove { .. } | super::facts::TempoReading::Stall => None,
     }
+}
+
+/// Useful cards the giver's own reading newly protects with a Chop Move of
+/// any kind (Trash, 5's, Order, Tempo Clue, Spillover). A Chop Move saves a
+/// card only if it is not trash and its identity is not already gotten:
+/// chop moving trash or a duplicate saves nothing (user rulings at p4v0s1
+/// #20 and the p4v0s415 branch #32).
+/// - <https://hanabi.github.io/level-1/#minimum-clue-value-principle>
+/// - <https://hanabi.github.io/extras/chop-moves/>
+fn chop_move_value(
+    source: &hanabi_core::PlayerView,
+    replay: &HGroupState,
+    compiled: Option<&super::prospective::CompiledProspectiveClue>,
+) -> usize {
+    let Some(after) = compiled.and_then(|compiled| compiled.projection(source.current_player))
+    else {
+        return 0;
+    };
+    let gotten = replay.gotten_from(&replay.promptable());
+    let mut saved = super::IdentitySet::default();
+    for card in after
+        .replay
+        .cards
+        .chop_moved
+        .iter()
+        .filter(|card| !replay.cards.chop_moved.contains(card))
+    {
+        let Some(identity) = identity_of(source, *card) else {
+            continue;
+        };
+        let duplicate = source.hands.iter().flatten().any(|other| {
+            other.id != *card && gotten.contains(&other.id) && other.identity == Some(identity)
+        });
+        if super::is_eventually_useful(source, identity) && !duplicate {
+            saved = saved.union(super::IdentitySet::singleton(identity));
+        }
+    }
+    saved.len()
 }
 
 fn minimum_value(
@@ -197,6 +227,17 @@ fn minimum_value(
             "The causal outcome could not be compiled; value is not established.",
         ),
     };
+    if mcv.verdict != PrincipleVerdict::Pass {
+        let saved = chop_move_value(source, replay, compiled.as_ref());
+        if saved > 0 {
+            mcv = check(
+                "minimumClueValue",
+                PrincipleVerdict::Pass,
+                "A Chop Move protects a useful card that is not already gotten.",
+            );
+            mcv.new_cards = saved;
+        }
+    }
     if mcv.verdict == PrincipleVerdict::Fail {
         let before_team = compiled_baseline_team(source, profile);
         let repair = matches!(proposal.purpose(), CluePurpose::Fix)

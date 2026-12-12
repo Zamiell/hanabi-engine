@@ -1058,3 +1058,40 @@ fn admitted_clue_kinds_agree_with_the_readings() {
     }
     assert!(checked_tempo > 0, "no admitted Tempo Clue was checked");
 }
+
+/// p4v0s415 #30: blue to Alice on her clued blue 5 is a TCCM on her purple 3
+/// (positive control for `giver_rejects_a_tempo_clue_whose_spillover_chop_moves_trash`).
+/// Its Chop Move protects a useful card, so Minimum Clue Value passes through
+/// the same Chop Move credit every Chop Move uses.
+/// <https://hanabi.github.io/level-6/#the-tempo-clue-chop-move-tccm>
+#[test]
+fn a_tempo_clue_chop_move_onto_a_useful_card_has_value() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"
+    ))
+    .unwrap();
+    let state = replay.state_at_turn(29).unwrap();
+    let deductions =
+        LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();
+    let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
+    let blue = Action::Clue {
+        target: PlayerId::new(0),
+        clue: Clue::Suit(Suit::Blue),
+    };
+    let batch =
+        crate::h_group::candidate_pipeline::compile(&deductions, HGroupProfile::Max, &reading);
+    let admitted = batch
+        .admitted
+        .into_iter()
+        .find(|candidate| candidate.action == blue)
+        .expect("blue to Alice is admitted");
+    assert_eq!(admitted.move_kind(), Some(HGroupMoveKind::TempoClueChopMove));
+    let explanation = admitted.explanation();
+    let value = explanation
+        .validation
+        .iter()
+        .find(|check| check.principle == "minimumClueValue")
+        .unwrap();
+    assert_eq!(value.verdict, crate::PrincipleVerdict::Pass);
+    assert_eq!(value.new_cards, 1);
+}

@@ -137,6 +137,20 @@ pub(in crate::h_group) fn reading_names(
             // A Burn is a stall the Level-9 table permits; recognition
             // records the generic Stall when no exact permission applies.
             K::Burn => kinds.contains(&K::Stall),
+            // Recognition records an Anxiety Play when the locked player
+            // plays, not when the clue is given; the clue itself only needs a
+            // reading (p4v0s3 #30: 4 to Alice reads as a Play Clue).
+            // https://hanabi.github.io/level-9/#the-anxiety-play-forcing-a-locked-player-to-play
+            K::AnxietyPlay => kinds.iter().any(|read| {
+                !matches!(
+                    read,
+                    K::Context
+                        | K::Extra
+                        | K::SuboptimalConnection
+                        | K::FocusInversion
+                        | K::Priority
+                )
+            }),
             // A Save Clue whose touched cards all play now also gets those
             // plays (p4v0s9 #42: 5 to Donald on two playable 5s).
             K::PlayClue => {
