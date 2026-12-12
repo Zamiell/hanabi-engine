@@ -44,6 +44,7 @@ fn run() -> Result<(), CliError> {
 
     match command {
         Command::Analyze(arguments) => run_analyze(&arguments),
+        Command::Inspect(arguments) => run_inspect(&arguments),
         Command::LiveAction(arguments) => live_action::run(&arguments),
         Command::LiveSession(arguments) => live_action::run_session(&arguments),
         Command::ReplayLink(arguments) => replay_link::run(&arguments),
@@ -83,6 +84,45 @@ fn run_analyze(arguments: &AnalyzeArguments) -> Result<(), CliError> {
         println!("Convention ruleset revision: {revision}");
     }
     analyze_planner(arguments, &view, &replay.players)
+}
+
+/// Prints one player's H-Group reading of a replay position. With
+/// `--modelled-by`, prints that player's model of the reader instead, which is
+/// what a forecast from the modelling player's seat uses.
+fn run_inspect(arguments: &InspectArguments) -> Result<(), CliError> {
+    let replay = read_replay(&arguments.replay)?;
+    let state = replay
+        .state_at_turn(arguments.turn)
+        .map_err(CliError::Replay)?;
+    let seat = |name: &str| {
+        replay
+            .players
+            .iter()
+            .position(|player| player.eq_ignore_ascii_case(name))
+            .or_else(|| {
+                name.parse()
+                    .ok()
+                    .filter(|index| *index < replay.players.len())
+            })
+            .and_then(|index| u8::try_from(index).ok())
+            .map(hanabi_core::PlayerId::new)
+            .ok_or_else(|| CliError::Usage(format!("unknown player {name:?}")))
+    };
+    let reader = seat(&arguments.reader)?;
+    let (viewer, modelled) = match &arguments.modelled_by {
+        Some(name) => (seat(name)?, Some(reader)),
+        None => (reader, None),
+    };
+    let view = state
+        .view_for(viewer)
+        .ok_or(CliError::InvalidCurrentPlayer)?;
+    for (index, name) in replay.players.iter().enumerate() {
+        println!("player {index} = {name}");
+    }
+    let report = hanabi_search::describe_reading(&view, HGroupProfile::Max, modelled)
+        .ok_or_else(|| CliError::Usage("this reading cannot be built".to_owned()))?;
+    print!("{report}");
+    Ok(())
 }
 
 fn analyze_planner(
@@ -280,6 +320,13 @@ struct AnalyzeArguments {
     objective: PlanningObjective,
 }
 
+struct InspectArguments {
+    replay: PathBuf,
+    turn: u32,
+    reader: String,
+    modelled_by: Option<String>,
+}
+
 struct LiveActionArguments {
     exact_world_limit: u64,
     exact_node_limit: u64,
@@ -293,6 +340,7 @@ enum Command {
     ProtocolInfo,
     ReplayLink(replay_link::Arguments),
     Analyze(AnalyzeArguments),
+    Inspect(InspectArguments),
     LiveAction(LiveActionArguments),
     LiveSession(LiveActionArguments),
 }
@@ -313,6 +361,9 @@ fn parse_arguments() -> Result<Option<Command>, CliError> {
         "analyze" => {
             parse_analyze_arguments(&mut arguments).map(|value| value.map(Command::Analyze))
         }
+        "inspect" => {
+            parse_inspect_arguments(&mut arguments).map(|value| value.map(Command::Inspect))
+        }
         "live-action" => {
             parse_live_action_arguments(&mut arguments).map(|value| value.map(Command::LiveAction))
         }
@@ -321,6 +372,43 @@ fn parse_arguments() -> Result<Option<Command>, CliError> {
         }
         _ => Err(CliError::Usage(format!("unknown command {command:?}"))),
     }
+}
+
+fn parse_inspect_arguments(
+    arguments: &mut impl Iterator<Item = String>,
+) -> Result<Option<InspectArguments>, CliError> {
+    let Some(replay) = arguments.next() else {
+        return Err(CliError::Usage("missing replay JSON path".to_owned()));
+    };
+    if replay == "--help" || replay == "-h" {
+        return Ok(None);
+    }
+    let mut turn = None;
+    let mut reader = None;
+    let mut modelled_by = None;
+    while let Some(flag) = arguments.next() {
+        match flag.as_str() {
+            "--live-turn" => {
+                let value: u32 =
+                    parse_value("--live-turn", &next_value(arguments, "--live-turn")?)?;
+                turn =
+                    Some(value.checked_sub(1).ok_or_else(|| {
+                        CliError::Usage("--live-turn must be positive".to_owned())
+                    })?);
+            }
+            "--turn" => turn = Some(parse_value("--turn", &next_value(arguments, "--turn")?)?),
+            "--reader" => reader = Some(next_value(arguments, "--reader")?),
+            "--modelled-by" => modelled_by = Some(next_value(arguments, "--modelled-by")?),
+            "--help" | "-h" => return Ok(None),
+            _ => return Err(CliError::Usage(format!("unknown option {flag:?}"))),
+        }
+    }
+    Ok(Some(InspectArguments {
+        replay: replay.into(),
+        turn: turn.ok_or_else(|| CliError::Usage("missing required --turn".to_owned()))?,
+        reader: reader.ok_or_else(|| CliError::Usage("missing required --reader".to_owned()))?,
+        modelled_by,
+    }))
 }
 
 fn parse_analyze_arguments(
@@ -543,12 +631,14 @@ fn print_usage_to_stderr() {
 
 fn usage() -> &'static str {
     "Usage:\n  hanabi-engine analyze <replay.json> --turn <N> [options]\n  \
+     hanabi-engine inspect <replay.json> --live-turn <N> --reader <PLAYER> [--modelled-by <PLAYER>]\n  \
      hanabi-engine replay-link <replay.json> [--turn <N>] [--markdown]\n  \
      hanabi-engine protocol-info\n  \
      hanabi-engine live-action [options] < live-snapshot.json\n\n\
      hanabi-engine live-session [options] < session-requests.ndjson\n\n\
      Turn N is the position after N completed game actions; turn 0 is the initial deal.\n\n\
      Exception: replay-link uses Hanab Live turns (1 = initial deal; default: 1).\n\n\
+     Inspect prints one player's H-Group (max) reading: clues, signals, connections, card notes.\n\n\
      Analyze options:\n  --exact-world-limit <N>  Worlds allowed in exact endgame (default: 4096)\n  \
      --explain              Show candidates, comparisons, and projected lines\n  \
      --lines <N|all>        Lines to show (default: 2), plus fixture/requested actions\n  \

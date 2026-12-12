@@ -50,6 +50,7 @@ mod history_reducer;
 mod hypothesis;
 mod identity;
 mod information_value;
+mod inspect;
 mod interpretation;
 mod interpretation_resolution;
 mod inverse_planning;
@@ -114,6 +115,7 @@ use identity::{
     is_eventually_useful, is_playable_at, is_playable_now, is_trash_at,
 };
 use information_value::convention_information_value;
+pub use inspect::describe_reading;
 #[cfg(test)]
 use interpretation::h_group_clue_candidates;
 use interpretation::{
@@ -1400,30 +1402,11 @@ impl ConnectionPlanningContext<'_> {
         let mut simulated_pending = pending.clone();
         let mut simulated_invisible = invisibly_clued.clone();
         let mut required_fix = None;
-        let connections = schedule_connection(
-            self.profile,
-            self.view,
-            self.turn,
-            self.giver,
-            self.target,
-            self.focus,
-            self.clue,
-            self.touches.0,
+        let connections = self.schedule(
             Some(identity),
-            self.hands,
-            self.facts,
-            self.facts_before,
-            self.clues,
-            self.promptable_before.0,
-            self.already_playing,
-            self.declined_direct_plays,
-            self.convention_facts,
-            self.chop_moved,
             &mut simulated_invisible,
-            self.stack_heights,
             &mut simulated_pending,
             &mut required_fix,
-            self.allow_blind_reverse_empathy,
         );
         ClueInterpretationHypothesis {
             focus_identity: identity,
@@ -1448,456 +1431,365 @@ impl ConnectionPlanningContext<'_> {
         invisibly_clued: &mut ProvenancedCardSet,
     ) -> (Vec<ConnectionObligation>, Option<RequiredFix>) {
         let mut required_fix = None;
-        let connections = schedule_connection(
-            self.profile,
-            self.view,
-            self.turn,
-            self.giver,
-            self.target,
-            self.focus,
-            self.clue,
-            self.touches.0,
-            identity,
-            self.hands,
-            self.facts,
-            self.facts_before,
-            self.clues,
-            self.promptable_before.0,
-            self.already_playing,
-            self.declined_direct_plays,
-            self.convention_facts,
-            self.chop_moved,
-            invisibly_clued,
-            self.stack_heights,
-            pending,
-            &mut required_fix,
-            self.allow_blind_reverse_empathy,
-        );
+        let connections = self.schedule(identity, invisibly_clued, pending, &mut required_fix);
         (connections, required_fix)
     }
 }
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-fn schedule_connection(
-    profile: HGroupProfile,
-    view: &PlayerView,
-    turn: u32,
-    giver: PlayerId,
-    target: PlayerId,
-    focus: CardId,
-    clue: Clue,
-    same_clue_touched: &[CardId],
-    focus_identity: Option<Card>,
-    hands: &[Vec<CardId>],
-    facts: &[ClueFacts],
-    facts_before: &[ClueFacts],
-    clues: &[HGroupClueInterpretation],
-    promptable_before_clue: &CardSet,
-    already_playing: &CardSet,
-    declined_direct_plays: &CardSet,
-    convention_facts: &ConventionFacts,
-    chop_moved: &CardSet,
-    invisibly_clued: &mut ProvenancedCardSet,
-    stack_heights: [u8; 5],
-    pending: &mut ConnectionManager,
-    required_fix: &mut Option<RequiredFix>,
-    allow_blind_reverse_empathy: bool,
-) -> Vec<ConnectionObligation> {
-    let mut scheduled_connections = Vec::new();
-    let Some(focus_identity) = focus_identity else {
-        return scheduled_connections;
-    };
-    let height = stack_heights[focus_identity.suit.index()];
-    if focus_identity.rank.number() <= height + 1 {
-        return scheduled_connections;
-    }
-    // A previously fixed focus has no live Play obligation for a new clue to
-    // load. Its physical clues remain, but the Fix retracted their convention
-    // meaning; the new clue establishes a fresh interpretation instead.
-    let loaded_plan = (rule_enabled(profile, HGroupRuleId::Extras)
-        && !convention_facts.fixed_cards().contains(&focus))
-    .then(|| {
-        loaded_connection_plan(
-            view,
-            Some(hands),
-            Some(facts),
-            Some(HistoricalView::new(view, turn)),
-            giver,
-            target,
-            focus,
-            focus_identity,
-            promptable_before_clue,
-            already_playing,
-            pending,
-            stack_heights,
-        )
-    });
-    if let Some(Some(Some(fix))) = loaded_plan {
-        *required_fix = Some(fix);
-    }
-    let target_loaded = loaded_plan.is_some_and(|plan| plan.is_some())
-        || (promptable_before_clue.contains(&focus)
-            && IdentitySet::from_mask(facts[focus.index()].identity_mask()).len() == 1);
-    let connection_count = if rule_enabled(profile, HGroupRuleId::BasicMoves) {
-        focus_identity.rank.number().saturating_sub(height + 1)
-    } else {
-        1
-    };
-    let mut actor_index = (giver.index() + 1) % hands.len();
-    // A Self-Finesse is a last resort. Public claims must predate this clue;
-    // neither a visible duplicate nor this clue's own interpretation rules
-    // out the recipient's direct-play alternative.
-    // https://hanabi.github.io/level-2/#the-self-finesse
-    let recipient_has_direct_play = Suit::ALL.into_iter().any(|suit| {
-        let Some(rank) = Rank::ALL.get(usize::from(stack_heights[suit.index()])) else {
-            return false;
+/// Search for the connectors a focus identity needs, in convention order.
+impl ConnectionPlanningContext<'_> {
+    #[allow(clippy::too_many_lines)]
+    fn schedule(
+        &self,
+        focus_identity: Option<Card>,
+        invisibly_clued: &mut ProvenancedCardSet,
+        pending: &mut ConnectionManager,
+        required_fix: &mut Option<RequiredFix>,
+    ) -> Vec<ConnectionObligation> {
+        let profile = self.profile;
+        let view = self.view;
+        let turn = self.turn;
+        let giver = self.giver;
+        let target = self.target;
+        let focus = self.focus;
+        let clue = self.clue;
+        let same_clue_touched = self.touches.0;
+        let hands = self.hands;
+        let facts = self.facts;
+        let facts_before = self.facts_before;
+        let clues = self.clues;
+        let promptable_before_clue = self.promptable_before.0;
+        let already_playing = self.already_playing;
+        let declined_direct_plays = self.declined_direct_plays;
+        let convention_facts = self.convention_facts;
+        let chop_moved = self.chop_moved;
+        let stack_heights = self.stack_heights;
+        let allow_blind_reverse_empathy = self.allow_blind_reverse_empathy;
+        let mut scheduled_connections = Vec::new();
+        let Some(focus_identity) = focus_identity else {
+            return scheduled_connections;
         };
-        let identity = Card::new(suit, *rank);
-        clue.matches(identity)
-            && facts[focus.index()].allows(identity)
-            && !hands.iter().flatten().any(|card| {
-                *card != focus
-                    && promptable_before_clue.contains(card)
-                    && convention_facts.known_identity_before(*card, turn) == Some(identity)
-            })
-    });
-    let mut scheduled_cards = CardSet::default();
-    let mut reverse_cycle_started = false;
-    for offset in 0..connection_count {
-        let expected_rank = usize::from(height + offset);
-        let expected = Card::new(focus_identity.suit, Rank::ALL[expected_rank]);
-        let matches_expected = |card: CardId| {
-            identity_of(view, card) == Some(expected)
-                || clues.iter().rev().any(|clue| {
-                    clue.focus == card && clue.focus_identities == IdentitySet::singleton(expected)
-                })
-        };
-        // Level1: already-known connectors are not new Prompts. Literal
-        // identity can be established on collateral without an already_playing
-        // marker. Use pre-clue facts so this clue cannot prove its own premise.
-        let already_known = |card: CardId| {
-            already_playing.contains(&card)
-                || facts_before[card.index()].identity_mask() == 1 << expected.index()
-                || convention_facts.known_identity_before(card, turn) == Some(expected)
-        };
-        let gotten_match_is_still_waiting = promptable_before_clue
-            .iter()
-            .any(|card| !already_known(*card) && matches_expected(*card));
-        let expected_is_already_playing = !gotten_match_is_still_waiting
-            && hands.iter().flatten().any(|card| {
-                !declined_direct_plays.contains(card)
-                    && already_known(*card)
-                    && (matches_expected(*card)
-                        || facts_before[card.index()].identity_mask() == 1 << expected.index()
-                        || convention_facts.known_identity_before(*card, turn) == Some(expected))
-            });
-        if pending.identity_is_queued(expected) {
-            let giver_is_deferring_this_connection = pending.iter().any(|connection| {
-                connection.actor == giver
-                    && connection.expected == expected
-                    && pending.is_active(connection)
-                    && is_playable_at(stack_heights, expected)
-            });
-            if giver_is_deferring_this_connection {
-                // By giving the connecting clue instead of taking their own
-                // queued play, the giver demonstrates that the old route is
-                // being replaced by the new clue's connection graph.
-                // <https://hanabi.github.io/level-5/#the-layered-finesse>
-                pending.cancel_where(
-                    turn,
-                    ConnectionTransitionReason::DisplacedByClue,
-                    |connection| connection.actor == giver && connection.expected == expected,
-                );
-            } else {
-                if rule_enabled(profile, HGroupRuleId::SpecialFinesses) && !clue.matches(expected) {
-                    if let Some(connection) = extend_queued_finesse_with_playable_layers(
-                        view,
-                        giver,
-                        target,
-                        expected,
-                        hands,
-                        promptable_before_clue,
-                        invisibly_clued,
-                        stack_heights,
-                        pending,
-                        turn,
-                    ) {
-                        scheduled_connections.push(connection);
-                    }
-                }
-                continue;
-            }
+        let height = stack_heights[focus_identity.suit.index()];
+        if focus_identity.rank.number() <= height + 1 {
+            return scheduled_connections;
         }
-        if expected_is_already_playing {
-            continue;
+        // A previously fixed focus has no live Play obligation for a new clue to
+        // load. Its physical clues remain, but the Fix retracted their convention
+        // meaning; the new clue establishes a fresh interpretation instead.
+        let loaded_plan = (rule_enabled(profile, HGroupRuleId::Extras)
+            && !convention_facts.fixed_cards().contains(&focus))
+        .then(|| {
+            loaded_connection_plan(
+                view,
+                Some(hands),
+                Some(facts),
+                Some(HistoricalView::new(view, turn)),
+                giver,
+                target,
+                focus,
+                focus_identity,
+                promptable_before_clue,
+                already_playing,
+                pending,
+                stack_heights,
+            )
+        });
+        if let Some(Some(Some(fix))) = loaded_plan {
+            *required_fix = Some(fix);
         }
-        let elimination_card_for = |actor: PlayerId| {
-            rule_enabled(profile, HGroupRuleId::Elimination)
-                .then(|| {
-                    elimination_finesse_card(
-                        actor,
-                        &hands[actor.index()],
-                        focus,
-                        expected,
-                        convention_facts,
-                        chop_moved,
-                        |card| facts[card.index()].allows(expected),
-                    )
-                })
-                .flatten()
-        };
-        let mut found = None;
-        let ordinary_search_len = if rule_enabled(profile, HGroupRuleId::BasicMoves) {
-            (target.index() + hands.len() - actor_index) % hands.len() + 1
+        let target_loaded = loaded_plan.is_some_and(|plan| plan.is_some())
+            || (promptable_before_clue.contains(&focus)
+                && IdentitySet::from_mask(facts[focus.index()].identity_mask()).len() == 1);
+        let connection_count = if rule_enabled(profile, HGroupRuleId::BasicMoves) {
+            focus_identity.rank.number().saturating_sub(height + 1)
         } else {
             1
         };
-        let reverse_finesse_positions = (ordinary_search_len..hands.len())
-            .filter_map(|distance| {
-                let candidate_index = (actor_index + distance) % hands.len();
-                (candidate_index != target.index() && candidate_index != giver.index())
-                    .then(|| {
-                        elimination_card_for(PlayerId::new(
-                            u8::try_from(candidate_index).expect("player index"),
-                        ))
-                        .or_else(|| {
-                            hands[candidate_index].iter().rev().copied().find(|card| {
-                                *card != focus
-                                    && !promptable_before_clue.contains(card)
-                                    && !invisibly_clued.contains(card)
-                                    && !scheduled_cards.contains(card)
-                            })
-                        })
-                        .map(|card| (candidate_index, card))
-                    })
-                    .flatten()
-            })
-            .collect::<Vec<_>>();
-        let visible_reverse_finesse =
-            reverse_finesse_positions
-                .iter()
-                .any(|(candidate_index, card)| {
-                    !visible_reverse_candidate_was_just_declined(
-                        view,
-                        turn,
-                        PlayerId::new(
-                            u8::try_from(*candidate_index)
-                                .expect("standard Hanabi has at most five players"),
-                        ),
-                        *card,
-                        expected,
-                        allow_blind_reverse_empathy,
-                    ) && (identity_of(view, *card) == Some(expected)
-                        || (*candidate_index == view.observer.index()
-                            && (facts[card.index()].identity_mask() == 1 << expected.index()
-                                || elimination_card_for(view.observer) == Some(*card))))
+        let mut actor_index = (giver.index() + 1) % hands.len();
+        // A Self-Finesse is a last resort. Public claims must predate this clue;
+        // neither a visible duplicate nor this clue's own interpretation rules
+        // out the recipient's direct-play alternative.
+        // https://hanabi.github.io/level-2/#the-self-finesse
+        let recipient_has_direct_play = Suit::ALL.into_iter().any(|suit| {
+            let Some(rank) = Rank::ALL.get(usize::from(stack_heights[suit.index()])) else {
+                return false;
+            };
+            let identity = Card::new(suit, *rank);
+            clue.matches(identity)
+                && facts[focus.index()].allows(identity)
+                && !hands.iter().flatten().any(|card| {
+                    *card != focus
+                        && promptable_before_clue.contains(card)
+                        && convention_facts.known_identity_before(*card, turn) == Some(identity)
                 })
-                || rule_enabled(profile, HGroupRuleId::SpecialFinesses)
-                    && (ordinary_search_len..hands.len()).any(|distance| {
-                        let candidate_index = (actor_index + distance) % hands.len();
-                        if candidate_index == target.index() || candidate_index == giver.index() {
-                            return false;
-                        }
-                        let actor = PlayerId::new(
-                            u8::try_from(candidate_index)
-                                .expect("standard Hanabi has at most five players"),
-                        );
-                        let gotten = promptable_before_clue
-                            .union(invisibly_clued)
-                            .copied()
-                            .collect::<CardSet>();
-                        let unclued = hands[candidate_index]
-                            .iter()
-                            .rev()
-                            .copied()
-                            .filter(|card| {
-                                !gotten.contains(card)
-                                    && !scheduled_cards.contains(card)
-                                    && *card != focus
-                            })
-                            .collect::<Vec<_>>();
-                        unclued
-                            .iter()
-                            .position(|card| {
-                                !visible_reverse_candidate_was_just_declined(
-                                    view,
-                                    turn,
-                                    actor,
-                                    *card,
-                                    expected,
-                                    allow_blind_reverse_empathy,
-                                ) && (identity_of(view, *card) == Some(expected)
-                                    || (candidate_index == view.observer.index()
-                                        && facts[card.index()].identity_mask()
-                                            == 1 << expected.index()))
-                            })
-                            .is_some_and(|position| {
-                                position > 0
-                                    && unclued[..position].iter().all(|card| {
-                                        identity_of(view, *card).is_some_and(|identity| {
-                                            is_playable_at(stack_heights, identity)
-                                        })
-                                    })
-                            })
-                    });
-        // When the observer sees the focus, every earlier connector is a
-        // Prompt (so no Bluff is possible), and no other hand can hold the
-        // next connector, the
-        // observer's own Finesse Position must: Cathy, seeing no red 4
-        // anywhere, reads Bob's red to Alice as a Finesse on her slot 1
-        // behind Donald's Prompted red 3 (p4v0s1 #31). That elimination does
-        // not depend on whose turn it is; other blind reverse readings still
-        // wait for the empathy pass.
-        // <https://hanabi.github.io/level-2/#the-reverse-finesse>
-        let observer_has_compatible_prompt = hands[view.observer.index()].iter().any(|card| {
-            *card != focus
-                && promptable_before_clue.contains(card)
-                && !already_playing.contains(card)
-                && facts[card.index()].allows(expected)
         });
-        let blind_reverse_finesse = !visible_reverse_finesse
-            && reverse_finesse_positions
+        let mut scheduled_cards = CardSet::default();
+        let mut reverse_cycle_started = false;
+        for offset in 0..connection_count {
+            let expected_rank = usize::from(height + offset);
+            let expected = Card::new(focus_identity.suit, Rank::ALL[expected_rank]);
+            let matches_expected = |card: CardId| {
+                identity_of(view, card) == Some(expected)
+                    || clues.iter().rev().any(|clue| {
+                        clue.focus == card
+                            && clue.focus_identities == IdentitySet::singleton(expected)
+                    })
+            };
+            // Level1: already-known connectors are not new Prompts. Literal
+            // identity can be established on collateral without an already_playing
+            // marker. Use pre-clue facts so this clue cannot prove its own premise.
+            let already_known = |card: CardId| {
+                already_playing.contains(&card)
+                    || facts_before[card.index()].identity_mask() == 1 << expected.index()
+                    || convention_facts.known_identity_before(card, turn) == Some(expected)
+            };
+            let gotten_match_is_still_waiting = promptable_before_clue
                 .iter()
-                .any(|(candidate_index, card)| {
-                    *candidate_index == view.observer.index()
-                        && facts[card.index()].allows(expected)
-                        && (blind_reverse_finesse_is_eligible(
+                .any(|card| !already_known(*card) && matches_expected(*card));
+            let expected_is_already_playing = !gotten_match_is_still_waiting
+                && hands.iter().flatten().any(|card| {
+                    !declined_direct_plays.contains(card)
+                        && already_known(*card)
+                        && (matches_expected(*card)
+                            || facts_before[card.index()].identity_mask() == 1 << expected.index()
+                            || convention_facts.known_identity_before(*card, turn)
+                                == Some(expected))
+                });
+            if pending.identity_is_queued(expected) {
+                let giver_is_deferring_this_connection = pending.iter().any(|connection| {
+                    connection.actor == giver
+                        && connection.expected == expected
+                        && pending.is_active(connection)
+                        && is_playable_at(stack_heights, expected)
+                });
+                if giver_is_deferring_this_connection {
+                    // By giving the connecting clue instead of taking their own
+                    // queued play, the giver demonstrates that the old route is
+                    // being replaced by the new clue's connection graph.
+                    // <https://hanabi.github.io/level-5/#the-layered-finesse>
+                    pending.cancel_where(
+                        turn,
+                        ConnectionTransitionReason::DisplacedByClue,
+                        |connection| connection.actor == giver && connection.expected == expected,
+                    );
+                } else {
+                    if rule_enabled(profile, HGroupRuleId::SpecialFinesses)
+                        && !clue.matches(expected)
+                    {
+                        if let Some(connection) = extend_queued_finesse_with_playable_layers(
                             view,
                             giver,
-                            allow_blind_reverse_empathy,
-                        ) || (giver != view.observer
-                            && identity_of(view, focus) == Some(focus_identity)
-                            && !scheduled_connections.is_empty()
-                            && scheduled_connections
-                                .iter()
-                                .all(|connection| connection.kind == HGroupConnectionKind::Prompt)
-                            && !observer_has_compatible_prompt
-                            && observer_must_hold_reverse_connector(
-                                view, turn, hands, facts, *card, expected,
-                            )))
-                });
-        let visible_reverse_prompt = (ordinary_search_len..hands.len()).any(|distance| {
-            let candidate_index = (actor_index + distance) % hands.len();
-            if candidate_index == target.index() || candidate_index == giver.index() {
-                return false;
+                            target,
+                            expected,
+                            hands,
+                            promptable_before_clue,
+                            invisibly_clued,
+                            stack_heights,
+                            pending,
+                            turn,
+                        ) {
+                            scheduled_connections.push(connection);
+                        }
+                    }
+                    continue;
+                }
             }
-            hands[candidate_index].iter().rev().copied().any(|card| {
-                card != focus
-                    && promptable_before_clue.contains(&card)
-                    && !chop_moved.contains(&card)
-                    && !already_playing.contains(&card)
-                    && !scheduled_cards.contains(&card)
-                    && pending_card_allows_identity(
-                        pending,
-                        convention_facts,
-                        card,
-                        expected,
-                        stack_heights,
-                    )
-                    && !finessed_for_another_identity(pending, card, expected)
-                    && (identity_of(view, card) == Some(expected)
-                        || (candidate_index == view.observer.index()
-                            && observer_must_hold_reverse_connector(
-                                view, turn, hands, facts, card, expected,
-                            )))
-            })
-        });
-        let direct_reverse_connection = rule_enabled(profile, HGroupRuleId::BasicMoves)
-            && !target_loaded
-            && (visible_reverse_prompt || visible_reverse_finesse || blind_reverse_finesse);
-        if direct_reverse_connection {
-            reverse_cycle_started = true;
-        }
-        let search_len = if target_loaded || reverse_cycle_started {
-            hands.len()
-        } else {
-            ordinary_search_len
-        };
-        let directly_clued = hands[target.index()]
-            .iter()
-            .rev()
-            .copied()
-            .filter(|card| {
-                *card != focus
-                    && same_clue_touched.contains(card)
-                    && promptable_before_clue.contains(card)
-                    && !chop_moved.contains(card)
-                    && !scheduled_cards.contains(card)
-                    && pending_card_allows_identity(
-                        pending,
-                        convention_facts,
-                        *card,
-                        expected,
-                        stack_heights,
-                    )
-                    && identity_of(view, *card) == Some(expected)
-            })
-            .collect::<Vec<_>>();
-        if !directly_clued.is_empty() {
-            found = Some((target, directly_clued, HGroupConnectionKind::Prompt));
-            actor_index = target.index();
-        }
-        // A visible Prompt anywhere in turn order takes precedence over making
-        // an earlier player blind-play a Finesse. Searching both connection
-        // kinds in a single player loop incorrectly stopped at that earlier
-        // Finesse and never reached an existing clued connector.
-        // A third-party ambiguous Prompt in our own hand does not override a visible
-        // Finesse before its owner has had a chance to demonstrate it.
-        // The clue recipient's hypothetical Self-Prompts remain alternatives
-        // in the focus-identity interpretation, not this external deferral.
-        // User-reviewed p4v0s3 turn 17; the fallback becomes active only on
-        // an unexcused decline, not on a prerequisite play.
-        // https://hanabi.github.io/level-5/#the-ambiguous-finesse
-        let visible_prompt_alternative = (0..search_len).find_map(|distance| {
-            let index = (actor_index + distance) % hands.len();
-            let actor = PlayerId::new(u8::try_from(index).expect("player index"));
-            if actor == giver || actor == target || actor == view.observer {
-                return None;
-            }
-            let card = hands[index].iter().rev().copied().find(|card| {
-                *card != focus
-                    && !promptable_before_clue.contains(card)
-                    && !invisibly_clued.contains(card)
-                    && !scheduled_cards.contains(card)
-            })?;
-            (identity_of(view, card) == Some(expected)
-                && !already_playing.contains(&card)
-                && !pending
-                    .iter()
-                    .any(|connection| connection.cards.contains(&card)))
-            .then_some((actor, card))
-        });
-        let mut deferred_prompt = None;
-        for distance in 0..search_len {
-            if found.is_some() {
-                break;
-            }
-            let candidate_index = (actor_index + distance) % hands.len();
-            let actor = PlayerId::new(
-                u8::try_from(candidate_index).expect("standard Hanabi has at most five players"),
-            );
-            if actor == giver {
+            if expected_is_already_playing {
                 continue;
             }
-            let prompt_cards = hands[candidate_index]
+            let elimination_card_for = |actor: PlayerId| {
+                rule_enabled(profile, HGroupRuleId::Elimination)
+                    .then(|| {
+                        elimination_finesse_card(
+                            actor,
+                            &hands[actor.index()],
+                            focus,
+                            expected,
+                            convention_facts,
+                            chop_moved,
+                            |card| facts[card.index()].allows(expected),
+                        )
+                    })
+                    .flatten()
+            };
+            let mut found = None;
+            let ordinary_search_len = if rule_enabled(profile, HGroupRuleId::BasicMoves) {
+                (target.index() + hands.len() - actor_index) % hands.len() + 1
+            } else {
+                1
+            };
+            let reverse_finesse_positions = (ordinary_search_len..hands.len())
+                .filter_map(|distance| {
+                    let candidate_index = (actor_index + distance) % hands.len();
+                    (candidate_index != target.index() && candidate_index != giver.index())
+                        .then(|| {
+                            elimination_card_for(PlayerId::new(
+                                u8::try_from(candidate_index).expect("player index"),
+                            ))
+                            .or_else(|| {
+                                hands[candidate_index].iter().rev().copied().find(|card| {
+                                    *card != focus
+                                        && !promptable_before_clue.contains(card)
+                                        && !invisibly_clued.contains(card)
+                                        && !scheduled_cards.contains(card)
+                                })
+                            })
+                            .map(|card| (candidate_index, card))
+                        })
+                        .flatten()
+                })
+                .collect::<Vec<_>>();
+            let visible_reverse_finesse =
+                reverse_finesse_positions
+                    .iter()
+                    .any(|(candidate_index, card)| {
+                        !visible_reverse_candidate_was_just_declined(
+                            view,
+                            turn,
+                            PlayerId::new(
+                                u8::try_from(*candidate_index)
+                                    .expect("standard Hanabi has at most five players"),
+                            ),
+                            *card,
+                            expected,
+                            allow_blind_reverse_empathy,
+                        ) && (identity_of(view, *card) == Some(expected)
+                            || (*candidate_index == view.observer.index()
+                                && (facts[card.index()].identity_mask() == 1 << expected.index()
+                                    || elimination_card_for(view.observer) == Some(*card))))
+                    })
+                    || rule_enabled(profile, HGroupRuleId::SpecialFinesses)
+                        && (ordinary_search_len..hands.len()).any(|distance| {
+                            let candidate_index = (actor_index + distance) % hands.len();
+                            if candidate_index == target.index() || candidate_index == giver.index()
+                            {
+                                return false;
+                            }
+                            let actor = PlayerId::new(
+                                u8::try_from(candidate_index)
+                                    .expect("standard Hanabi has at most five players"),
+                            );
+                            let gotten = promptable_before_clue
+                                .union(invisibly_clued)
+                                .copied()
+                                .collect::<CardSet>();
+                            let unclued = hands[candidate_index]
+                                .iter()
+                                .rev()
+                                .copied()
+                                .filter(|card| {
+                                    !gotten.contains(card)
+                                        && !scheduled_cards.contains(card)
+                                        && *card != focus
+                                })
+                                .collect::<Vec<_>>();
+                            unclued
+                                .iter()
+                                .position(|card| {
+                                    !visible_reverse_candidate_was_just_declined(
+                                        view,
+                                        turn,
+                                        actor,
+                                        *card,
+                                        expected,
+                                        allow_blind_reverse_empathy,
+                                    ) && (identity_of(view, *card) == Some(expected)
+                                        || (candidate_index == view.observer.index()
+                                            && facts[card.index()].identity_mask()
+                                                == 1 << expected.index()))
+                                })
+                                .is_some_and(|position| {
+                                    position > 0
+                                        && unclued[..position].iter().all(|card| {
+                                            identity_of(view, *card).is_some_and(|identity| {
+                                                is_playable_at(stack_heights, identity)
+                                            })
+                                        })
+                                })
+                        });
+            // When the observer sees the focus, every earlier connector is a
+            // Prompt (so no Bluff is possible), and no other hand can hold the
+            // next connector, the
+            // observer's own Finesse Position must: Cathy, seeing no red 4
+            // anywhere, reads Bob's red to Alice as a Finesse on her slot 1
+            // behind Donald's Prompted red 3 (p4v0s1 #31). That elimination does
+            // not depend on whose turn it is; other blind reverse readings still
+            // wait for the empathy pass.
+            // <https://hanabi.github.io/level-2/#the-reverse-finesse>
+            let observer_has_compatible_prompt = hands[view.observer.index()].iter().any(|card| {
+                *card != focus
+                    && promptable_before_clue.contains(card)
+                    && !already_playing.contains(card)
+                    && facts[card.index()].allows(expected)
+            });
+            let blind_reverse_finesse = !visible_reverse_finesse
+                && reverse_finesse_positions
+                    .iter()
+                    .any(|(candidate_index, card)| {
+                        *candidate_index == view.observer.index()
+                            && facts[card.index()].allows(expected)
+                            && (blind_reverse_finesse_is_eligible(
+                                view,
+                                giver,
+                                allow_blind_reverse_empathy,
+                            ) || (giver != view.observer
+                                && identity_of(view, focus) == Some(focus_identity)
+                                && !scheduled_connections.is_empty()
+                                && scheduled_connections.iter().all(|connection| {
+                                    connection.kind == HGroupConnectionKind::Prompt
+                                })
+                                && !observer_has_compatible_prompt
+                                && observer_must_hold_reverse_connector(
+                                    view, turn, hands, facts, *card, expected,
+                                )))
+                    });
+            let visible_reverse_prompt = (ordinary_search_len..hands.len()).any(|distance| {
+                let candidate_index = (actor_index + distance) % hands.len();
+                if candidate_index == target.index() || candidate_index == giver.index() {
+                    return false;
+                }
+                hands[candidate_index].iter().rev().copied().any(|card| {
+                    card != focus
+                        && promptable_before_clue.contains(&card)
+                        && !chop_moved.contains(&card)
+                        && !already_playing.contains(&card)
+                        && !scheduled_cards.contains(&card)
+                        && pending_card_allows_identity(
+                            pending,
+                            convention_facts,
+                            card,
+                            expected,
+                            stack_heights,
+                        )
+                        && !finessed_for_another_identity(pending, card, expected)
+                        && (identity_of(view, card) == Some(expected)
+                            || (candidate_index == view.observer.index()
+                                && observer_must_hold_reverse_connector(
+                                    view, turn, hands, facts, card, expected,
+                                )))
+                })
+            });
+            let direct_reverse_connection = rule_enabled(profile, HGroupRuleId::BasicMoves)
+                && !target_loaded
+                && (visible_reverse_prompt || visible_reverse_finesse || blind_reverse_finesse);
+            if direct_reverse_connection {
+                reverse_cycle_started = true;
+            }
+            let search_len = if target_loaded || reverse_cycle_started {
+                hands.len()
+            } else {
+                ordinary_search_len
+            };
+            let directly_clued = hands[target.index()]
                 .iter()
                 .rev()
                 .copied()
                 .filter(|card| {
                     *card != focus
+                        && same_clue_touched.contains(card)
                         && promptable_before_clue.contains(card)
                         && !chop_moved.contains(card)
-                        && !already_playing.contains(card)
                         && !scheduled_cards.contains(card)
-                        // A card awaiting a Finesse for another identity is
-                        // not Prompted: the player's Finesse Position moves
-                        // past it, and a new connection queues behind it.
-                        // Source: https://hanabi.github.io/level-5/#the-queued-finesse
-                        && !pending.iter().any(|connection| {
-                            connection.kind == HGroupConnectionKind::Finesse
-                                && connection.cards == [*card]
-                                && connection.expected != expected
-                        })
                         && pending_card_allows_identity(
                             pending,
                             convention_facts,
@@ -1905,60 +1797,48 @@ fn schedule_connection(
                             expected,
                             stack_heights,
                         )
-                        && identity_of(view, *card).map_or_else(
-                            || {
-                                if actor == view.observer && giver == view.observer {
-                                    // A clue giver cannot knowingly build a Prompt through
-                                    // one of their own merely-compatible hidden cards. From
-                                    // their perspective, that card must already be established
-                                    // as the connector. Other observers must still respect an
-                                    // ambiguous Prompt in their own hand.
-                                    facts[card.index()].identity_mask() == 1 << expected.index()
-                                        || convention_focus_is_live_identity(
-                                            *card,
-                                            expected,
-                                            view,
-                                            clues,
-                                            already_playing,
-                                            stack_heights,
-                                            false,
-                                        )
-                                } else {
-                                    facts[card.index()].allows(expected)
-                                        && HistoricalView::new(view, turn)
-                                            .has_unseen_copy(expected, hands)
-                                }
-                            },
-                            |actual| actual == expected,
-                        )
+                        && identity_of(view, *card) == Some(expected)
                 })
                 .collect::<Vec<_>>();
-            if !prompt_cards.is_empty() {
-                if actor == view.observer
-                    && actor != target
-                    && visible_prompt_alternative.is_some()
-                    && prompt_cards.iter().all(|card| {
-                        facts[card.index()].identity_mask() != 1 << expected.index()
-                            && convention_facts.known_identity(*card) != Some(expected)
-                    })
-                {
-                    deferred_prompt = Some((actor, prompt_cards));
-                    continue;
+            if !directly_clued.is_empty() {
+                found = Some((target, directly_clued, HGroupConnectionKind::Prompt));
+                actor_index = target.index();
+            }
+            // A visible Prompt anywhere in turn order takes precedence over making
+            // an earlier player blind-play a Finesse. Searching both connection
+            // kinds in a single player loop incorrectly stopped at that earlier
+            // Finesse and never reached an existing clued connector.
+            // A third-party ambiguous Prompt in our own hand does not override a visible
+            // Finesse before its owner has had a chance to demonstrate it.
+            // The clue recipient's hypothetical Self-Prompts remain alternatives
+            // in the focus-identity interpretation, not this external deferral.
+            // User-reviewed p4v0s3 turn 17; the fallback becomes active only on
+            // an unexcused decline, not on a prerequisite play.
+            // https://hanabi.github.io/level-5/#the-ambiguous-finesse
+            let visible_prompt_alternative = (0..search_len).find_map(|distance| {
+                let index = (actor_index + distance) % hands.len();
+                let actor = PlayerId::new(u8::try_from(index).expect("player index"));
+                if actor == giver || actor == target || actor == view.observer {
+                    return None;
                 }
-                found = Some((actor, prompt_cards, HGroupConnectionKind::Prompt));
-                actor_index = candidate_index;
-                break;
-            }
-        }
-        if found.is_none() && deferred_prompt.is_some() {
-            if let Some((actor, card)) = visible_prompt_alternative {
-                found = Some((actor, vec![card], HGroupConnectionKind::Finesse));
-                actor_index = actor.index();
-            }
-        }
-        let mut unknown_observer_fallback = None;
-        if found.is_none() {
+                let card = hands[index].iter().rev().copied().find(|card| {
+                    *card != focus
+                        && !promptable_before_clue.contains(card)
+                        && !invisibly_clued.contains(card)
+                        && !scheduled_cards.contains(card)
+                })?;
+                (identity_of(view, card) == Some(expected)
+                    && !already_playing.contains(&card)
+                    && !pending
+                        .iter()
+                        .any(|connection| connection.cards.contains(&card)))
+                .then_some((actor, card))
+            });
+            let mut deferred_prompt = None;
             for distance in 0..search_len {
+                if found.is_some() {
+                    break;
+                }
                 let candidate_index = (actor_index + distance) % hands.len();
                 let actor = PlayerId::new(
                     u8::try_from(candidate_index)
@@ -1967,15 +1847,25 @@ fn schedule_connection(
                 if actor == giver {
                     continue;
                 }
-                let queued = hands[candidate_index]
+                let prompt_cards = hands[candidate_index]
                     .iter()
                     .rev()
                     .copied()
                     .filter(|card| {
                         *card != focus
-                            && already_playing.contains(card)
-                            && !declined_direct_plays.contains(card)
+                            && promptable_before_clue.contains(card)
+                            && !chop_moved.contains(card)
+                            && !already_playing.contains(card)
                             && !scheduled_cards.contains(card)
+                            // A card awaiting a Finesse for another identity is
+                            // not Prompted: the player's Finesse Position moves
+                            // past it, and a new connection queues behind it.
+                            // Source: https://hanabi.github.io/level-5/#the-queued-finesse
+                            && !pending.iter().any(|connection| {
+                                connection.kind == HGroupConnectionKind::Finesse
+                                    && connection.cards == [*card]
+                                    && connection.expected != expected
+                            })
                             && pending_card_allows_identity(
                                 pending,
                                 convention_facts,
@@ -1983,334 +1873,417 @@ fn schedule_connection(
                                 expected,
                                 stack_heights,
                             )
-                            && (identity_of(view, *card) == Some(expected)
-                                || facts[card.index()].identity_mask() == 1 << expected.index()
-                                || (actor == view.observer
-                                    && facts[card.index()].allows(expected)
-                                    && is_playable_at(stack_heights, expected))
-                                || convention_focus_is_live_identity(
-                                    *card,
-                                    expected,
-                                    view,
-                                    clues,
-                                    already_playing,
-                                    stack_heights,
-                                    actor == view.observer,
-                                ))
+                            && identity_of(view, *card).map_or_else(
+                                || {
+                                    if actor == view.observer && giver == view.observer {
+                                        // A clue giver cannot knowingly build a Prompt through
+                                        // one of their own merely-compatible hidden cards. From
+                                        // their perspective, that card must already be established
+                                        // as the connector. Other observers must still respect an
+                                        // ambiguous Prompt in their own hand.
+                                        facts[card.index()].identity_mask() == 1 << expected.index()
+                                            || convention_focus_is_live_identity(
+                                                *card,
+                                                expected,
+                                                view,
+                                                clues,
+                                                already_playing,
+                                                stack_heights,
+                                                false,
+                                            )
+                                    } else {
+                                        facts[card.index()].allows(expected)
+                                            && HistoricalView::new(view, turn)
+                                                .has_unseen_copy(expected, hands)
+                                    }
+                                },
+                                |actual| actual == expected,
+                            )
                     })
-                    // Good Touch gives an existing physically clued play
-                    // precedence over an otherwise-compatible invisible
-                    // candidate. Creating a second connector would duplicate
-                    // the established promise and make the player abandon the
-                    // card the team already expects to play.
-                    .min_by_key(|card| !was_clued_before(view, turn, *card));
-                if let Some(card) = queued {
-                    found = Some((actor, vec![card], HGroupConnectionKind::Prompt));
+                    .collect::<Vec<_>>();
+                if !prompt_cards.is_empty() {
+                    if actor == view.observer
+                        && actor != target
+                        && visible_prompt_alternative.is_some()
+                        && prompt_cards.iter().all(|card| {
+                            facts[card.index()].identity_mask() != 1 << expected.index()
+                                && convention_facts.known_identity(*card) != Some(expected)
+                        })
+                    {
+                        deferred_prompt = Some((actor, prompt_cards));
+                        continue;
+                    }
+                    found = Some((actor, prompt_cards, HGroupConnectionKind::Prompt));
                     actor_index = candidate_index;
                     break;
                 }
             }
-        }
-        if found.is_none() {
-            // A visible recipient connector can resolve the ambiguity only
-            // when the recipient cannot mistake the focus for a direct play.
-            // Mere visibility of another copy is insufficient: require an
-            // established, clue-time identity claim on a physically clued card.
-            // Otherwise the recipient may play immediately and the intervening
-            // player must demonstrate the connection first.
-            // https://hanabi.github.io/level-2/#the-self-finesse
-            let recipient_can_self_finesse = !recipient_has_direct_play;
-            // If several visible players have the same connector on Finesse
-            // Position, the earlier player trusts that the clue is directed
-            // at the later visible copy. The clue giver and recipient must
-            // therefore schedule that later copy too; otherwise their shared
-            // connection graph disagrees with the blind players' Ambiguous
-            // Finesse interpretation.
-            // Source: https://hanabi.github.io/level-5/#the-ambiguous-finesse
-            let visible_finesse_actors = (0..search_len)
-                .filter_map(|distance| {
-                    let candidate_index = (actor_index + distance) % hands.len();
-                    if (candidate_index == target.index() && !recipient_can_self_finesse)
-                        || candidate_index == giver.index()
-                    {
-                        return None;
-                    }
-                    let card = hands[candidate_index].iter().rev().copied().find(|card| {
-                        !promptable_before_clue.contains(card)
-                            && !invisibly_clued.contains(card)
-                            && !scheduled_cards.contains(card)
-                            && *card != focus
-                            && !visible_reverse_candidate_was_just_declined(
-                                view,
-                                turn,
-                                PlayerId::new(
-                                    u8::try_from(candidate_index)
-                                        .expect("standard Hanabi has at most five players"),
-                                ),
-                                *card,
-                                expected,
-                                allow_blind_reverse_empathy,
-                            )
-                    })?;
-                    (identity_of(view, card) == Some(expected)).then_some((candidate_index, card))
-                })
-                .collect::<Vec<_>>();
-            let ambiguous_visible_actor = (visible_finesse_actors.len() > 1)
-                .then(|| visible_finesse_actors.last().map(|(actor, _)| *actor))
-                .flatten();
-            for distance in 0..search_len {
-                let candidate_index = (actor_index + distance) % hands.len();
-                let actor = PlayerId::new(
-                    u8::try_from(candidate_index)
-                        .expect("standard Hanabi has at most five players"),
-                );
-                if (target == actor && !recipient_can_self_finesse) || giver == actor {
-                    continue;
+            if found.is_none() && deferred_prompt.is_some() {
+                if let Some((actor, card)) = visible_prompt_alternative {
+                    found = Some((actor, vec![card], HGroupConnectionKind::Finesse));
+                    actor_index = actor.index();
                 }
-                let gotten = promptable_before_clue
-                    .union(invisibly_clued)
-                    .copied()
-                    .collect::<CardSet>();
-                let unclued = hands[candidate_index]
+            }
+            let mut unknown_observer_fallback = None;
+            if found.is_none() {
+                for distance in 0..search_len {
+                    let candidate_index = (actor_index + distance) % hands.len();
+                    let actor = PlayerId::new(
+                        u8::try_from(candidate_index)
+                            .expect("standard Hanabi has at most five players"),
+                    );
+                    if actor == giver {
+                        continue;
+                    }
+                    let queued = hands[candidate_index]
+                        .iter()
+                        .rev()
+                        .copied()
+                        .filter(|card| {
+                            *card != focus
+                                && already_playing.contains(card)
+                                && !declined_direct_plays.contains(card)
+                                && !scheduled_cards.contains(card)
+                                && pending_card_allows_identity(
+                                    pending,
+                                    convention_facts,
+                                    *card,
+                                    expected,
+                                    stack_heights,
+                                )
+                                && (identity_of(view, *card) == Some(expected)
+                                    || facts[card.index()].identity_mask() == 1 << expected.index()
+                                    || (actor == view.observer
+                                        && facts[card.index()].allows(expected)
+                                        && is_playable_at(stack_heights, expected))
+                                    || convention_focus_is_live_identity(
+                                        *card,
+                                        expected,
+                                        view,
+                                        clues,
+                                        already_playing,
+                                        stack_heights,
+                                        actor == view.observer,
+                                    ))
+                        })
+                        // Good Touch gives an existing physically clued play
+                        // precedence over an otherwise-compatible invisible
+                        // candidate. Creating a second connector would duplicate
+                        // the established promise and make the player abandon the
+                        // card the team already expects to play.
+                        .min_by_key(|card| !was_clued_before(view, turn, *card));
+                    if let Some(card) = queued {
+                        found = Some((actor, vec![card], HGroupConnectionKind::Prompt));
+                        actor_index = candidate_index;
+                        break;
+                    }
+                }
+            }
+            if found.is_none() {
+                // A visible recipient connector can resolve the ambiguity only
+                // when the recipient cannot mistake the focus for a direct play.
+                // Mere visibility of another copy is insufficient: require an
+                // established, clue-time identity claim on a physically clued card.
+                // Otherwise the recipient may play immediately and the intervening
+                // player must demonstrate the connection first.
+                // https://hanabi.github.io/level-2/#the-self-finesse
+                let recipient_can_self_finesse = !recipient_has_direct_play;
+                // If several visible players have the same connector on Finesse
+                // Position, the earlier player trusts that the clue is directed
+                // at the later visible copy. The clue giver and recipient must
+                // therefore schedule that later copy too; otherwise their shared
+                // connection graph disagrees with the blind players' Ambiguous
+                // Finesse interpretation.
+                // Source: https://hanabi.github.io/level-5/#the-ambiguous-finesse
+                let visible_finesse_actors = (0..search_len)
+                    .filter_map(|distance| {
+                        let candidate_index = (actor_index + distance) % hands.len();
+                        if (candidate_index == target.index() && !recipient_can_self_finesse)
+                            || candidate_index == giver.index()
+                        {
+                            return None;
+                        }
+                        let card = hands[candidate_index].iter().rev().copied().find(|card| {
+                            !promptable_before_clue.contains(card)
+                                && !invisibly_clued.contains(card)
+                                && !scheduled_cards.contains(card)
+                                && *card != focus
+                                && !visible_reverse_candidate_was_just_declined(
+                                    view,
+                                    turn,
+                                    PlayerId::new(
+                                        u8::try_from(candidate_index)
+                                            .expect("standard Hanabi has at most five players"),
+                                    ),
+                                    *card,
+                                    expected,
+                                    allow_blind_reverse_empathy,
+                                )
+                        })?;
+                        (identity_of(view, card) == Some(expected))
+                            .then_some((candidate_index, card))
+                    })
+                    .collect::<Vec<_>>();
+                let ambiguous_visible_actor = (visible_finesse_actors.len() > 1)
+                    .then(|| visible_finesse_actors.last().map(|(actor, _)| *actor))
+                    .flatten();
+                for distance in 0..search_len {
+                    let candidate_index = (actor_index + distance) % hands.len();
+                    let actor = PlayerId::new(
+                        u8::try_from(candidate_index)
+                            .expect("standard Hanabi has at most five players"),
+                    );
+                    if (target == actor && !recipient_can_self_finesse) || giver == actor {
+                        continue;
+                    }
+                    let gotten = promptable_before_clue
+                        .union(invisibly_clued)
+                        .copied()
+                        .collect::<CardSet>();
+                    let unclued = hands[candidate_index]
+                        .iter()
+                        .rev()
+                        .copied()
+                        .filter(|card| {
+                            !gotten.contains(card)
+                                && !scheduled_cards.contains(card)
+                                && *card != focus
+                        })
+                        .collect::<Vec<_>>();
+                    if unclued.first().is_some_and(|card| {
+                        visible_reverse_candidate_was_just_declined(
+                            view,
+                            turn,
+                            actor,
+                            *card,
+                            expected,
+                            allow_blind_reverse_empathy,
+                        )
+                    }) {
+                        continue;
+                    }
+                    let cards = if let Some(card) = elimination_card_for(actor) {
+                        // Elimination changes this actor's Finesse position, not
+                        // the validity of the whole clue. Select before checking
+                        // visibility so a wrong selected card cannot be skipped.
+                        (!scheduled_cards.contains(&card)
+                            && (actor == view.observer
+                                || identity_of(view, card) == Some(expected)))
+                        .then_some(card)
+                        .into_iter()
+                        .collect()
+                    } else if rule_enabled(profile, HGroupRuleId::SpecialFinesses) {
+                        if actor == view.observer {
+                            if giver == view.observer {
+                                unclued
+                                    .iter()
+                                    .position(|card| {
+                                        IdentitySet::from_mask(facts[card.index()].identity_mask())
+                                            == IdentitySet::singleton(expected)
+                                    })
+                                    .map_or_else(Vec::new, |position| unclued[..=position].to_vec())
+                            } else {
+                                // In a multi-rank sequence, each rank begins at
+                                // one finesse position. If that position is a lie,
+                                // the intervening Fix advances this obligation to
+                                // the next position. The final rank may still be a
+                                // normal layered finesse with several candidates.
+                                let current_len = if offset.saturating_add(1) < connection_count {
+                                    1
+                                } else {
+                                    unclued.len()
+                                };
+                                unclued[..current_len.min(unclued.len())].to_vec()
+                            }
+                        } else {
+                            unclued
+                                .iter()
+                                .position(|card| identity_of(view, *card) == Some(expected))
+                                .filter(|position| {
+                                    // Visibility alone does not make a connector
+                                    // eligible. It must be on Finesse Position, or
+                                    // reachable through successful layered plays.
+                                    // An unplayable intervening card cannot make
+                                    // the observer defer their own blind play.
+                                    // A separately planned Fix may remove a lie
+                                    // component; mere visibility cannot invent it.
+                                    // https://hanabi.github.io/beginner/finesse/#finesse-position
+                                    // https://hanabi.github.io/level-5/#the-layered-finesse
+                                    let mut heights = stack_heights;
+                                    unclued[..*position].iter().all(|card| {
+                                        identity_of(view, *card).is_some_and(|identity| {
+                                            if !is_playable_at(heights, identity) {
+                                                return required_fix.is_some_and(|fix| {
+                                                    fix.target == actor && fix.focus == *card
+                                                });
+                                            }
+                                            heights[identity.suit.index()] = identity.rank.number();
+                                            true
+                                        })
+                                    })
+                                })
+                                .map_or_else(Vec::new, |position| unclued[..=position].to_vec())
+                        }
+                    } else if actor == view.observer && giver == view.observer {
+                        unclued
+                            .first()
+                            .copied()
+                            .filter(|card| {
+                                IdentitySet::from_mask(facts[card.index()].identity_mask())
+                                    == IdentitySet::singleton(expected)
+                            })
+                            .into_iter()
+                            .collect()
+                    } else {
+                        unclued.first().copied().into_iter().collect()
+                    };
+                    if !cards.is_empty() {
+                        if ambiguous_visible_actor.is_some_and(|chosen| chosen != candidate_index)
+                            && cards.len() == 1
+                            && cards
+                                .first()
+                                .is_some_and(|card| identity_of(view, *card) == Some(expected))
+                        {
+                            continue;
+                        }
+                        if actor == view.observer && giver != view.observer {
+                            // From the possible blind player's perspective their
+                            // own identities are unknown. Prefer a later, visible
+                            // connector when one exists: under Ambiguous Finesse,
+                            // the earlier player trusts that the clue is directed
+                            // at the teammate whose connection they can see.
+                            unknown_observer_fallback.get_or_insert((
+                                actor,
+                                cards,
+                                HGroupConnectionKind::Finesse,
+                            ));
+                            continue;
+                        }
+                        found = Some((actor, cards, HGroupConnectionKind::Finesse));
+                        actor_index = candidate_index;
+                        break;
+                    }
+                }
+                if found.is_none() {
+                    if let Some((actor, cards, kind)) = unknown_observer_fallback {
+                        actor_index = actor.index();
+                        found = Some((actor, cards, kind));
+                    }
+                }
+            }
+            if found.is_none() && rule_enabled(profile, HGroupRuleId::Elimination) {
+                if let Some((actor, card, elimination_identity)) = elimination_finesse_connection(
+                    view,
+                    hands,
+                    Some(facts),
+                    Some(HistoricalView::new(view, turn)),
+                    convention_facts,
+                    chop_moved,
+                    focus,
+                    expected,
+                ) {
+                    if actor == target
+                        && elimination_identity == expected
+                        && !scheduled_cards.contains(&card)
+                    {
+                        actor_index = actor.index();
+                        found = Some((actor, vec![card], HGroupConnectionKind::Finesse));
+                    }
+                }
+            }
+            let Some((actor, cards, kind)) = found else {
+                break;
+            };
+            scheduled_cards.extend(cards.iter().copied());
+            let connection_cards = cards.clone();
+            let promise = pending.start(
+                turn,
+                ConnectionObligation {
+                    promise: PromiseId::UNASSIGNED,
+                    actor,
+                    cards,
+                    expected,
+                    focus_identity,
+                    kind,
+                    focus,
+                    step: offset,
+                },
+            );
+            if kind == HGroupConnectionKind::Finesse
+                && visible_prompt_alternative.is_some_and(|(visible, _)| visible == actor)
+            {
+                if let Some((actor, cards)) = deferred_prompt {
+                    pending.defer_connection(
+                        promise,
+                        ConnectionObligation {
+                            promise: PromiseId::UNASSIGNED,
+                            actor,
+                            cards,
+                            expected,
+                            focus_identity,
+                            kind: HGroupConnectionKind::Prompt,
+                            focus,
+                            step: offset,
+                        },
+                    );
+                }
+            }
+            if kind == HGroupConnectionKind::Finesse
+                && target == view.observer
+                && actor == next_player(giver, hands.len())
+                && actor != target
+                && !recipient_has_direct_play
+            {
+                // The recipient initially trusts the visible connector. If the
+                // immediately following player takes an ordinary clued play
+                // instead of showing the blind response, the recipient can infer
+                // the Self-Finesse. Keep this dormant until that evidence arrives.
+                let cards = hands[target.index()]
                     .iter()
                     .rev()
                     .copied()
                     .filter(|card| {
-                        !gotten.contains(card) && !scheduled_cards.contains(card) && *card != focus
+                        *card != focus
+                            && !same_clue_touched.contains(card)
+                            && !promptable_before_clue.contains(card)
+                            && !invisibly_clued.contains(card)
+                            && !scheduled_cards.contains(card)
                     })
+                    .take(1)
+                    .filter(|card| facts[card.index()].allows(expected))
                     .collect::<Vec<_>>();
-                if unclued.first().is_some_and(|card| {
-                    visible_reverse_candidate_was_just_declined(
-                        view,
-                        turn,
-                        actor,
-                        *card,
-                        expected,
-                        allow_blind_reverse_empathy,
-                    )
-                }) {
-                    continue;
-                }
-                let cards = if let Some(card) = elimination_card_for(actor) {
-                    // Elimination changes this actor's Finesse position, not
-                    // the validity of the whole clue. Select before checking
-                    // visibility so a wrong selected card cannot be skipped.
-                    (!scheduled_cards.contains(&card)
-                        && (actor == view.observer || identity_of(view, card) == Some(expected)))
-                    .then_some(card)
-                    .into_iter()
-                    .collect()
-                } else if rule_enabled(profile, HGroupRuleId::SpecialFinesses) {
-                    if actor == view.observer {
-                        if giver == view.observer {
-                            unclued
-                                .iter()
-                                .position(|card| {
-                                    IdentitySet::from_mask(facts[card.index()].identity_mask())
-                                        == IdentitySet::singleton(expected)
-                                })
-                                .map_or_else(Vec::new, |position| unclued[..=position].to_vec())
-                        } else {
-                            // In a multi-rank sequence, each rank begins at
-                            // one finesse position. If that position is a lie,
-                            // the intervening Fix advances this obligation to
-                            // the next position. The final rank may still be a
-                            // normal layered finesse with several candidates.
-                            let current_len = if offset.saturating_add(1) < connection_count {
-                                1
-                            } else {
-                                unclued.len()
-                            };
-                            unclued[..current_len.min(unclued.len())].to_vec()
-                        }
-                    } else {
-                        unclued
-                            .iter()
-                            .position(|card| identity_of(view, *card) == Some(expected))
-                            .filter(|position| {
-                                // Visibility alone does not make a connector
-                                // eligible. It must be on Finesse Position, or
-                                // reachable through successful layered plays.
-                                // An unplayable intervening card cannot make
-                                // the observer defer their own blind play.
-                                // A separately planned Fix may remove a lie
-                                // component; mere visibility cannot invent it.
-                                // https://hanabi.github.io/beginner/finesse/#finesse-position
-                                // https://hanabi.github.io/level-5/#the-layered-finesse
-                                let mut heights = stack_heights;
-                                unclued[..*position].iter().all(|card| {
-                                    identity_of(view, *card).is_some_and(|identity| {
-                                        if !is_playable_at(heights, identity) {
-                                            return required_fix.is_some_and(|fix| {
-                                                fix.target == actor && fix.focus == *card
-                                            });
-                                        }
-                                        heights[identity.suit.index()] = identity.rank.number();
-                                        true
-                                    })
-                                })
-                            })
-                            .map_or_else(Vec::new, |position| unclued[..=position].to_vec())
-                    }
-                } else if actor == view.observer && giver == view.observer {
-                    unclued
-                        .first()
-                        .copied()
-                        .filter(|card| {
-                            IdentitySet::from_mask(facts[card.index()].identity_mask())
-                                == IdentitySet::singleton(expected)
-                        })
-                        .into_iter()
-                        .collect()
-                } else {
-                    unclued.first().copied().into_iter().collect()
-                };
                 if !cards.is_empty() {
-                    if ambiguous_visible_actor.is_some_and(|chosen| chosen != candidate_index)
-                        && cards.len() == 1
-                        && cards
-                            .first()
-                            .is_some_and(|card| identity_of(view, *card) == Some(expected))
-                    {
-                        continue;
-                    }
-                    if actor == view.observer && giver != view.observer {
-                        // From the possible blind player's perspective their
-                        // own identities are unknown. Prefer a later, visible
-                        // connector when one exists: under Ambiguous Finesse,
-                        // the earlier player trusts that the clue is directed
-                        // at the teammate whose connection they can see.
-                        unknown_observer_fallback.get_or_insert((
-                            actor,
+                    pending.defer_connection(
+                        promise,
+                        ConnectionObligation {
+                            promise: PromiseId::UNASSIGNED,
+                            actor: target,
                             cards,
-                            HGroupConnectionKind::Finesse,
-                        ));
-                        continue;
-                    }
-                    found = Some((actor, cards, HGroupConnectionKind::Finesse));
-                    actor_index = candidate_index;
-                    break;
+                            expected,
+                            focus_identity,
+                            kind: HGroupConnectionKind::Finesse,
+                            focus,
+                            step: offset,
+                        },
+                    );
                 }
             }
-            if found.is_none() {
-                if let Some((actor, cards, kind)) = unknown_observer_fallback {
-                    actor_index = actor.index();
-                    found = Some((actor, cards, kind));
-                }
+            if kind == HGroupConnectionKind::Finesse && promise != PromiseId::UNASSIGNED {
+                invisibly_clued.extend_from(EffectSource::Promise(promise), connection_cards);
             }
-        }
-        if found.is_none() && rule_enabled(profile, HGroupRuleId::Elimination) {
-            if let Some((actor, card, elimination_identity)) = elimination_finesse_connection(
-                view,
-                hands,
-                Some(facts),
-                Some(HistoricalView::new(view, turn)),
-                convention_facts,
-                chop_moved,
-                focus,
-                expected,
-            ) {
-                if actor == target
-                    && elimination_identity == expected
-                    && !scheduled_cards.contains(&card)
+            if promise != PromiseId::UNASSIGNED {
+                if let Some(connection) = pending
+                    .iter()
+                    .find(|connection| connection.promise == promise)
+                    .cloned()
                 {
-                    actor_index = actor.index();
-                    found = Some((actor, vec![card], HGroupConnectionKind::Finesse));
+                    scheduled_connections.push(connection);
                 }
             }
+            actor_index = (actor_index + 1) % hands.len();
         }
-        let Some((actor, cards, kind)) = found else {
-            break;
-        };
-        scheduled_cards.extend(cards.iter().copied());
-        let connection_cards = cards.clone();
-        let promise = pending.start(
-            turn,
-            ConnectionObligation {
-                promise: PromiseId::UNASSIGNED,
-                actor,
-                cards,
-                expected,
-                focus_identity,
-                kind,
-                focus,
-                step: offset,
-            },
-        );
-        if kind == HGroupConnectionKind::Finesse
-            && visible_prompt_alternative.is_some_and(|(visible, _)| visible == actor)
-        {
-            if let Some((actor, cards)) = deferred_prompt {
-                pending.defer_connection(
-                    promise,
-                    ConnectionObligation {
-                        promise: PromiseId::UNASSIGNED,
-                        actor,
-                        cards,
-                        expected,
-                        focus_identity,
-                        kind: HGroupConnectionKind::Prompt,
-                        focus,
-                        step: offset,
-                    },
-                );
-            }
-        }
-        if kind == HGroupConnectionKind::Finesse
-            && target == view.observer
-            && actor == next_player(giver, hands.len())
-            && actor != target
-            && !recipient_has_direct_play
-        {
-            // The recipient initially trusts the visible connector. If the
-            // immediately following player takes an ordinary clued play
-            // instead of showing the blind response, the recipient can infer
-            // the Self-Finesse. Keep this dormant until that evidence arrives.
-            let cards = hands[target.index()]
-                .iter()
-                .rev()
-                .copied()
-                .filter(|card| {
-                    *card != focus
-                        && !same_clue_touched.contains(card)
-                        && !promptable_before_clue.contains(card)
-                        && !invisibly_clued.contains(card)
-                        && !scheduled_cards.contains(card)
-                })
-                .take(1)
-                .filter(|card| facts[card.index()].allows(expected))
-                .collect::<Vec<_>>();
-            if !cards.is_empty() {
-                pending.defer_connection(
-                    promise,
-                    ConnectionObligation {
-                        promise: PromiseId::UNASSIGNED,
-                        actor: target,
-                        cards,
-                        expected,
-                        focus_identity,
-                        kind: HGroupConnectionKind::Finesse,
-                        focus,
-                        step: offset,
-                    },
-                );
-            }
-        }
-        if kind == HGroupConnectionKind::Finesse && promise != PromiseId::UNASSIGNED {
-            invisibly_clued.extend_from(EffectSource::Promise(promise), connection_cards);
-        }
-        if promise != PromiseId::UNASSIGNED {
-            if let Some(connection) = pending
-                .iter()
-                .find(|connection| connection.promise == promise)
-                .cloned()
-            {
-                scheduled_connections.push(connection);
-            }
-        }
-        actor_index = (actor_index + 1) % hands.len();
+        scheduled_connections
     }
-    scheduled_connections
 }
 
 /// Extends an already queued Finesse when a later clue demonstrates playable

@@ -341,6 +341,11 @@ evaluated, all admission/rejection decisions, and recorded pairwise comparisons.
 See [decision explanations](docs/explanations.md). Do not treat display order as
 a strict ranking or a forecast discard as necessarily forced.
 
+To see how a player reads a clue, run
+`hanabi-engine inspect GAME --live-turn N --reader NAME` (add
+`--modelled-by NAME` for another player's model of them) before writing a
+temporary test that prints reducer state.
+
 When a temporary diagnostic projects lines itself, diagnose shallow first:
 project two or three actions before the full depth, which can take minutes per
 candidate. Deepen only when the short frontier does not explain the result.

@@ -223,3 +223,23 @@ can favor the ready play at the root as well as in a teammate forecast. Its
 basis records both endpoints at the common horizon; it supplies no private-card
 probability or hidden identity. The uncertain `majorityCoverage` rule remains
 separate.
+
+## Inspecting one player's reading
+
+To see why a player reads a clue the way they do, print their convention state
+instead of writing a temporary test:
+
+```bash
+cargo run --profile scan -p hanabi-cli --bin hanabi-engine -- \
+  inspect path/to/game.json --live-turn 32 --reader Cathy
+```
+
+The report lists every clue as that player reads it (kind, focus, and each
+connection hypothesis), the recorded signals, pending connections (due or
+queued), forced plays, and the notes on the reader's own cards. Card numbers are
+deck orders, as in tests.
+
+Add `--modelled-by Bob` to print Bob's model of the reader instead. Forecasts
+from Bob's seat use that model, in which Bob's own unknown cards are hidden from
+everyone. A difference between the two reports is the usual cause of a projected
+move that the real player would not make.

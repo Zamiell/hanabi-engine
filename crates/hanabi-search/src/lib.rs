@@ -39,7 +39,7 @@ pub use h_group::{
     HiddenCardCondition, PerspectiveAssumption, PlanFrontier, PlanStep, PrivateHandBranch,
     ProjectedAction, ProjectedConsequences, ProjectionEvidence, ProjectionRequirement,
     ProjectionRequirementKind, ResourceSchedule, SavePrincipleViolation, TokenTransition,
-    TurnCommitment, infer_h_group,
+    TurnCommitment, describe_reading, infer_h_group,
 };
 pub use information_set::{
     BeliefConstraints, EnumerateWorldsError, IdentitySet, InformationSet, InformationSetError,
