@@ -638,7 +638,7 @@ mod tests {
     #[test]
     fn a_tempo_clue_names_its_spillover_chop_move() {
         let replay = HanabiLiveReplay::from_json(include_str!(
-            "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+            "../../hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-before-turn19-blue-five-revision.json"
         ))
         .unwrap();
         let view = replay

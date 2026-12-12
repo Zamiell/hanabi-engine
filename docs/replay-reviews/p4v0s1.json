@@ -2761,5 +2761,23 @@
       "turn_eighteen_forecast_lets_bob_play_blue_five_after_the_purple_clue"
     ],
     "coverage": "Real-branch readings from all four views at #26, and the #18 forecast. The forecast's models of Bob and Donald still assume Alice's card is purple 4 (her own belief), so in that forecast the optional purple 4 step does not start for them; no current move depends on it."
+  },
+  {
+    "id": "t18-user-plays-blue-five-and-replaces-continuation",
+    "turn": 18,
+    "positionKey": "729c50cbf3b659bee161932b31a9e7563e4f76f8c4f743816bdb3128669ea942",
+    "status": "user-explained",
+    "perspective": "Bob deciding at position #18 (his move shows at #19). The engine preferred playing his known blue 5 over the fixture's purple to Alice; after both lines were explained (Cathy then gives the same Finesse with a 5 clue, since purple from her would be a 5 Color Ejection and the score of 10 rules out a 5 Number Ejection), the user revised the fixture to the blue 5 line.",
+    "source": {
+      "conversation": "2026-12-12 current task",
+      "quote": "ok change the fixture to: bob plays b5, 5s to alice, p2 play, green to cathy, green to alice, g1 play, p3 play, g2 play, p4 discard, p1 discard, p4 play, p5 play, 4s to cathy, red to donald, r3 play, y1 discard, yellow to alice, r4 play, r5 play, 5 to donald, r3 discard, 5 to bob, y2 discard, p3 discard, r2 discard, 3 to bob, p1 discard, g1 discard, y3 play, 3 to alice, r4 discard, g3 play, 4s to alice, g4 play, green to bob, y4 play, g5 play, r1 discard, y5 play",
+      "boundary": "The user supplied the moves without a stated reason. Every move was applied as written; no duplicate needed a choice."
+    },
+    "explanation": {
+      "continuation": "#19 Bob plays blue 5; #20 Cathy clues 5 to Alice; #21 Donald blind-plays purple 2; ... #57 Donald plays yellow 5, finishing at 25 points with no strikes and 6 clue tokens.",
+      "fixtureRevision": "The previous continuation (b8353b4) is frozen as game-p4v0s1-before-turn19-blue-five-revision.json, and the tests that read positions from #19 on are pinned to it. Records for later turns are stale against the current fixture."
+    },
+    "regressions": [],
+    "coverage": "No regression asserts the #18 choice; the user gave the line, not a stated rule. The scheduling preference that chose blue 5 is not yet tied to a reviewed principle."
   }
 ]

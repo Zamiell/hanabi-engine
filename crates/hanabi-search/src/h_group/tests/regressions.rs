@@ -750,7 +750,7 @@ fn alices_model_of_donald_keeps_his_finesse_and_prompt() {
 #[test]
 fn donald_reads_the_double_finesse_on_his_own_hand() {
     let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-blue-five-revision.json"
     ))
     .expect("p4v0s1 fixture is valid");
     let purple = |rank| Card::new(Suit::Purple, rank);
@@ -853,7 +853,7 @@ fn giver_admits_a_double_finesse_past_a_clued_card_that_sees_the_connector() {
 #[test]
 fn giver_rejects_a_tempo_clue_whose_spillover_chop_moves_trash() {
     let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-blue-five-revision.json"
     ))
     .expect("p4v0s1 fixture is valid");
     let state = replay.state_at_turn(18).expect("p4v0s1 #20 exists");
@@ -887,7 +887,7 @@ fn giver_rejects_a_tempo_clue_whose_spillover_chop_moves_trash() {
 #[test]
 fn clue_excluding_a_fallback_alternative_keeps_the_double_finesse() {
     let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-blue-five-revision.json"
     ))
     .expect("p4v0s1 fixture is valid");
     let donald = PlayerId::new(3);
@@ -931,7 +931,7 @@ fn clue_excluding_a_fallback_alternative_keeps_the_double_finesse() {
 #[test]
 fn tempo_clue_to_a_fully_gotten_hand_spills_the_chop_move_over() {
     let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        "fixtures/game-p4v0s1-before-turn19-blue-five-revision.json"
     ))
     .expect("p4v0s1 fixture is valid");
     let mut state = replay.state_at_turn(18).expect("p4v0s1 #20 exists");
@@ -986,7 +986,7 @@ fn admitted_clue_kinds_agree_with_the_readings() {
             30,
         ),
         (
-            include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"),
+            include_str!("fixtures/game-p4v0s1-before-turn19-blue-five-revision.json"),
             18,
         ),
     ];
