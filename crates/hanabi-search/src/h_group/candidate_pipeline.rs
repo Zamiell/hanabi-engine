@@ -102,9 +102,75 @@ fn contradicts_tempo_reading(
     if tempo_kind {
         return kind != named;
     }
+    // The giver's own reading names a Tempo Clue; another kind must be one
+    // that same reading records.
     !super::prospective::compiled_prospective_clue(view, profile, target, clue, &touched)
         .and_then(|compiled| compiled.signal_kinds(view.current_player))
         .is_some_and(|kinds| kinds.contains(&kind))
+}
+
+/// Whether the giver's own reading of the clue records `kind`, or the
+/// specific convention a generic kind stands for (an Ejection proposal is
+/// read as, say, a 5 Color Ejection). Recognition names a clue; generation
+/// only proposes it.
+pub(in crate::h_group) fn reading_names(
+    view: &hanabi_core::PlayerView,
+    profile: HGroupProfile,
+    target: hanabi_core::PlayerId,
+    clue: hanabi_core::Clue,
+    touched: &[hanabi_core::CardId],
+    kind: super::HGroupMoveKind,
+) -> bool {
+    use super::HGroupMoveKind as K;
+    let kinds = super::prospective::prospective_team_clue_signal_kinds(
+        view, profile, target, clue, touched,
+    );
+    let family = |suffix: &str| {
+        kinds
+            .iter()
+            .any(|read| format!("{read:?}").ends_with(suffix))
+    };
+    kinds.contains(&kind)
+        || match kind {
+            K::Ejection => family("Ejection"),
+            K::Discharge => family("Discharge"),
+            // A Burn is a stall the Level-9 table permits; recognition
+            // records the generic Stall when no exact permission applies.
+            K::Burn => kinds.contains(&K::Stall),
+            // A Save Clue whose touched cards all play now also gets those
+            // plays (p4v0s9 #42: 5 to Donald on two playable 5s).
+            K::PlayClue => {
+                kinds.contains(&K::SaveClue)
+                    && touched.iter().all(|card| {
+                        super::identity_of(view, *card)
+                            .is_some_and(|identity| super::is_playable_now(view, identity))
+                    })
+            }
+            _ => false,
+        }
+}
+
+/// Every proposal must carry a kind its giver's own reading records.
+fn contradicts_giver_reading(
+    view: &hanabi_core::PlayerView,
+    profile: HGroupProfile,
+    proposal: &ClueProposal,
+) -> bool {
+    if contradicts_tempo_reading(view, profile, proposal) {
+        return true;
+    }
+    let hanabi_core::Action::Clue { target, clue } = proposal.action else {
+        return false;
+    };
+    let Some(kind) = proposal.move_kind() else {
+        return false;
+    };
+    let touched = view.hands[target.index()]
+        .iter()
+        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
+        .map(|card| card.id)
+        .collect::<Vec<_>>();
+    !reading_names(view, profile, target, clue, &touched, kind)
 }
 
 fn validate_proposals(
@@ -119,7 +185,7 @@ fn validate_proposals(
     for mut proposal in proposals {
         crate::budget::checkpoint();
         assert!(proposal.validate().is_ok(), "malformed clue proposal");
-        if contradicts_tempo_reading(deductions.view(), profile, &proposal) {
+        if contradicts_giver_reading(deductions.view(), profile, &proposal) {
             rejected.push(RejectedConventionAction {
                 action: proposal.action,
                 reason: crate::ConventionRejectionReason::NoConventionMeaning,

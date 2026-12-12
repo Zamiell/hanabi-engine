@@ -1189,7 +1189,8 @@ fn reviewed_projected_twos_respect_givers_ambiguous_good_touch() {
 fn reviewed_five_pull_requires_the_recipients_response() {
     // p4v0s9 T5: the hypothetical 5s-to-Cathy proposal claims to pull p1 #10.
     // The shared recipient interpreter currently reads a Stall. A proposed
-    // convention cannot bypass response safety merely because it has a 5 label.
+    // convention cannot bypass that reading merely because it has a 5 label:
+    // no player reads a 5 Pull, so it has no convention meaning.
     let state = expert_replay_p4v0s9().state_at_turn(4).unwrap();
     let d = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
     let action = Action::Clue { target: PlayerId::new(2), clue: Clue::Rank(Rank::Five) };
@@ -1201,7 +1202,7 @@ fn reviewed_five_pull_requires_the_recipients_response() {
     assert_eq!(pull.required_response, Some((PlayerId::new(2), CardId::new(10))));
     let compiled = crate::h_group::candidate_pipeline::compile(&d, HGroupProfile::Max, &replay);
     assert!(compiled.rejected.iter().any(|candidate| candidate.action == action
-        && candidate.reason == crate::ConventionRejectionReason::UnprovenResponse));
+        && candidate.reason == crate::ConventionRejectionReason::NoConventionMeaning));
     let clues = h_group_clue_candidates(&d, HGroupProfile::Max);
     assert!(!clues.iter().any(|candidate| candidate.action == action));
     assert!(clues.iter().any(|candidate| candidate.action == replay_action_at_turn(&expert_replay_p4v0s9(), 4)));

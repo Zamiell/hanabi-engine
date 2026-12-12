@@ -964,9 +964,9 @@ fn tempo_clue_to_a_fully_gotten_hand_spills_the_chop_move_over() {
     }
 }
 
-/// Recognition is the single source of a Tempo Clue's meaning. At each
-/// position, every admitted clue's kind must agree with the giver's own
-/// prospective reading: a clue read as a Tempo Clue is admitted as the Tempo
+/// Recognition is the single source of a clue's meaning. At each position,
+/// some player's prospective reading must name every admitted clue's kind,
+/// and a Tempo kind must agree with the giver's own reading: a clue read as a Tempo Clue is admitted as the Tempo
 /// kind that reading names (or a kind the reading also records), and a Tempo
 /// kind needs that reading.
 /// - p4v0s415 #30 and #31: blue to Alice on her clued blue 5 reads as a TCCM
@@ -975,7 +975,7 @@ fn tempo_clue_to_a_fully_gotten_hand_spills_the_chop_move_over() {
 ///   (user rulings), so no Tempo kind may be admitted for it.
 /// - <https://hanabi.github.io/level-6/#the-tempo-clue>
 #[test]
-fn admitted_clue_kinds_agree_with_the_givers_tempo_reading() {
+fn admitted_clue_kinds_agree_with_the_readings() {
     let positions = [
         (
             include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"),
@@ -1030,6 +1030,18 @@ fn admitted_clue_kinds_agree_with_the_givers_tempo_reading() {
             .and_then(|compiled| compiled.signal_kinds(player))
             .unwrap_or_default();
             let context = format!("#{} {:?}: {kind:?}, reading {tempo:?}", turn + 1, candidate.action);
+            // Every kind, not only Tempo: some player's reading must name it.
+            assert!(
+                crate::h_group::candidate_pipeline::reading_names(
+                    view,
+                    HGroupProfile::Max,
+                    target,
+                    clue,
+                    &touched,
+                    kind,
+                ),
+                "{context}: no player reads {kind:?}"
+            );
             match tempo.map(|record| record.reading) {
                 None => assert!(!tempo_kinds.contains(&kind), "{context}"),
                 Some(reading) => {
