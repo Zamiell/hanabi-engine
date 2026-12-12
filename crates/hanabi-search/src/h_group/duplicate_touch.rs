@@ -80,8 +80,8 @@ pub(super) fn certify(
             .iter()
             .any(|card| identity_of(source, *card) == Some(duplicate))
         || collateral.iter().any(|card| {
-            identity_of(source, *card)
-                .is_none_or(|identity| !is_eventually_useful(source, identity))
+            super::sight_of(source, *card)
+                .may_be(|identity| !is_eventually_useful(source, identity))
         })
     {
         return None;
@@ -145,7 +145,7 @@ fn prove_continuation(
                     return None;
                 }
                 if matches!(action, Action::Discard(_))
-                    && identity_of(&public, card).is_none_or(|id| is_eventually_useful(&public, id))
+                    && super::sight_of(&public, card).may_be(|id| is_eventually_useful(&public, id))
                 {
                     return None;
                 }
@@ -197,7 +197,7 @@ fn safe_successor(
         for note in &notes.cards {
             if note.identities.len() == 1 {
                 let identity = note.identities.iter().next()?;
-                if identity_of(public, note.card).is_none_or(|actual| actual == identity) {
+                if super::sight_of(public, note.card).may_be(|actual| actual == identity) {
                     established = established.union(note.identities);
                 }
             }
@@ -219,9 +219,8 @@ fn safe_successor(
     }
     if collateral.iter().any(|card| {
         *card != first
-            && identity_of(public, *card).is_none_or(|identity| {
-                identity != successor && is_eventually_useful(public, identity)
-            })
+            && super::sight_of(public, *card)
+                .may_be(|identity| identity != successor && is_eventually_useful(public, identity))
     }) {
         return None;
     }

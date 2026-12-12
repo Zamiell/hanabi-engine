@@ -167,8 +167,8 @@ pub(super) fn compile_named_line_metrics(
                         .find(|clue| clue.turn == source.turn)
                     {
                         secured_cards.extend(clue.new_non_focus.iter().copied().filter(|card| {
-                            identity_of(source, *card)
-                                .is_some_and(|identity| is_eventually_useful(source, identity))
+                            super::sight_of(source, *card)
+                                .is_seen_as(|identity| is_eventually_useful(source, identity))
                         }));
                     }
                     secured_cards.sort_unstable();
@@ -176,9 +176,8 @@ pub(super) fn compile_named_line_metrics(
                     bluff = Some((secured_cards.len(), blind_plays));
                     bluff_cards.clone_from(&signal.cards);
                     if bluff_cards.last().is_some_and(|card| {
-                        identity_of(source, *card).is_none_or(|identity| {
-                            view_distance_from_playable(source, identity) > 1
-                        })
+                        super::sight_of(source, *card)
+                            .may_be(|identity| view_distance_from_playable(source, identity) > 1)
                     }) {
                         bluff_cards.pop();
                     }

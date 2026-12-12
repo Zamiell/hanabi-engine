@@ -251,8 +251,8 @@ fn minimum_value(
                     .zip(compiled.as_ref().and_then(|c| c.projection(target)))
                     .is_some_and(|(before, after)| {
                         before.inferred.connection.is_some_and(|connection| {
-                            identity_of(source, connection.card)
-                                .is_some_and(|actual| actual != connection.identity)
+                            super::sight_of(source, connection.card)
+                                .is_seen_as(|actual| actual != connection.identity)
                                 && after.inferred.connection != before.inferred.connection
                         })
                     }));
@@ -329,7 +329,7 @@ fn good_touch(
                     .filter(|card| {
                         // A bad clue can make the recipient incorrectly infer trash.
                         // That inference cannot certify its own Good Touch exception.
-                        let actually_trash = identity_of(source, *card).is_some_and(|id| {
+                        let actually_trash = super::sight_of(source, *card).is_seen_as(|id| {
                             !super::is_eventually_useful(source, id)
                                 || source.hands.iter().flatten().any(|other| {
                                     other.id != *card
@@ -412,7 +412,7 @@ fn critical_protection_requires_bad_touch(
     outcome.is_some_and(|value| {
         value.protection.iter().any(|effect| {
             effect.owner == target
-                && identity_of(source, effect.card).is_some_and(|id| {
+                && super::sight_of(source, effect.card).is_seen_as(|id| {
                     (id.rank == Rank::Five || super::is_critical_save_identity(source, id))
                         && source
                             .legal_actions()

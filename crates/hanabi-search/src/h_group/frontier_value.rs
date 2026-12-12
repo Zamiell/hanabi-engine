@@ -217,7 +217,7 @@ fn evaluate_observed(
                 })
                 .filter(|identity| is_eventually_useful(frontier, *identity))
                 .filter(|identity| {
-                    super::identity_of(frontier, card.card).is_none_or(|actual| actual == *identity)
+                    super::sight_of(frontier, card.card).may_be(|actual| actual == *identity)
                 })
             {
                 committed = committed.union(IdentitySet::singleton(identity));
@@ -244,7 +244,7 @@ fn evaluate_observed(
                 // card. Use only faces visible in the forecasting observer's
                 // view, never the simulator's hidden hand or future deck.
                 .filter(|identity| {
-                    super::identity_of(frontier, card.card).is_none_or(|actual| actual == *identity)
+                    super::sight_of(frontier, card.card).may_be(|actual| actual == *identity)
                 })
             {
                 secured = secured.union(IdentitySet::singleton(identity));
@@ -254,7 +254,7 @@ fn evaluate_observed(
                         card: card.card,
                         identity,
                         identified: card_identified,
-                        unseen: super::identity_of(frontier, card.card).is_none(),
+                        unseen: super::sight_of(frontier, card.card).is_hidden(),
                     });
                 }
             }
@@ -677,7 +677,7 @@ fn establishes_queued_play(
                         .flatten()
                 })
                 .filter(|identity| {
-                    super::identity_of(source, card.card).is_none_or(|actual| actual == *identity)
+                    super::sight_of(source, card.card).may_be(|actual| actual == *identity)
                 })
             {
                 established = established.union(IdentitySet::singleton(identity));

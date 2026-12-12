@@ -65,8 +65,8 @@ pub(in crate::h_group) fn apply_trash_effects(
             && touched.iter().all(|card| {
                 let identities =
                     IdentitySet::from_mask(context.after.facts[card.index()].identity_mask());
-                identity_of(view, *card)
-                    .is_some_and(|identity| is_trash_at(stack_heights, identity))
+                crate::h_group::sight_of(view, *card)
+                    .is_seen_as(|identity| is_trash_at(stack_heights, identity))
                     || !identities.is_empty()
                         && identities
                             .iter()
@@ -126,8 +126,8 @@ pub(in crate::h_group) fn apply_trash_effects(
                             )
                             .iter()
                             .all(|identity| is_trash_at(stack_heights, identity))
-                        }) && identity_of(view, pushed)
-                            .is_none_or(|identity| is_playable_at(stack_heights, identity))
+                        }) && crate::h_group::sight_of(view, pushed)
+                            .may_be(|identity| is_playable_at(stack_heights, identity))
                         {
                             effects.forced_playable.insert(pushed);
                         }
@@ -330,8 +330,8 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
                 if let Some(origin) = prior_interpretation {
                     let possibilities =
                         IdentitySet::from_mask(facts[origin.focus.index()].identity_mask());
-                    if identity_of(view, origin.focus)
-                        .is_none_or(|known| is_trash_at(origin.stack_heights, known))
+                    if crate::h_group::sight_of(view, origin.focus)
+                        .may_be(|known| is_trash_at(origin.stack_heights, known))
                         && possibilities
                             .iter()
                             .any(|candidate| is_trash_at(origin.stack_heights, candidate))
@@ -490,8 +490,7 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
             // The reactor sees the actual trash; the recipient still allows
             // an unplayable useful card. Requiring the literal domain to be
             // entirely trash inverted the meaning of *unknown* trash.
-            identity_of(view, interpretation.focus)
-                .is_some_and(|identity| is_trash_at(stack_heights, identity))
+            crate::h_group::sight_of(view, interpretation.focus).is_seen_as(|identity| is_trash_at(stack_heights, identity))
                 && possibilities.iter().any(|identity| {
                     !is_trash_at(stack_heights, identity)
                         && !is_playable_at(stack_heights, identity)

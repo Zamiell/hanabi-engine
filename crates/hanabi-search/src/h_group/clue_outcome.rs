@@ -88,7 +88,7 @@ pub(super) fn compile_uncached(
                 .chain(ignition_cards)
                 .copied()
                 .any(|touched_card| {
-                    identity_of(source, touched_card).is_some_and(|touched_identity| {
+                    super::sight_of(source, touched_card).is_seen_as(|touched_identity| {
                         touched_identity.suit == identity.suit
                             && touched_identity.rank.number() < identity.rank.number()
                     })
@@ -96,7 +96,7 @@ pub(super) fn compile_uncached(
     };
     let connects_to_clue_focus = |identity: Card| {
         touched.iter().copied().any(|touched_card| {
-            identity_of(source, touched_card).is_some_and(|focus_identity| {
+            super::sight_of(source, touched_card).is_seen_as(|focus_identity| {
                 focus_identity.suit == identity.suit
                     && identity.rank.number() < focus_identity.rank.number()
             })
@@ -290,7 +290,7 @@ pub(super) fn compile_uncached(
                             && (touched.contains(card)
                                 || after.chop_moved.contains(card)
                                 || !changed_connection_cards.contains(card)
-                                || identity_of(source, *card).is_none_or(|actual| {
+                                || super::sight_of(source, *card).may_be(|actual| {
                                     after.connection_lines.iter().any(|(_, _, expected, cards)| {
                                         *expected == actual && cards.contains(card)
                                     })
@@ -384,8 +384,8 @@ pub(super) fn compile_uncached(
     let consistent = |commitment: &ActionCommitment| {
         canonical_cards.is_none_or(|cards| {
             cards.contains(&commitment.card)
-                && identity_of(source, commitment.card)
-                    .is_none_or(|actual| commitment.identities.contains(actual))
+                && super::sight_of(source, commitment.card)
+                    .may_be(|actual| commitment.identities.contains(actual))
         })
     };
     giver_public_actions.retain(consistent);
@@ -493,7 +493,7 @@ pub(super) fn compile_uncached(
             super::preferred_due_play_card(response.deductions.view(), &response.inferred, profile)
                 .filter(|card| value.newly_playable.contains(&(reactor, *card)))
                 .filter(|card| {
-                    identity_of(source, *card).is_some_and(|id| is_playable_now(source, id))
+                    super::sight_of(source, *card).is_seen_as(|id| is_playable_now(source, id))
                 })
         {
             directly_secured.push(card);
@@ -509,16 +509,17 @@ pub(super) fn compile_uncached(
                     .iter()
                     .any(|(old, promised)| {
                         *old == card
-                            && identity_of(source, card).is_none_or(|actual| actual == *promised)
+                            && super::sight_of(source, card).may_be(|actual| actual == *promised)
                     })
                     || (baseline.playable_now.contains(&card)
-                        && identity_of(source, card).is_some_and(|id| is_playable_now(source, id)))
+                        && super::sight_of(source, card)
+                            .is_seen_as(|id| is_playable_now(source, id)))
             })
     };
     directly_secured.extend(touched.iter().copied().filter(|card| {
         !already_secured(*card)
-            && identity_of(source, *card)
-                .is_some_and(|identity| is_eventually_useful(source, identity))
+            && super::sight_of(source, *card)
+                .is_seen_as(|identity| is_eventually_useful(source, identity))
     }));
     directly_secured.extend(value.protected_cards.iter().copied());
     directly_secured.sort_unstable();
@@ -546,7 +547,7 @@ pub(super) fn compile_uncached(
         .iter()
         .copied()
         .filter(|card| {
-            identity_of(source, *card).is_none()
+            super::sight_of(source, *card).is_hidden()
                 && canonical_cards
                     .is_none_or(|cards| cards.contains(card) || touched.contains(card))
                 && !previously_secured.iter().any(|(old, _)| old == card)
@@ -636,7 +637,7 @@ fn demonstrated_response(
         .iter()
         .copied()
         .filter(|card| {
-            identity_of(source, *card).is_some_and(|id| !is_eventually_useful(source, id))
+            super::sight_of(source, *card).is_seen_as(|id| !is_eventually_useful(source, id))
         })
         .collect::<Vec<_>>();
     if trash.is_empty() {

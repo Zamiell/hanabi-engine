@@ -689,7 +689,7 @@ fn first_seed_forecast_discharge_needs_giver_evidence() {
             super::super::PerspectiveDepth::NestedRecipients,
         )
         .unwrap();
-    assert!(super::super::identity_of(d.view(), CardId::new(18)).is_none());
+    assert!(crate::h_group::sight_of(d.view(), CardId::new(18)).is_hidden());
     let candidates =
         super::super::h_group_clue_candidates_from_replay(&d, HGroupProfile::Max, &replay);
     assert!(!candidates.iter().any(|c| c.action
@@ -7192,7 +7192,7 @@ fn reviewed_fours_bluff_requires_known_yellow_three_for_collateral() {
     };
     let inferred = infer_h_group(&d, HGroupProfile::Max);
     for id in [CardId::new(4), CardId::new(5)] {
-        assert!(identity_of(d.view(), id).is_none());
+        assert!(crate::h_group::sight_of(d.view(), id).is_hidden());
         assert!(
             inferred
                 .cards
@@ -7218,7 +7218,7 @@ fn reviewed_fours_bluff_requires_known_yellow_three_for_collateral() {
         .clues
         .add_positive_clue(Clue::Suit(Suit::Yellow));
     let known = LogicalDeductions::new(known).unwrap();
-    assert!(identity_of(known.view(), CardId::new(4)).is_none());
+    assert!(crate::h_group::sight_of(known.view(), CardId::new(4)).is_hidden());
     assert!(
         h_group_clue_candidates(&known, HGroupProfile::Max)
             .iter()

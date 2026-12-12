@@ -467,7 +467,7 @@ fn bottom_deck_risk_protection(
                         .flatten()
                 })
                 .filter(|chop| {
-                    identity_of(source, *chop).is_some_and(|identity| {
+                    super::sight_of(source, *chop).is_seen_as(|identity| {
                         identity.rank == Rank::Five
                             || super::is_critical_save_identity(source, identity)
                     })
@@ -531,7 +531,7 @@ fn expiring_multi_card_opportunity(
     let reactor = super::next_player(source.current_player, source.hands.len());
     let anchor = evidence.positional_anchor?;
     (card_owner(source, anchor) == Some(reactor)
-        && identity_of(source, anchor).is_some_and(|identity| is_playable_now(source, identity))
+        && super::sight_of(source, anchor).is_seen_as(|identity| is_playable_now(source, identity))
         && !baselines[reactor.index()].playable_now.is_empty()
         && !baselines[reactor.index()].playable_now.contains(&anchor))
     .then_some(anchor)
@@ -581,7 +581,7 @@ fn positional_opportunity_losses(
         };
         let anchor = evidence.positional_anchor;
         let Some(anchor) = anchor.filter(|card| {
-            identity_of(source, *card).is_some_and(|identity| is_playable_now(source, identity))
+            super::sight_of(source, *card).is_seen_as(|identity| is_playable_now(source, identity))
         }) else {
             continue;
         };
@@ -646,7 +646,8 @@ fn occupied_by_visible_connection(
         .filter(|connection| {
             replay.pending_connections.is_active(connection)
                 && connection.cards.first().is_some_and(|card| {
-                    identity_of(source, *card).is_some_and(|actual| is_playable_now(source, actual))
+                    super::sight_of(source, *card)
+                        .is_seen_as(|actual| is_playable_now(source, actual))
                 })
         })
         .map(|connection| connection.actor)

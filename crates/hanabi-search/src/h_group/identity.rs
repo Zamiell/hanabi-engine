@@ -39,6 +39,61 @@ pub(super) fn identity_of(view: &PlayerView, card: CardId) -> Option<Card> {
         })
 }
 
+/// What a view shows of one card.
+///
+/// `identity_of` returns `None` both for the reader's own card and for a card
+/// that is hidden only because the view is a model of another player (a
+/// forecast hides the forecaster's own cards from everyone). Code that asks
+/// "is this card X?" must decide what a hidden card means; these methods name
+/// that decision instead of leaving it to `is_none_or` / `is_some_and`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum CardSight {
+    /// The view shows the identity.
+    Seen(Card),
+    /// The card is in the reader's own hand.
+    OwnHidden,
+    /// The card is not the reader's, but the view withholds its identity.
+    ModelHidden,
+}
+
+impl CardSight {
+    /// True when the card is seen to satisfy `test`, or is hidden: nothing
+    /// in this view rules the property out.
+    pub(super) fn may_be(self, test: impl FnOnce(Card) -> bool) -> bool {
+        match self {
+            Self::Seen(card) => test(card),
+            Self::OwnHidden | Self::ModelHidden => true,
+        }
+    }
+
+    /// True only when the card is seen to satisfy `test`. A hidden card is
+    /// never evidence.
+    pub(super) fn is_seen_as(self, test: impl FnOnce(Card) -> bool) -> bool {
+        match self {
+            Self::Seen(card) => test(card),
+            Self::OwnHidden | Self::ModelHidden => false,
+        }
+    }
+
+    pub(super) const fn is_hidden(self) -> bool {
+        !matches!(self, Self::Seen(_))
+    }
+}
+
+/// What `view` shows of `card`. See [`CardSight`].
+pub(super) fn sight_of(view: &PlayerView, card: CardId) -> CardSight {
+    match identity_of(view, card) {
+        Some(identity) => CardSight::Seen(identity),
+        None if view.hands[view.observer.index()]
+            .iter()
+            .any(|own| own.id == card) =>
+        {
+            CardSight::OwnHidden
+        }
+        None => CardSight::ModelHidden,
+    }
+}
+
 pub(super) fn is_playable_now(view: &PlayerView, identity: Card) -> bool {
     identity.rank.number()
         == u8::try_from(view.play_stacks[identity.suit.index()].len())

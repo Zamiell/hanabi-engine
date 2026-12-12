@@ -607,8 +607,8 @@ pub(in crate::h_group) fn apply_positional_effects(
             let index = (player.index() + distance) % hands.len();
             let target = PlayerId::new(u8::try_from(index).ok()?);
             let card = hands[index].get(indicated_slot).copied()?;
-            let playable = identity_of(view, card)
-                .is_some_and(|identity| is_playable_at(stack_heights, identity));
+            let playable = crate::h_group::sight_of(view, card)
+                .is_seen_as(|identity| is_playable_at(stack_heights, identity));
             playable.then_some((target, card))
         })
         .collect::<Vec<_>>();

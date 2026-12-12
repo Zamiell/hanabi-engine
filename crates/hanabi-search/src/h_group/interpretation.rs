@@ -535,8 +535,8 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
             }));
         let adds_valuable_non_focus = newly_informed.iter().copied().any(|card| {
             card != focus
-                && identity_of(view, card)
-                    .is_some_and(|identity| is_eventually_useful(view, identity))
+                && super::sight_of(view, card)
+                    .is_seen_as(|identity| is_eventually_useful(view, identity))
         });
         let adds_non_focus_tempo = hand.iter().any(|card| {
             card.id != focus
@@ -703,7 +703,7 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
                 if card == focus || promptable.contains(&card) {
                     return false;
                 }
-                identity_of(view, card).is_some_and(|identity| {
+                super::sight_of(view, card).is_seen_as(|identity| {
                     let height = view.play_stacks[identity.suit.index()].len();
                     let rank = usize::from(identity.rank.number());
                     if rank <= height + 1 || height >= Rank::ALL.len() {
@@ -754,8 +754,8 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
                 && layout.iter().copied().any(|card| {
                     card != focus
                         && gotten.contains(&card)
-                        && identity_of(view, card)
-                            .is_some_and(|identity| card_is_trash(view, identity))
+                        && super::sight_of(view, card)
+                            .is_seen_as(|identity| card_is_trash(view, identity))
                 });
             if target_has_known_trash {
                 // Do not spend a clue on an off-turn one-for-one merely to
@@ -1026,7 +1026,7 @@ pub(super) fn creates_false_anxiety_after_forced_play(
     let Some(selected) = selected else {
         return false;
     };
-    identity_of(view, selected).is_some_and(|identity| {
+    super::sight_of(view, selected).is_seen_as(|identity| {
         !is_playable_at(
             std::array::from_fn(|suit| {
                 u8::try_from(after_play.play_stacks[suit].len())
@@ -1090,7 +1090,7 @@ pub(super) fn creates_false_anxiety(
                 .copied()
         });
     selected.is_none_or(|card| {
-        identity_of(view, card).is_none_or(|identity| !is_playable_now(view, identity))
+        super::sight_of(view, card).may_be(|identity| !is_playable_now(view, identity))
     })
 }
 
@@ -1194,7 +1194,7 @@ pub(super) fn advanced_clue_candidates(
             .iter()
             .filter(|card| !previously_fixed.contains(card))
             .filter(|card| {
-                identity_of(view, **card).is_some_and(|identity| is_playable_now(view, identity))
+                super::sight_of(view, **card).is_seen_as(|identity| is_playable_now(view, identity))
             })
             .count();
         let off_chop_five = clue == Clue::Rank(Rank::Five)
@@ -1291,8 +1291,8 @@ pub(super) fn advanced_clue_candidates(
                     && !replay.pending_connections.iter().any(|connection| {
                         connection.actor == target && connection.cards.contains(card)
                     })
-                    && identity_of(view, *card)
-                        .is_some_and(|identity| is_playable_now(view, identity))
+                    && super::sight_of(view, *card)
+                        .is_seen_as(|identity| is_playable_now(view, identity))
             });
         // Cheap pre-filter only; recognition decides whether this is a Tempo
         // Clue and what it means.
@@ -1324,7 +1324,7 @@ pub(super) fn advanced_clue_candidates(
                     (!twos.is_empty() && !layout.contains(&interpretation.focus)).then_some(twos)
                 });
                 saved_twos.is_some_and(|twos| {
-                    identity_of(view, target_chop).is_none_or(|actual| !twos.contains(actual))
+                    super::sight_of(view, target_chop).may_be(|actual| !twos.contains(actual))
                 })
             });
         if false_two_save_on_five {
@@ -1356,7 +1356,7 @@ pub(super) fn advanced_clue_candidates(
                 });
             has_existing_play
                 && !confirms_existing_promise
-                && identity_of(view, card).is_some_and(|identity| {
+                && super::sight_of(view, card).is_seen_as(|identity| {
                     !is_playable_now(view, identity)
                         && !convention_playable(view, gotten, card, identity)
                         && !replay.pending_connections.iter().any(|connection| {
@@ -1376,7 +1376,7 @@ pub(super) fn advanced_clue_candidates(
                         && touched.iter().copied().any(|card| {
                             card != focus
                                 && !promptable.contains(&card)
-                                && identity_of(view, card).is_some_and(|connector| {
+                                && super::sight_of(view, card).is_seen_as(|connector| {
                                     connector.suit == identity.suit
                                         && usize::from(connector.rank.number()) > height
                                         && connector.rank.number() < identity.rank.number()
@@ -1463,7 +1463,7 @@ pub(super) fn advanced_clue_candidates(
                 .copied()
                 .find(|card| !gotten.contains(card) && !touched.contains(card))
                 .is_none_or(|card| {
-                    identity_of(view, card).is_some_and(|identity| {
+                    super::sight_of(view, card).is_seen_as(|identity| {
                         card_is_trash(view, identity) || is_playable_now(view, identity)
                     })
                 });
@@ -1582,7 +1582,7 @@ pub(super) fn advanced_clue_candidates(
                     && usize::from(identity.rank.number()) > height + 1
                     && touched.iter().copied().any(|card| {
                         card != focus
-                            && identity_of(view, card).is_some_and(|candidate| {
+                            && super::sight_of(view, card).is_seen_as(|candidate| {
                                 candidate.suit == identity.suit
                                     && candidate.rank.number() > u8::try_from(height).unwrap_or(0)
                                     && candidate.rank.number() < identity.rank.number()
@@ -1659,7 +1659,7 @@ pub(super) fn advanced_clue_candidates(
                 newly_touched.contains(&focus)
                     && !gotten.contains(&focus)
                     && !was_clued_before(view, view.turn, focus)
-                    && identity_of(view, focus).is_some_and(|identity| {
+                    && super::sight_of(view, focus).is_seen_as(|identity| {
                         identity.rank == Rank::Four
                             && view.play_stacks[identity.suit.index()].is_empty()
                             && super::recognition::unassigned_finesse_ranks(
@@ -2096,8 +2096,8 @@ pub(super) fn advanced_clue_candidates(
                                 && connection.cards.contains(card)
                                 && replay.pending_connections.is_active(connection)
                         }))
-                        && identity_of(view, *card)
-                            .is_some_and(|identity| is_playable_now(view, identity))
+                        && super::sight_of(view, *card)
+                            .is_seen_as(|identity| is_playable_now(view, identity))
                 });
             let ejection_actor_already_has_a_play =
                 replay.hands[ejection_actor.index()].iter().any(|card| {
@@ -2108,8 +2108,8 @@ pub(super) fn advanced_clue_candidates(
                                 && connection.cards.contains(card)
                                 && replay.pending_connections.is_active(connection)
                         }))
-                        && identity_of(view, *card)
-                            .is_some_and(|identity| is_playable_now(view, identity))
+                        && super::sight_of(view, *card)
+                            .is_seen_as(|identity| is_playable_now(view, identity))
                 });
             let urgently_protects_critical_chop =
                 protects_critical_chop && !target_already_has_a_play;
@@ -2502,7 +2502,7 @@ pub(super) fn play_clue_score(
             .iter()
             .copied()
             .filter(|card| {
-                identity_of(view, *card).is_some_and(|connector| {
+                super::sight_of(view, *card).is_seen_as(|connector| {
                     connector.suit == focus_identity.suit
                         && usize::from(connector.rank.number()) > height
                         && connector.rank.number() < focus_identity.rank.number()
@@ -2578,7 +2578,8 @@ pub(super) fn known_trash_collateral(
         .copied()
         .filter(|card| *card != focus)
         .filter(|card| {
-            identity_of(view, *card).is_some_and(|identity| !is_eventually_useful(view, identity))
+            super::sight_of(view, *card)
+                .is_seen_as(|identity| !is_eventually_useful(view, identity))
         })
         .collect()
 }

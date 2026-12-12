@@ -138,8 +138,8 @@ pub(super) fn projected_line_state(
     // only in the recipient's hypothetical green-focus interpretation.
     // Keep owner beliefs intact; this filters only giver-visible accounting.
     let supported = |connection: &super::ConnectionObligation| {
-        identity_of(source, connection.focus)
-            .is_none_or(|actual| actual == connection.focus_identity)
+        super::sight_of(source, connection.focus)
+            .may_be(|actual| actual == connection.focus_identity)
     };
     let unsupported = |card: CardId| {
         !replay.cards.explicitly_clued.contains(&card)
@@ -194,7 +194,7 @@ pub(super) fn projected_line_state(
                 .next()
                 .filter(|_| note.identities.len() == 1)
                 .filter(|identity| {
-                    identity_of(source, note.card).is_none_or(|actual| actual == *identity)
+                    super::sight_of(source, note.card).may_be(|actual| actual == *identity)
                 })
                 .filter(|identity| is_eventually_useful(source, *identity))
                 .map(|identity| (note.card, identity))

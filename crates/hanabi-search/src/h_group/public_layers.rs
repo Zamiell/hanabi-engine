@@ -4,7 +4,7 @@
 use super::{
     Card, CardId, CardSet, Clue, ClueFacts, ConnectionManager, HGroupClueInterpretation,
     ObservedEvent, ObservedHistoryEntry, PlayerId, PlayerView, Rank, finesse_position_id,
-    identity_of, next_player,
+    next_player,
 };
 
 pub(super) struct DemonstratedLayer {
@@ -45,7 +45,7 @@ pub(super) fn demonstrated_hidden_layer(
         || finesse_position_id(&hands[player.index()], explicitly_clued, 0) != Some(card)
         || !hands[player.index()]
             .iter()
-            .any(|card| identity_of(view, *card).is_none())
+            .any(|card| super::sight_of(view, *card).is_hidden())
     {
         return None;
     }
@@ -74,7 +74,7 @@ pub(super) fn demonstrated_hidden_layer(
         let expected = Card::new(suit, Rank::ALL[usize::from(height)]);
         let focus_identity = Card::new(suit, Rank::ALL[usize::from(height) + 1]);
         if !facts[clue.focus.index()].allows(focus_identity)
-            || identity_of(view, clue.focus).is_some_and(|known| known != focus_identity)
+            || super::sight_of(view, clue.focus).is_seen_as(|known| known != focus_identity)
         {
             return None;
         }

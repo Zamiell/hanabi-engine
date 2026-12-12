@@ -90,8 +90,8 @@ pub(in crate::h_group) fn apply_elimination_effects(
                     *giver,
                     Some(*target),
                     if touched.iter().all(|card| {
-                        identity_of(view, *card)
-                            .is_some_and(|identity| is_trash_at(stack_heights, identity))
+                        crate::h_group::sight_of(view, *card)
+                            .is_seen_as(|identity| is_trash_at(stack_heights, identity))
                     }) {
                         HGroupMoveKind::TrashTouchElimination
                     } else {
@@ -408,8 +408,8 @@ pub(in crate::h_group) fn apply_five_tech_effects(
     let actor = next_player(*giver, hands.len());
     let (kind, forced) = if identity.rank.number() <= height {
         let Some(card) = finesse_position_id(&hands[actor.index()], &gotten, 2).filter(|card| {
-            identity_of(view, *card)
-                .is_some_and(|candidate| is_playable_at(stack_heights, candidate))
+            crate::h_group::sight_of(view, *card)
+                .is_seen_as(|candidate| is_playable_at(stack_heights, candidate))
         }) else {
             return;
         };
@@ -461,8 +461,8 @@ pub(in crate::h_group) fn apply_five_tech_effects(
         (HGroupMoveKind::FivePull, None)
     } else {
         let Some(card) = finesse_position_id(&hands[actor.index()], &gotten, 1).filter(|card| {
-            identity_of(view, *card)
-                .is_some_and(|candidate| is_playable_at(stack_heights, candidate))
+            crate::h_group::sight_of(view, *card)
+                .is_seen_as(|candidate| is_playable_at(stack_heights, candidate))
         }) else {
             return;
         };
@@ -605,13 +605,13 @@ pub(in crate::h_group) fn apply_out_of_order_effects(
         return;
     }
     if let Some(card) = interpretation.map(|clue| clue.focus).filter(|card| {
-        identity_of(view, *card).is_some_and(|identity| {
+        crate::h_group::sight_of(view, *card).is_seen_as(|identity| {
             identity.rank.number() > stack_heights[identity.suit.index()] + 1
                 && touched.iter().any(|candidate| {
                     candidate != card
                         && interpretation
                             .is_some_and(|clue| !clue.previously_gotten.contains(candidate))
-                        && identity_of(view, *candidate).is_some_and(|lower| {
+                        && crate::h_group::sight_of(view, *candidate).is_seen_as(|lower| {
                             lower.suit == identity.suit
                                 && lower.rank.number() < identity.rank.number()
                                 && lower.rank.number() > stack_heights[identity.suit.index()]

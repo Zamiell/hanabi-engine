@@ -772,8 +772,8 @@ pub(in crate::h_group) fn apply_charm_effects(
                     .then(|| finesse_position_id(&hands[actor.index()], &gotten, 3))
                     .flatten()
                     .filter(|card| {
-                        identity_of(view, *card)
-                            .is_none_or(|identity| is_playable_at(stack_heights, identity))
+                        crate::h_group::sight_of(view, *card)
+                            .may_be(|identity| is_playable_at(stack_heights, identity))
                     });
                 if let Some(charmed) = charmed {
                     // Only a valid Charm supersedes the apparent ordinary
@@ -998,7 +998,7 @@ pub(in crate::h_group) fn apply_charm_effects(
                 .any(|card| gotten.contains(card) && identity_of(view, *card) == Some(connector));
             let hesitation =
                 finesse_position_id(&hands[actor.index()], &gotten, 0).filter(|card| {
-                    identity_of(view, *card).is_none_or(|identity| identity == connector)
+                    crate::h_group::sight_of(view, *card).may_be(|identity| identity == connector)
                 });
             if clued_connector && hesitation.is_some() {
                 // A clued connector and a Finesse-Position connector are

@@ -77,3 +77,39 @@ remains proposed, not implemented.
    would save it, as `threatened_chop` does for a visible chop.
 5. **Replace the empathy pass** with an evidence rule (see "Tried and
    rejected"), so that a reading never depends on whose turn it is.
+
+## Refactor baseline (recorded at 3372364)
+
+The replay fixtures do not yet agree with the engine, so the refactors below are
+judged against this record rather than against full agreement.
+
+- Default test tier: 510 of 510 pass.
+- Slow tier (CI at 5c16fd6): 15 failures, all in the recorded baseline
+  (`python3 scripts/workflow.py known-filter` lists them).
+- `scripts/replay_scan.py SEED --all`, disagreeing Hanab Live turns:
+
+  | Seed     | Disagreements | Turns                       |
+  | -------- | ------------- | --------------------------- |
+  | p4v0s1   | 5 of 54       | 34 38 46 47 50              |
+  | p4v0s2   | 10 of 46      | 6 8 12 18 33 35 37 39 40 41 |
+  | p4v0s3   | 9 of 50       | 1 9 10 14 16 25 28 29 41    |
+  | p4v0s415 | 1 of 46       | 29                          |
+  | p4v0s9   | 2 of 49       | 13 20                       |
+
+A refactor that is meant to preserve behavior must leave every turn's engine
+choice identical. One that changes behavior must not add a disagreement without
+a reviewed reason.
+
+## Done after the review
+
+- **Typed card visibility.** `CardSight` (`Seen`, `OwnHidden`, `ModelHidden`)
+  and `sight_of` replace 97
+  `identity_of(..).is_none_or / is_some_and / is_none()` checks. Each site now
+  says `may_be` (a hidden card is not ruled out) or `is_seen_as` (a hidden card
+  is no evidence). Behavior is identical on every baseline turn.
+- **The clue reducer is split into phases.** `reduce_clue` went from 1,487 to
+  834 lines: `settle_fix_before_clue` (Fix detection and repair),
+  `longer_connection_readings` (multi-connector hypotheses) and
+  `commit_play_connections` (committing the chosen reading), with `FixPhase` and
+  `PlayCommit` as the typed hand-offs. Behavior is identical on every baseline
+  turn.

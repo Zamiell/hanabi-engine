@@ -282,7 +282,7 @@ fn continue_plan<const REUSE_SELECTED: bool>(
         // but cannot reveal that draw's physical identity to the root observer.
         // Stop before crediting a successful play, discard token, or new draw.
         let unresolved_draw = matches!(current, Action::Play(card) | Action::Discard(card)
-            if identity_of(&public, card).is_none()
+            if super::sight_of(&public, card).is_hidden()
                 && !source.hands.iter().flatten().any(|known| known.id == card));
         let transition = (!unresolved_draw)
             .then(|| {

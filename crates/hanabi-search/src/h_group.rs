@@ -112,7 +112,7 @@ use hand::{
 use hypothesis::{InterpretationHypotheses, InterpretationSource};
 use identity::{
     card_is_trash, identity_of, is_card_identity_accounted_trash, is_convention_trash,
-    is_eventually_useful, is_playable_at, is_playable_now, is_trash_at,
+    is_eventually_useful, is_playable_at, is_playable_now, is_trash_at, sight_of,
 };
 use information_value::convention_information_value;
 pub use inspect::describe_reading;
@@ -1701,7 +1701,7 @@ impl ConnectionPlanningContext<'_> {
                                 .is_some_and(|position| {
                                     position > 0
                                         && unclued[..position].iter().all(|card| {
-                                            identity_of(view, *card).is_some_and(|identity| {
+                                            sight_of(view, *card).is_seen_as(|identity| {
                                                 is_playable_at(stack_heights, identity)
                                             })
                                         })
@@ -2111,7 +2111,7 @@ impl ConnectionPlanningContext<'_> {
                                     // https://hanabi.github.io/level-5/#the-layered-finesse
                                     let mut heights = stack_heights;
                                     unclued[..*position].iter().all(|card| {
-                                        identity_of(view, *card).is_some_and(|identity| {
+                                        sight_of(view, *card).is_seen_as(|identity| {
                                             if !is_playable_at(heights, identity) {
                                                 return required_fix.is_some_and(|fix| {
                                                     fix.target == actor && fix.focus == *card
@@ -2394,9 +2394,9 @@ fn observer_must_hold_reverse_connector(
             // copy breaks the elimination.
             // <https://hanabi.github.io/level-2/#the-prompt>
             player == view.observer.index()
-                || hand.iter().all(|other| {
-                    identity_of(view, *other).is_none_or(|identity| identity != expected)
-                })
+                || hand
+                    .iter()
+                    .all(|other| sight_of(view, *other).may_be(|identity| identity != expected))
         })
 }
 

@@ -156,8 +156,8 @@ pub(in crate::h_group) fn reading_names(
             K::PlayClue => {
                 kinds.contains(&K::SaveClue)
                     && touched.iter().all(|card| {
-                        super::identity_of(view, *card)
-                            .is_some_and(|identity| super::is_playable_now(view, identity))
+                        super::sight_of(view, *card)
+                            .is_seen_as(|identity| super::is_playable_now(view, identity))
                     })
             }
             _ => false,
@@ -362,7 +362,7 @@ fn normal_clue_precludes_fpe(
         .collect::<Vec<_>>();
     let hand = &replay.hands[target.index()];
     super::focus(hand, &touched, super::chop(hand, &gotten), &gotten).is_some_and(|focus| {
-        super::identity_of(view, focus).is_some_and(|identity| {
+        super::sight_of(view, focus).is_seen_as(|identity| {
             !super::is_playable_now(view, identity)
                 || super::finesse_position(&view.hands[target.index()], &gotten, 0)
                     .is_none_or(|card| card.id != focus)

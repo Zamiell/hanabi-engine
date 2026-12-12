@@ -802,14 +802,15 @@ fn no_valid_first_turn_damage(
             .playable_now
             .iter()
             .filter(|card| {
-                identity_of(view, **card).is_some_and(|identity| !is_playable_now(view, identity))
+                super::sight_of(view, **card)
+                    .is_seen_as(|identity| !is_playable_now(view, identity))
             })
             .count()
     });
     let protected = touched
         .iter()
         .filter(|card| {
-            identity_of(view, **card).is_some_and(|identity| {
+            super::sight_of(view, **card).is_seen_as(|identity| {
                 identity.rank == Rank::Five || is_critical_save_identity(view, identity)
             })
         })
@@ -2167,7 +2168,7 @@ fn endgame_progress(
         && plan
             .unresolved_cards
             .iter()
-            .any(|card| identity_of(view, *card).is_none_or(|identity| identity.rank != Rank::Five))
+            .any(|card| super::sight_of(view, *card).may_be(|identity| identity.rank != Rank::Five))
     {
         return None;
     }
@@ -2202,7 +2203,7 @@ fn endgame_progress(
         .unresolved_cards
         .iter()
         .filter(|card| {
-            identity_of(view, **card).is_some_and(|identity| {
+            super::sight_of(view, **card).is_seen_as(|identity| {
                 identity.rank == Rank::Five
                     && (is_multi_action_ignition
                         || (view.hands[target.index()]
@@ -2553,8 +2554,8 @@ pub(super) fn can_park_surplus_five(source: &PlayerView, inferred: &HGroupInfere
         .iter()
         .flatten()
         .filter(|card| {
-            super::identity_of(source, **card)
-                .is_some_and(|identity| super::is_critical_save_identity(source, identity))
+            super::sight_of(source, **card)
+                .is_seen_as(|identity| super::is_critical_save_identity(source, identity))
         })
         .count();
     let reserve = super::ResourceSchedule::reserve(
@@ -2938,7 +2939,7 @@ fn target_is_occupied(view: &PlayerView, replay: &HGroupState, target: PlayerId)
             && is_playable_now(view, connection.expected)
     }) || replay.hands[target.index()].iter().any(|card| {
         (replay.cards.already_playing.contains(card) || replay.cards.forced_playable.contains(card))
-            && identity_of(view, *card).is_some_and(|identity| is_playable_now(view, identity))
+            && super::sight_of(view, *card).is_seen_as(|identity| is_playable_now(view, identity))
     })
 }
 

@@ -57,7 +57,7 @@ impl ConventionConstraintGraph {
                 .iter()
                 .copied()
                 .filter(|card| own_cards.contains(card))
-                .filter(|card| identity_of(deductions.view(), *card).is_none())
+                .filter(|card| super::sight_of(deductions.view(), *card).is_hidden())
                 .collect::<Vec<_>>();
             if candidates.is_empty() {
                 continue;

@@ -207,7 +207,7 @@ pub(in crate::h_group) fn apply_resolved_bluff_effects(
     };
     let connects = bluff_play_connects(clue.clue, identity);
     let legal_bluff_target = IdentitySet::all().iter().any(|candidate| {
-        identity_of(view, clue.focus).is_none_or(|visible| visible == candidate)
+        crate::h_group::sight_of(view, clue.focus).may_be(|visible| visible == candidate)
             && clue.clue.matches(candidate)
             && facts[clue.focus.index()].allows(candidate)
             && (bluff_target_kind_at(stack_heights, clue.clue, candidate).is_some()

@@ -247,8 +247,8 @@ fn equivalent_clue_handoff(
                 .iter()
                 .copied()
                 .filter(|card| {
-                    super::identity_of(view, *card)
-                        .is_none_or(|identity| is_eventually_useful(view, identity))
+                    super::sight_of(view, *card)
+                        .may_be(|identity| is_eventually_useful(view, identity))
                 })
                 .collect::<Vec<_>>()
         };
