@@ -1335,3 +1335,60 @@ fn a_blind_play_behind_a_prompt_is_not_a_double_bluff() {
         inferred.playable_now
     );
 }
+
+/// p4v0s3, branching from #1 (user review, 2026-12-12): Alice clues purple to
+/// Cathy, Bob blind-plays yellow 1, Cathy clues yellow to Bob, Donald
+/// blind-plays yellow 2, and Alice clues yellow to Donald, Prompting Bob's
+/// yellow 3. Cathy's chop is yellow 5 and she has no play, so Bob must
+/// protect it before playing. The user ruled that yellow to Cathy is at least
+/// as good as 5 to Cathy there. Both clues get the card, so both satisfy the
+/// obligation; a clue to another player does not.
+/// The list of clues allowed ahead of Bob's due Prompt used a narrower test
+/// than the protection requirement and dropped the yellow clue.
+/// <https://hanabi.github.io/level-1/#save-principle>
+#[test]
+fn a_play_clue_on_the_endangered_chop_satisfies_the_save_before_a_due_play() {
+    use hanabi_core::{Clue, Rank, Suit};
+    let clue = |target: u8, clue: Clue| Action::Clue {
+        target: PlayerId::new(target),
+        clue,
+    };
+    let mut state = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+    ))
+    .expect("p4v0s3 fixture is valid")
+    .state_at_turn(0)
+    .expect("p4v0s3 #1 exists");
+    for action in [
+        clue(2, Clue::Suit(Suit::Purple)),
+        Action::Play(CardId::new(4)),
+        clue(1, Clue::Suit(Suit::Yellow)),
+        Action::Play(CardId::new(13)),
+        clue(3, Clue::Suit(Suit::Yellow)),
+    ] {
+        state.apply(action).expect("the branch is legal");
+    }
+    assert_eq!(state.score(), 2, "yellow 1 and yellow 2 were blind-played");
+    let bob = state.view_for(PlayerId::new(1)).expect("Bob's view");
+    let deductions = LogicalDeductions::new(bob).expect("Bob's view is consistent");
+    let decision = super::analyze_h_group_convention(&deductions, HGroupProfile::Max);
+    let allowed = |action: Action| decision.actions.iter().any(|a| a.action == action);
+    assert!(
+        allowed(clue(2, Clue::Rank(Rank::Five))),
+        "the 5 Save protects Cathy's yellow 5"
+    );
+    assert!(
+        allowed(clue(2, Clue::Suit(Suit::Yellow))),
+        "a yellow Play Clue on the same card protects it too"
+    );
+    assert!(
+        !allowed(clue(3, Clue::Rank(Rank::Two))),
+        "a Save for Donald does not protect Cathy's chop"
+    );
+    // The yellow clue also tells Cathy the card's color, so the policy that
+    // forecasts Bob's move must not rank it below the 5 Save.
+    assert_eq!(
+        select_h_group_action(&deductions, HGroupProfile::Max),
+        Some(clue(2, Clue::Suit(Suit::Yellow)))
+    );
+}

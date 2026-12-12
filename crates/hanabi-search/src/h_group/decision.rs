@@ -488,6 +488,8 @@ fn ordered_h_group_actions_from_analysis(
         legal_connection_actions(
             view,
             &analysis.replay,
+            profile,
+            inferred,
             connection,
             paused_priority_play(view, inferred, profile, connection),
             demonstrated,
@@ -1220,14 +1222,7 @@ fn derive_convention_constraints(
             clues
                 .iter()
                 .filter(|candidate| {
-                    // Keep every clue satisfying this protection obligation,
-                    // including advanced moves such as a 5 Color Ejection.
-                    // The first matching Save is not the only valid means.
-                    candidate.action == urgent.action
-                        || (candidate.target() == urgent.target()
-                            && (candidate.immediate_play()
-                                || hard_clue_obligation(view, replay, candidate)
-                                || clue_protects_chop(view, profile, inferred, candidate)))
+                    satisfies_hard_protection(view, replay, profile, inferred, urgent, candidate)
                 })
                 .map(|candidate| candidate.action),
         );
@@ -1278,6 +1273,27 @@ fn derive_convention_constraints(
         );
     }
     ConventionConstraints::default()
+}
+
+/// Every clue that meets the hard protection obligation `urgent`, including
+/// advanced moves such as a 5 Color Ejection and a delayed Play Clue on the
+/// endangered chop. The first matching Save is not the only valid means.
+/// The requirement and the list of clues allowed before a due play must use
+/// this one test, or a valid protection is admitted by one and dropped by
+/// the other.
+fn satisfies_hard_protection(
+    view: &PlayerView,
+    replay: &HGroupState,
+    profile: HGroupProfile,
+    inferred: &HGroupInferences,
+    urgent: &CompiledClueAction,
+    candidate: &CompiledClueAction,
+) -> bool {
+    candidate.action == urgent.action
+        || (candidate.target() == urgent.target()
+            && (candidate.immediate_play()
+                || hard_clue_obligation(view, replay, candidate)
+                || clue_protects_chop(view, profile, inferred, candidate)))
 }
 
 /// A convention-admitted delayed Play Clue also protects its touched chop.
@@ -1517,6 +1533,8 @@ fn derive_predictable_action(
         legal_connection_actions(
             view,
             replay,
+            profile,
+            inferred,
             connection,
             paused_priority_play(view, inferred, profile, connection),
             connection_layer_demonstrated(view, inferred, profile, connection),
@@ -2454,7 +2472,17 @@ fn adjust_clue_priority(
         clue_priority.max(550 + preemption_value)
     } else if !inferred.playable_now.is_empty()
         && clue_candidate.is_some_and(|candidate| {
-            !clue_preempts_play_obligation(deductions.view(), &analysis.replay, candidate)
+            let view = deductions.view();
+            let replay = &analysis.replay;
+            // Any clue meeting a hard protection obligation preempts the play,
+            // not only the first Save that raised it.
+            let protects = analysis_clue_candidates(deductions, profile, analysis)
+                .iter()
+                .find(|urgent| hard_clue_obligation(view, replay, urgent))
+                .is_some_and(|urgent| {
+                    satisfies_hard_protection(view, replay, profile, inferred, urgent, candidate)
+                });
+            !protects && !clue_preempts_play_obligation(view, replay, candidate)
         })
     {
         // An Occupied player normally takes their promised play. This applies
@@ -2872,9 +2900,12 @@ fn clue_can_defer_connection(
         && candidate.can_defer_demonstrated_layer()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn legal_connection_actions(
     view: &PlayerView,
     replay: &HGroupState,
+    profile: HGroupProfile,
+    inferred: &HGroupInferences,
     connection: HGroupConnection,
     paused_priority: Option<CardId>,
     layer_demonstrated: bool,
@@ -2905,10 +2936,16 @@ fn legal_connection_actions(
         actions.dedup();
         return Some(actions);
     }
+    let urgent = clue_candidates
+        .iter()
+        .find(|candidate| hard_clue_obligation(view, replay, candidate));
     let mut actions = clue_candidates
         .iter()
         .filter(|candidate| {
             clue_preempts_play_obligation(view, replay, candidate)
+                || urgent.is_some_and(|urgent| {
+                    satisfies_hard_protection(view, replay, profile, inferred, urgent, candidate)
+                })
                 || (layer_demonstrated && candidate.can_defer_demonstrated_layer())
         })
         .map(|candidate| candidate.action)
