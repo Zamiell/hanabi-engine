@@ -322,8 +322,11 @@ impl ProjectedPositionValue {
         let pending = self
             .exposed_critical_chops
             .saturating_sub(other.exposed_critical_chops);
+        // Only the preferred line must fund its own pending clues. The other
+        // line's shortfall cannot make this line's progress worse: requiring
+        // both to be funded made a funded line incomparable with an unfunded
+        // one (p4v0s1 #24 Chop Move Ignition branch, red's line at 0 tokens).
         self.clues >= self.clue_demand
-            && other.clues >= other.clue_demand
             && self.score >= other.score
             && self.score.saturating_add(self.committed_future_plays)
                 >= other.score.saturating_add(other.committed_future_plays)
@@ -3070,6 +3073,40 @@ impl std::error::Error for PlannerError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The values at the 7-action checkpoint of the p4v0s1 #24 Chop Move
+    /// Ignition branch. The 5 line is a point ahead with a token for its
+    /// pending yellow 5 Save; the red line owes a clue with no token. The
+    /// other line's shortfall must not block the comparison.
+    #[test]
+    fn a_funded_line_preserves_progress_over_an_unfunded_one() {
+        let red = ProjectedPositionValue {
+            score: 13,
+            clues: 0,
+            clue_demand: 1,
+            committed_future_plays: 4,
+            secured_future_plays: 8,
+            protected_bottom_deck_risks: 9,
+            ..ProjectedPositionValue::default()
+        };
+        let five = ProjectedPositionValue {
+            score: 14,
+            clues: 1,
+            clue_demand: 1,
+            exposed_critical_chops: 1,
+            committed_future_plays: 4,
+            secured_future_plays: 7,
+            protected_bottom_deck_risks: 9,
+            ..ProjectedPositionValue::default()
+        };
+        assert!(five.preserves_funded_progress(red));
+        assert!(five.productive_preference(red));
+        // Negative control: the preferred line must fund its own pending
+        // clues.
+        let unfunded_five = ProjectedPositionValue { clues: 0, ..five };
+        assert!(!unfunded_five.preserves_funded_progress(red));
+        assert!(!red.preserves_funded_progress(five));
+    }
 
     #[test]
     fn reviewed_secured_finish_prefers_fill_in_burn() {
