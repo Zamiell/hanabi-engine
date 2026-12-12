@@ -1252,3 +1252,45 @@ fn red_to_donald_after_the_double_finesse_is_a_tccm_on_his_chop() {
         }
     }
 }
+
+/// p4v0s1 #31: Bob's red to Alice touches her red 5. Donald's clued red 3 is
+/// Prompted, and Cathy sees no red 4 in any other hand, so the red 4 must be
+/// on her own Finesse Position. She waits for Donald's red 3, but her reading
+/// must not depend on whose turn it is: it holds through #32 and #33 and
+/// becomes a blind-play obligation once red 3 is played.
+/// <https://hanabi.github.io/level-2/#the-reverse-finesse>
+#[test]
+fn cathy_keeps_her_red_four_finesse_behind_donalds_prompt() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .expect("p4v0s1 fixture is valid");
+    let cathy = PlayerId::new(2);
+    let red_four = CardId::new(28);
+    for turn in [30_u32, 31, 32] {
+        let state = replay.state_at_turn(turn).expect("position exists");
+        let deductions = LogicalDeductions::new(state.view_for(cathy).unwrap()).unwrap();
+        let replay_state = replay_h_group(&deductions, HGroupProfile::Max);
+        assert!(
+            replay_state.pending_connections.iter().any(|connection| {
+                connection.actor == cathy
+                    && connection.kind == HGroupConnectionKind::Finesse
+                    && connection.expected == Card::new(Suit::Red, Rank::Four)
+                    && connection.cards.first() == Some(&red_four)
+            }),
+            "after {turn} actions Cathy reads the Finesse on her slot-1 card: {:?}",
+            replay_state.pending_connections
+        );
+        let note = infer_h_group_from_replay(&deductions, replay_state, HGroupProfile::Max)
+            .cards
+            .into_iter()
+            .find(|note| note.card == red_four)
+            .expect("Cathy has a note on her Finesse Position");
+        assert_eq!(note.promised_identity, Some(Card::new(Suit::Red, Rank::Four)));
+        assert_eq!(
+            note.play_obligation.is_some(),
+            turn == 32,
+            "Cathy blind-plays only after Donald's red 3 (after {turn} actions)"
+        );
+    }
+}

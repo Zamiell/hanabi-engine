@@ -1740,13 +1740,41 @@ fn schedule_connection(
                                     })
                             })
                     });
+        // When the observer sees the focus, every earlier connector is a
+        // Prompt (so no Bluff is possible), and no other hand can hold the
+        // next connector, the
+        // observer's own Finesse Position must: Cathy, seeing no red 4
+        // anywhere, reads Bob's red to Alice as a Finesse on her slot 1
+        // behind Donald's Prompted red 3 (p4v0s1 #31). That elimination does
+        // not depend on whose turn it is; other blind reverse readings still
+        // wait for the empathy pass.
+        // <https://hanabi.github.io/level-2/#the-reverse-finesse>
+        let observer_has_compatible_prompt = hands[view.observer.index()].iter().any(|card| {
+            *card != focus
+                && promptable_before_clue.contains(card)
+                && !already_playing.contains(card)
+                && facts[card.index()].allows(expected)
+        });
         let blind_reverse_finesse = !visible_reverse_finesse
-            && blind_reverse_finesse_is_eligible(view, giver, allow_blind_reverse_empathy)
             && reverse_finesse_positions
                 .iter()
                 .any(|(candidate_index, card)| {
                     *candidate_index == view.observer.index()
                         && facts[card.index()].allows(expected)
+                        && (blind_reverse_finesse_is_eligible(
+                            view,
+                            giver,
+                            allow_blind_reverse_empathy,
+                        ) || (giver != view.observer
+                            && identity_of(view, focus) == Some(focus_identity)
+                            && !scheduled_connections.is_empty()
+                            && scheduled_connections
+                                .iter()
+                                .all(|connection| connection.kind == HGroupConnectionKind::Prompt)
+                            && !observer_has_compatible_prompt
+                            && observer_must_hold_reverse_connector(
+                                view, turn, hands, facts, *card, expected,
+                            )))
                 });
         let visible_reverse_prompt = (ordinary_search_len..hands.len()).any(|distance| {
             let candidate_index = (actor_index + distance) % hands.len();
