@@ -547,3 +547,139 @@ fn a_bluff_with_an_unseen_blind_card_supersedes_the_focus_play_claim() {
         ConventionFacts::from_signals(&replay.signals)
     );
 }
+
+/// A teammate model must not depend on the modelled player's own hidden
+/// cards. With the forecaster's own hand resolved (so its guesses about its
+/// own cards do not vary), when it models teammate T, swap one of T's cards for
+/// another identity T cannot rule out (it matches every clue the card has
+/// received and has a copy unaccounted for). T's projected reading,
+/// convention state and own-card deductions must not change. This catches
+/// any recognition step that reads a card its owner cannot see (p4v0s1
+/// leaks fixed in 1659cec, 949f520, 167dc74, ec47d83 and 2812a3e).
+#[test]
+fn a_teammate_model_ignores_the_teammates_own_hidden_cards() {
+    let fixtures = [
+        include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"),
+        include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"),
+    ];
+    let mut failures = Vec::new();
+    let mut checked = 0;
+    for (fixture, json) in fixtures.iter().enumerate() {
+        let replay = hanabi_protocol::HanabiLiveReplay::from_json(json).unwrap();
+        for turn in (4..replay.actions.len()).step_by(6) {
+            let state = replay.state_at_turn(u32::try_from(turn).unwrap()).unwrap();
+            let forecaster = state.current_player();
+            let mut view = state.view_for(forecaster).unwrap();
+            // Resolve the forecaster's own hand: otherwise its guesses about
+            // its own cards (lent to the teammate model as faces the teammate
+            // sees) legitimately depend on the swapped card.
+            for card in &mut view.hands[forecaster.index()] {
+                card.identity = state.card(card.id);
+            }
+            for teammate in (0..view.hands.len()).filter(|p| *p != forecaster.index()) {
+                let teammate = PlayerId::new(u8::try_from(teammate).unwrap());
+                let Some(baseline) = teammate_model(&view, teammate) else {
+                    continue;
+                };
+                for slot in 0..view.hands[teammate.index()].len() {
+                    let Some(swapped) = swap_hidden_card(&view, teammate, slot) else {
+                        continue;
+                    };
+                    checked += 1;
+                    let Some(model) = teammate_model(&swapped, teammate) else {
+                        failures.push(format!(
+                            "fixture {fixture} #{} {teammate:?} slot {slot}: no model",
+                            turn + 1
+                        ));
+                        continue;
+                    };
+                    if model != baseline {
+                        let field = baseline
+                            .iter()
+                            .zip(&model)
+                            .position(|(a, b)| a != b)
+                            .unwrap_or(0);
+                        failures.push(format!(
+                            "fixture {fixture} #{} forecaster {forecaster:?} models {teammate:?}, swapped card index {slot}: field {field}\n  before: {}\n  after:  {}",
+                            turn + 1,
+                            baseline[field],
+                            model[field]
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked > 20, "only {checked} swaps were checked");
+    assert!(
+        failures.is_empty(),
+        "{} leaks:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+/// The forecaster's model of `teammate`, as comparable text.
+fn teammate_model(view: &hanabi_core::PlayerView, teammate: PlayerId) -> Option<Vec<String>> {
+    let (deductions, replay) =
+        crate::h_group::prospective::projected_h_group_replay(view, HGroupProfile::Max, teammate)?;
+    let own = view.hands[teammate.index()]
+        .iter()
+        .map(|card| deductions.possible_identities(card.id))
+        .collect::<Vec<_>>();
+    Some(vec![
+        format!("{:?}", replay.signals.iter().collect::<Vec<_>>()),
+        format!("{:?}", replay.pending_connections),
+        format!("{:?}", replay.cards),
+        format!("{own:?}"),
+    ])
+}
+
+/// `view` with the teammate's card at `index` replaced by another identity
+/// the teammate cannot distinguish from it, or `None` if there is none.
+fn swap_hidden_card(
+    view: &hanabi_core::PlayerView,
+    teammate: PlayerId,
+    index: usize,
+) -> Option<hanabi_core::PlayerView> {
+    let card = view.hands[teammate.index()][index];
+    let actual = card.identity?;
+    let visible = |identity: Card| {
+        view.hands
+            .iter()
+            .flatten()
+            .filter(|c| c.identity == Some(identity))
+            .count()
+            + view
+                .play_stacks
+                .iter()
+                .flatten()
+                .filter(|(_, c)| *c == identity)
+                .count()
+            + view
+                .discard_pile
+                .iter()
+                .filter(|(_, c)| *c == identity)
+                .count()
+    };
+    let replacement = IdentitySet::from_mask(card.clues.identity_mask())
+        .iter()
+        .find(|identity| {
+            *identity != actual && visible(*identity) < usize::from(identity.rank.copies())
+        })?;
+    let mut swapped = view.clone();
+    swapped.hands[teammate.index()][index].identity = Some(replacement);
+    for entry in &mut swapped.history {
+        if let hanabi_core::ObservedEvent::Drew {
+            card: drawn,
+            identity,
+            ..
+        } = &mut entry.event
+        {
+            if *drawn == card.id {
+                *identity = Some(replacement);
+            }
+        }
+    }
+    Some(swapped)
+}
