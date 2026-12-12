@@ -2779,5 +2779,23 @@
     },
     "regressions": [],
     "coverage": "No regression asserts the #18 choice; the user gave the line, not a stated rule. The scheduling preference that chose blue 5 is not yet tied to a reviewed principle."
+  },
+  {
+    "id": "t27-user-saves-yellow-five-and-replaces-continuation",
+    "turn": 27,
+    "positionKey": "afa7e90db0dfc8f4dea2e2fdeb20d384819b8dbf957ddd26285d89a54dc8e034",
+    "status": "user-explained",
+    "perspective": "Cathy deciding at position #27 (her move shows at #28). The fixture discarded; the engine preferred 5 to Donald, a Save Clue on his yellow 5 on chop, with her last clue token. The comparison cut off one action before the fixture line saved Alice's exposed yellow 4. After both lines were explained, the user revised the fixture to the Save line.",
+    "source": {
+      "conversation": "2026-12-12 current task",
+      "quote": "change the fixture to, starting on turn 27: 5s to Donald, p4 play, p5 play, red to alice, p1 discard, r3 play, y1 discard, r3 discard, r4 play, 5s to bob, r5 play, 4s to alice, r1 discard, y2 discard, y1 discard, b4 discard, yellow to alice, g1 discard, p2 discard, y3 play, 3 to donald, r4 discard, g3 play, y4 play, r2 discard, g4 play, y5 play, green to bob, g5 play. (Follow-up: the second 'y1 discard' was an extra line; 'ok then drop it'.)",
+      "boundary": "The user supplied the moves without a stated reason, so this does not rule on whether a loaded player's critical chop may be saved later. The second 'y1 discard' was dropped at the user's request; Alice discards her clued blue 4 at #42."
+    },
+    "explanation": {
+      "continuation": "#28 Cathy clues 5 to Donald (yellow 5 Save); #29 Donald blind-plays purple 4; #30 Alice plays purple 5; ... #42 Alice discards blue 4; ... #55 Bob plays green 5, finishing at 25 points with no strikes.",
+      "fixtureRevision": "The previous continuation (5c16fd6) is in git history; no test reads positions after #27 of it. Records for later turns are stale against the current fixture."
+    },
+    "regressions": [],
+    "coverage": "No regression asserts the #27 choice; the engine already picks the Save."
   }
 ]
