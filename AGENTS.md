@@ -300,6 +300,15 @@ actions in each line, and clearly mark conditional assumptions and where the
 projection stops. If a move was rejected or has no available projection, explain
 that limitation rather than inventing a line.
 
+Before giving lines to the user, and whenever you investigate lines yourself,
+check each projected move for obvious bugs. Is it what that player would do
+from their own perspective? Examples of obvious bugs: discarding instead of
+playing a known playable card, a misplay or strike, playing a card before
+giving another player the chance the conventions require, a stop that hides
+an obvious next move, or a clue reading that contradicts an earlier ruling.
+Treat any such move as a clear bug: investigate and fix it under the
+standing authorization before asking the user anything about that line.
+
 Describe every move by what it is, not just its action. For a clue, give its
 convention meaning and the cards it gets; for a play or discard, the card. A
 play of a card no clue has touched is a blind-play: write "Alice blind-plays
