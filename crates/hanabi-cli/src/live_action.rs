@@ -357,6 +357,7 @@ pub(crate) fn position_value_json(value: hanabi_search::ProjectedPositionValue) 
         "score": value.score,
         "clues": value.clues,
         "exposedCriticalChops": value.exposed_critical_chops,
+        "exposedBottomDeckChops": value.exposed_bottom_deck_chops,
         "blockedCluedCards": value.blocked_clued_cards,
         "securedFuturePlays": value.secured_future_plays,
         "securedCardQuality": quality(value.secured_card_quality),

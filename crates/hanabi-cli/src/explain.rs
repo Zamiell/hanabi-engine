@@ -972,6 +972,7 @@ mod tests {
             projection_evaluated: false,
             exact: None,
             outranks_same_move: Vec::new(),
+            chop_moves_bottom_deck_risk: false,
         }
     }
 

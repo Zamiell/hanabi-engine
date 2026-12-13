@@ -193,6 +193,8 @@ pub struct PlannerActionEvaluation {
     /// Admitted clues that this clue outranks as the same convention move
     /// as the color clue of the pair (see `same_move_preferences`).
     pub outranks_same_move: Vec<Action>,
+    /// This clue Chop Moves a needed card with no other known copy.
+    pub chop_moves_bottom_deck_risk: bool,
 }
 
 /// Consequences of the deterministic policy before an unresolved identity
@@ -226,6 +228,10 @@ pub struct ProjectedPositionValue {
     pub score: u8,
     pub clues: u8,
     pub exposed_critical_chops: u8,
+    /// Chops holding a still-needed card of which the observer knows no
+    /// other copy: discarding it risks the other copy being at the bottom of
+    /// the deck. The observer's own exactly-known cards count as copies.
+    pub exposed_bottom_deck_chops: u8,
     pub blocked_clued_cards: u8,
     pub secured_future_plays: u8,
     /// Distinct future points established by owner knowledge, with every
@@ -507,6 +513,7 @@ impl ProjectedPositionValue {
             && self.score.saturating_add(self.identified_future_plays)
                 >= other.score.saturating_add(other.identified_future_plays)
             && self.exposed_critical_chops <= other.exposed_critical_chops
+            && self.exposed_bottom_deck_chops <= other.exposed_bottom_deck_chops
             && self.blocked_clued_cards <= other.blocked_clued_cards
             && self.score.saturating_add(self.secured_future_plays)
                 >= other.score.saturating_add(other.secured_future_plays)
@@ -597,6 +604,7 @@ pub enum ComparisonReason {
     SavePrinciple,
     BottomDeckRisk,
     ForecastBottomDeckRisk,
+    ExposedBottomDeckChops,
     RotationDevelopment,
     FundedProgress,
     ClueEfficiency,
@@ -652,6 +660,7 @@ impl ComparisonReason {
             | Self::SameMoveInformation => ComparisonAuthority::Policy,
             Self::BottomDeckRisk
             | Self::ForecastBottomDeckRisk
+            | Self::ExposedBottomDeckChops
             | Self::FundedProgress
             | Self::ClueEfficiency
             | Self::PriorityRefundTiming
@@ -1396,6 +1405,7 @@ fn symbolic_evaluation(
         projection: crate::ProjectionEvidence::default(),
         exact: None,
         outranks_same_move: Vec::new(),
+        chop_moves_bottom_deck_risk: false,
     }
 }
 
@@ -1409,6 +1419,8 @@ fn with_same_move_preferences(
         .filter(|(better, _)| *better == evaluation.action)
         .map(|(_, worse)| *worse)
         .collect();
+    evaluation.chop_moves_bottom_deck_risk =
+        analysis.bottom_deck_chop_moves.contains(&evaluation.action);
     evaluation
 }
 
@@ -1860,6 +1872,12 @@ fn compare_at_common_horizon(
                         a.value.score == b.value.score
                             && a.value.committed_future_plays == b.value.committed_future_plays
                             && a.value.preserves_funded_progress(b.value)
+                            // Clue tokens saved by leaving a needed,
+                            // single-copy card on a chop are not efficiency
+                            // (user ruling, p4v0s3 #7: the Chop Move that
+                            // saves green 4 permanently is better).
+                            && a.value.exposed_bottom_deck_chops
+                                <= b.value.exposed_bottom_deck_chops
                     })
                 })
             };
@@ -2544,6 +2562,53 @@ fn compare_teammate_handoff(
     }
 }
 
+/// Among lines nothing else separates, a clue that Chop Moves a bottom-deck
+/// risk beats a line that leaves more needed, single-copy cards on a chop
+/// (user ruling, p4v0s3 #7, 2026-12-13: "saving green 4 permanently with the
+/// TCCM is better"; "cathy should be trying to find lines that minimizes BDR,
+/// where lines are incomparable in other ways"). Exposure is compared after
+/// the same number of actions, so a forecast that stops early is not
+/// rewarded, and only a line whose own clue protects such a card can win:
+/// chops exposed in passing during a long forecast decide nothing.
+fn compare_exposed_bottom_deck_chops(
+    left: &PlannerActionEvaluation,
+    right: &PlannerActionEvaluation,
+) -> Ordering {
+    let exposure = left.projection.checkpoints.iter().rev().find_map(|a| {
+        right
+            .projection
+            .checkpoints
+            .iter()
+            .find(|b| b.actions == a.actions)
+            .map(|b| {
+                b.value
+                    .exposed_bottom_deck_chops
+                    .cmp(&a.value.exposed_bottom_deck_chops)
+            })
+    });
+    // The Chop Move must not come at the price of a critical card: right
+    // after it, no more critical chops may be exposed than after the other
+    // action (a Save of a 5 on chop still comes first).
+    let critical_after = |line: &PlannerActionEvaluation| {
+        line.projection
+            .checkpoints
+            .iter()
+            .find(|checkpoint| checkpoint.actions == 1)
+            .map(|checkpoint| checkpoint.value.exposed_critical_chops)
+    };
+    let safe = |winner: &PlannerActionEvaluation, loser: &PlannerActionEvaluation| {
+        winner.chop_moves_bottom_deck_risk
+            && critical_after(winner)
+                .zip(critical_after(loser))
+                .is_some_and(|(winner, loser)| winner <= loser)
+    };
+    match exposure {
+        Some(Ordering::Greater) if safe(left, right) => Ordering::Greater,
+        Some(Ordering::Less) if safe(right, left) => Ordering::Less,
+        _ => Ordering::Equal,
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 fn symbolic_fallback_comparison(
     left: &PlannerActionEvaluation,
@@ -2629,6 +2694,10 @@ fn symbolic_fallback_comparison(
         (
             compare_teammate_handoff(left, right),
             ComparisonReason::TeammateClueHandoff,
+        ),
+        (
+            compare_exposed_bottom_deck_chops(left, right),
+            ComparisonReason::ExposedBottomDeckChops,
         ),
         (
             left.preference
@@ -4102,6 +4171,67 @@ mod tests {
             step.projected.actor != PlayerId::new(1)
                 || !matches!(step.projected.action, Action::Discard(_))
         }));
+    }
+
+    #[test]
+    fn chop_move_of_a_bottom_deck_risk_wins_among_incomparable_lines() {
+        // p4v0s3 #7 (Cathy), user ruling 2026-12-13: "saving green 4
+        // permanently with the TCCM is better. but it is only better because
+        // cathy knows that she has p4, so cathy knows that bob's p4 is trash.
+        // the point is that cathy should be trying to find lines that
+        // minimizes BDR, where lines are incomparable in other ways."
+        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+            "../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+        ))
+        .unwrap();
+        let state = replay.state_at_turn(6).unwrap();
+        let view = state.view_for(state.current_player()).unwrap();
+        let analysis = crate::analyze_position(
+            &view,
+            SupportedConvention::HGroup(crate::HGroupProfile::Max),
+            PlannerConfig {
+                objective: PlanningObjective::PerfectScore,
+                ..PlannerConfig::default()
+            },
+        )
+        .unwrap();
+        let root = |target: u8, clue: hanabi_core::Clue| {
+            analysis
+                .planner
+                .root_actions
+                .iter()
+                .find(|evaluation| {
+                    evaluation.action
+                        == Action::Clue {
+                            target: PlayerId::new(target),
+                            clue,
+                        }
+                })
+                .unwrap()
+        };
+        let three_to_bob = root(1, hanabi_core::Clue::Rank(hanabi_core::Rank::Three));
+        let yellow_to_alice = root(0, hanabi_core::Clue::Suit(hanabi_core::Suit::Yellow));
+        assert_eq!(analysis.planner.best_action, three_to_bob.action);
+        // The Tempo Clue Chop Move saves Bob's green 4, the only copy Cathy
+        // knows of; the yellow clue Chop Moves nothing.
+        assert!(three_to_bob.chop_moves_bottom_deck_risk);
+        assert!(!yellow_to_alice.chop_moves_bottom_deck_risk);
+        assert_eq!(
+            compare_exposed_bottom_deck_chops(three_to_bob, yellow_to_alice),
+            Ordering::Greater
+        );
+        assert_eq!(
+            compare_exposed_bottom_deck_chops(yellow_to_alice, three_to_bob),
+            Ordering::Less
+        );
+        // Control: fewer exposed chops alone decide nothing. Without the
+        // Chop Move the same forecast is not preferred.
+        let mut no_chop_move = three_to_bob.clone();
+        no_chop_move.chop_moves_bottom_deck_risk = false;
+        assert_eq!(
+            compare_exposed_bottom_deck_chops(&no_chop_move, yellow_to_alice),
+            Ordering::Equal
+        );
     }
 
     #[test]

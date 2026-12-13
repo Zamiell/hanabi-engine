@@ -121,3 +121,55 @@ pub(super) fn same_move_preferences(
     }
     preferences
 }
+
+/// Admitted clues whose reading, for the giver, Chop Moves a bottom-deck
+/// risk: a still-needed card of which the giver knows no other copy, counting
+/// the giver's own exactly-clued cards. Such a clue saves that card for good
+/// (user ruling, p4v0s3 #7: Cathy's 3 to Bob Chop Moves his green 4).
+pub(super) fn bottom_deck_chop_moves(
+    deductions: &LogicalDeductions,
+    profile: HGroupProfile,
+    analysis: &HGroupAnalysis,
+) -> Vec<Action> {
+    let view = deductions.view();
+    let already = super::infer_h_group(deductions, profile).chop_moved;
+    let known = |card: &hanabi_core::ObservedCard| {
+        card.identity.or_else(|| {
+            let domain = crate::IdentitySet::from_mask(card.clues.identity_mask());
+            (domain.len() == 1).then(|| domain.iter().next()).flatten()
+        })
+    };
+    analysis_clue_candidates(deductions, profile, analysis)
+        .iter()
+        .filter_map(|candidate| {
+            let Action::Clue { target, clue } = candidate.action else {
+                return None;
+            };
+            let touched = touched_cards(view, candidate.action)?;
+            let compiled = compiled_prospective_clue(view, profile, target, clue, &touched)?;
+            let giver = compiled.projection(view.observer)?;
+            giver
+                .replay
+                .cards
+                .chop_moved
+                .iter()
+                .filter(|card| !already.contains(card))
+                .any(|moved| {
+                    view.hands
+                        .iter()
+                        .flatten()
+                        .find(|card| card.id == *moved)
+                        .and_then(|card| card.identity)
+                        .is_some_and(|identity| {
+                            super::is_eventually_useful(view, identity)
+                                && !view
+                                    .hands
+                                    .iter()
+                                    .flatten()
+                                    .any(|card| card.id != *moved && known(card) == Some(identity))
+                        })
+                })
+                .then_some(candidate.action)
+        })
+        .collect()
+}

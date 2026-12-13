@@ -260,6 +260,8 @@ pub struct ConventionAnalysis {
     /// `(better, worse)` admitted clues that touch the same cards and set up
     /// the same convention line, color before rank.
     pub same_move_preferences: Vec<(hanabi_core::Action, hanabi_core::Action)>,
+    /// Admitted clues that Chop Move a needed card with no other known copy.
+    pub bottom_deck_chop_moves: Vec<hanabi_core::Action>,
 }
 
 /// Bounded evidence that a duplicate touch becomes harmless before it can
@@ -378,6 +380,7 @@ impl SupportedConvention {
                 forced_action: None,
                 belief_constraints: BeliefConstraints::default(),
                 same_move_preferences: Vec::new(),
+                bottom_deck_chop_moves: Vec::new(),
             },
             Self::HGroup(profile) => {
                 let decision = crate::h_group::analyze_h_group_convention(deductions, profile);
@@ -390,6 +393,7 @@ impl SupportedConvention {
                     forced_action: decision.forced,
                     belief_constraints: decision.belief_constraints,
                     same_move_preferences: decision.same_move_preferences,
+                    bottom_deck_chop_moves: decision.bottom_deck_chop_moves,
                 }
             }
         }

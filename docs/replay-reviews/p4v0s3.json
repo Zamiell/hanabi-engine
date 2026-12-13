@@ -140,5 +140,25 @@
       "h_group::tests::learning_rules::discard_ending_the_early_game_shows_a_two_needs_no_save"
     ],
     "coverage": "Each player's inference on the branch, Bob's missing 2 Save candidate, and two negative controls (next player without a known play; the fixture's own line). Bob's projected play is covered only by the explanation output."
+  },
+  {
+    "id": "t7-chop-move-of-bottom-deck-risk-beats-incomparable-line",
+    "turn": 7,
+    "positionKey": null,
+    "status": "user-explained",
+    "perspective": "Cathy deciding at #7 between 3 to Bob (a Tempo Clue on his yellow 3 with a Tempo Clue Chop Move on his green 4) and yellow to Alice (a Play Clue on her yellow 4 with a Prompt on Bob's yellow 3).",
+    "source": {
+      "conversation": "2026-12-13 current task",
+      "quote": "saving green 4 permanently with the TCCM is better. but it is only better because cathy knows that she has p4, so cathy knows that bob's p4 is trash. the point is that cathy should be trying to find lines that minimizes BDR, where lines are uncompilable in other ways.",
+      "boundary": "The user ruled on this position and stated the general aim (minimize bottom-deck risk among otherwise incomparable lines). Restricting the preference to a clue whose own reading Chop Moves the card, and requiring that it expose no more critical chops right after the clue, are the assistant's implementation limits: an unrestricted version changed five reviewed turns (p4v0s1 #1 and #19, p4v0s2 #6, p4v0s3 #15, p4v0s415 #2), and the Chop-Move-only version changed p4v0s3 #1."
+    },
+    "explanation": {
+      "rule": "When the forecasts of two lines cannot otherwise be ranked, a clue that Chop Moves a bottom-deck risk (a still-needed card of which the giver knows no other copy, counting the giver's own exactly-clued cards) beats a line that leaves more such cards on a chop after the same number of moves. Here Bob's next chop after the Chop Move is a purple 4 that Cathy knows is trash, because she holds the clued purple 4.",
+      "implementation": "ProjectedPositionValue::exposed_bottom_deck_chops (frontier_value.rs); ConventionAnalysis::bottom_deck_chop_moves (same_move.rs); the ExposedBottomDeckChops fallback dimension before ConventionPreference, and the same count in resource dominance and the clue-efficiency test (planner.rs)."
+    },
+    "regressions": [
+      "planner::tests::chop_move_of_a_bottom_deck_risk_wins_among_incomparable_lines"
+    ],
+    "coverage": "The choice, the Chop Move flag for both clues, the comparison in both orders, and a control where the same forecast without the Chop Move is not preferred. No second reviewed position exercises the rule."
   }
 ]

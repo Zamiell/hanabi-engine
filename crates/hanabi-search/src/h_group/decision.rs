@@ -1015,6 +1015,8 @@ pub(crate) struct HGroupConventionDecision {
     pub(crate) belief_constraints: BeliefConstraints,
     /// `(better, worse)` admitted clues that are the same convention move.
     pub(crate) same_move_preferences: Vec<(Action, Action)>,
+    /// Admitted clues that Chop Move a bottom-deck risk.
+    pub(crate) bottom_deck_chop_moves: Vec<Action>,
 }
 
 pub(crate) fn analyze_h_group_convention(
@@ -1108,6 +1110,9 @@ pub(crate) fn analyze_h_group_convention(
         forced,
         belief_constraints,
         same_move_preferences: super::same_move::same_move_preferences(
+            deductions, profile, &analysis,
+        ),
+        bottom_deck_chop_moves: super::same_move::bottom_deck_chop_moves(
             deductions, profile, &analysis,
         ),
     }

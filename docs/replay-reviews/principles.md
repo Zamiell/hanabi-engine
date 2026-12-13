@@ -650,3 +650,21 @@ a known playable card. Whether this also holds after the Early Game was not
 discussed. Regression:
 `discard_ending_the_early_game_shows_a_two_needs_no_save`, with controls for a
 next player without a known play and for the chop holder.
+
+## A Chop Move of a bottom-deck risk beats an otherwise incomparable line
+
+User ruling, p4v0s3 #7 (2026-12-13), record
+`t7-chop-move-of-bottom-deck-risk-beats-incomparable-line`. Cathy's 3 to Bob
+Chop Moves his green 4, the only copy she knows of, and leaves his chop on a
+purple 4 she knows is trash because she holds purple 4. The user: "saving green
+4 permanently with the TCCM is better", and "cathy should be trying to find
+lines that minimizes BDR, where lines are [incomparable] in other ways."
+
+Conditions as implemented: the two forecasts cannot otherwise be ranked; the
+preferred clue's own reading Chop Moves a still-needed card with no other known
+copy; after the same number of moves it leaves fewer such cards on a chop; and
+right after the clue it exposes no more critical chops than the other move. The
+last two limits are implementation guards, not user rulings: without them the
+rule changed reviewed turns in four replays. Regression:
+`chop_move_of_a_bottom_deck_risk_wins_among_incomparable_lines`, with a control
+for the same forecast without the Chop Move.
