@@ -41,6 +41,9 @@ struct ReplayReducer {
     chop_moved: ProvenancedCardSet,
     discard_now: Vec<CardId>,
     must_clue: PlayerSet,
+    /// 2s a teammate visibly chose not to save because they see the other
+    /// copy (see `declined_two_save`).
+    unneeded_two_saves: Vec<Card>,
     forced_playable: ProvenancedCardSet,
     invalidated_focuses: CardSet,
     declined_direct_plays: CardSet,
@@ -256,6 +259,7 @@ impl ReplayReducer {
         let chop_moved = ProvenancedCardSet::default();
         let discard_now = Vec::new();
         let must_clue = PlayerSet::default();
+        let unneeded_two_saves = Vec::new();
         let forced_playable = ProvenancedCardSet::default();
         let invalidated_focuses = CardSet::default();
         let declined_direct_plays = CardSet::default();
@@ -281,6 +285,7 @@ impl ReplayReducer {
             chop_moved,
             discard_now,
             must_clue,
+            unneeded_two_saves,
             forced_playable,
             invalidated_focuses,
             declined_direct_plays,
@@ -747,6 +752,7 @@ impl ReplayReducer {
             chop_moved,
             discard_now,
             must_clue,
+            unneeded_two_saves,
             forced_playable,
             invalidated_focuses,
             declined_direct_plays,
@@ -775,6 +781,7 @@ impl ReplayReducer {
             early_game,
             signals,
             must_clue,
+            unneeded_two_saves,
             implicit_saves,
             required_fixes,
             transitions,
@@ -2583,6 +2590,48 @@ impl ReplayReducer {
         }
     }
 
+    /// A player who ends the Early Game by discarding saw nothing to clue.
+    /// When the player directly before them has an unsaved, needed 2 on chop,
+    /// that alone proves little: nobody is obliged to save the player who
+    /// acts last before their own next turn, so the discarder may simply be
+    /// leaving the 2 Save to the others. But when the very next player has a
+    /// known playable card, leaving it to them would make them stop to save
+    /// and lose tempo, so the discard instead shows the Visible Rule applies:
+    /// the discarder sees the other copy of that 2 (user ruling, p4v0s3 #7
+    /// forecast, 2026-12-13). Returns that 2 as the reader sees it; `None`
+    /// when the reader holds the chop card.
+    fn declined_two_save(
+        &self,
+        frame: &ReplayEvent<'_>,
+        discarder: PlayerId,
+        gotten: &CardSet,
+    ) -> Option<Card> {
+        let players = self.hands.len();
+        let previous = (discarder.index() + players - 1) % players;
+        let next = (discarder.index() + 1) % players;
+        if players < 3 {
+            return None;
+        }
+        let identity = frame
+            .historical
+            .identity(chop(&self.hands[previous], gotten)?)?;
+        if identity.rank.number() != 2 || self.stack_heights[identity.suit.index()] >= 2 {
+            return None;
+        }
+        let next_has_known_play = self.hands[next].iter().any(|card| {
+            let literal = crate::IdentitySet::from_mask(self.facts[card.index()].identity_mask());
+            let known = if literal.len() == 1 {
+                literal.iter().next()
+            } else {
+                self.signals
+                    .facts()
+                    .known_identity_before(*card, frame.entry.turn)
+            };
+            known.is_some_and(|known| super::is_playable_at(self.stack_heights, known))
+        });
+        next_has_known_play.then_some(identity)
+    }
+
     /// A Fill-In Clue or Hard Burn from a player in a Double Discard
     /// situation, with a Locked Hand or at 8 clues: it only touches cards
     /// that are already clued or Chop Moved, and the reader can see no
@@ -3468,6 +3517,13 @@ impl ReplayReducer {
                 && *player != view.observer
                 && subjective.and_then(|context| context.chop) == Some(*card));
         if chop(&self.hands[player.index()], &gotten) == Some(*card) {
+            if self.early_game
+                && frame.clue_tokens_before > 0
+                && let Some(two) = self.declined_two_save(frame, *player, &gotten)
+                && !self.unneeded_two_saves.contains(&two)
+            {
+                self.unneeded_two_saves.push(two);
+            }
             self.early_game = false;
         }
         self.pending_connections.discard(entry.turn, *player, *card);

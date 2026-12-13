@@ -631,3 +631,22 @@ is still waiting to draw. The user explains that Bob should discard to try to
 draw green 3, because Cathy drawing it would have to play green 3 and then her
 green 4, which is slow. Regression:
 `reviewed_turn_forty_two_discards_to_draw_the_missing_green_three`.
+
+## A discard that ends the Early Game can show a 2 needs no Save
+
+User ruling, p4v0s3 #7 forecast (2026-12-13), record
+`t7-forecast-early-game-discard-shows-two-needs-no-save`. A player ends the
+Early Game by discarding while the player directly before them has an unsaved,
+needed 2 on chop. Normally nothing follows: nobody is obliged to save the player
+who acts last before their own next turn, so the discarder may be leaving the 2
+Save to the others. When the very next player has a known playable card, making
+them stop to save would lose too much tempo, so the discard instead shows that
+the Visible Rule applies: the discarder sees the other copy. The players who can
+see the chop card then give it no 2 Save, and its discard is not a loss.
+
+Conditions: the discard ends the Early Game with a clue token available; the 2
+is on the chop of the player directly before the discarder; the next player has
+a known playable card. Whether this also holds after the Early Game was not
+discussed. Regression:
+`discard_ending_the_early_game_shows_a_two_needs_no_save`, with controls for a
+next player without a known play and for the chop holder.

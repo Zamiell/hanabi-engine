@@ -124,6 +124,7 @@ pub(super) fn infer_h_group_from_replay(
         chop_moved: replay.cards.chop_moved.iter().copied().collect(),
         discard_now: own_required_discards,
         must_clue: replay.must_clue.iter().copied().collect(),
+        unneeded_two_saves: replay.unneeded_two_saves.clone(),
         phase: h_group_phase(view, replay.early_game),
         ..HGroupInferences::default()
     };

@@ -360,6 +360,9 @@ pub struct HGroupInferences {
     pub discard_now: Vec<CardId>,
     /// Players who have been forbidden to discard for their next action.
     pub must_clue: Vec<PlayerId>,
+    /// 2s that need no 2 Save: a teammate's discard showed that they see
+    /// the other copy, which may be in the observer's own hand.
+    pub unneeded_two_saves: Vec<Card>,
     pub phase: HGroupPhase,
 }
 
@@ -451,6 +454,7 @@ pub(super) struct HGroupState {
     pub(super) early_game: bool,
     pub(super) signals: SignalHistory,
     pub(super) must_clue: PlayerSet,
+    pub(super) unneeded_two_saves: Vec<Card>,
     pub(super) implicit_saves: Vec<(CardId, IdentitySet)>,
     pub(super) required_fixes: FixObligations,
     pub(super) transitions: Vec<ConventionTransitionResult>,

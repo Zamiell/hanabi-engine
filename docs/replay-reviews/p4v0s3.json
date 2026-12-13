@@ -120,5 +120,25 @@
       "planner::tests::unprojected_discard_does_not_beat_a_save_on_waiting_opportunity"
     ],
     "coverage": "The projected Cathy move is a Save Clue on Donald's purple 3 (purple or 3). The root choice at #7 is unresolved."
+  },
+  {
+    "id": "t7-forecast-early-game-discard-shows-two-needs-no-save",
+    "turn": 7,
+    "positionKey": null,
+    "status": "user-explained",
+    "perspective": "Bob deciding inside Cathy's forecast of 3 to Bob at #7, after Donald clues yellow to Alice and Alice discards her chop (purple 3), ending the Early Game with Donald's purple 2 unsaved on chop.",
+    "source": {
+      "conversation": "2026-12-13 current task",
+      "quote": "alice discarding ends the early game, which means she sees nothing to do. specifically, she does not 2 save donalds purple 2. alice might just be using the rule where she is not obligated to clue the person that comes immediately before her. however, it would be stupid of alice to do this to make bob defer playing y3 to just save donald's p2 and then have nothing for cathy to do at all. thus, bob would be able to play y3 and not worry about donald's p2 for that reason. [...] we need to account for the Visible Rule and the rule where you are not obligated to save the person who came directly behind you. normally, if alice discarded, bob would know that the latter rule takes precedence, and there might not actually be another copy of p2 visible to alice. but in this situation, the presence of his having a playable card AND bob having to stop to save the p2 should overwrite this interpretation, because it would lose too much tempo.",
+      "boundary": "The user confirmed the assistant's summary of the rule and added the two conditions. Requiring the discard to end the Early Game follows the user's first sentence; whether the inference also applies after the Early Game was not discussed."
+    },
+    "explanation": {
+      "rule": "A player ends the Early Game by discarding while the player directly before them has an unsaved, needed 2 on chop. Normally nothing follows, because nobody is obliged to save the player who acts last before their own next turn. When the very next player has a known playable card and would have to stop to save, the discard instead shows the Visible Rule applies: the discarder sees the other copy. That 2 then gets no 2 Save and its discard is not a loss.",
+      "implementation": "HGroupInferences::unneeded_two_saves, set in the reducer's discard phase; read by 2 Save generation and by the forecast's loss assessment."
+    },
+    "regressions": [
+      "h_group::tests::learning_rules::discard_ending_the_early_game_shows_a_two_needs_no_save"
+    ],
+    "coverage": "Each player's inference on the branch, Bob's missing 2 Save candidate, and two negative controls (next player without a known play; the fixture's own line). Bob's projected play is covered only by the explanation output."
   }
 ]

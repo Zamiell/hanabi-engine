@@ -1470,3 +1470,70 @@ fn double_discard_fill_in_is_a_stall_to_the_player_who_sees_no_better_clue() {
         assert!(seen.contains(&HGroupMoveKind::Finesse), "{player}: {seen:?}");
     }
 }
+
+#[test]
+fn discard_ending_the_early_game_shows_a_two_needs_no_save() {
+    // p4v0s3, branching from the fixture after Donald's yellow to Alice (#9):
+    // Alice discards her chop instead of cluing, ending the Early Game with
+    // Donald's purple 2 unsaved on his chop. User ruling (2026-12-13): Alice
+    // is not obliged to save the player directly before her, and normally
+    // that takes precedence. But Bob has a known playable yellow 3, and
+    // making him stop to save would lose too much tempo, so her discard
+    // shows the Visible Rule applies: she sees the other purple 2.
+    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+    ))
+    .unwrap();
+    let purple_two = Card::new(Suit::Purple, Rank::Two);
+    let unneeded = |state: &hanabi_core::FullState, player| {
+        let deductions =
+            LogicalDeductions::new(state.view_for(PlayerId::new(player)).unwrap()).unwrap();
+        infer_h_group(&deductions, HGroupProfile::Max).unneeded_two_saves
+    };
+    let mut state = replay.state_at_turn(8).unwrap();
+    assert_eq!(state.current_player(), PlayerId::new(0));
+    let chop = state.hands()[0][0];
+    state.apply(Action::Discard(chop)).unwrap();
+    for player in 0..3 {
+        assert_eq!(unneeded(&state, player), vec![purple_two], "{player}");
+    }
+    // Donald cannot see his own chop and learns nothing.
+    assert_eq!(unneeded(&state, 3), Vec::new());
+    // Bob therefore has no 2 Save to give Donald.
+    let view = state.view_for(PlayerId::new(1)).unwrap();
+    let deductions = LogicalDeductions::new(view).unwrap();
+    let two_to_donald = Action::Clue {
+        target: PlayerId::new(3),
+        clue: Clue::Rank(Rank::Two),
+    };
+    assert!(
+        !h_group_clue_candidates(&deductions, HGroupProfile::Max)
+            .iter()
+            .any(|candidate| candidate.action == two_to_donald
+                && candidate.move_kind() == Some(HGroupMoveKind::SaveClue))
+    );
+
+    // Negative control: the same discard when Bob has no known playable
+    // card. Cathy and Donald clue 4s instead (#8, #9), so Alice may simply be
+    // leaving the 2 Save to the others and nobody may assume anything.
+    let mut state = replay.state_at_turn(6).unwrap();
+    for target in [1, 2] {
+        state
+            .apply(Action::Clue {
+                target: PlayerId::new(target),
+                clue: Clue::Rank(Rank::Four),
+            })
+            .unwrap();
+    }
+    let chop = state.hands()[0][0];
+    state.apply(Action::Discard(chop)).unwrap();
+    for player in 0..4 {
+        assert_eq!(unneeded(&state, player), Vec::new(), "{player}");
+    }
+    // Negative control: the fixture itself, where Alice clues at #10 and no
+    // discard ends the Early Game next to an unsaved 2.
+    let state = replay.state_at_turn(20).unwrap();
+    for player in 0..4 {
+        assert_eq!(unneeded(&state, player), Vec::new(), "{player}");
+    }
+}

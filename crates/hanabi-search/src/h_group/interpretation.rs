@@ -309,7 +309,11 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
             // Source: https://hanabi.github.io/level-6/#the-tempo-clue
             continue;
         }
-        let save_score = if old_chop == Some(focus) {
+        // The Visible Rule, by inference: a teammate's discard showed they
+        // see the other copy of this 2, so it gets no 2 Save.
+        let two_save_unneeded =
+            clue == Clue::Rank(Rank::Two) && replay.unneeded_two_saves.contains(&focus_identity);
+        let save_score = if old_chop == Some(focus) && !two_save_unneeded {
             save_clue_score(
                 view,
                 hand,

@@ -675,6 +675,10 @@ pub(super) fn important_discard(
         return (None, None);
     }
     if identity.rank == hanabi_core::Rank::Two {
+        if inferred.unneeded_two_saves.contains(&identity) {
+            // A teammate's discard showed they see the other copy.
+            return (None, None);
+        }
         return (Some(Loss::UniqueTwo), Some(identity));
     }
     if is_playable_now(source, identity) {
