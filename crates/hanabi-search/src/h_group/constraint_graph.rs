@@ -84,17 +84,15 @@ impl ConventionConstraintGraph {
         }
 
         let view = deductions.view();
-        let immediately_playable = IdentitySet::from_mask(
-            IdentitySet::all()
-                .iter()
-                .filter(|identity| {
-                    identity.rank.number()
-                        == u8::try_from(view.play_stacks[identity.suit.index()].len())
-                            .expect("a standard stack has at most five cards")
-                            + 1
-                })
-                .fold(0, |mask, identity| mask | (1 << identity.index())),
-        );
+        let immediately_playable = IdentitySet::all()
+            .iter()
+            .filter(|identity| {
+                identity.rank.number()
+                    == u8::try_from(view.play_stacks[identity.suit.index()].len())
+                        .expect("a standard stack has at most five cards")
+                        + 1
+            })
+            .collect::<IdentitySet>();
         for promise in &inferred.connection_promises {
             let expected = IdentitySet::singleton(promise.identity);
             let wrong_success = immediately_playable.without(expected);

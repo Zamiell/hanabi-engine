@@ -36,6 +36,16 @@ impl PlayerId {
     pub const fn index(self) -> usize {
         self.0 as usize
     }
+
+    /// The player seated at `index`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index` does not fit a seat number.
+    #[must_use]
+    pub fn from_index(index: usize) -> Self {
+        Self(u8::try_from(index).expect("a seat index fits in u8"))
+    }
 }
 
 impl fmt::Display for PlayerId {

@@ -415,6 +415,12 @@ pub(super) struct ConventionCardState {
 }
 
 impl ConventionCardState {
+    /// The card carries a play its owner already owes: an explicit Play
+    /// promise or a forced play (a Trash Push, an Ignition).
+    pub(super) fn owes_play(&self, card: CardId) -> bool {
+        self.already_playing.contains(&card) || self.forced_playable.contains(&card)
+    }
+
     pub(super) fn validate(&self) -> Result<(), String> {
         self.facts.validate()?;
         self.explicitly_clued.validate()?;

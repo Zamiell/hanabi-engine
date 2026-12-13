@@ -45,9 +45,7 @@ pub(super) fn apply_strategic_clue_values(
     let baseline_team = compiled_baseline_team(source, profile);
     let baselines = (0..source.hands.len())
         .map(|player| {
-            let observer = PlayerId::new(
-                u8::try_from(player).expect("standard Hanabi has at most five players"),
-            );
+            let observer = PlayerId::from_index(player);
             baseline_team
                 .projection(observer)
                 .map(|projection| projected_line_state(source, &projection))
@@ -461,7 +459,7 @@ fn bottom_deck_risk_protection(
                 .iter()
                 .enumerate()
                 .filter_map(|(player, baseline)| {
-                    let owner = PlayerId::new(u8::try_from(player).expect("standard player count"));
+                    let owner = PlayerId::from_index(player);
                     occupies_next_turn(source, baselines, value, owner, heights)
                         .then_some(baseline.chop)
                         .flatten()
@@ -668,9 +666,7 @@ fn secured_critical_chop_deadline_value(
         .iter()
         .enumerate()
         .filter_map(|(player, baseline)| {
-            let actor = PlayerId::new(
-                u8::try_from(player).expect("standard Hanabi has at most five players"),
-            );
+            let actor = PlayerId::from_index(player);
             let distance = (player + player_count - source.current_player.index()) % player_count;
             if distance == 0
                 || occupied_by_connection.contains(&actor)
@@ -780,10 +776,8 @@ fn preserves_visible_continuation(
     };
     let mut least_intervening_value = usize::MAX;
     for distance in 1..target_distance {
-        let player = PlayerId::new(
-            u8::try_from((source.current_player.index() + distance) % player_count)
-                .expect("standard Hanabi has at most five players"),
-        );
+        let player =
+            PlayerId::from_index((source.current_player.index() + distance) % player_count);
         let Some((value, identity)) = scheduled_play_continuation_value(
             source,
             &baselines[player.index()],
@@ -884,8 +878,7 @@ fn clue_establishes_actor_recognized_action(
     let compiled = compiled_prospective_clue(source, profile, target, clue, &touched)?;
     let baseline_team = compiled_baseline_team(source, profile);
     for player in 0..source.hands.len() {
-        let observer =
-            PlayerId::new(u8::try_from(player).expect("standard Hanabi has at most five players"));
+        let observer = PlayerId::from_index(player);
         let baseline = baseline_team.projection(observer)?;
         let projected = compiled.projection(observer)?;
         let gained_play = projected

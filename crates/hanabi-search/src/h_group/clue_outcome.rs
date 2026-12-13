@@ -104,8 +104,7 @@ pub(super) fn compile_uncached(
     };
     let mut provisional_connection_cards = super::CardSet::default();
     for (player, baseline) in baselines.iter().enumerate() {
-        let observer =
-            PlayerId::new(u8::try_from(player).expect("standard Hanabi has at most five players"));
+        let observer = PlayerId::from_index(player);
         let projection = compiled.projection(observer)?;
         let conflicts_with_giver = evidence.conflicting_observers.contains(&observer);
         let after = projected_line_state(after_clue, &projection);

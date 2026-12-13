@@ -88,6 +88,16 @@ pub struct BeliefConstraints {
     pub factors: Vec<Vec<Vec<(CardId, IdentitySet)>>>,
 }
 
+impl FromIterator<Card> for IdentitySet {
+    fn from_iter<I: IntoIterator<Item = Card>>(identities: I) -> Self {
+        Self::from_mask(
+            identities
+                .into_iter()
+                .fold(0, |mask, identity| mask | (1 << identity.index())),
+        )
+    }
+}
+
 impl IdentitySet {
     pub(crate) const ALL_MASK: u32 = (1 << CARD_IDENTITY_COUNT) - 1;
 

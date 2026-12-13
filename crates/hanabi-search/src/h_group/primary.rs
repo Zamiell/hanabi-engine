@@ -50,12 +50,10 @@ pub(super) fn prior_superposition<'a>(
     if promised.is_empty() {
         return literal;
     }
-    let useful = IdentitySet::from_mask(
-        promised
-            .iter()
-            .filter(|identity| identity.rank.number() > stacks[identity.suit.index()])
-            .fold(0, |mask, identity| mask | (1 << identity.index())),
-    );
+    let useful = promised
+        .iter()
+        .filter(|identity| identity.rank.number() > stacks[identity.suit.index()])
+        .collect::<IdentitySet>();
     if useful.is_empty() { promised } else { useful }
 }
 
@@ -105,15 +103,13 @@ pub(super) fn remaining_prior_play_identities<'a>(
         .rev()
         .find(|clue| clue.focus == card)
         .map_or_else(IdentitySet::default, |clue| {
-            IdentitySet::from_mask(
-                clue.play_identities
-                    .iter()
-                    .filter(|identity| {
-                        facts.allows(*identity)
-                            && identity.rank.number() > stacks[identity.suit.index()]
-                    })
-                    .fold(0, |mask, identity| mask | (1 << identity.index())),
-            )
+            clue.play_identities
+                .iter()
+                .filter(|identity| {
+                    facts.allows(*identity)
+                        && identity.rank.number() > stacks[identity.suit.index()]
+                })
+                .collect::<IdentitySet>()
         })
 }
 
@@ -159,21 +155,18 @@ impl ClueInterpretationPlan {
         // Rank 2/5 saves and non-playable critical saves take precedence over
         // a hypothetical play reading. This preserves explicit Play-or-Save
         // superpositions only where neither branch outranks the other.
-        let save_precedence = IdentitySet::from_mask(
-            inputs
-                .save_identities
-                .iter()
-                .filter(|identity| {
-                    inputs.eight_clue_save
-                        || matches!(
-                            (inputs.clue, identity.rank),
-                            (Clue::Rank(Rank::Two), Rank::Two)
-                                | (Clue::Rank(Rank::Five), Rank::Five)
-                        )
-                        || identity.rank.number() > inputs.stack_heights[identity.suit.index()] + 1
-                })
-                .fold(0, |mask, identity| mask | (1 << identity.index())),
-        );
+        let save_precedence = inputs
+            .save_identities
+            .iter()
+            .filter(|identity| {
+                inputs.eight_clue_save
+                    || matches!(
+                        (inputs.clue, identity.rank),
+                        (Clue::Rank(Rank::Two), Rank::Two) | (Clue::Rank(Rank::Five), Rank::Five)
+                    )
+                    || identity.rank.number() > inputs.stack_heights[identity.suit.index()] + 1
+            })
+            .collect::<IdentitySet>();
         let mut play_identities = inputs.play_identities.without(save_precedence);
         let suppression = inputs.suppressions.into_iter().flatten().next();
         let kind = if suppression.is_some() {

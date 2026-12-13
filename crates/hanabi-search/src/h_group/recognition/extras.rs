@@ -124,10 +124,7 @@ fn extended_finesse_plan(
             let first_actor = next_player(previous_actor, player_count);
             let mut choices = Vec::new();
             for distance in 0..player_count {
-                let actor = PlayerId::new(
-                    u8::try_from((first_actor.index() + distance) % player_count)
-                        .expect("standard Hanabi has at most five players"),
-                );
+                let actor = PlayerId::from_index((first_actor.index() + distance) % player_count);
                 if actor == giver || (actor == target && connections.is_empty()) {
                     continue;
                 }
@@ -809,10 +806,7 @@ fn apply_chop_move_and_promise_extras(
                     effects.signals,
                     entry,
                     *giver,
-                    Some(PlayerId::new(
-                        u8::try_from(player_index)
-                            .expect("standard Hanabi has at most five players"),
-                    )),
+                    Some(PlayerId::from_index(player_index)),
                     HGroupMoveKind::NegativeSelfChopMove,
                     vec![*card],
                     None,

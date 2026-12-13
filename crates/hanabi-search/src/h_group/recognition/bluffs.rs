@@ -1,23 +1,26 @@
 use super::{
     Card, CardId, CardSet, Clue, ConnectionManager, ConnectionObligation,
     ConnectionTransitionReason, ConventionJournal, HGroupClueKind, HGroupConnectionKind,
-    HGroupMoveKind, HGroupRuleEffects, HGroupTurnSnapshot, IdentitySet, ObservedEvent,
-    ObservedHistoryEntry, PlayerView, PromiseId, Rank, bluff_play_connects, bluff_target_kind_at,
-    finesse_position_id, identity_of, is_playable_at, next_player, push_signal, was_clued_before,
+    HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, HGroupTurnSnapshot, IdentitySet,
+    ObservedEvent, ObservedHistoryEntry, PlayerView, PromiseId, Rank, bluff_play_connects,
+    bluff_target_kind_at, finesse_position_id, identity_of, is_playable_at, next_player,
+    push_signal, was_clued_before,
 };
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_bluff_effects(
-    entry: &ObservedHistoryEntry,
+    context: &HGroupTurnContext<'_>,
     view: &PlayerView,
-    hands: &[Vec<CardId>],
-    stack_heights: [u8; 5],
-    explicitly_clued: &CardSet,
-    already_playing: &CardSet,
-    pending: &mut ConnectionManager,
-    forced_playable: &mut CardSet,
-    signals: &mut ConventionJournal,
+    effects: &mut HGroupRuleEffects<'_>,
 ) {
+    let entry: &ObservedHistoryEntry = context.entry;
+    let hands: &[Vec<CardId>] = context.after.hands;
+    let stack_heights: [u8; 5] = context.after.stack_heights;
+    let explicitly_clued: &CardSet = effects.explicitly_clued;
+    let already_playing: &CardSet = effects.already_playing;
+    let pending: &mut ConnectionManager = effects.pending;
+    let forced_playable: &mut CardSet = effects.forced_playable;
+    let signals: &mut ConventionJournal = effects.signals;
     // Sources:
     // - https://hanabi.github.io/level-11/#the-bluff
     // - https://hanabi.github.io/level-11/#the-self-bluff

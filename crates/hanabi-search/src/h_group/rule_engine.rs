@@ -227,14 +227,7 @@ fn apply_rule(
         HGroupRuleId::BasicMoves => apply_level_two_effects(context, view, effects),
         HGroupRuleId::BasicStrategy => apply_level_three_effects(context, view, effects),
         HGroupRuleId::Elimination => {
-            apply_elimination_effects(
-                context.entry,
-                view,
-                context.after.hands,
-                context.after.stack_heights,
-                context.before.clue_tokens,
-                effects.signals,
-            );
+            apply_elimination_effects(context, view, effects);
             apply_elimination_resolution_effects(context, view, effects);
         }
         HGroupRuleId::ChopMoves => {
@@ -272,15 +265,7 @@ fn apply_rule(
         HGroupRuleId::Stalling => apply_stall_effects(context, view, effects),
         HGroupRuleId::SpecialDiscards => {
             apply_special_finesse_discard_effects(context, view, effects);
-            apply_transfer_effects(
-                context,
-                view,
-                effects.explicitly_clued,
-                effects.invisibly_clued,
-                effects.already_playing,
-                effects.pending,
-                effects.signals,
-            );
+            apply_transfer_effects(context, view, effects);
         }
         HGroupRuleId::Bluffs => {
             // A play immediately following a Bluff clue disambiguates the
@@ -288,17 +273,7 @@ fn apply_rule(
             // lifecycle transition in the same rule pipeline used for real
             // history and projected continuations.
             apply_resolved_bluff_effects(context.entry, view, &context.before, effects);
-            apply_bluff_effects(
-                context.entry,
-                view,
-                context.after.hands,
-                context.after.stack_heights,
-                effects.explicitly_clued,
-                effects.already_playing,
-                effects.pending,
-                effects.forced_playable,
-                effects.signals,
-            );
+            apply_bluff_effects(context, view, effects);
         }
         HGroupRuleId::Context => apply_context_effects(context, view, effects),
         HGroupRuleId::IntermediateBluffs => {
@@ -310,52 +285,14 @@ fn apply_rule(
         }
         HGroupRuleId::DoubleBluffs => apply_double_bluff_effects(context, view, effects),
         HGroupRuleId::EjectionsAndDischarges => apply_ejection_discharge_effects(
-            context.entry,
+            context,
             view,
-            &context.before.hands,
-            &context.before.older_play_obligations,
-            context.after.hands,
-            context.after.facts,
-            effects.clues,
-            context.after.stack_heights,
-            effects.explicitly_clued,
-            effects.invisibly_clued,
-            effects.chop_moved,
-            effects.pending,
-            effects.forced_playable,
-            effects.discard_now,
-            effects.signals,
+            effects,
             rule_enabled(profile, HGroupRuleId::Extras),
         ),
         HGroupRuleId::Duplication => apply_duplication_effects(context, view, effects),
-        HGroupRuleId::FiveTech => apply_five_tech_effects(
-            context.entry,
-            view,
-            context.after.hands,
-            effects.clues,
-            context.after.stack_heights,
-            effects.explicitly_clued,
-            effects.invisibly_clued,
-            effects.chop_moved,
-            effects.pending,
-            effects.forced_playable,
-            effects.implicit_saves,
-            effects.signals,
-        ),
-        HGroupRuleId::OutOfOrderPlay => apply_out_of_order_effects(
-            context.entry,
-            view,
-            context.after.hands,
-            effects.clues,
-            context.after.stack_heights,
-            effects.explicitly_clued,
-            effects.invisibly_clued,
-            effects.chop_moved,
-            effects.pending,
-            effects.forced_playable,
-            effects.required_fixes,
-            effects.signals,
-        ),
+        HGroupRuleId::FiveTech => apply_five_tech_effects(context, view, effects),
+        HGroupRuleId::OutOfOrderPlay => apply_out_of_order_effects(context, view, effects),
         HGroupRuleId::Ignition => apply_ignition_effects(context, view, effects),
         HGroupRuleId::Charms => {
             let suppress_charm = match &context.entry.event {
@@ -371,23 +308,7 @@ fn apply_rule(
                 }
                 _ => false,
             };
-            apply_charm_effects(
-                context.entry,
-                view,
-                &context.before.hands,
-                context.after.hands,
-                effects.clues,
-                context.after.stack_heights,
-                effects.explicitly_clued,
-                effects.invisibly_clued,
-                effects.chop_moved,
-                effects.required_fixes,
-                suppress_charm,
-                effects.already_playing,
-                effects.pending,
-                effects.forced_playable,
-                effects.signals,
-            );
+            apply_charm_effects(context, view, effects, suppress_charm);
         }
         HGroupRuleId::UnnecessaryMoves => apply_unnecessary_move_effects(context, view, effects),
         HGroupRuleId::Extras => {

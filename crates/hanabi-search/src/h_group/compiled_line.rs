@@ -142,8 +142,7 @@ pub(super) fn compile_named_line_metrics(
     let mut ejection = None;
     let mut ignition = None;
     for player in 0..source.hands.len() {
-        let observer =
-            PlayerId::new(u8::try_from(player).expect("standard Hanabi has at most five players"));
+        let observer = PlayerId::from_index(player);
         let projection = team.projection(observer)?;
         for signal in projection
             .replay

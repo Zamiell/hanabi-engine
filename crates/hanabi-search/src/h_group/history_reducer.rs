@@ -12,7 +12,7 @@ use super::{
     HGroupTurnSnapshot, HGroupTurnView, HistoricalView, IdentitySet, LogicalDeductions,
     MAX_CLUE_TOKENS, ObservedEvent, ObservedHistoryEntry, PerspectiveDepth, PlayerId, PlayerSet,
     PlayerView, PrimaryClueInputs, PromiseId, PromptableBeforeClue, ProvenancedCardSet, Rank,
-    RuleExecutionContext, SubjectiveReplayRequest, Suit, active_invisibly_clued,
+    RuleExecutionContext, SnapshotContext, SubjectiveReplayRequest, Suit, active_invisibly_clued,
     apply_post_event_rules, bluff_play_connects, bluff_target_kind_at, bluff_target_order_is_legal,
     build_convention_knowledge, chop, claimed_identities_at_clue,
     clue_permits_direct_play_deferral, elimination_finesse_card, finesse_position_id,
@@ -1033,10 +1033,7 @@ impl ReplayReducer {
             _ => return None,
         };
         let player_count = self.hands.len();
-        let previous = PlayerId::new(
-            u8::try_from((actor.index() + player_count - 1) % player_count)
-                .expect("standard Hanabi has at most five players"),
-        );
+        let previous = PlayerId::from_index((actor.index() + player_count - 1) % player_count);
         let guided = played.is_some_and(|card| {
             rule_enabled(profile, HGroupRuleId::Bluffs)
                 && !was_clued_before(view, entry.turn, card)
@@ -1218,22 +1215,24 @@ impl ReplayReducer {
             let mut play_identities = active_connector_identity.map_or_else(
                 || {
                     snapshot_play_identities(
-                        profile,
+                        &SnapshotContext {
+                            profile,
+                            giver: *giver,
+                            target: *target,
+                            focus,
+                            view,
+                            hands: &self.hands,
+                            facts: &self.facts,
+                            gotten: &previously_promptable,
+                            already_playing: &self.already_playing,
+                            pending_connections: &self.pending_connections,
+                            convention_facts: self.signals.facts(),
+                            chop_moved: &self.chop_moved,
+                            stack_heights: self.stack_heights,
+                            allow_blind_reverse_empathy,
+                        },
                         focus_identities,
-                        *giver,
-                        *target,
-                        focus,
-                        view,
-                        &self.hands,
-                        &self.facts,
-                        &previously_promptable,
-                        &self.already_playing,
-                        &self.pending_connections,
-                        self.signals.facts(),
-                        &self.chop_moved,
-                        self.stack_heights,
                         entry.turn,
-                        allow_blind_reverse_empathy,
                     )
                 },
                 IdentitySet::singleton,
@@ -1252,32 +1251,32 @@ impl ReplayReducer {
                 // validation decides whether the overall clue is a
                 // useful duplication; rank-2 identity compilation must
                 // first preserve every convention-readable branch.
-                let delayed_claimed = IdentitySet::from_mask(
-                    raw_focus_identities
-                        .intersection(claimed_identities)
-                        .iter()
-                        .filter(|identity| {
-                            identity.rank.number() > self.stack_heights[identity.suit.index()] + 1
-                        })
-                        .fold(0, |mask, identity| mask | (1 << identity.index())),
-                );
+                let delayed_claimed = raw_focus_identities
+                    .intersection(claimed_identities)
+                    .iter()
+                    .filter(|identity| {
+                        identity.rank.number() > self.stack_heights[identity.suit.index()] + 1
+                    })
+                    .collect::<IdentitySet>();
                 let delayed_claimed_plays = snapshot_play_identities(
-                    profile,
+                    &SnapshotContext {
+                        profile,
+                        giver: *giver,
+                        target: *target,
+                        focus,
+                        view,
+                        hands: &self.hands,
+                        facts: &self.facts,
+                        gotten: &previously_promptable,
+                        already_playing: &self.already_playing,
+                        pending_connections: &self.pending_connections,
+                        convention_facts: self.signals.facts(),
+                        chop_moved: &self.chop_moved,
+                        stack_heights: self.stack_heights,
+                        allow_blind_reverse_empathy,
+                    },
                     delayed_claimed,
-                    *giver,
-                    *target,
-                    focus,
-                    view,
-                    &self.hands,
-                    &self.facts,
-                    &previously_promptable,
-                    &self.already_playing,
-                    &self.pending_connections,
-                    self.signals.facts(),
-                    &self.chop_moved,
-                    self.stack_heights,
                     entry.turn,
-                    allow_blind_reverse_empathy,
                 );
                 focus_identities = focus_identities.union(delayed_claimed_plays);
                 play_identities = play_identities.union(delayed_claimed_plays);
@@ -1353,15 +1352,13 @@ impl ReplayReducer {
             let target_already_loaded = self.pending_connections.iter().any(|connection| {
                 connection.actor == *target && self.pending_connections.is_active(connection)
             });
-            let direct_play = IdentitySet::from_mask(
-                play_identities
-                    .iter()
-                    .filter(|identity| {
-                        is_playable_at(self.stack_heights, *identity)
-                            && !self.pending_connections.identity_is_queued(*identity)
-                    })
-                    .fold(0, |mask, identity| mask | (1 << identity.index())),
-            );
+            let direct_play = play_identities
+                .iter()
+                .filter(|identity| {
+                    is_playable_at(self.stack_heights, *identity)
+                        && !self.pending_connections.identity_is_queued(*identity)
+                })
+                .collect::<IdentitySet>();
             let mut connection_hypotheses = play_identities
                 .iter()
                 .map(|identity| {
@@ -1600,14 +1597,12 @@ impl ReplayReducer {
                 // and a delayed identity in their note. Preserve a
                 // unique delayed interpretation so intervening
                 // blind plays can demonstrate and resolve it.
-                let delayed = IdentitySet::from_mask(
-                    play_identities
-                        .iter()
-                        .filter(|identity| {
-                            identity.rank.number() > self.stack_heights[identity.suit.index()] + 1
-                        })
-                        .fold(0, |mask, identity| mask | (1 << identity.index())),
-                );
+                let delayed = play_identities
+                    .iter()
+                    .filter(|identity| {
+                        identity.rank.number() > self.stack_heights[identity.suit.index()] + 1
+                    })
+                    .collect::<IdentitySet>();
                 (delayed.len() == 1)
                     .then(|| delayed.iter().next())
                     .flatten()
@@ -1783,15 +1778,13 @@ impl ReplayReducer {
         if !bluff_target_order_is_legal(clue, actor, context.target) || !bluff_is_credible {
             return IdentitySet::default();
         }
-        IdentitySet::from_mask(
-            focus_identities
-                .iter()
-                .filter(|identity| {
-                    bluff_target_kind_at(self.stack_heights, clue, *identity)
-                        == Some(BluffTargetKind::Three)
-                })
-                .fold(0, |mask, identity| mask | (1 << identity.index())),
-        )
+        focus_identities
+            .iter()
+            .filter(|identity| {
+                bluff_target_kind_at(self.stack_heights, clue, *identity)
+                    == Some(BluffTargetKind::Three)
+            })
+            .collect::<IdentitySet>()
     }
 
     /// Level 9 changes where a Save may be given, not what
@@ -1806,26 +1799,24 @@ impl ReplayReducer {
     ) -> IdentitySet {
         let focus = context.focus;
         let gotten = context.protected_before;
-        IdentitySet::from_mask(
-            focus_identities
-                .iter()
-                .filter(|identity| {
-                    identity.rank.number() > self.stack_heights[identity.suit.index()]
-                        && !gotten.iter().copied().any(|other| {
-                            if other == focus {
-                                return false;
-                            }
-                            historical.identity(other) == Some(*identity)
-                                || primary::protected_identity_from_clues(
-                                    other,
-                                    context.facts_before[other.index()],
-                                    self.stack_heights,
-                                    self.clues.iter(),
-                                ) == Some(*identity)
-                        })
-                })
-                .fold(0, |mask, identity| mask | (1 << identity.index())),
-        )
+        focus_identities
+            .iter()
+            .filter(|identity| {
+                identity.rank.number() > self.stack_heights[identity.suit.index()]
+                    && !gotten.iter().copied().any(|other| {
+                        if other == focus {
+                            return false;
+                        }
+                        historical.identity(other) == Some(*identity)
+                            || primary::protected_identity_from_clues(
+                                other,
+                                context.facts_before[other.index()],
+                                self.stack_heights,
+                                self.clues.iter(),
+                            ) == Some(*identity)
+                    })
+            })
+            .collect::<IdentitySet>()
     }
 
     /// Reconfirming an existing play is a Burn/Fill-In, not a fresh Play or
@@ -2578,14 +2569,10 @@ impl ReplayReducer {
                         IdentitySet::singleton,
                     );
                     let identities = if historical.identity(*card).is_none() {
-                        IdentitySet::from_mask(
-                            identities
-                                .iter()
-                                .filter(|identity| {
-                                    historical.has_unseen_copy(*identity, &self.hands)
-                                })
-                                .fold(0, |mask, identity| mask | (1 << identity.index())),
-                        )
+                        identities
+                            .iter()
+                            .filter(|identity| historical.has_unseen_copy(*identity, &self.hands))
+                            .collect::<IdentitySet>()
                     } else {
                         identities
                     };

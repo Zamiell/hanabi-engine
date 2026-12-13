@@ -43,10 +43,7 @@ pub fn finish_public_turn(
         }
     }
     let next = if status == GameStatus::InProgress {
-        PlayerId::new(
-            u8::try_from((actor.index() + 1) % usize::from(players))
-                .expect("the remainder fits in the player-count type"),
-        )
+        PlayerId::from_index((actor.index() + 1) % usize::from(players))
     } else {
         actor
     };

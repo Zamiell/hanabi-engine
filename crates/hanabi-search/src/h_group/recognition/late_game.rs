@@ -266,12 +266,7 @@ pub(in crate::h_group) fn apply_ignition_effects(
 
     let player_count = context.after.hands.len();
     let ordered_players = (1..player_count)
-        .map(|distance| {
-            PlayerId::new(
-                u8::try_from((giver.index() + distance) % player_count)
-                    .expect("standard Hanabi has at most five players"),
-            )
-        })
+        .map(|distance| PlayerId::from_index((giver.index() + distance) % player_count))
         .collect::<Vec<_>>();
     let known_playable = |player: PlayerId| {
         context.after.hands[player.index()].iter().any(|card| {
@@ -689,22 +684,24 @@ pub(in crate::h_group) fn apply_phantom_effects(
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_charm_effects(
-    entry: &ObservedHistoryEntry,
+    context: &HGroupTurnContext<'_>,
     view: &PlayerView,
-    hands_before: &[Vec<CardId>],
-    hands: &[Vec<CardId>],
-    clues: &[HGroupClueInterpretation],
-    stack_heights: [u8; 5],
-    explicitly_clued: &CardSet,
-    invisibly_clued: &CardSet,
-    chop_moved: &CardSet,
-    required_fixes: &FixObligations,
+    effects: &mut HGroupRuleEffects<'_>,
     suppress_charm: bool,
-    already_playing: &mut ProvenancedCardSet,
-    pending: &mut ConnectionManager,
-    forced_playable: &mut CardSet,
-    signals: &mut ConventionJournal,
 ) {
+    let entry: &ObservedHistoryEntry = context.entry;
+    let hands_before: &[Vec<CardId>] = &context.before.hands;
+    let hands: &[Vec<CardId>] = context.after.hands;
+    let clues: &[HGroupClueInterpretation] = effects.clues;
+    let stack_heights: [u8; 5] = context.after.stack_heights;
+    let explicitly_clued: &CardSet = effects.explicitly_clued;
+    let invisibly_clued: &CardSet = effects.invisibly_clued;
+    let chop_moved: &CardSet = effects.chop_moved;
+    let required_fixes: &FixObligations = effects.required_fixes;
+    let already_playing: &mut ProvenancedCardSet = effects.already_playing;
+    let pending: &mut ConnectionManager = effects.pending;
+    let forced_playable: &mut CardSet = effects.forced_playable;
+    let signals: &mut ConventionJournal = effects.signals;
     // Sources: https://hanabi.github.io/level-23/#the-4-charm
     // https://hanabi.github.io/level-23/#the-blaze-discard
     // https://hanabi.github.io/level-23/#the-hesitation-blind-play
@@ -1662,12 +1659,7 @@ pub(in crate::h_group) fn apply_priority_effects(
         if identity.rank != Rank::Five {
             let connector = Card::new(identity.suit, Rank::ALL[identity.rank.index() + 1]);
             let players = (1..hands.len())
-                .map(|offset| {
-                    PlayerId::new(
-                        u8::try_from((player.index() + offset) % hands.len())
-                            .expect("standard Hanabi has at most five players"),
-                    )
-                })
+                .map(|offset| PlayerId::from_index((player.index() + offset) % hands.len()))
                 .collect::<Vec<_>>();
 
             // A Priority Prompt can land in any later hand, and a Priority

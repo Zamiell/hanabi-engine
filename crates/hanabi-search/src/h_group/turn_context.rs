@@ -36,10 +36,9 @@ impl<'a> HistoricalView<'a> {
         let owner = match draw {
             Some((draw_turn, _)) if draw_turn >= self.turn => return None,
             Some((_, player)) => player,
-            None if card.index() < initial_cards => hanabi_core::PlayerId::new(
-                u8::try_from(card.index() / hand_size)
-                    .expect("standard Hanabi has at most five players"),
-            ),
+            None if card.index() < initial_cards => {
+                hanabi_core::PlayerId::from_index(card.index() / hand_size)
+            }
             None => return None,
         };
 

@@ -78,6 +78,475 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
         }
     }
 
+    /// Folds one clue's convention reading into each card's possible
+    /// identities: its focus, the Good Touch collateral, and the cards it
+    /// marks as trash.
+    #[allow(clippy::too_many_lines)]
+    fn apply_clue(&mut self, clue: &crate::HGroupClueInterpretation) {
+        let deductions = self.deductions;
+        let replay = self.replay;
+        let view = deductions.view();
+        let knowledge = &mut self.knowledge;
+        if replay.signals.has_at_turn(clue.turn, HGroupMoveKind::Burn) {
+            // Literal information is already in deductions. A Burn must not
+            // replace the previous promise or claim a newly touched identity.
+            return;
+        }
+        let previously_known = knowledge
+            .cards
+            .iter()
+            .filter(|note| {
+                note.card != clue.focus
+                    && clue.previously_gotten.contains(&note.card)
+                    && was_clued_before(view, clue.turn, note.card)
+                    && note.identities.len() == 1
+            })
+            .fold(IdentitySet::default(), |identities, note| {
+                identities.union(note.identities)
+            });
+        // A connector already promised for another clue's focus is reserved
+        // for that clue (Good Touch), so a later clue cannot also promise it.
+        // User ruling, p4v0s415 #12: Donald's red card is red 4 and Cathy's
+        // red 3 is finessed for it, so Donald's 3 cannot be red 3.
+        let reserved_by_another_clue = |identity: Card| {
+            replay
+                .pending_connections
+                .iter()
+                .any(|connection| connection.focus != clue.focus && connection.expected == identity)
+        };
+        let clue_stack_heights = StackTimeline::at_clue(clue.turn, clue.stack_heights).heights();
+        let first_connector_was_played_before_target = |identity: Card| {
+            let player_count = view.hands.len();
+            let target_distance =
+                (clue.target.index() + player_count - clue.giver.index()) % player_count;
+            let target_turn = clue.turn + u32::try_from(target_distance).unwrap_or(u32::MAX);
+            let first_missing = usize::from(clue.stack_heights[identity.suit.index()]);
+            Rank::ALL.get(first_missing).is_some_and(|rank| {
+                let connector = Card::new(identity.suit, *rank);
+                view.history.iter().any(|entry| {
+                    entry.turn > clue.turn
+                        && entry.turn < target_turn
+                        && matches!(
+                            entry.event,
+                            ObservedEvent::Played {
+                                identity,
+                                successful: true,
+                                ..
+                            } if identity == connector
+                        )
+                })
+            })
+        };
+        let has_existing_prompt_for_delayed_identity = clue.clue == Clue::Rank(Rank::Two)
+            && clue.play_identities.iter().any(|identity| {
+                let height = usize::from(clue.stack_heights[identity.suit.index()]);
+                let rank = usize::from(identity.rank.number());
+                if rank <= height + 1 || height >= Rank::ALL.len() {
+                    return false;
+                }
+                let connector = Card::new(identity.suit, Rank::ALL[height]);
+                clue.previously_gotten.iter().any(|prior| {
+                    knowledge
+                        .cards
+                        .iter()
+                        .find(|card| card.card == *prior)
+                        .is_some_and(|card| card.identities.contains(connector))
+                })
+            });
+        let resolved_bluff = replay.signals.of_kind(HGroupMoveKind::Bluff).any(|signal| {
+            signal.cards.len() >= 2
+                && signal.turn >= clue.turn
+                && signal.cards.last() == Some(&clue.focus)
+        });
+        if !replay.cards.invalidated_focuses.contains(&clue.focus) {
+            let source = if resolved_bluff
+                || replay
+                    .signals
+                    .has_at_turn(clue.turn, HGroupMoveKind::FixClue)
+            {
+                KnowledgeSource::Reinterpretation(clue.turn)
+            } else {
+                KnowledgeSource::Clue(clue.turn)
+            };
+            knowledge.update(clue.focus, source, |card| {
+                card.identity_status = HGroupIdentityStatus::Settled;
+                if resolved_bluff {
+                    let targets = card
+                        .identities
+                        .iter()
+                        .filter(|identity| {
+                            crate::h_group::bluff::bluff_target_kind_at(
+                                clue.stack_heights,
+                                clue.clue,
+                                *identity,
+                            )
+                            .is_some()
+                                || crate::h_group::bluff::bluff_through_clued_cards(
+                                    usize::from(clue.stack_heights[identity.suit.index()]),
+                                    *identity,
+                                    |needed| {
+                                        clue.previously_gotten.iter().any(|prior| {
+                                            identity_of(view, *prior)
+                                                .or_else(|| {
+                                                    replay
+                                                        .cards
+                                                        .facts
+                                                        .known_identity_before(*prior, clue.turn)
+                                                })
+                                                .or_else(|| {
+                                                    crate::h_group::bluff::literal_identity_through(
+                                                        view, *prior, clue.turn,
+                                                    )
+                                                })
+                                                == Some(needed)
+                                        })
+                                    },
+                                )
+                        })
+                        .collect::<IdentitySet>();
+                    if !targets.is_empty() {
+                        card.identities = targets;
+                    }
+                    card.saved = false;
+                } else {
+                    let clue_time = clue.play_identities.union(clue.save_identities);
+                    // A Play promise is fixed at clue time. When a matching copy
+                    // reaches the stack later, the old focus becomes known trash;
+                    // it does not silently migrate to the next still-live rank.
+                    // Only an explicit Fix may reinterpret that promise.
+                    let direct_at_clue =
+                        identities_at_distance_at(card.identities, clue_stack_heights, 0);
+                    let delayed_plan = !clue.play_identities.is_empty()
+                        && clue.play_identities.iter().all(|identity| {
+                            identity.rank.number() > clue.stack_heights[identity.suit.index()] + 1
+                        });
+                    let focus_has_active_connection = replay
+                        .pending_connections
+                        .iter()
+                        .any(|connection| connection.focus == clue.focus);
+                    let loaded_color_clue_remains_ambiguous = matches!(clue.clue, Clue::Suit(_))
+                        && replay.pending_connections.actor_had_pending_before(
+                            clue.target,
+                            clue.turn,
+                            clue.focus,
+                        );
+                    // An unproven external Finesse is a live alternative,
+                    // not an inefficient route through the clue's collateral.
+                    // https://hanabi.github.io/level-2/#reverse-finesses
+                    let external_finesse_remains_live = clue.hypotheses.iter().any(|hypothesis| {
+                        hypothesis.connection_steps.iter().any(|step| {
+                            (step.actor.index() + view.hands.len() - clue.giver.index())
+                                % view.hands.len()
+                                > (clue.target.index() + view.hands.len() - clue.giver.index())
+                                    % view.hands.len()
+                                && step.kind == super::super::HGroupConnectionKind::Finesse
+                                && usize::from(step.expected.rank.number())
+                                    > view.play_stacks[step.expected.suit.index()].len()
+                                && step.cards.iter().any(|card| {
+                                    !clue.touched.contains(card)
+                                        && view.hands[step.actor.index()]
+                                            .iter()
+                                            .any(|held| held.id == *card)
+                                })
+                        })
+                    });
+                    let delayed_plan_was_demonstrated =
+                        clue.play_identities.iter().any(|identity| {
+                            if view.play_stacks[identity.suit.index()].len()
+                                > usize::from(clue.stack_heights[identity.suit.index()])
+                            {
+                                return true;
+                            }
+                            let Some(previous) = identity.rank.index().checked_sub(1) else {
+                                return false;
+                            };
+                            replay.pending_connections.identity_was_demonstrated_after(
+                                Card::new(identity.suit, Rank::ALL[previous]),
+                                clue.turn,
+                            )
+                        });
+                    // A queued clue can have a delayed strategic plan while
+                    // the recipient provisionally writes its direct meaning.
+                    // Keep those two facts separate until a post-clue blind
+                    // play (or a later Fix) demonstrates the delayed branch.
+                    // Do not manufacture a direct branch that the canonical
+                    // clue interpretation already eliminated through Good
+                    // Touch. In the expert yellow line, Donald's demonstrated
+                    // Layered Finesse owns yellow 1 and Alice owns yellow 2, so
+                    // Cathy's newly focused yellow card is immediately yellow
+                    // 3 rather than a provisional yellow 1.
+                    let direct_interpretation_is_live = !direct_at_clue
+                        .intersection(clue.focus_identities)
+                        .is_empty();
+                    let provisional_direct = matches!(clue.clue, Clue::Suit(_))
+                        && delayed_plan
+                        && !focus_has_active_connection
+                        && !delayed_plan_was_demonstrated
+                        && direct_interpretation_is_live
+                        && !direct_at_clue.is_empty();
+                    let mut narrowed = if provisional_direct {
+                        direct_at_clue
+                    } else {
+                        card.identities.intersection(clue_time)
+                    };
+                    card.identity_status = if provisional_direct {
+                        HGroupIdentityStatus::Provisional
+                    } else {
+                        HGroupIdentityStatus::Settled
+                    };
+                    if let Some(promised) = replay
+                        .pending_connections
+                        .demonstrated_focus_identity(clue.focus)
+                    {
+                        let demonstrated = narrowed.intersection(IdentitySet::singleton(promised));
+                        if !demonstrated.is_empty() {
+                            narrowed = demonstrated;
+                        }
+                    } else if !clue.play_identities.is_empty()
+                        && clue.save_identities.is_empty()
+                        && ![
+                            HGroupMoveKind::Prompt,
+                            HGroupMoveKind::Finesse,
+                            HGroupMoveKind::LayeredFinesse,
+                        ]
+                        .into_iter()
+                        .any(|kind| {
+                            replay
+                                .signals
+                                .at_turn(clue.turn, kind)
+                                .any(|signal| !signal.cards.contains(&clue.focus))
+                        })
+                    {
+                        let active_focus_connection = replay
+                            .pending_connections
+                            .iter()
+                            .any(|connection| connection.focus == clue.focus);
+                        let demonstrated_queued_identity = narrowed
+                            .iter()
+                            .filter(|identity| {
+                                let rank = usize::from(identity.rank.number());
+                                if rank <= 1 || reserved_by_another_clue(*identity) {
+                                    return false;
+                                }
+                                replay.pending_connections.identity_was_demonstrated_after(
+                                    Card::new(identity.suit, Rank::ALL[rank - 2]),
+                                    clue.turn,
+                                ) || first_connector_was_played_before_target(*identity)
+                            })
+                            .collect::<IdentitySet>();
+                        let has_queued_delayed_identity = narrowed.iter().any(|identity| {
+                            let height = usize::from(clue.stack_heights[identity.suit.index()]);
+                            let rank = usize::from(identity.rank.number());
+                            rank > height + 1
+                                && ((height + 1)..rank).all(|needed_rank| {
+                                    replay_identity_is_queued(
+                                        view,
+                                        replay,
+                                        Card::new(identity.suit, Rank::ALL[needed_rank - 1]),
+                                    )
+                                })
+                        });
+                        let queued_interpretation_is_live = has_queued_delayed_identity
+                            && (!matches!(clue.clue, Clue::Suit(_)) || active_focus_connection);
+                        let direct_focus_is_live = !direct_at_clue
+                            .intersection(clue.focus_identities)
+                            .is_empty();
+                        if !demonstrated_queued_identity.is_empty() && !direct_focus_is_live {
+                            narrowed = demonstrated_queued_identity;
+                        } else if !queued_interpretation_is_live
+                            // A completed connector still supports the delayed
+                            // alternative. Resolving its obligation must not
+                            // turn an ambiguous clue into a direct-only clue.
+                            && demonstrated_queued_identity.is_empty()
+                            && !has_existing_prompt_for_delayed_identity
+                            && !loaded_color_clue_remains_ambiguous
+                            && !external_finesse_remains_live
+                        {
+                            // A direct Play promise is fixed at clue time. A
+                            // lower card demonstrated later cannot migrate an
+                            // already-settled direct focus to a delayed suit.
+                            let direct = identities_at_distance_at(narrowed, clue.stack_heights, 0);
+                            if !direct.is_empty() {
+                                narrowed = direct;
+                            }
+                        }
+                    }
+                    if clue.play_identities.len() > 1 {
+                        // An ambiguous delayed Play clue is conditional on its
+                        // connector. Once the lower candidate has actually
+                        // reached the stack, the still-live alternative is the
+                        // focus identity. Treating the per-card clue note as an
+                        // independent fact forgot that implication as soon as
+                        // the connection obligation resolved.
+                        let live = narrowed
+                            .iter()
+                            .filter(|identity| {
+                                identity.rank.number()
+                                    > u8::try_from(view.play_stacks[identity.suit.index()].len())
+                                        .expect("a standard stack has at most five cards")
+                            })
+                            .collect::<IdentitySet>();
+                        if !live.is_empty() {
+                            narrowed = live;
+                        }
+                    }
+                    // Clarity cannot assign the focus an identity already
+                    // known on another clued card. Owner-visible promises
+                    // matter here even though the owner cannot see that card.
+                    // https://hanabi.github.io/level-1/#good-touch-principle
+                    if matches!(clue.clue, Clue::Suit(_))
+                        && clue.touched.len() > 1
+                        && narrowed.len() > 1
+                        && !replay
+                            .signals
+                            .has_at_turn(clue.turn, HGroupMoveKind::FixClue)
+                        && !replay
+                            .signals
+                            .has_at_turn(clue.turn, HGroupMoveKind::Duplication)
+                    {
+                        let nonduplicating = narrowed.without(previously_known);
+                        if !nonduplicating.is_empty() {
+                            narrowed = nonduplicating;
+                        }
+                    }
+                    if matches!(clue.clue, Clue::Suit(_))
+                        && clue.touched.len() > 1
+                        && narrowed.len() > 1
+                    {
+                        // Clarity assigns the focus the earliest identity
+                        // reachable without using another card touched by the
+                        // same clue as a connector. Otherwise a loaded color
+                        // clue can needlessly route through its older touched
+                        // card. In p4v0s415, the queued purple 2 and 3 reach
+                        // the focused purple 4; the older card is purple 5.
+                        // https://hanabi.github.io/level-6/#clarity-principle-part-1
+                        let external_gotten = clue
+                            .previously_gotten
+                            .iter()
+                            .copied()
+                            .filter(|card| !clue.touched.contains(card))
+                            .collect::<CardSet>();
+                        let direct = narrowed
+                            .iter()
+                            .filter(|identity| {
+                                convention_playable(view, &external_gotten, clue.focus, *identity)
+                            })
+                            .collect::<IdentitySet>();
+                        if !direct.is_empty() && !external_finesse_remains_live {
+                            // Clarity compares ways to establish a play; it
+                            // cannot disprove an independently valid Save.
+                            // Preserve surviving Save identities, not ones
+                            // already eliminated by observation/Good Touch.
+                            // https://hanabi.github.io/beginner/clue-interpretation/#clue-interpretation-algorithm
+                            narrowed = direct.union(narrowed.intersection(clue.save_identities));
+                        }
+                    }
+                    if !narrowed.is_empty() {
+                        card.identities = narrowed;
+                    }
+                    card.saved |= !card
+                        .identities
+                        .intersection(clue.save_identities)
+                        .is_empty();
+                }
+            });
+        }
+        let intentionally_duplicates = [HGroupMoveKind::FixClue, HGroupMoveKind::Duplication]
+            .into_iter()
+            .any(|kind| replay.signals.has_at_turn(clue.turn, kind));
+        let clarity_resolved_focus = matches!(clue.clue, Clue::Suit(_))
+            && clue.touched.len() > 1
+            && clue.focus_identities.len() > 1;
+        let effective_focus_identities = if clarity_resolved_focus || resolved_bluff {
+            knowledge
+                .cards
+                .iter()
+                .find(|card| card.card == clue.focus)
+                .map_or(clue.focus_identities, |card| card.identities)
+        } else {
+            clue.focus_identities
+        };
+        if !intentionally_duplicates && effective_focus_identities.len() == 1 {
+            for previous in &clue.previously_gotten {
+                // Good Touch narrows identities only on cards that already
+                // carry physical clue information. A Layered Finesse reserves
+                // conditional suffix cards, but that reservation does not turn
+                // those ordinary unclued cards into Good-Touch subjects.
+                if !was_clued_before(view, clue.turn, *previous) {
+                    continue;
+                }
+                let Some(card) = knowledge.cards.iter().find(|card| card.card == *previous) else {
+                    continue;
+                };
+                if clue.giver == view.observer && card.identities.len() > 1 {
+                    // A clue giver cannot use the hidden identity of their
+                    // own ambiguous card to retroactively apply Good Touch.
+                    // Only an exact note makes a duplicate intentional from
+                    // the giver's perspective.
+                    continue;
+                }
+                let narrowed = card.identities.without(effective_focus_identities);
+                knowledge.update(*previous, KnowledgeSource::Clue(clue.turn), |card| {
+                    if !narrowed.is_empty() {
+                        card.identities = narrowed;
+                    }
+                });
+            }
+        }
+        // Peers touched by the same clue must narrow simultaneously. A
+        // singleton derived while processing one collateral card cannot
+        // exclude that identity from the next merely because of vector order.
+        // In the reviewed p4v0s415 line both purples become possible p4s;
+        // ordinary leftmost play order resolves the remaining duplication.
+        let before_collateral = knowledge.cards.clone();
+        for (non_focus, good_touch) in &clue.non_focus_identities {
+            // A resolved Bluff replaces the provisional focus. Its former
+            // singleton cannot continue excluding that identity from collateral.
+            let good_touch = if resolved_bluff {
+                IdentitySet::all()
+            } else {
+                *good_touch
+            };
+            let convention_dupes = before_collateral
+                .iter()
+                .filter(|other| other.card != *non_focus && other.identities.len() == 1)
+                .fold(IdentitySet::default(), |duplicates, other| {
+                    duplicates.union(other.identities)
+                });
+            if let Some(card) = knowledge.cards.iter().find(|card| card.card == *non_focus) {
+                // Good Touch is a continuing promise that the non-focus card
+                // will eventually play, not a mask frozen at clue time. As
+                // the stack advances, identities that have become trash fall
+                // away, and completed Prompt/Finesse identities remain claimed
+                // by the cards that demonstrated them. This is how an older
+                // touched Purple card becomes the Purple 5 automatically after
+                // the promised Purple 4 plays.
+                let still_useful = good_touch
+                    .iter()
+                    .filter(|identity| is_eventually_useful(view, *identity))
+                    .collect::<IdentitySet>();
+                let narrowed = card
+                    .identities
+                    .intersection(still_useful.without(convention_dupes));
+                knowledge.update(*non_focus, KnowledgeSource::Clue(clue.turn), |card| {
+                    if !narrowed.is_empty() {
+                        card.identities = narrowed;
+                    }
+                });
+            }
+        }
+        for (non_focus, trash) in &clue.non_focus_trash_identities {
+            if let Some(card) = knowledge.cards.iter().find(|card| card.card == *non_focus) {
+                let narrowed = card.identities.intersection(*trash);
+                knowledge.update(*non_focus, KnowledgeSource::Clue(clue.turn), |card| {
+                    if !narrowed.is_empty() {
+                        card.identities = narrowed;
+                    }
+                });
+            }
+        }
+    }
+
     fn apply_replay_closure(&mut self) {
         for card in self.knowledge.cards.clone() {
             let excluded = self.replay.cards.facts.excluded_identities(card.card);
@@ -357,16 +826,13 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
             let Some(logical) = self.deductions.possible_identities(clue.focus) else {
                 continue;
             };
-            let identities = IdentitySet::from_mask(
-                logical
-                    .iter()
-                    .filter(|identity| {
-                        clue.clue.matches(*identity)
-                            && identity.rank.number()
-                                > clue.stack_heights[identity.suit.index()] + 1
-                    })
-                    .fold(0, |mask, identity| mask | (1 << identity.index())),
-            );
+            let identities = logical
+                .iter()
+                .filter(|identity| {
+                    clue.clue.matches(*identity)
+                        && identity.rank.number() > clue.stack_heights[identity.suit.index()] + 1
+                })
+                .collect::<IdentitySet>();
             let view = self.deductions.view();
             let mut discarded = [0; 25];
             for (_, identity) in &view.discard_pile {
@@ -418,12 +884,10 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
             let Some(literal) = self.deductions.possible_identities(origin.focus) else {
                 continue;
             };
-            let trash = IdentitySet::from_mask(
-                literal
-                    .iter()
-                    .filter(|identity| !is_eventually_useful(view, *identity))
-                    .fold(0, |mask, identity| mask | (1 << identity.index())),
-            );
+            let trash = literal
+                .iter()
+                .filter(|identity| !is_eventually_useful(view, *identity))
+                .collect::<IdentitySet>();
             if trash.is_empty() {
                 continue;
             }
@@ -591,12 +1055,11 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
                 expected
             } else {
                 let claims = IdentityClaims::new(view, self.replay);
-                let unclaimed_playables = IdentitySet::from_mask(
+                let unclaimed_playables =
                     identities_at_distance_at(card.identities, observer_turn_stack_heights, 0)
                         .iter()
                         .filter(|identity| !claims.identity_claimed_elsewhere(card.card, *identity))
-                        .fold(0, |mask, identity| mask | (1 << identity.index())),
-                );
+                        .collect::<IdentitySet>();
                 expected.union(unclaimed_playables)
             };
             let narrowed = card.identities.intersection(allowed);
@@ -648,17 +1111,15 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
                     && signal.target == Some(view.observer)
                     && signal.cards.first() == Some(forced)
             });
-            let playable = IdentitySet::from_mask(
-                identities_at_distance(card.identities, view, 0)
-                    .iter()
-                    // A Bluff can spend another copy of a secured playable
-                    // card. Its blind card was not newly touched by a clue.
-                    // https://hanabi.github.io/level-13/#the-3-bluff
-                    .filter(|identity| {
-                        bluff_play || !claims.identity_claimed_elsewhere(card.card, *identity)
-                    })
-                    .fold(0, |mask, identity| mask | (1 << identity.index())),
-            );
+            let playable = identities_at_distance(card.identities, view, 0)
+                .iter()
+                // A Bluff can spend another copy of a secured playable
+                // card. Its blind card was not newly touched by a clue.
+                // https://hanabi.github.io/level-13/#the-3-bluff
+                .filter(|identity| {
+                    bluff_play || !claims.identity_claimed_elsewhere(card.card, *identity)
+                })
+                .collect::<IdentitySet>();
             let turn = self
                 .replay
                 .transitions
@@ -868,484 +1329,14 @@ pub(in crate::h_group) fn identities_at_distance_at(
     IdentitySet::from_mask(mask)
 }
 
-#[allow(clippy::too_many_lines)]
 fn compile_convention_card_inferences(
     deductions: &LogicalDeductions,
     replay: &HGroupState,
 ) -> (Vec<HGroupCardInference>, Vec<CardKnowledgeEffect>) {
-    let view = deductions.view();
     let mut compiler = ConventionKnowledgeCompiler::new(deductions, replay);
     compiler.apply_replay_closure();
-    let knowledge = &mut compiler.knowledge;
-
     for clue in &replay.clues {
-        if replay.signals.has_at_turn(clue.turn, HGroupMoveKind::Burn) {
-            // Literal information is already in deductions. A Burn must not
-            // replace the previous promise or claim a newly touched identity.
-            continue;
-        }
-        let previously_known = knowledge
-            .cards
-            .iter()
-            .filter(|note| {
-                note.card != clue.focus
-                    && clue.previously_gotten.contains(&note.card)
-                    && was_clued_before(view, clue.turn, note.card)
-                    && note.identities.len() == 1
-            })
-            .fold(IdentitySet::default(), |identities, note| {
-                identities.union(note.identities)
-            });
-        // A connector already promised for another clue's focus is reserved
-        // for that clue (Good Touch), so a later clue cannot also promise it.
-        // User ruling, p4v0s415 #12: Donald's red card is red 4 and Cathy's
-        // red 3 is finessed for it, so Donald's 3 cannot be red 3.
-        let reserved_by_another_clue = |identity: Card| {
-            replay
-                .pending_connections
-                .iter()
-                .any(|connection| connection.focus != clue.focus && connection.expected == identity)
-        };
-        let clue_stack_heights = StackTimeline::at_clue(clue.turn, clue.stack_heights).heights();
-        let first_connector_was_played_before_target = |identity: Card| {
-            let player_count = view.hands.len();
-            let target_distance =
-                (clue.target.index() + player_count - clue.giver.index()) % player_count;
-            let target_turn = clue.turn + u32::try_from(target_distance).unwrap_or(u32::MAX);
-            let first_missing = usize::from(clue.stack_heights[identity.suit.index()]);
-            Rank::ALL.get(first_missing).is_some_and(|rank| {
-                let connector = Card::new(identity.suit, *rank);
-                view.history.iter().any(|entry| {
-                    entry.turn > clue.turn
-                        && entry.turn < target_turn
-                        && matches!(
-                            entry.event,
-                            ObservedEvent::Played {
-                                identity,
-                                successful: true,
-                                ..
-                            } if identity == connector
-                        )
-                })
-            })
-        };
-        let has_existing_prompt_for_delayed_identity = clue.clue == Clue::Rank(Rank::Two)
-            && clue.play_identities.iter().any(|identity| {
-                let height = usize::from(clue.stack_heights[identity.suit.index()]);
-                let rank = usize::from(identity.rank.number());
-                if rank <= height + 1 || height >= Rank::ALL.len() {
-                    return false;
-                }
-                let connector = Card::new(identity.suit, Rank::ALL[height]);
-                clue.previously_gotten.iter().any(|prior| {
-                    knowledge
-                        .cards
-                        .iter()
-                        .find(|card| card.card == *prior)
-                        .is_some_and(|card| card.identities.contains(connector))
-                })
-            });
-        let resolved_bluff = replay.signals.of_kind(HGroupMoveKind::Bluff).any(|signal| {
-            signal.cards.len() >= 2
-                && signal.turn >= clue.turn
-                && signal.cards.last() == Some(&clue.focus)
-        });
-        if !replay.cards.invalidated_focuses.contains(&clue.focus) {
-            let source = if resolved_bluff
-                || replay
-                    .signals
-                    .has_at_turn(clue.turn, HGroupMoveKind::FixClue)
-            {
-                KnowledgeSource::Reinterpretation(clue.turn)
-            } else {
-                KnowledgeSource::Clue(clue.turn)
-            };
-            knowledge.update(clue.focus, source, |card| {
-                card.identity_status = HGroupIdentityStatus::Settled;
-                if resolved_bluff {
-                    let targets = IdentitySet::from_mask(
-                        card.identities
-                            .iter()
-                            .filter(|identity| {
-                                crate::h_group::bluff::bluff_target_kind_at(
-                                    clue.stack_heights,
-                                    clue.clue,
-                                    *identity,
-                                )
-                                .is_some()
-                                    || crate::h_group::bluff::bluff_through_clued_cards(
-                                        usize::from(clue.stack_heights[identity.suit.index()]),
-                                        *identity,
-                                        |needed| {
-                                            clue.previously_gotten.iter().any(|prior| {
-                                                identity_of(view, *prior).or_else(|| {
-                                                    replay
-                                                        .cards
-                                                        .facts
-                                                        .known_identity_before(*prior, clue.turn)
-                                                }).or_else(|| crate::h_group::bluff::literal_identity_through(view, *prior, clue.turn)) == Some(needed)
-                                            })
-                                        },
-                                    )
-                            })
-                            .fold(0, |mask, identity| mask | (1 << identity.index())),
-                    );
-                    if !targets.is_empty() {
-                        card.identities = targets;
-                    }
-                    card.saved = false;
-                } else {
-                    let clue_time = clue.play_identities.union(clue.save_identities);
-                    // A Play promise is fixed at clue time. When a matching copy
-                    // reaches the stack later, the old focus becomes known trash;
-                    // it does not silently migrate to the next still-live rank.
-                    // Only an explicit Fix may reinterpret that promise.
-                    let direct_at_clue =
-                        identities_at_distance_at(card.identities, clue_stack_heights, 0);
-                    let delayed_plan = !clue.play_identities.is_empty()
-                        && clue.play_identities.iter().all(|identity| {
-                            identity.rank.number() > clue.stack_heights[identity.suit.index()] + 1
-                        });
-                    let focus_has_active_connection = replay
-                        .pending_connections
-                        .iter()
-                        .any(|connection| connection.focus == clue.focus);
-                    let loaded_color_clue_remains_ambiguous = matches!(clue.clue, Clue::Suit(_))
-                        && replay.pending_connections.actor_had_pending_before(
-                            clue.target,
-                            clue.turn,
-                            clue.focus,
-                        );
-                    // An unproven external Finesse is a live alternative,
-                    // not an inefficient route through the clue's collateral.
-                    // https://hanabi.github.io/level-2/#reverse-finesses
-                    let external_finesse_remains_live = clue.hypotheses.iter().any(|hypothesis| {
-                        hypothesis.connection_steps.iter().any(|step| {
-                            (step.actor.index() + view.hands.len() - clue.giver.index())
-                                % view.hands.len()
-                                > (clue.target.index() + view.hands.len() - clue.giver.index())
-                                    % view.hands.len()
-                                && step.kind == super::super::HGroupConnectionKind::Finesse
-                                && usize::from(step.expected.rank.number())
-                                    > view.play_stacks[step.expected.suit.index()].len()
-                                && step.cards.iter().any(|card| {
-                                    !clue.touched.contains(card)
-                                        && view.hands[step.actor.index()]
-                                            .iter()
-                                            .any(|held| held.id == *card)
-                                })
-                        })
-                    });
-                    let delayed_plan_was_demonstrated =
-                        clue.play_identities.iter().any(|identity| {
-                            if view.play_stacks[identity.suit.index()].len()
-                                > usize::from(clue.stack_heights[identity.suit.index()])
-                            {
-                                return true;
-                            }
-                            let Some(previous) = identity.rank.index().checked_sub(1) else {
-                                return false;
-                            };
-                            replay.pending_connections.identity_was_demonstrated_after(
-                                Card::new(identity.suit, Rank::ALL[previous]),
-                                clue.turn,
-                            )
-                        });
-                    // A queued clue can have a delayed strategic plan while
-                    // the recipient provisionally writes its direct meaning.
-                    // Keep those two facts separate until a post-clue blind
-                    // play (or a later Fix) demonstrates the delayed branch.
-                    // Do not manufacture a direct branch that the canonical
-                    // clue interpretation already eliminated through Good
-                    // Touch. In the expert yellow line, Donald's demonstrated
-                    // Layered Finesse owns yellow 1 and Alice owns yellow 2, so
-                    // Cathy's newly focused yellow card is immediately yellow
-                    // 3 rather than a provisional yellow 1.
-                    let direct_interpretation_is_live = !direct_at_clue
-                        .intersection(clue.focus_identities)
-                        .is_empty();
-                    let provisional_direct = matches!(clue.clue, Clue::Suit(_))
-                        && delayed_plan
-                        && !focus_has_active_connection
-                        && !delayed_plan_was_demonstrated
-                        && direct_interpretation_is_live
-                        && !direct_at_clue.is_empty();
-                    let mut narrowed = if provisional_direct {
-                        direct_at_clue
-                    } else {
-                        card.identities.intersection(clue_time)
-                    };
-                    card.identity_status = if provisional_direct {
-                        HGroupIdentityStatus::Provisional
-                    } else {
-                        HGroupIdentityStatus::Settled
-                    };
-                    if let Some(promised) = replay
-                        .pending_connections
-                        .demonstrated_focus_identity(clue.focus)
-                    {
-                        let demonstrated = narrowed.intersection(IdentitySet::singleton(promised));
-                        if !demonstrated.is_empty() {
-                            narrowed = demonstrated;
-                        }
-                    } else if !clue.play_identities.is_empty()
-                        && clue.save_identities.is_empty()
-                        && ![
-                            HGroupMoveKind::Prompt,
-                            HGroupMoveKind::Finesse,
-                            HGroupMoveKind::LayeredFinesse,
-                        ]
-                        .into_iter()
-                        .any(|kind| {
-                            replay
-                                .signals
-                                .at_turn(clue.turn, kind)
-                                .any(|signal| !signal.cards.contains(&clue.focus))
-                        })
-                    {
-                        let active_focus_connection = replay
-                            .pending_connections
-                            .iter()
-                            .any(|connection| connection.focus == clue.focus);
-                        let demonstrated_queued_identity = IdentitySet::from_mask(
-                            narrowed
-                                .iter()
-                                .filter(|identity| {
-                                    let rank = usize::from(identity.rank.number());
-                                    if rank <= 1 || reserved_by_another_clue(*identity) {
-                                        return false;
-                                    }
-                                    replay.pending_connections.identity_was_demonstrated_after(
-                                        Card::new(identity.suit, Rank::ALL[rank - 2]),
-                                        clue.turn,
-                                    ) || first_connector_was_played_before_target(*identity)
-                                })
-                                .fold(0, |mask, identity| mask | (1 << identity.index())),
-                        );
-                        let has_queued_delayed_identity = narrowed.iter().any(|identity| {
-                            let height = usize::from(clue.stack_heights[identity.suit.index()]);
-                            let rank = usize::from(identity.rank.number());
-                            rank > height + 1
-                                && ((height + 1)..rank).all(|needed_rank| {
-                                    replay_identity_is_queued(
-                                        view,
-                                        replay,
-                                        Card::new(identity.suit, Rank::ALL[needed_rank - 1]),
-                                    )
-                                })
-                        });
-                        let queued_interpretation_is_live = has_queued_delayed_identity
-                            && (!matches!(clue.clue, Clue::Suit(_)) || active_focus_connection);
-                        let direct_focus_is_live = !direct_at_clue
-                            .intersection(clue.focus_identities)
-                            .is_empty();
-                        if !demonstrated_queued_identity.is_empty() && !direct_focus_is_live {
-                            narrowed = demonstrated_queued_identity;
-                        } else if !queued_interpretation_is_live
-                            // A completed connector still supports the delayed
-                            // alternative. Resolving its obligation must not
-                            // turn an ambiguous clue into a direct-only clue.
-                            && demonstrated_queued_identity.is_empty()
-                            && !has_existing_prompt_for_delayed_identity
-                            && !loaded_color_clue_remains_ambiguous
-                            && !external_finesse_remains_live
-                        {
-                            // A direct Play promise is fixed at clue time. A
-                            // lower card demonstrated later cannot migrate an
-                            // already-settled direct focus to a delayed suit.
-                            let direct = identities_at_distance_at(narrowed, clue.stack_heights, 0);
-                            if !direct.is_empty() {
-                                narrowed = direct;
-                            }
-                        }
-                    }
-                    if clue.play_identities.len() > 1 {
-                        // An ambiguous delayed Play clue is conditional on its
-                        // connector. Once the lower candidate has actually
-                        // reached the stack, the still-live alternative is the
-                        // focus identity. Treating the per-card clue note as an
-                        // independent fact forgot that implication as soon as
-                        // the connection obligation resolved.
-                        let live = IdentitySet::from_mask(
-                            narrowed
-                                .iter()
-                                .filter(|identity| {
-                                    identity.rank.number()
-                                        > u8::try_from(
-                                            view.play_stacks[identity.suit.index()].len(),
-                                        )
-                                        .expect("a standard stack has at most five cards")
-                                })
-                                .fold(0, |mask, identity| mask | (1 << identity.index())),
-                        );
-                        if !live.is_empty() {
-                            narrowed = live;
-                        }
-                    }
-                    // Clarity cannot assign the focus an identity already
-                    // known on another clued card. Owner-visible promises
-                    // matter here even though the owner cannot see that card.
-                    // https://hanabi.github.io/level-1/#good-touch-principle
-                    if matches!(clue.clue, Clue::Suit(_))
-                        && clue.touched.len() > 1
-                        && narrowed.len() > 1
-                        && !replay
-                            .signals
-                            .has_at_turn(clue.turn, HGroupMoveKind::FixClue)
-                        && !replay
-                            .signals
-                            .has_at_turn(clue.turn, HGroupMoveKind::Duplication)
-                    {
-                        let nonduplicating = narrowed.without(previously_known);
-                        if !nonduplicating.is_empty() {
-                            narrowed = nonduplicating;
-                        }
-                    }
-                    if matches!(clue.clue, Clue::Suit(_))
-                        && clue.touched.len() > 1
-                        && narrowed.len() > 1
-                    {
-                        // Clarity assigns the focus the earliest identity
-                        // reachable without using another card touched by the
-                        // same clue as a connector. Otherwise a loaded color
-                        // clue can needlessly route through its older touched
-                        // card. In p4v0s415, the queued purple 2 and 3 reach
-                        // the focused purple 4; the older card is purple 5.
-                        // https://hanabi.github.io/level-6/#clarity-principle-part-1
-                        let external_gotten = clue
-                            .previously_gotten
-                            .iter()
-                            .copied()
-                            .filter(|card| !clue.touched.contains(card))
-                            .collect::<CardSet>();
-                        let direct = IdentitySet::from_mask(
-                            narrowed
-                                .iter()
-                                .filter(|identity| {
-                                    convention_playable(
-                                        view,
-                                        &external_gotten,
-                                        clue.focus,
-                                        *identity,
-                                    )
-                                })
-                                .fold(0, |mask, identity| mask | (1 << identity.index())),
-                        );
-                        if !direct.is_empty() && !external_finesse_remains_live {
-                            // Clarity compares ways to establish a play; it
-                            // cannot disprove an independently valid Save.
-                            // Preserve surviving Save identities, not ones
-                            // already eliminated by observation/Good Touch.
-                            // https://hanabi.github.io/beginner/clue-interpretation/#clue-interpretation-algorithm
-                            narrowed = direct.union(narrowed.intersection(clue.save_identities));
-                        }
-                    }
-                    if !narrowed.is_empty() {
-                        card.identities = narrowed;
-                    }
-                    card.saved |= !card
-                        .identities
-                        .intersection(clue.save_identities)
-                        .is_empty();
-                }
-            });
-        }
-        let intentionally_duplicates = [HGroupMoveKind::FixClue, HGroupMoveKind::Duplication]
-            .into_iter()
-            .any(|kind| replay.signals.has_at_turn(clue.turn, kind));
-        let clarity_resolved_focus = matches!(clue.clue, Clue::Suit(_))
-            && clue.touched.len() > 1
-            && clue.focus_identities.len() > 1;
-        let effective_focus_identities = if clarity_resolved_focus || resolved_bluff {
-            knowledge
-                .cards
-                .iter()
-                .find(|card| card.card == clue.focus)
-                .map_or(clue.focus_identities, |card| card.identities)
-        } else {
-            clue.focus_identities
-        };
-        if !intentionally_duplicates && effective_focus_identities.len() == 1 {
-            for previous in &clue.previously_gotten {
-                // Good Touch narrows identities only on cards that already
-                // carry physical clue information. A Layered Finesse reserves
-                // conditional suffix cards, but that reservation does not turn
-                // those ordinary unclued cards into Good-Touch subjects.
-                if !was_clued_before(view, clue.turn, *previous) {
-                    continue;
-                }
-                let Some(card) = knowledge.cards.iter().find(|card| card.card == *previous) else {
-                    continue;
-                };
-                if clue.giver == view.observer && card.identities.len() > 1 {
-                    // A clue giver cannot use the hidden identity of their
-                    // own ambiguous card to retroactively apply Good Touch.
-                    // Only an exact note makes a duplicate intentional from
-                    // the giver's perspective.
-                    continue;
-                }
-                let narrowed = card.identities.without(effective_focus_identities);
-                knowledge.update(*previous, KnowledgeSource::Clue(clue.turn), |card| {
-                    if !narrowed.is_empty() {
-                        card.identities = narrowed;
-                    }
-                });
-            }
-        }
-        // Peers touched by the same clue must narrow simultaneously. A
-        // singleton derived while processing one collateral card cannot
-        // exclude that identity from the next merely because of vector order.
-        // In the reviewed p4v0s415 line both purples become possible p4s;
-        // ordinary leftmost play order resolves the remaining duplication.
-        let before_collateral = knowledge.cards.clone();
-        for (non_focus, good_touch) in &clue.non_focus_identities {
-            // A resolved Bluff replaces the provisional focus. Its former
-            // singleton cannot continue excluding that identity from collateral.
-            let good_touch = if resolved_bluff {
-                IdentitySet::all()
-            } else {
-                *good_touch
-            };
-            let convention_dupes = before_collateral
-                .iter()
-                .filter(|other| other.card != *non_focus && other.identities.len() == 1)
-                .fold(IdentitySet::default(), |duplicates, other| {
-                    duplicates.union(other.identities)
-                });
-            if let Some(card) = knowledge.cards.iter().find(|card| card.card == *non_focus) {
-                // Good Touch is a continuing promise that the non-focus card
-                // will eventually play, not a mask frozen at clue time. As
-                // the stack advances, identities that have become trash fall
-                // away, and completed Prompt/Finesse identities remain claimed
-                // by the cards that demonstrated them. This is how an older
-                // touched Purple card becomes the Purple 5 automatically after
-                // the promised Purple 4 plays.
-                let still_useful = IdentitySet::from_mask(
-                    good_touch
-                        .iter()
-                        .filter(|identity| is_eventually_useful(view, *identity))
-                        .fold(0, |mask, identity| mask | (1 << identity.index())),
-                );
-                let narrowed = card
-                    .identities
-                    .intersection(still_useful.without(convention_dupes));
-                knowledge.update(*non_focus, KnowledgeSource::Clue(clue.turn), |card| {
-                    if !narrowed.is_empty() {
-                        card.identities = narrowed;
-                    }
-                });
-            }
-        }
-        for (non_focus, trash) in &clue.non_focus_trash_identities {
-            if let Some(card) = knowledge.cards.iter().find(|card| card.card == *non_focus) {
-                let narrowed = card.identities.intersection(*trash);
-                knowledge.update(*non_focus, KnowledgeSource::Clue(clue.turn), |card| {
-                    if !narrowed.is_empty() {
-                        card.identities = narrowed;
-                    }
-                });
-            }
-        }
+        compiler.apply_clue(clue);
     }
 
     compiler.apply_resolved_double_bluffs();
@@ -1437,25 +1428,44 @@ pub(in crate::h_group) fn two_save_allowed(
             .all(|card| chops.contains(&Some(card.id)))
 }
 
+/// The pre-clue position a snapshot reading is judged against: who gave the
+/// clue to whom, and what every player had been promised before it.
+#[derive(Clone, Copy)]
+pub(in crate::h_group) struct SnapshotContext<'a> {
+    pub(in crate::h_group) profile: HGroupProfile,
+    pub(in crate::h_group) giver: PlayerId,
+    pub(in crate::h_group) target: PlayerId,
+    pub(in crate::h_group) focus: CardId,
+    pub(in crate::h_group) view: &'a PlayerView,
+    pub(in crate::h_group) hands: &'a [Vec<CardId>],
+    pub(in crate::h_group) facts: &'a [ClueFacts],
+    /// The cards that were Promptable before the clue.
+    pub(in crate::h_group) gotten: &'a CardSet,
+    pub(in crate::h_group) already_playing: &'a CardSet,
+    pub(in crate::h_group) pending_connections: &'a ConnectionManager,
+    pub(in crate::h_group) convention_facts: &'a ConventionFacts,
+    pub(in crate::h_group) chop_moved: &'a CardSet,
+    pub(in crate::h_group) stack_heights: [u8; 5],
+    pub(in crate::h_group) allow_blind_reverse_empathy: bool,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::h_group) fn snapshot_play_identities(
-    profile: HGroupProfile,
+    cx: &SnapshotContext<'_>,
     identities: IdentitySet,
-    giver: PlayerId,
-    target: PlayerId,
-    focus: CardId,
-    view: &PlayerView,
-    hands: &[Vec<CardId>],
-    facts: &[ClueFacts],
-    gotten: &CardSet,
-    already_playing: &CardSet,
-    pending_connections: &ConnectionManager,
-    convention_facts: &ConventionFacts,
-    chop_moved: &CardSet,
-    stack_heights: [u8; 5],
     historical_turn: u32,
-    allow_blind_reverse_empathy: bool,
 ) -> IdentitySet {
+    let SnapshotContext {
+        profile,
+        target,
+        focus,
+        view,
+        hands,
+        facts,
+        gotten,
+        stack_heights,
+        ..
+    } = *cx;
     // `gotten` must describe the pre-clue Promptable cards. Cards first
     // touched by the clue being interpreted cannot simultaneously serve as
     // lower connectors for its focus: a Prompt must have been clued already.
@@ -1469,31 +1479,16 @@ pub(in crate::h_group) fn snapshot_play_identities(
         && !identities
             .iter()
             .any(|identity| identity.rank.number() == stack_heights[identity.suit.index()] + 1);
-    let connected = IdentitySet::from_mask(
-        identities
-            .iter()
-            .filter(|identity| {
-                snapshot_playable(
-                    profile,
-                    *identity,
-                    giver,
-                    target,
-                    focus,
-                    view,
-                    hands,
-                    facts,
-                    gotten,
-                    already_playing,
-                    pending_connections,
-                    convention_facts,
-                    chop_moved,
-                    stack_heights,
-                    Some(HistoricalView::new(view, historical_turn)),
-                    allow_blind_reverse_empathy,
-                )
-            })
-            .fold(0, |mask, identity| mask | (1 << identity.index())),
-    );
+    let connected = identities
+        .iter()
+        .filter(|identity| {
+            snapshot_playable(
+                cx,
+                *identity,
+                Some(HistoricalView::new(view, historical_turn)),
+            )
+        })
+        .collect::<IdentitySet>();
     // Prompts take precedence over Finesses, and Occam's Razor prefers the
     // meaning with the fewest blind plays. The Self-Finesse fallback is only
     // for a clue with no otherwise connected meaning (p4v0s1 #28); it must not
@@ -1526,23 +1521,26 @@ pub(in crate::h_group) fn snapshot_play_identities(
 
 #[allow(clippy::too_many_arguments)]
 pub(in crate::h_group) fn snapshot_playable(
-    profile: HGroupProfile,
+    cx: &SnapshotContext<'_>,
     identity: Card,
-    giver: PlayerId,
-    target: PlayerId,
-    focus: CardId,
-    view: &PlayerView,
-    hands: &[Vec<CardId>],
-    facts: &[ClueFacts],
-    gotten: &CardSet,
-    already_playing: &CardSet,
-    pending_connections: &ConnectionManager,
-    convention_facts: &ConventionFacts,
-    chop_moved: &CardSet,
-    stack_heights: [u8; 5],
     historical_view: Option<HistoricalView<'_>>,
-    allow_blind_reverse_empathy: bool,
 ) -> bool {
+    let SnapshotContext {
+        profile,
+        giver,
+        target,
+        focus,
+        view,
+        hands,
+        facts,
+        gotten,
+        already_playing,
+        pending_connections,
+        convention_facts,
+        chop_moved,
+        stack_heights,
+        ..
+    } = *cx;
     let height = usize::from(stack_heights[identity.suit.index()]);
     let rank = usize::from(identity.rank.number());
     if rank <= height {
@@ -1588,52 +1586,38 @@ pub(in crate::h_group) fn snapshot_playable(
         return true;
     }
 
-    snapshot_connection_exists(
+    snapshot_connection_exists(cx, *connector)
+        || (rule_enabled(profile, HGroupRuleId::Elimination)
+            && elimination_finesse_connection(
+                view,
+                hands,
+                Some(facts),
+                historical_view,
+                convention_facts,
+                chop_moved,
+                focus,
+                *connector,
+            )
+            .is_some())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(in crate::h_group) fn snapshot_connection_exists(
+    cx: &SnapshotContext<'_>,
+    expected: Card,
+) -> bool {
+    let SnapshotContext {
         profile,
-        *connector,
         giver,
         target,
         focus,
         view,
         hands,
-        facts,
         gotten,
         already_playing,
-        pending_connections,
-        convention_facts,
         stack_heights,
-        allow_blind_reverse_empathy,
-    ) || (rule_enabled(profile, HGroupRuleId::Elimination)
-        && elimination_finesse_connection(
-            view,
-            hands,
-            Some(facts),
-            historical_view,
-            convention_facts,
-            chop_moved,
-            focus,
-            *connector,
-        )
-        .is_some())
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(in crate::h_group) fn snapshot_connection_exists(
-    profile: HGroupProfile,
-    expected: Card,
-    giver: PlayerId,
-    target: PlayerId,
-    focus: CardId,
-    view: &PlayerView,
-    hands: &[Vec<CardId>],
-    facts: &[ClueFacts],
-    gotten: &CardSet,
-    already_playing: &CardSet,
-    pending_connections: &ConnectionManager,
-    convention_facts: &ConventionFacts,
-    stack_heights: [u8; 5],
-    allow_blind_reverse_empathy: bool,
-) -> bool {
+        ..
+    } = *cx;
     let first_actor = (giver.index() + 1) % hands.len();
     let ordinary_search_len = if rule_enabled(profile, HGroupRuleId::BasicMoves) {
         (target.index() + hands.len() - first_actor) % hands.len() + 1
@@ -1650,20 +1634,11 @@ pub(in crate::h_group) fn snapshot_connection_exists(
     // Source: https://hanabi.github.io/level-2/#the-reverse-finesse
     let direct_reverse_finesse = rule_enabled(profile, HGroupRuleId::BasicMoves)
         && snapshot_direct_reverse_finesse_exists(
+            cx,
             expected,
-            giver,
-            target,
-            focus,
-            view,
-            hands,
-            facts,
-            gotten,
-            already_playing,
             first_actor,
             ordinary_search_len,
-            stack_heights,
             rule_enabled(profile, HGroupRuleId::SpecialFinesses),
-            allow_blind_reverse_empathy,
         );
     let search_len = if direct_reverse_finesse {
         hands.len()
@@ -1677,20 +1652,7 @@ pub(in crate::h_group) fn snapshot_connection_exists(
     // Prompts take precedence over Finesses even when the prompted player is
     // later in turn order. This is the same ordering used when the connection
     // obligations are materialized by `schedule_connection` below.
-    if snapshot_prompt_exists(
-        expected,
-        giver,
-        focus,
-        view,
-        hands,
-        facts,
-        gotten,
-        already_playing,
-        pending_connections,
-        convention_facts,
-        stack_heights,
-        &player_order,
-    ) {
+    if snapshot_prompt_exists(cx, expected, &player_order) {
         return true;
     }
 
@@ -1737,19 +1699,23 @@ pub(in crate::h_group) fn snapshot_connection_exists(
 
 #[allow(clippy::too_many_arguments)]
 fn snapshot_prompt_exists(
+    cx: &SnapshotContext<'_>,
     expected: Card,
-    giver: PlayerId,
-    focus: CardId,
-    view: &PlayerView,
-    hands: &[Vec<CardId>],
-    facts: &[ClueFacts],
-    gotten: &CardSet,
-    already_playing: &CardSet,
-    pending_connections: &ConnectionManager,
-    convention_facts: &ConventionFacts,
-    stack_heights: [u8; 5],
     player_order: &[usize],
 ) -> bool {
+    let SnapshotContext {
+        giver,
+        focus,
+        view,
+        hands,
+        facts,
+        gotten,
+        already_playing,
+        pending_connections,
+        convention_facts,
+        stack_heights,
+        ..
+    } = *cx;
     let mut unknown_observer_prompt = false;
     for &actor_index in player_order {
         if actor_index == giver.index() {
@@ -1807,21 +1773,25 @@ fn snapshot_prompt_exists(
 
 #[allow(clippy::too_many_arguments)]
 fn snapshot_direct_reverse_finesse_exists(
+    cx: &SnapshotContext<'_>,
     expected: Card,
-    giver: PlayerId,
-    target: PlayerId,
-    focus: CardId,
-    view: &PlayerView,
-    hands: &[Vec<CardId>],
-    facts: &[ClueFacts],
-    gotten: &CardSet,
-    already_playing: &CardSet,
     first_actor: usize,
     ordinary_search_len: usize,
-    stack_heights: [u8; 5],
     layered: bool,
-    allow_blind_reverse_empathy: bool,
 ) -> bool {
+    let SnapshotContext {
+        giver,
+        target,
+        focus,
+        view,
+        hands,
+        facts,
+        gotten,
+        already_playing,
+        stack_heights,
+        allow_blind_reverse_empathy,
+        ..
+    } = *cx;
     let finesse_candidates = (ordinary_search_len..hands.len())
         .filter_map(|distance| {
             let actor_index = (first_actor + distance) % hands.len();

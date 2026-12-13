@@ -262,12 +262,10 @@ pub(super) fn projected_line_state(
                 .belief(card)
                 .map(|belief| belief.identities)
                 .map(|identities| {
-                    IdentitySet::from_mask(
-                        identities
-                            .iter()
-                            .filter(|identity| is_eventually_useful(source, *identity))
-                            .fold(0, |mask, identity| mask | (1 << identity.index())),
-                    )
+                    identities
+                        .iter()
+                        .filter(|identity| is_eventually_useful(source, *identity))
+                        .collect::<IdentitySet>()
                 })
                 .filter(|identities| !identities.is_empty())
                 .map(|identities| (card, identities))

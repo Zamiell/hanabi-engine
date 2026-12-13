@@ -73,9 +73,7 @@ pub(in crate::h_group) fn apply_order_chop_move_effects(
     let double = extras_enabled && context.after.hands.len() == 3 && skipped >= 3;
     let target_distance = if double { skipped - 2 } else { skipped };
     let target_index = (player.index() + target_distance) % context.after.hands.len();
-    let mut target = PlayerId::new(
-        u8::try_from(target_index).expect("standard Hanabi has at most five players"),
-    );
+    let mut target = PlayerId::from_index(target_index);
     let gotten = protected_cards(
         effects.explicitly_clued,
         effects.invisibly_clued,

@@ -163,6 +163,22 @@ a reviewed reason.
 - **The connection search's Finesse stage is `find_finesse`.** `schedule` went
   from 844 to about 650 lines.
 
+- **Shared helpers replace two repeated idioms.** `IdentitySet` collects from an
+  iterator (27 hand-rolled mask folds removed) and `PlayerId::from_index`
+  replaces 55 `u8::try_from(..).expect(..)` conversions.
+  `ConventionCardState::owes_play` names "has an explicit or forced play".
+- **Every recognizer takes `(context, view, effects)`.** Seven recognizers still
+  took 6 to 16 positional arguments (Ejections and Discharges, 5 Tech,
+  Out-of-Order, Charms, Bluffs, Elimination, Transfers); the rule engine now
+  calls all of them the same way.
+- **Context structs replace long parameter lists.** `SnapshotContext` carries
+  the pre-clue position through the five `snapshot_*` readers (16 parameters
+  down to 3), and `ConnectionScoreContext` does the same for `play_clue_score`
+  and `delayed_connection_score`.
+- **The knowledge compiler's per-clue loop is `apply_clue`**, beside its other
+  `apply_*` passes, and the planner's common-horizon comparison is
+  `compare_at_common_horizon`.
+
 ## Measured and not landed
 
 - **4 Charm from recognition.** Replacing the generator's Charm test with the
@@ -187,12 +203,20 @@ a reviewed reason.
 
 ## Still proposed
 
-1. The rest of the advanced generator's hand-written recognition: Bluff target
-   kind, Fix, Out-of-Order, 8 Clue Save and the generic Ejection, Discharge and
-   Burn names. The survey shows these are not swaps: the generator's Fix flag
-   and a player's Fix reading differ on over a thousand generator calls, and
-   Out-of-Order is proposed 129 times without ever being read. Each is a
-   behavior change to review against the reviewed positions.
-2. The remaining 600 lines of `reduce_clue`: choosing the connection identity
-   and the non-focus identity bookkeeping.
-3. World-by-world comparison of branched forecasts, then the own-chop split.
+What is left changes engine behavior, so each item needs its differences checked
+against the reviewed positions. None is a mechanical refactor.
+
+1. Candidates recognition reads but the generator never proposes. Every kind the
+   generator names is now one some player reads. The reverse is not true: the
+   generator's own Bluff, Fix and 8 Clue Save tests decide whether a clue is
+   proposed at all, and they differ from the reducer's reading on many calls
+   (the Fix flag on over a thousand in the survey).
+2. World-by-world comparison of branched forecasts, then the own-chop split.
+3. "Is this player already due to play" is still written several ways (with and
+   without pending connections, with and without checking the card is seen to be
+   playable). The variants may be intended; unifying them needs a ruling per
+   site.
+4. The inner loops of the basic clue generator (about 430 lines of ordered
+   rejections) and of the connection search (about 650 lines). Both are ordered
+   rule ladders whose stages share mutable search state; `find_finesse` shows
+   the shape further stages would take.

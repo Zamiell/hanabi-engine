@@ -35,7 +35,7 @@ pub(super) use candidate_validation::{
     h_group_rejected_clues_from_replay, recipient_replay_assessment,
 };
 pub(super) use knowledge::{
-    build_convention_knowledge, convention_card_inferences, convention_playable,
+    SnapshotContext, build_convention_knowledge, convention_card_inferences, convention_playable,
     delayed_focus_identities, find_prompt, identities_at_distance_at, snapshot_accounted,
     snapshot_good_touch_identities, snapshot_play_identities, snapshot_save_identities,
     two_save_allowed,
@@ -93,10 +93,7 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
     let promptable = replay.promptable();
     let fixed_cards = replay.cards.facts.fixed_cards();
     let gotten = replay.gotten_from(&promptable);
-    let next_player = PlayerId::new(
-        u8::try_from((view.current_player.index() + 1) % view.hands.len())
-            .expect("standard Hanabi has at most five players"),
-    );
+    let next_player = PlayerId::from_index((view.current_player.index() + 1) % view.hands.len());
     let convention_cards = convention_card_inferences(deductions, replay);
     let giver_inferred = infer_h_group_from_replay(deductions, replay.clone(), profile);
     let mut baseline_playing = replay.cards.already_playing.clone();
@@ -125,8 +122,7 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
     let mut giver_has_playable_now = false;
     let mut players_with_current_play = PlayerSet::default();
     for player in 0..view.hands.len() {
-        let observer =
-            PlayerId::new(u8::try_from(player).expect("standard Hanabi has at most five players"));
+        let observer = PlayerId::from_index(player);
         if let Some(cards) = subjective_playable_cards(view, profile, observer) {
             if !cards.is_empty() {
                 players_with_current_play.insert(observer);
@@ -145,7 +141,7 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
     let schedule = super::ActionSchedule::from_replay(view, replay);
     let mut occupied_on_arrival = players_with_current_play.clone();
     for index in 0..view.hands.len() {
-        let player = PlayerId::new(u8::try_from(index).expect("player index"));
+        let player = PlayerId::from_index(index);
         if player == view.current_player {
             continue;
         }
@@ -394,22 +390,24 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
             continue;
         }
         let mut play_score = play_clue_score(
-            view,
-            profile,
+            &ConnectionScoreContext {
+                view,
+                profile,
+                fixed_cards,
+                explicitly_clued: &promptable,
+                already_playing: &baseline_playing,
+                pending_connections: &replay.pending_connections,
+                convention_facts: &replay.cards.facts,
+                chop_moved: &replay.cards.chop_moved,
+                convention_cards: &convention_cards,
+            },
             target,
             focus,
             focus_identity,
             clue,
             &newly_informed,
             &touched,
-            &promptable,
-            fixed_cards,
             &replay.cards.invalidated_focuses,
-            &baseline_playing,
-            &replay.pending_connections,
-            &convention_cards,
-            &replay.cards.facts,
-            &replay.cards.chop_moved,
         );
         let fallback_signals =
             prospective_team_clue_signal_kinds(view, profile, target, clue, &touched);
@@ -1177,7 +1175,7 @@ impl ClueReading {
     fn team_kinds(&self, view: &PlayerView) -> Vec<HGroupMoveKind> {
         let mut kinds = Vec::new();
         for player in 0..view.hands.len() {
-            let reader = PlayerId::new(u8::try_from(player).expect("standard player count"));
+            let reader = PlayerId::from_index(player);
             for kind in self.kinds(reader) {
                 if !kinds.contains(&kind) {
                     kinds.push(kind);
@@ -1200,12 +1198,7 @@ impl ClueReading {
 
     /// True when any player records a signal of `kind` for this clue.
     fn anyone_reads(&self, view: &PlayerView, kind: HGroupMoveKind) -> bool {
-        (0..view.hands.len()).any(|player| {
-            self.reads(
-                PlayerId::new(u8::try_from(player).expect("standard player count")),
-                kind,
-            )
-        })
+        (0..view.hands.len()).any(|player| self.reads(PlayerId::from_index(player), kind))
     }
 }
 
@@ -1689,10 +1682,9 @@ pub(super) fn advanced_clue_candidates(
         let ignited = next_player(view.current_player, view.hands.len());
         let ignited_is_occupied = replay.pending_connections.iter().any(|connection| {
             connection.actor == ignited && replay.pending_connections.is_active(connection)
-        }) || replay.hands[ignited.index()].iter().any(|card| {
-            replay.cards.already_playing.contains(card)
-                || replay.cards.forced_playable.contains(card)
-        });
+        }) || replay.hands[ignited.index()]
+            .iter()
+            .any(|card| replay.cards.owes_play(*card));
         let chop_move_ignition = !ignited_is_occupied
             && rule_enabled(profile, HGroupRuleId::Ignition)
             && reading.reads(ignited, HGroupMoveKind::ChopMoveIgnition);
@@ -1935,15 +1927,13 @@ fn false_two_save_on_five(
             .all(|card| replay.cards.explicitly_clued.contains(card))
         && chop(layout, gotten).is_some_and(|target_chop| {
             let saved_twos = replay.clues.iter().rev().find_map(|interpretation| {
-                let twos = IdentitySet::from_mask(
-                    interpretation
-                        .save_identities
-                        .iter()
-                        .filter(|identity| {
-                            identity.rank == Rank::Two && is_eventually_useful(view, *identity)
-                        })
-                        .fold(0, |mask, identity| mask | (1 << identity.index())),
-                );
+                let twos = interpretation
+                    .save_identities
+                    .iter()
+                    .filter(|identity| {
+                        identity.rank == Rank::Two && is_eventually_useful(view, *identity)
+                    })
+                    .collect::<IdentitySet>();
                 (!twos.is_empty() && !layout.contains(&interpretation.focus)).then_some(twos)
             });
             saved_twos.is_some_and(|twos| {
@@ -1964,8 +1954,7 @@ fn stops_bad_existing_play(
     touched: &[CardId],
 ) -> bool {
     touched.iter().copied().any(|card| {
-        let has_existing_play = replay.cards.already_playing.contains(&card)
-            || replay.cards.forced_playable.contains(&card)
+        let has_existing_play = replay.cards.owes_play(card)
             || replay
                 .pending_connections
                 .iter()
@@ -2290,8 +2279,7 @@ fn four_charm_shape(
 /// playable now.
 fn has_visible_due_play(view: &PlayerView, replay: &HGroupState, player: PlayerId) -> bool {
     replay.hands[player.index()].iter().any(|card| {
-        (replay.cards.already_playing.contains(card)
-            || replay.cards.forced_playable.contains(card)
+        (replay.cards.owes_play(*card)
             || replay.pending_connections.iter().any(|connection| {
                 connection.actor == player
                     && connection.cards.contains(card)
@@ -2389,20 +2377,22 @@ fn generic_play_is_safe(
             let height = view.play_stacks[identity.suit.index()].len();
             usize::from(identity.rank.number()) == height + 1
                 || delayed_connection_score(
-                    view,
-                    profile,
+                    &ConnectionScoreContext {
+                        view,
+                        profile,
+                        fixed_cards: previously_fixed,
+                        explicitly_clued: &replay.cards.explicitly_clued,
+                        already_playing: &replay.cards.already_playing,
+                        pending_connections: &replay.pending_connections,
+                        convention_facts: &replay.cards.facts,
+                        chop_moved: &replay.cards.chop_moved,
+                        convention_cards,
+                    },
                     target,
                     focus,
                     identity,
                     previously_fixed.contains(&focus)
                         || replay.cards.invalidated_focuses.contains(&focus),
-                    previously_fixed,
-                    &replay.cards.explicitly_clued,
-                    &replay.cards.already_playing,
-                    &replay.pending_connections,
-                    &replay.cards.facts,
-                    &replay.cards.chop_moved,
-                    convention_cards,
                 )
                 .is_some()
                     && !prospective_clue_has_unsafe_connection(
@@ -2840,25 +2830,40 @@ pub(super) fn save_clue_score(
     Some(if immediate_deadline { 450 } else { 400 })
 }
 
+/// The pre-clue promises a Play Clue's connection is scored against.
+#[derive(Clone, Copy)]
+pub(super) struct ConnectionScoreContext<'a> {
+    pub(super) view: &'a PlayerView,
+    pub(super) profile: HGroupProfile,
+    pub(super) fixed_cards: &'a CardSet,
+    /// The cards a Prompt may land on.
+    pub(super) explicitly_clued: &'a CardSet,
+    pub(super) already_playing: &'a CardSet,
+    pub(super) pending_connections: &'a ConnectionManager,
+    pub(super) convention_facts: &'a ConventionFacts,
+    pub(super) chop_moved: &'a CardSet,
+    pub(super) convention_cards: &'a [HGroupCardInference],
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn play_clue_score(
-    view: &PlayerView,
-    profile: HGroupProfile,
+    cx: &ConnectionScoreContext<'_>,
     target: PlayerId,
     focus: CardId,
     focus_identity: Card,
     clue: Clue,
     newly_touched: &[CardId],
     clue_touched: &[CardId],
-    explicitly_clued: &CardSet,
-    fixed_cards: &CardSet,
     invalidated_focuses: &CardSet,
-    already_playing: &CardSet,
-    pending_connections: &ConnectionManager,
-    convention_cards: &[HGroupCardInference],
-    convention_facts: &ConventionFacts,
-    chop_moved: &CardSet,
 ) -> Option<u16> {
+    let ConnectionScoreContext {
+        view,
+        profile,
+        explicitly_clued,
+        fixed_cards,
+        already_playing,
+        ..
+    } = *cx;
     let trash_collateral = known_trash_collateral(view, focus, focus_identity, clue, newly_touched);
     // A fill-in on an existing play creates no new Play Clue. Let the
     // advanced classifier handle lawful Stall/Fill-In meanings instead.
@@ -2916,19 +2921,11 @@ pub(super) fn play_clue_score(
         330
     } else {
         delayed_connection_score(
-            view,
-            profile,
+            cx,
             target,
             focus,
             focus_identity,
             fixed_cards.contains(&focus) || invalidated_focuses.contains(&focus),
-            fixed_cards,
-            explicitly_clued,
-            already_playing,
-            pending_connections,
-            convention_facts,
-            chop_moved,
-            convention_cards,
         )?
     };
     Some(
@@ -3072,11 +3069,7 @@ fn identity_plays_before_target(
         view.hands
             .iter()
             .position(|hand| hand.iter().any(|candidate| candidate.id == card))
-            .map(|player| {
-                PlayerId::new(
-                    u8::try_from(player).expect("standard Hanabi has at most five players"),
-                )
-            })
+            .map(PlayerId::from_index)
     };
     pending
         .iter()
@@ -3089,20 +3082,24 @@ fn identity_plays_before_target(
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn delayed_connection_score(
-    view: &PlayerView,
-    profile: HGroupProfile,
+    cx: &ConnectionScoreContext<'_>,
     target: PlayerId,
     focus: CardId,
     focus_identity: Card,
     focus_was_fixed: bool,
-    fixed_cards: &CardSet,
-    explicitly_clued: &CardSet,
-    already_playing: &CardSet,
-    pending_connections: &ConnectionManager,
-    convention_facts: &ConventionFacts,
-    chop_moved: &CardSet,
-    convention_cards: &[HGroupCardInference],
 ) -> Option<u16> {
+    let ConnectionScoreContext {
+        view,
+        profile,
+        fixed_cards,
+        explicitly_clued,
+        already_playing,
+        pending_connections,
+        convention_facts,
+        chop_moved,
+        convention_cards,
+        ..
+    } = *cx;
     let stack_height = view.play_stacks[focus_identity.suit.index()].len();
     if usize::from(focus_identity.rank.number()) <= stack_height + 1
         || stack_height >= Rank::ALL.len()
@@ -3224,7 +3221,7 @@ pub(super) fn delayed_connection_score(
                 .map_or_else(|| card.clues.allows(identity), |known| known == identity)
     };
     let finesse_connects = |player: usize, needed: Card| {
-        let actor = PlayerId::new(u8::try_from(player).expect("standard player index"));
+        let actor = PlayerId::from_index(player);
         let hand = &view.hands[player];
         let layout = hand.iter().map(|card| card.id).collect::<Vec<_>>();
         if rule_enabled(profile, HGroupRuleId::Elimination) {
@@ -3467,9 +3464,7 @@ pub(super) fn loaded_connection_plan(
             if actor_index == target.index() || actor_index == giver.index() {
                 continue;
             }
-            let actor = PlayerId::new(
-                u8::try_from(actor_index).expect("standard Hanabi has at most five players"),
-            );
+            let actor = PlayerId::from_index(actor_index);
             let candidates = hand
                 .iter()
                 .rev()
@@ -3843,12 +3838,10 @@ pub(super) fn infer_clue_to_self(
         explicitly_clued,
         clue.focus,
     );
-    let live_direct = IdentitySet::from_mask(
-        direct
-            .iter()
-            .filter(|identity| is_playable_now(view, *identity))
-            .fold(0, |mask, identity| mask | (1 << identity.index())),
-    );
+    let live_direct = direct
+        .iter()
+        .filter(|identity| is_playable_now(view, *identity))
+        .collect::<IdentitySet>();
     let prompt_identities = IdentitySet::from_mask(delayed.iter().fold(0, |mask, identity| {
         let connector = Card::new(
             identity.suit,
@@ -3865,12 +3858,10 @@ pub(super) fn infer_clue_to_self(
     // use the current stack rather than only identities that were immediately
     // playable when the clue was given: an existing multi-card line can move
     // a delayed focus several ranks while the clue waits.
-    let demonstrated_focus = IdentitySet::from_mask(
-        focus_possibilities
-            .iter()
-            .filter(|identity| is_playable_now(view, *identity))
-            .fold(0, |mask, identity| mask | (1 << identity.index())),
-    );
+    let demonstrated_focus = focus_possibilities
+        .iter()
+        .filter(|identity| is_playable_now(view, *identity))
+        .collect::<IdentitySet>();
     let all_possibilities_completed = demonstrated_focus == focus_possibilities
         && demonstrated_focus.iter().all(|identity| {
             let Some(previous_rank) = identity.rank.index().checked_sub(1) else {

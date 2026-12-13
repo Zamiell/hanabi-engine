@@ -687,7 +687,7 @@ impl LiveViewBuilder {
 }
 
 fn player_id(index: usize) -> PlayerId {
-    PlayerId::new(u8::try_from(index).expect("standard Hanabi has at most five players"))
+    PlayerId::from_index(index)
 }
 
 fn checked_card_id(order: usize) -> Result<CardId, LiveSnapshotError> {

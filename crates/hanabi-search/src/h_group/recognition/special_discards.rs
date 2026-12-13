@@ -9,12 +9,13 @@ use super::{
 pub(in crate::h_group) fn apply_transfer_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,
-    explicitly_clued: &CardSet,
-    invisibly_clued: &mut CardSet,
-    already_playing: &mut CardSet,
-    pending: &mut ConnectionManager,
-    signals: &mut ConventionJournal,
+    effects: &mut HGroupRuleEffects<'_>,
 ) {
+    let explicitly_clued: &CardSet = effects.explicitly_clued;
+    let invisibly_clued: &mut CardSet = effects.invisibly_clued;
+    let already_playing: &mut CardSet = effects.already_playing;
+    let pending: &mut ConnectionManager = effects.pending;
+    let signals: &mut ConventionJournal = effects.signals;
     let entry = context.entry;
     let stack_heights = context.before.stack_heights;
     let hands = context.after.hands;

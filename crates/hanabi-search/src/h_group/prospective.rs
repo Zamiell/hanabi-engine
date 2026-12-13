@@ -291,7 +291,7 @@ impl CompiledProspectiveClue {
     /// <https://hanabi.github.io/extras/ejections/#the-trash-ejection>
     pub(super) fn forces_visible_trash(&self, source: &PlayerView) -> bool {
         source.hands.iter().enumerate().any(|(index, hand)| {
-            let observer = PlayerId::new(u8::try_from(index).expect("at most five players"));
+            let observer = PlayerId::from_index(index);
             let Some(projection) = self.projection(observer) else {
                 return false;
             };
@@ -328,7 +328,7 @@ impl CompiledProspectiveClue {
             return false;
         }
         (0..source.hands.len()).any(|player| {
-            let actor = PlayerId::new(u8::try_from(player).expect("at most five players"));
+            let actor = PlayerId::from_index(player);
             let Some(projection) = self.projection(actor) else {
                 return false;
             };
@@ -349,9 +349,7 @@ impl CompiledProspectiveClue {
     /// Stacked Discharge.
     pub(super) fn stacked_ejection_card(&self, source: &PlayerView) -> Option<CardId> {
         (0..source.hands.len()).find_map(|player| {
-            let observer = PlayerId::new(
-                u8::try_from(player).expect("standard Hanabi has at most five players"),
-            );
+            let observer = PlayerId::from_index(player);
             self.projection(observer)?
                 .replay
                 .signals
@@ -788,7 +786,7 @@ pub(super) fn assumed_play_has_unsafe_inference(
     identity: Card,
 ) -> bool {
     (0..source.hands.len()).any(|index| {
-        let following = PlayerId::new(u8::try_from(index).expect("player index"));
+        let following = PlayerId::from_index(index);
         following != source.observer
             && assumed_play_misleads_observer(source, profile, card, identity, following)
     })
@@ -1019,8 +1017,7 @@ pub(super) fn prospective_team_clue_signal_kinds(
     };
     let mut kinds = Vec::new();
     for player in 0..source.hands.len() {
-        let observer =
-            PlayerId::new(u8::try_from(player).expect("standard Hanabi has at most five players"));
+        let observer = PlayerId::from_index(player);
         let Some(signals) = snapshot.signal_kinds(observer) else {
             continue;
         };
@@ -1235,8 +1232,7 @@ fn duplicates_good_touch_superposition(
     let baseline_team = compiled_baseline_team(source, profile);
     let mut baseline_possible_promises = IdentitySet::default();
     for player in 0..source.hands.len() {
-        let observer =
-            PlayerId::new(u8::try_from(player).expect("standard Hanabi has at most five players"));
+        let observer = PlayerId::from_index(player);
         let projection = baseline_team.projection(observer)?;
         for interpretation in &projection.replay.clues {
             let focus_is_live = source.hands.iter().flatten().any(|card| {
@@ -1322,7 +1318,7 @@ fn has_intervening_bluff(
     let next = next_player(source.current_player, source.hands.len());
     target != next
         && (0..source.hands.len()).any(|player| {
-            let observer = PlayerId::new(u8::try_from(player).expect("player index"));
+            let observer = PlayerId::from_index(player);
             team.projection(observer).is_some_and(|projection| {
                 projection.replay.signals.iter().any(|signal| {
                     signal.turn == source.turn
@@ -1661,8 +1657,7 @@ fn other_player_projection_is_unsafe(
     };
     let giver_promptable = giver_baseline.replay.promptable();
     for player in 0..source.hands.len() {
-        let observer =
-            PlayerId::new(u8::try_from(player).expect("standard Hanabi has at most five players"));
+        let observer = PlayerId::from_index(player);
         if observer == target || observer == source.observer {
             continue;
         }

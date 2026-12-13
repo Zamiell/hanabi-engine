@@ -36,7 +36,7 @@ pub(super) fn evaluate(
         .iter()
         .enumerate()
         .filter_map(|(index, hand)| {
-            let actor = PlayerId::new(u8::try_from(index).expect("player index"));
+            let actor = PlayerId::from_index(index);
             let projection = team.projection(actor)?;
             let card = finesse_position(hand, &projection.inferred.gotten(), 0)?;
             let identity = card.identity?;

@@ -153,9 +153,7 @@ impl EpistemicState {
         let mut cards = Vec::with_capacity(view.hands.iter().map(Vec::len).sum());
 
         for (owner_index, hand) in view.hands.iter().enumerate() {
-            let owner = PlayerId::new(
-                u8::try_from(owner_index).expect("standard Hanabi has at most five players"),
-            );
+            let owner = PlayerId::from_index(owner_index);
             for observed in hand {
                 let convention = inferred.cards.iter().find(|note| note.card == observed.id);
                 let (identities, provenance) = if owner == observer {

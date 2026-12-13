@@ -266,23 +266,25 @@ pub(in crate::h_group) fn apply_trash_connection_refinements(
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_ejection_discharge_effects(
-    entry: &ObservedHistoryEntry,
+    context: &HGroupTurnContext<'_>,
     view: &PlayerView,
-    hands_before: &[Vec<CardId>],
-    older_play_obligations: &CardSet,
-    hands: &[Vec<CardId>],
-    facts: &[ClueFacts],
-    clues: &[HGroupClueInterpretation],
-    stack_heights: [u8; 5],
-    explicitly_clued: &CardSet,
-    invisibly_clued: &mut ProvenancedCardSet,
-    chop_moved: &CardSet,
-    pending: &mut ConnectionManager,
-    forced_playable: &mut CardSet,
-    discard_now: &mut Vec<CardId>,
-    signals: &mut ConventionJournal,
+    effects: &mut HGroupRuleEffects<'_>,
     extras_enabled: bool,
 ) {
+    let entry: &ObservedHistoryEntry = context.entry;
+    let hands_before: &[Vec<CardId>] = &context.before.hands;
+    let older_play_obligations: &CardSet = &context.before.older_play_obligations;
+    let hands: &[Vec<CardId>] = context.after.hands;
+    let facts: &[ClueFacts] = context.after.facts;
+    let clues: &[HGroupClueInterpretation] = effects.clues;
+    let stack_heights: [u8; 5] = context.after.stack_heights;
+    let explicitly_clued: &CardSet = effects.explicitly_clued;
+    let invisibly_clued: &mut ProvenancedCardSet = effects.invisibly_clued;
+    let chop_moved: &CardSet = effects.chop_moved;
+    let pending: &mut ConnectionManager = effects.pending;
+    let forced_playable: &mut CardSet = effects.forced_playable;
+    let discard_now: &mut Vec<CardId> = effects.discard_now;
+    let signals: &mut ConventionJournal = effects.signals;
     // Sources:
     // - https://hanabi.github.io/level-16/#the-5-color-ejection-5ce
     // - https://hanabi.github.io/level-16/#the-unknown-trash-discharge-1-for-1-form-utd
@@ -596,10 +598,7 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
         let mut out_of_position = false;
         if extras_enabled && card.is_none() {
             for distance in 2..hands.len() {
-                let candidate = PlayerId::new(
-                    u8::try_from((giver.index() + distance) % hands.len())
-                        .expect("standard Hanabi has at most five players"),
-                );
+                let candidate = PlayerId::from_index((giver.index() + distance) % hands.len());
                 if let Some(candidate_card) =
                     finesse_position_id(&hands[candidate.index()], &gotten, requested_position)
                 {

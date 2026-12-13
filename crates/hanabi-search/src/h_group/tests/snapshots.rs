@@ -786,9 +786,7 @@ fn player_states(replay: &HanabiLiveReplay, turn: u32) -> Vec<PlayerStateSnapsho
         .iter()
         .enumerate()
         .map(|(index, _)| {
-            let player = PlayerId::new(
-                u8::try_from(index).expect("standard Hanabi has at most five players"),
-            );
+            let player = PlayerId::from_index(index);
             player_snapshot(&state, player)
         })
         .collect()
@@ -883,10 +881,7 @@ fn player_snapshot(state: &FullState, player: PlayerId) -> PlayerStateSnapshot {
     let replay = replay_h_group(&deductions, HGroupProfile::Max);
     let inferred = infer_h_group_from_replay(&deductions, replay.clone(), HGroupProfile::Max);
     let owner_knowledge = owner_knowledge_read_model(&deductions, &replay.knowledge, &inferred);
-    let visible_player = PlayerId::new(
-        u8::try_from((player.index() + 1) % view.hands.len())
-            .expect("standard Hanabi has at most five players"),
-    );
+    let visible_player = PlayerId::from_index((player.index() + 1) % view.hands.len());
     let truth_view = state
         .view_for(visible_player)
         .expect("another player can see this hand");

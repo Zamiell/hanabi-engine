@@ -9,13 +9,15 @@ use super::{
 use crate::h_group::model::FixObligations;
 
 pub(in crate::h_group) fn apply_elimination_effects(
-    entry: &ObservedHistoryEntry,
+    context: &HGroupTurnContext<'_>,
     view: &PlayerView,
-    hands: &[Vec<CardId>],
-    stack_heights: [u8; 5],
-    clue_tokens: u8,
-    signals: &mut ConventionJournal,
+    effects: &mut HGroupRuleEffects<'_>,
 ) {
+    let entry: &ObservedHistoryEntry = context.entry;
+    let hands: &[Vec<CardId>] = context.after.hands;
+    let stack_heights: [u8; 5] = context.after.stack_heights;
+    let clue_tokens: u8 = context.before.clue_tokens;
+    let signals: &mut ConventionJournal = effects.signals;
     // Sources: https://hanabi.github.io/level-18/#elimination--elimination-notes
     // https://hanabi.github.io/level-18/#the-elimination-blind-play
     // https://hanabi.github.io/level-18/#the-elimination-play-clue
@@ -298,19 +300,21 @@ fn known_copies_outside_hand(
 }
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_five_tech_effects(
-    entry: &ObservedHistoryEntry,
+    context: &HGroupTurnContext<'_>,
     view: &PlayerView,
-    hands: &[Vec<CardId>],
-    clues: &[HGroupClueInterpretation],
-    stack_heights: [u8; 5],
-    explicitly_clued: &CardSet,
-    invisibly_clued: &CardSet,
-    chop_moved: &mut CardSet,
-    pending: &mut ConnectionManager,
-    forced_playable: &mut CardSet,
-    implicit_saves: &mut Vec<(CardId, IdentitySet)>,
-    signals: &mut ConventionJournal,
+    effects: &mut HGroupRuleEffects<'_>,
 ) {
+    let entry: &ObservedHistoryEntry = context.entry;
+    let hands: &[Vec<CardId>] = context.after.hands;
+    let clues: &[HGroupClueInterpretation] = effects.clues;
+    let stack_heights: [u8; 5] = context.after.stack_heights;
+    let explicitly_clued: &CardSet = effects.explicitly_clued;
+    let invisibly_clued: &CardSet = effects.invisibly_clued;
+    let chop_moved: &mut CardSet = effects.chop_moved;
+    let pending: &mut ConnectionManager = effects.pending;
+    let forced_playable: &mut CardSet = effects.forced_playable;
+    let implicit_saves: &mut Vec<(CardId, IdentitySet)> = effects.implicit_saves;
+    let signals: &mut ConventionJournal = effects.signals;
     // Sources: https://hanabi.github.io/level-19/#the-early-5s-chop-move
     // https://hanabi.github.io/level-19/#the-5-pull
     // https://hanabi.github.io/level-19/#the-5-number-ejection-5ne
@@ -340,13 +344,11 @@ pub(in crate::h_group) fn apply_five_tech_effects(
         .filter(|interpretation| interpretation.target != *target)
         .filter(|interpretation| !interpretation.save_identities.is_empty())
         .find_map(|interpretation| {
-            let twos = IdentitySet::from_mask(
-                interpretation
-                    .save_identities
-                    .iter()
-                    .filter(|identity| identity.rank == Rank::Two)
-                    .fold(0, |mask, identity| mask | (1 << identity.index())),
-            );
+            let twos = interpretation
+                .save_identities
+                .iter()
+                .filter(|identity| identity.rank == Rank::Two)
+                .collect::<IdentitySet>();
             (!twos.is_empty()).then_some(twos)
         });
     if repeated_five
@@ -508,19 +510,20 @@ pub(in crate::h_group) fn apply_five_tech_effects(
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_out_of_order_effects(
-    entry: &ObservedHistoryEntry,
+    context: &HGroupTurnContext<'_>,
     view: &PlayerView,
-    hands: &[Vec<CardId>],
-    clues: &[HGroupClueInterpretation],
-    stack_heights: [u8; 5],
-    explicitly_clued: &CardSet,
-    invisibly_clued: &CardSet,
-    chop_moved: &CardSet,
-    pending: &mut ConnectionManager,
-    _forced_playable: &mut CardSet,
-    required_fixes: &mut FixObligations,
-    signals: &mut ConventionJournal,
+    effects: &mut HGroupRuleEffects<'_>,
 ) {
+    let entry: &ObservedHistoryEntry = context.entry;
+    let hands: &[Vec<CardId>] = context.after.hands;
+    let clues: &[HGroupClueInterpretation] = effects.clues;
+    let stack_heights: [u8; 5] = context.after.stack_heights;
+    let explicitly_clued: &CardSet = effects.explicitly_clued;
+    let invisibly_clued: &CardSet = effects.invisibly_clued;
+    let chop_moved: &CardSet = effects.chop_moved;
+    let pending: &mut ConnectionManager = effects.pending;
+    let required_fixes: &mut FixObligations = effects.required_fixes;
+    let signals: &mut ConventionJournal = effects.signals;
     // Sources: https://hanabi.github.io/level-20/#the-occupied-play-clue--the-occupied-finesse-opc
     // https://hanabi.github.io/level-20/#the-out-of-order-play-clue-triple-o--ooo
     // https://hanabi.github.io/level-20/#the-out-of-order-finesse

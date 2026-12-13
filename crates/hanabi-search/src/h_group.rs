@@ -119,8 +119,8 @@ pub use inspect::describe_reading;
 #[cfg(test)]
 use interpretation::h_group_clue_candidates;
 use interpretation::{
-    build_convention_knowledge, convention_card_inferences, elimination_finesse_card,
-    elimination_finesse_connection, h_group_clue_candidates_from_replay,
+    SnapshotContext, build_convention_knowledge, convention_card_inferences,
+    elimination_finesse_card, elimination_finesse_connection, h_group_clue_candidates_from_replay,
     h_group_rejected_clues_from_replay, infer_clue_to_self, loaded_connection_plan,
     recipient_replay_assessment, snapshot_good_touch_identities, snapshot_play_identities,
     snapshot_save_identities,
@@ -1201,10 +1201,7 @@ fn push_signal(
 }
 
 fn next_player(player: PlayerId, player_count: usize) -> PlayerId {
-    PlayerId::new(
-        u8::try_from((player.index() + 1) % player_count)
-            .expect("standard Hanabi has at most five players"),
-    )
+    PlayerId::from_index((player.index() + 1) % player_count)
 }
 
 fn was_clued_before(view: &PlayerView, turn: u32, card: CardId) -> bool {
@@ -1622,18 +1619,16 @@ impl ConnectionPlanningContext<'_> {
                     let candidate_index = (actor_index + distance) % hands.len();
                     (candidate_index != target.index() && candidate_index != giver.index())
                         .then(|| {
-                            elimination_card_for(PlayerId::new(
-                                u8::try_from(candidate_index).expect("player index"),
-                            ))
-                            .or_else(|| {
-                                hands[candidate_index].iter().rev().copied().find(|card| {
-                                    *card != focus
-                                        && !promptable_before_clue.contains(card)
-                                        && !invisibly_clued.contains(card)
-                                        && !scheduled_cards.contains(card)
+                            elimination_card_for(PlayerId::from_index(candidate_index))
+                                .or_else(|| {
+                                    hands[candidate_index].iter().rev().copied().find(|card| {
+                                        *card != focus
+                                            && !promptable_before_clue.contains(card)
+                                            && !invisibly_clued.contains(card)
+                                            && !scheduled_cards.contains(card)
+                                    })
                                 })
-                            })
-                            .map(|card| (candidate_index, card))
+                                .map(|card| (candidate_index, card))
                         })
                         .flatten()
                 })
@@ -1645,10 +1640,7 @@ impl ConnectionPlanningContext<'_> {
                         !visible_reverse_candidate_was_just_declined(
                             view,
                             turn,
-                            PlayerId::new(
-                                u8::try_from(*candidate_index)
-                                    .expect("standard Hanabi has at most five players"),
-                            ),
+                            PlayerId::from_index(*candidate_index),
                             *card,
                             expected,
                             allow_blind_reverse_empathy,
@@ -1664,10 +1656,7 @@ impl ConnectionPlanningContext<'_> {
                             {
                                 return false;
                             }
-                            let actor = PlayerId::new(
-                                u8::try_from(candidate_index)
-                                    .expect("standard Hanabi has at most five players"),
-                            );
+                            let actor = PlayerId::from_index(candidate_index);
                             let gotten = promptable_before_clue
                                 .union(invisibly_clued)
                                 .copied()
@@ -1816,7 +1805,7 @@ impl ConnectionPlanningContext<'_> {
             // https://hanabi.github.io/level-5/#the-ambiguous-finesse
             let visible_prompt_alternative = (0..search_len).find_map(|distance| {
                 let index = (actor_index + distance) % hands.len();
-                let actor = PlayerId::new(u8::try_from(index).expect("player index"));
+                let actor = PlayerId::from_index(index);
                 if actor == giver || actor == target || actor == view.observer {
                     return None;
                 }
@@ -1839,10 +1828,7 @@ impl ConnectionPlanningContext<'_> {
                     break;
                 }
                 let candidate_index = (actor_index + distance) % hands.len();
-                let actor = PlayerId::new(
-                    u8::try_from(candidate_index)
-                        .expect("standard Hanabi has at most five players"),
-                );
+                let actor = PlayerId::from_index(candidate_index);
                 if actor == giver {
                     continue;
                 }
@@ -1926,10 +1912,7 @@ impl ConnectionPlanningContext<'_> {
             if found.is_none() {
                 for distance in 0..search_len {
                     let candidate_index = (actor_index + distance) % hands.len();
-                    let actor = PlayerId::new(
-                        u8::try_from(candidate_index)
-                            .expect("standard Hanabi has at most five players"),
-                    );
+                    let actor = PlayerId::from_index(candidate_index);
                     if actor == giver {
                         continue;
                     }
@@ -2182,10 +2165,7 @@ impl ConnectionPlanningContext<'_> {
                         && !visible_reverse_candidate_was_just_declined(
                             view,
                             turn,
-                            PlayerId::new(
-                                u8::try_from(candidate_index)
-                                    .expect("standard Hanabi has at most five players"),
-                            ),
+                            PlayerId::from_index(candidate_index),
                             *card,
                             expected,
                             allow_blind_reverse_empathy,
@@ -2199,9 +2179,7 @@ impl ConnectionPlanningContext<'_> {
             .flatten();
         for distance in 0..search_len {
             let candidate_index = (actor_index + distance) % hands.len();
-            let actor = PlayerId::new(
-                u8::try_from(candidate_index).expect("standard Hanabi has at most five players"),
-            );
+            let actor = PlayerId::from_index(candidate_index);
             if (target == actor && !recipient_can_self_finesse) || giver == actor {
                 continue;
             }
@@ -2509,12 +2487,11 @@ fn convention_focus_is_live_identity(
     let Some(clue) = clues.iter().rev().find(|clue| clue.focus == card) else {
         return false;
     };
-    let mut live = IdentitySet::from_mask(
-        clue.play_identities
-            .iter()
-            .filter(|identity| identity.rank.number() > stack_heights[identity.suit.index()])
-            .fold(0, |mask, identity| mask | (1 << identity.index())),
-    );
+    let mut live = clue
+        .play_identities
+        .iter()
+        .filter(|identity| identity.rank.number() > stack_heights[identity.suit.index()])
+        .collect::<IdentitySet>();
     for other in already_playing
         .iter()
         .copied()
@@ -2522,14 +2499,11 @@ fn convention_focus_is_live_identity(
     {
         let claimed = identity_of(view, other).or_else(|| {
             let clue = clues.iter().rev().find(|clue| clue.focus == other)?;
-            let identities = IdentitySet::from_mask(
-                clue.play_identities
-                    .iter()
-                    .filter(|identity| {
-                        identity.rank.number() > stack_heights[identity.suit.index()]
-                    })
-                    .fold(0, |mask, identity| mask | (1 << identity.index())),
-            );
+            let identities = clue
+                .play_identities
+                .iter()
+                .filter(|identity| identity.rank.number() > stack_heights[identity.suit.index()])
+                .collect::<IdentitySet>();
             (identities.len() == 1)
                 .then(|| identities.iter().next())
                 .flatten()

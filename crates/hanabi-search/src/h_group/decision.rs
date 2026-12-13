@@ -668,10 +668,7 @@ fn permission_to_discard_target(
         return None;
     }
     let player_count = view.hands.len();
-    let previous = PlayerId::new(
-        u8::try_from((view.observer.index() + player_count - 1) % player_count)
-            .expect("standard Hanabi has at most five players"),
-    );
+    let previous = PlayerId::from_index((view.observer.index() + player_count - 1) % player_count);
     let previous_action = view
         .history
         .iter()
@@ -1878,9 +1875,7 @@ fn endgame_completion_plan<'analysis>(
                         return None;
                     }
                     let committed = visible_copies.iter().find_map(|(owner, card)| {
-                        let owner = PlayerId::new(
-                            u8::try_from(*owner).expect("standard Hanabi has at most five players"),
-                        );
+                        let owner = PlayerId::from_index(*owner);
                         let projection = team.projection(owner)?;
                         let owns_commitment = projection.inferred.playable_now.contains(card)
                             || projection.inferred.cards.iter().any(|note| {
@@ -1986,10 +1981,7 @@ pub(super) fn secured_finish_without_discard(view: &PlayerView, replay: &HGroupS
                                         ) && clue.play_identities.contains(*identity)
                                     }))
                     })
-                    .then_some((
-                        PlayerId::new(u8::try_from(owner).expect("player count")),
-                        *identity,
-                    ))
+                    .then_some((PlayerId::from_index(owner), *identity))
             })
         })
         .collect();
@@ -2077,10 +2069,7 @@ fn direct_play_completes_without_extra_token(
         if !can_clue {
             return false;
         }
-        unannounced.push((
-            PlayerId::new(u8::try_from(owner).expect("player count")),
-            identity,
-        ));
+        unannounced.push((PlayerId::from_index(owner), identity));
     }
     funded_completion_schedule(view, plan.known_plays.clone(), unannounced, Some(identity))
 }
@@ -2975,7 +2964,7 @@ fn target_is_occupied(view: &PlayerView, replay: &HGroupState, target: PlayerId)
             && replay.pending_connections.is_active(connection)
             && is_playable_now(view, connection.expected)
     }) || replay.hands[target.index()].iter().any(|card| {
-        (replay.cards.already_playing.contains(card) || replay.cards.forced_playable.contains(card))
+        (replay.cards.owes_play(*card))
             && super::sight_of(view, *card).is_seen_as(|identity| is_playable_now(view, identity))
     })
 }
@@ -3003,10 +2992,7 @@ fn hard_clue_obligation(
     let target_distance =
         (candidate.target().index() + player_count - view.current_player.index()) % player_count;
     let every_intervening_player_is_occupied = (1..target_distance).all(|distance| {
-        let player = PlayerId::new(
-            u8::try_from((view.current_player.index() + distance) % player_count)
-                .expect("standard Hanabi has at most five players"),
-        );
+        let player = PlayerId::from_index((view.current_player.index() + distance) % player_count);
         replay.pending_connections.iter().any(|connection| {
             connection.actor == player
                 && replay.pending_connections.is_active(connection)

@@ -368,12 +368,8 @@ pub(in crate::h_group) fn apply_emergency_discard_effects(
         effects.invisibly_clued,
         effects.chop_moved,
     );
-    let player_after = |distance: usize| {
-        PlayerId::new(
-            u8::try_from((player.index() + distance) % hands_after.len())
-                .expect("standard Hanabi has at most five players"),
-        )
-    };
+    let player_after =
+        |distance: usize| PlayerId::from_index((player.index() + distance) % hands_after.len());
     if trash_order_enabled && discarded_known_trash && !known_playable {
         if let Some(skip) = trash_skip {
             let target = player_after(skip);

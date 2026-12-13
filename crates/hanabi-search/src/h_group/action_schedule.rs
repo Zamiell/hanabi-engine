@@ -412,9 +412,7 @@ fn owner_of(replay: &HGroupState, card: CardId) -> Option<PlayerId> {
         .hands
         .iter()
         .position(|hand| hand.contains(&card))
-        .map(|owner| {
-            PlayerId::new(u8::try_from(owner).expect("standard Hanabi has at most five players"))
-        })
+        .map(PlayerId::from_index)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

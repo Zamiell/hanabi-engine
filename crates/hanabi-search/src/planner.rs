@@ -1752,69 +1752,14 @@ fn compare_priority_refund_timing(
     Some(preferred)
 }
 
+/// Compares two forecasts at the last checkpoint both reach: scheduled play
+/// refunds first, then the clue cost each line still owes.
 #[allow(clippy::too_many_lines)]
-fn compare_endpoint_evidence(
+fn compare_at_common_horizon(
     left: &PlannerActionEvaluation,
     right: &PlannerActionEvaluation,
     basis: &mut Option<ComparisonBasis>,
-) -> EndpointComparison {
-    if let (Some(left_actions), Some(right_actions)) = (
-        perfect_finish_actions(&left.projection),
-        perfect_finish_actions(&right.projection),
-    ) {
-        // A won game has no remaining clue demand, so leftover tokens cannot
-        // distinguish two certain perfect finishes. The sooner finish is
-        // better (user review of p4v0s2 #40, 2026-12-10).
-        return match left_actions.cmp(&right_actions) {
-            Ordering::Less => EndpointComparison::PreferLeft(ComparisonReason::PerfectFinish),
-            Ordering::Greater => EndpointComparison::PreferRight(ComparisonReason::PerfectFinish),
-            Ordering::Equal => EndpointComparison::Equivalent,
-        };
-    }
-    match has_unconditional_perfect_finish(left).cmp(&has_unconditional_perfect_finish(right)) {
-        Ordering::Greater => {
-            return EndpointComparison::PreferLeft(ComparisonReason::PerfectFinish);
-        }
-        Ordering::Less => return EndpointComparison::PreferRight(ComparisonReason::PerfectFinish),
-        Ordering::Equal => {}
-    }
-    match compare_save_principle_risks(left, right) {
-        Ordering::Less => return EndpointComparison::PreferLeft(ComparisonReason::SavePrinciple),
-        Ordering::Greater => {
-            return EndpointComparison::PreferRight(ComparisonReason::SavePrinciple);
-        }
-        Ordering::Equal => {}
-    }
-    if left.preference.policy_tier() != right.preference.policy_tier()
-        || left.preference.advances_terminal_plan() != right.preference.advances_terminal_plan()
-        || left.symbolic_line.strikes != right.symbolic_line.strikes
-        || left.projection.maximum_strikes() != right.projection.maximum_strikes()
-    {
-        return EndpointComparison::Incomparable;
-    }
-    match compare_bottom_deck_risks(left, right) {
-        Ordering::Less => return EndpointComparison::PreferLeft(ComparisonReason::BottomDeckRisk),
-        Ordering::Greater => {
-            return EndpointComparison::PreferRight(ComparisonReason::BottomDeckRisk);
-        }
-        Ordering::Equal => {}
-    }
-    if let Some(preference) = compare_priority_refund_timing(left, right, basis) {
-        return preference;
-    }
-    // Globally known transferred cards follow ordinary Priority, not urgent
-    // blind-play priority. Preserve the convention's scheduled order rather
-    // than letting endpoint resources silently reverse it.
-    // https://hanabi.github.io/level-25/#3-playing-globally-known-cards
-    match left.preference.compare_play_order(right.preference) {
-        Ordering::Greater => {
-            return EndpointComparison::PreferLeft(ComparisonReason::ConventionPlayOrder);
-        }
-        Ordering::Less => {
-            return EndpointComparison::PreferRight(ComparisonReason::ConventionPlayOrder);
-        }
-        Ordering::Equal => {}
-    }
+) -> Option<EndpointComparison> {
     let horizon = left
         .projection
         .common_horizon()
@@ -1879,7 +1824,7 @@ fn compare_endpoint_evidence(
             if let Some(basis) = basis {
                 basis.scheduled_refunds = Some(refunds);
             }
-            return reason;
+            return Some(reason);
         }
         if let Some((a_cost, b_cost)) = left
             .projection
@@ -1939,7 +1884,7 @@ fn compare_endpoint_evidence(
                 if let Some(basis) = basis {
                     basis.clue_cost_bounds = Some((a_cost, b_cost));
                 }
-                return preference;
+                return Some(preference);
             }
             // A later equal score must not erase an earlier lead. Require
             // no score deficit at ANY shared checkpoint, strictly earlier
@@ -2010,9 +1955,78 @@ fn compare_endpoint_evidence(
                 if let Some(basis) = basis {
                     basis.clue_cost_bounds = Some((a_cost, b_cost));
                 }
-                return preference;
+                return Some(preference);
             }
         }
+    }
+    None
+}
+
+#[allow(clippy::too_many_lines)]
+fn compare_endpoint_evidence(
+    left: &PlannerActionEvaluation,
+    right: &PlannerActionEvaluation,
+    basis: &mut Option<ComparisonBasis>,
+) -> EndpointComparison {
+    if let (Some(left_actions), Some(right_actions)) = (
+        perfect_finish_actions(&left.projection),
+        perfect_finish_actions(&right.projection),
+    ) {
+        // A won game has no remaining clue demand, so leftover tokens cannot
+        // distinguish two certain perfect finishes. The sooner finish is
+        // better (user review of p4v0s2 #40, 2026-12-10).
+        return match left_actions.cmp(&right_actions) {
+            Ordering::Less => EndpointComparison::PreferLeft(ComparisonReason::PerfectFinish),
+            Ordering::Greater => EndpointComparison::PreferRight(ComparisonReason::PerfectFinish),
+            Ordering::Equal => EndpointComparison::Equivalent,
+        };
+    }
+    match has_unconditional_perfect_finish(left).cmp(&has_unconditional_perfect_finish(right)) {
+        Ordering::Greater => {
+            return EndpointComparison::PreferLeft(ComparisonReason::PerfectFinish);
+        }
+        Ordering::Less => return EndpointComparison::PreferRight(ComparisonReason::PerfectFinish),
+        Ordering::Equal => {}
+    }
+    match compare_save_principle_risks(left, right) {
+        Ordering::Less => return EndpointComparison::PreferLeft(ComparisonReason::SavePrinciple),
+        Ordering::Greater => {
+            return EndpointComparison::PreferRight(ComparisonReason::SavePrinciple);
+        }
+        Ordering::Equal => {}
+    }
+    if left.preference.policy_tier() != right.preference.policy_tier()
+        || left.preference.advances_terminal_plan() != right.preference.advances_terminal_plan()
+        || left.symbolic_line.strikes != right.symbolic_line.strikes
+        || left.projection.maximum_strikes() != right.projection.maximum_strikes()
+    {
+        return EndpointComparison::Incomparable;
+    }
+    match compare_bottom_deck_risks(left, right) {
+        Ordering::Less => return EndpointComparison::PreferLeft(ComparisonReason::BottomDeckRisk),
+        Ordering::Greater => {
+            return EndpointComparison::PreferRight(ComparisonReason::BottomDeckRisk);
+        }
+        Ordering::Equal => {}
+    }
+    if let Some(preference) = compare_priority_refund_timing(left, right, basis) {
+        return preference;
+    }
+    // Globally known transferred cards follow ordinary Priority, not urgent
+    // blind-play priority. Preserve the convention's scheduled order rather
+    // than letting endpoint resources silently reverse it.
+    // https://hanabi.github.io/level-25/#3-playing-globally-known-cards
+    match left.preference.compare_play_order(right.preference) {
+        Ordering::Greater => {
+            return EndpointComparison::PreferLeft(ComparisonReason::ConventionPlayOrder);
+        }
+        Ordering::Less => {
+            return EndpointComparison::PreferRight(ComparisonReason::ConventionPlayOrder);
+        }
+        Ordering::Equal => {}
+    }
+    if let Some(comparison) = compare_at_common_horizon(left, right, basis) {
+        return comparison;
     }
     // Positional-access development schedules a held play versus spending
     // the turn on a clue. Clue-versus-clue comparisons below additionally

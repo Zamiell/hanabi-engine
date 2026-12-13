@@ -271,7 +271,7 @@ fn conditional(view: &PlayerView, owner: usize, card: CardId, identity: Card) ->
     DependencyStatus::Conditional {
         witness: Some(HiddenCardCondition {
             observer: view.observer,
-            owner: PlayerId::new(u8::try_from(owner).expect("at most five players")),
+            owner: PlayerId::from_index(owner),
             card,
             identity,
         }),

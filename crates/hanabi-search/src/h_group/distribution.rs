@@ -41,12 +41,7 @@ pub(super) fn recognize(
                         })
                     })
                     .flatten()
-                    .map(|identity| {
-                        (
-                            PlayerId::new(u8::try_from(player).expect("player count fits")),
-                            identity,
-                        )
-                    })
+                    .map(|identity| (PlayerId::from_index(player), identity))
             })
         })
         .collect::<Vec<_>>();
