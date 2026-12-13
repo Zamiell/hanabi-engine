@@ -230,19 +230,15 @@ impl Table {
             .signals
             .iter()
             .any(|signal| signal.kind == HGroupMoveKind::TempoClue);
+        // Likewise an 8 Clue Save is the specific reading of what was
+        // admitted as a generic Save Clue; unlike one, it may be off chop.
+        // https://hanabi.github.io/level-9/#the-8-clue-save-8cs
+        let eight_clue_save = record
+            .signals
+            .iter()
+            .any(|signal| signal.kind == HGroupMoveKind::EightClueSave);
         let mut text = if chosen.is_empty() {
-            let kind = if tempo && matches!(record.kind, None | Some(HGroupMoveKind::PlayClue)) {
-                Some(HGroupMoveKind::TempoClue)
-            } else {
-                record.kind
-            }
-            .or_else(|| {
-                record
-                    .signals
-                    .iter()
-                    .find(|signal| !is_annotation(signal.kind))
-                    .map(|signal| signal.kind)
-            });
+            let kind = plain_kind(record, tempo, eight_clue_save);
             let Some(kind) = kind else {
                 return " (no convention meaning recorded)".to_owned();
             };
@@ -277,7 +273,9 @@ impl Table {
         text += &self.chop_moves(record, players);
         if let Some(kind) = record.kind {
             let implied_tempo = tempo && kind == HGroupMoveKind::PlayClue;
+            let implied_eight = eight_clue_save && kind == HGroupMoveKind::SaveClue;
             let shown = implied_tempo
+                || implied_eight
                 || chosen
                     .iter()
                     .any(|(shown, _)| format!("{shown:?}").ends_with(&format!("{kind:?}")))
@@ -494,6 +492,29 @@ fn is_annotation(kind: HGroupMoveKind) -> bool {
     )
 }
 
+/// The name of a clue with no connections: the specific reading recognition
+/// recorded for what was admitted under a generic kind.
+fn plain_kind(
+    record: &ClueMeaningRecord,
+    tempo: bool,
+    eight_clue_save: bool,
+) -> Option<HGroupMoveKind> {
+    if tempo && matches!(record.kind, None | Some(HGroupMoveKind::PlayClue)) {
+        Some(HGroupMoveKind::TempoClue)
+    } else if eight_clue_save && matches!(record.kind, None | Some(HGroupMoveKind::SaveClue)) {
+        Some(HGroupMoveKind::EightClueSave)
+    } else {
+        record.kind
+    }
+    .or_else(|| {
+        record
+            .signals
+            .iter()
+            .find(|signal| !is_annotation(signal.kind))
+            .map(|signal| signal.kind)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -674,6 +695,53 @@ mod tests {
         assert_eq!(
             table.clue_meaning(&record, &players),
             " as a Tempo Clue on Donald's red 3 and a Spillover Chop Move on Alice's yellow 1"
+        );
+    }
+
+    /// Rendering only, in the signal shape the engine records for Cathy's
+    /// 2 to Bob in a p4v0s3 #7 forecast: with 8 clue tokens she saves his
+    /// purple 2, which is not on chop. The admitted generic Save Clue must
+    /// not hide that it is an 8 Clue Save (the user asked why an off-chop
+    /// card was called a Save Clue, 2026-12-13).
+    #[test]
+    fn an_eight_clue_save_is_not_labelled_a_plain_save_clue() {
+        let replay = HanabiLiveReplay::from_json(include_str!(
+            "../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+        ))
+        .unwrap();
+        let view = replay
+            .state_at_turn(8)
+            .unwrap()
+            .view_for(PlayerId::new(2))
+            .unwrap();
+        let table = Table::new(&view);
+        let players = ["Alice", "Bob", "Cathy", "Donald"].map(str::to_owned);
+        let purple_two = Card::new(Suit::Purple, Rank::Two);
+        let card = view.hands[1]
+            .iter()
+            .find(|card| card.identity == Some(purple_two))
+            .unwrap()
+            .id;
+        let on_card = |kind| signal(kind, 1, &[card.index()], purple_two);
+        let record = ClueMeaningRecord {
+            source_turn: 8,
+            actions: vec![(
+                PlayerId::new(2),
+                Action::Clue {
+                    target: PlayerId::new(1),
+                    clue: Clue::Rank(Rank::Two),
+                },
+            )],
+            kind: Some(HGroupMoveKind::SaveClue),
+            response: None,
+            signals: vec![
+                on_card(HGroupMoveKind::SaveClue),
+                on_card(HGroupMoveKind::EightClueSave),
+            ],
+        };
+        assert_eq!(
+            table.clue_meaning(&record, &players),
+            " as an Eight Clue Save on Bob's purple 2"
         );
     }
 }
