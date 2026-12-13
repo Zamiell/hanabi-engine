@@ -3113,7 +3113,7 @@ mod early_game_handoff_tests {
         // User-reviewed p4v0s3 turn 9: Alice can pass green to Bob without
         // ending Early Game; Bob's ordinary chop discard would end it.
         let fixture = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+            "tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json"
         ))
         .expect("reviewed replay");
         let state = fixture.state_at_turn(8).expect("legal prefix");

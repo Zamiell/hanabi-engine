@@ -1109,7 +1109,7 @@ mod tests {
         // User-reviewed p4v0s3 turn 5: both clues protect y5 #8, but
         // yellow gives Cathy the exact identity and its future play.
         let replay = HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+            "tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json"
         ))
         .unwrap();
         let state = replay.state_at_turn(4).unwrap();

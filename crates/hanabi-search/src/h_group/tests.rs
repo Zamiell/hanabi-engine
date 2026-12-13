@@ -82,7 +82,7 @@ fn expert_replay_p4v0s2() -> HanabiLiveReplay {
 
 fn expert_replay_p4v0s3() -> HanabiLiveReplay {
     HanabiLiveReplay::from_json(include_str!(
-        "../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+        "tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json"
     ))
     .expect("fourth expert replay fixture is valid")
 }

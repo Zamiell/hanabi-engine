@@ -40,5 +40,23 @@
     "regressions": [
       "h_group::tests::a_play_clue_on_the_endangered_chop_satisfies_the_save_before_a_due_play"
     ]
+  },
+  {
+    "id": "t1-user-replaces-game-with-purple-charm-line",
+    "turn": 1,
+    "positionKey": null,
+    "status": "user-explained",
+    "perspective": "User-supplied replacement of the whole fixture from Alice's opening at #1.",
+    "source": {
+      "conversation": "2026-12-13 current task",
+      "quote": "change the fixture to, starting on turn 1: purple to cathy, y1 play (slot 4), yellow to bob, y2 play, 5s to cathy, y1 discard, 3s to bob, yellow to alice, 2s to cathy, y3 play, 1s to bob. does the engine agree with all of that?",
+      "boundary": "Given after the assistant reported that the engine preferred purple to Cathy over the old opening (yellow to Donald) only because of a purple 3 discard twelve moves into the old line, and asked whether that discard should count. The user did not answer that question and gave no reasons for the moves; this is acceptance of the concrete moves only."
+    },
+    "explanation": {
+      "continuation": "#2 Alice clues purple to Cathy; #3 Bob blind-plays yellow 1 from slot 4; #4 Cathy clues yellow to Bob; #5 Donald blind-plays yellow 2; #6 Alice clues 5 to Cathy; #7 Bob discards yellow 1; #8 Cathy clues 3 to Bob; #9 Donald clues yellow to Alice; #10 Alice clues 2 to Cathy; #11 Bob plays yellow 3; #12 Cathy clues 1 to Bob.",
+      "validation": "All 11 actions replay legally with no strikes: score 3, 2 clue tokens. The fixture ends there. The previous 50-action game is kept as crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json, and every test that read a p4v0s3 position is pinned to it with its assertions unchanged. The fixture's card notes were dropped, since they described the old game."
+    },
+    "regressions": [],
+    "coverage": "Replay legality only."
   }
 ]

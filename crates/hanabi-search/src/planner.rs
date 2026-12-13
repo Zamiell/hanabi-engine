@@ -5028,7 +5028,7 @@ mod tests {
     #[test]
     fn save_violation_cannot_be_outvoted_by_priority_or_a_trimmed_summary() {
         let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+            "h_group/tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json"
         ))
         .unwrap();
         let state = replay.state_at_turn(13).unwrap();

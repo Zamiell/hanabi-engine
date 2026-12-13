@@ -182,7 +182,7 @@ fn a_double_discard_situation_stalls_instead_of_discarding_chop() {
         (super::double_discard_identity(deductions.view(), chop), chop, selected)
     };
     let mut state = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+        "fixtures/game-p4v0s3-before-turn1-purple-revision.json"
     ))
     .expect("p4v0s3 fixture is valid")
     .state_at_turn(10)
@@ -331,7 +331,7 @@ fn permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits() {
     // p4v0s3 #19: Bob plays while Donald's chop is blue 5. That obvious
     // 5 Save may have been left for Cathy, so she learns nothing.
     let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+        "fixtures/game-p4v0s3-before-turn1-purple-revision.json"
     ))
     .unwrap();
     let state = replay.state_at_turn(18).unwrap();
@@ -1107,7 +1107,7 @@ fn bluff_variants_never_claim_their_focus_is_the_blind_identity() {
     let fixtures = [
         include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"),
         include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"),
-        include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"),
+        include_str!("fixtures/game-p4v0s3-before-turn1-purple-revision.json"),
         include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"),
         include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s9.json"),
     ];
@@ -1354,7 +1354,7 @@ fn a_play_clue_on_the_endangered_chop_satisfies_the_save_before_a_due_play() {
         clue,
     };
     let mut state = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+        "fixtures/game-p4v0s3-before-turn1-purple-revision.json"
     ))
     .expect("p4v0s3 fixture is valid")
     .state_at_turn(0)

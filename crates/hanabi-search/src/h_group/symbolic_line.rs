@@ -1154,7 +1154,7 @@ mod tests {
         // Human-reviewed p4v0s3 turn 11: 4s to Bob loses Donald's only
         // visible b3; the 3s Self-Bluff instead leaves Bob to discard y1.
         let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+            "tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json"
         ))
         .unwrap();
         let state = replay.state_at_turn(10).unwrap();
@@ -1184,7 +1184,7 @@ mod tests {
         // Human-reviewed p4v0s3 turn 11: after Bob's purple clue, Cathy's
         // rank-3 clue to Donald is a Self-Bluff on Donald's newest card.
         let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+            "tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json"
         ))
         .unwrap();
         let state = replay.state_at_turn(9).unwrap();
@@ -1226,7 +1226,7 @@ mod tests {
     #[test]
     fn reviewed_fourth_replay_turn_ten_projects_strategic_followups() {
         let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+            "tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json"
         ))
         .unwrap();
         let state = replay.state_at_turn(9).unwrap();
@@ -1280,7 +1280,7 @@ mod tests {
     #[test]
     fn reviewed_purple_projection_does_not_invent_a_finesse_from_an_unseen_focus() {
         let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+            "tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json"
         ))
         .unwrap();
         let state = replay.state_at_turn(9).unwrap();
@@ -1300,7 +1300,7 @@ mod tests {
     #[test]
     fn reviewed_purple_line_keeps_the_draw_blank() {
         let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+            "tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json"
         ))
         .unwrap();
         let state = replay.state_at_turn(9).unwrap();
