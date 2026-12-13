@@ -2550,10 +2550,15 @@ fn symbolic_fallback_comparison(
     right: &PlannerActionEvaluation,
     preferred: Option<Action>,
 ) -> (Ordering, ComparisonReason) {
+    // A line that stopped before projecting anything shows the current
+    // board, not a future: an unfinished forecast is not evidence that the
+    // action is good, so position values are compared only between lines
+    // that each projected at least one action.
     let resources = left
         .symbolic_line
         .position_value
-        .zip(right.symbolic_line.position_value);
+        .zip(right.symbolic_line.position_value)
+        .filter(|_| left.symbolic_line.actions > 0 && right.symbolic_line.actions > 0);
     let dimensions = [
         (
             compare_save_principle_risks(right, left),
@@ -2591,14 +2596,7 @@ fn symbolic_fallback_comparison(
             ComparisonReason::ConventionPlayOrder,
         ),
         (
-            // A line that stopped before projecting anything shows the
-            // current board, not a future with less pressure: an unfinished
-            // forecast is not evidence that the action is good.
-            if left.symbolic_line.actions == 0 || right.symbolic_line.actions == 0 {
-                Ordering::Equal
-            } else {
-                resources.map_or(Ordering::Equal, |(a, b)| compare_save_pressure(a, b))
-            },
+            resources.map_or(Ordering::Equal, |(a, b)| compare_save_pressure(a, b)),
             ComparisonReason::SavePressure,
         ),
         (
@@ -4104,6 +4102,65 @@ mod tests {
             step.projected.actor != PlayerId::new(1)
                 || !matches!(step.projected.action, Action::Discard(_))
         }));
+    }
+
+    #[test]
+    fn unprojected_discard_does_not_beat_a_save_on_waiting_opportunity() {
+        // p4v0s3 #7 (Cathy): in the forecast of yellow to Donald, Donald and
+        // Alice discard a purple 2 and a purple 3 and Bob plays yellow 3.
+        // Cathy then sees Donald's last purple 3 on his chop. The user's
+        // review (2026-12-13): "the forecast shouldn't stop there, it would
+        // be 3s to donald as a save clue on p3 + b3." Her unknown discard
+        // projects nothing, so its empty forecast must not outrank the Save.
+        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+            "../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+        ))
+        .unwrap();
+        let state = replay.state_at_turn(6).unwrap();
+        let view = state.view_for(state.current_player()).unwrap();
+        let analysis = crate::analyze_position(
+            &view,
+            SupportedConvention::HGroup(crate::HGroupProfile::Max),
+            PlannerConfig {
+                objective: PlanningObjective::PerfectScore,
+                ..PlannerConfig::default()
+            },
+        )
+        .unwrap();
+        let clue = analysis
+            .planner
+            .root_actions
+            .iter()
+            .find(|evaluation| {
+                evaluation.action
+                    == Action::Clue {
+                        target: PlayerId::new(3),
+                        clue: hanabi_core::Clue::Suit(hanabi_core::Suit::Yellow),
+                    }
+            })
+            .unwrap();
+        let cathy = clue
+            .projection
+            .steps
+            .iter()
+            .find(|step| step.projected.actor == PlayerId::new(2) && step.turn > 6)
+            .expect("the forecast reaches Cathy's next turn");
+        // Purple and 3 both save the purple 3; which is better is not
+        // asserted here.
+        assert!(
+            matches!(
+                cathy.projected.action,
+                Action::Clue { target, clue }
+                    if target == PlayerId::new(3)
+                        && matches!(
+                            clue,
+                            hanabi_core::Clue::Rank(hanabi_core::Rank::Three)
+                                | hanabi_core::Clue::Suit(hanabi_core::Suit::Purple)
+                        )
+            ),
+            "{:?}",
+            cathy.projected.action
+        );
     }
 
     #[test]

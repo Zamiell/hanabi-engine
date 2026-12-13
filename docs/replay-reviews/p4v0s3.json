@@ -100,5 +100,25 @@
       "h_group::tests::learning_rules::double_discard_fill_in_is_a_stall_to_the_player_who_sees_no_better_clue"
     ],
     "coverage": "Each player's reading of the hypothetical clue, with Bob and Cathy as the negative control. The planner's choice at #13 is covered only by the replay scan."
+  },
+  {
+    "id": "t7-forecast-cathy-saves-donalds-last-purple-three",
+    "turn": 7,
+    "positionKey": null,
+    "status": "user-explained",
+    "perspective": "Cathy deciding at #7; the comment is about her own next turn inside the forecast of yellow to Donald, after Donald and Alice discard a purple 2 and a purple 3 and Bob plays yellow 3.",
+    "source": {
+      "conversation": "2026-12-13 current task",
+      "quote": "the forecast shouldn't stop there, it would be 3s to donald as a save clue on p3 + b3. after that, y4 would play and r3 would (potentially) discard.",
+      "boundary": "About a projected continuation, not the root move at #7. The same message also asked why Bob gives a 2 Save instead of playing yellow 3 in the fixture move's forecast; that was answered from the engine's evidence (Donald holds two cards needing a Save) and is not a ruling."
+    },
+    "explanation": {
+      "reading": "With clue tokens available, Cathy saves Donald's last purple 3 instead of discarding an unknown chop. The engine's forecast had chosen the discard because an unprojected discard line showed no foregone opportunities.",
+      "gap": "The forecast now gives a Save, but with purple rather than the 3 the user named; which of the two is better is unreviewed."
+    },
+    "regressions": [
+      "planner::tests::unprojected_discard_does_not_beat_a_save_on_waiting_opportunity"
+    ],
+    "coverage": "The projected Cathy move is a Save Clue on Donald's purple 3 (purple or 3). The root choice at #7 is unresolved."
   }
 ]
