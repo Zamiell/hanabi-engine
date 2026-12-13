@@ -1007,6 +1007,43 @@ pub(crate) fn known_useful_cards(view: &PlayerView, player: PlayerId) -> usize {
         .count()
 }
 
+/// How many still-unseen needed cards would be slow for `player` to draw:
+/// cards whose direct successor that player already holds, so that one player
+/// would have to play both in turn. A card is unseen when the observer sees
+/// no copy in any other hand.
+pub(crate) fn slow_draws(view: &PlayerView, player: PlayerId) -> usize {
+    let holds = |wanted: Card| {
+        view.hands[player.index()].iter().any(|card| {
+            card.identity.map_or_else(
+                || {
+                    !card.clues.is_untouched()
+                        && IdentitySet::from_mask(card.clues.identity_mask())
+                            .iter()
+                            .filter(|identity| is_eventually_useful(view, *identity))
+                            .eq([wanted])
+                },
+                |identity| identity == wanted,
+            )
+        })
+    };
+    hanabi_core::Suit::ALL
+        .iter()
+        .flat_map(|suit| Rank::ALL.iter().map(|rank| Card::new(*suit, *rank)))
+        .filter(|needed| {
+            is_eventually_useful(view, *needed)
+                && !view
+                    .hands
+                    .iter()
+                    .flatten()
+                    .any(|card| card.identity == Some(*needed))
+                && Rank::ALL
+                    .iter()
+                    .find(|rank| rank.number() == needed.rank.number() + 1)
+                    .is_some_and(|next| holds(Card::new(needed.suit, *next)))
+        })
+        .count()
+}
+
 /// Share exact immutable reductions through one analysis, including all
 /// hypothetical perspectives. Never keep entries between requests. The key
 /// includes the lower-order/inverse-planning stage as well as the full view.

@@ -1,11 +1,14 @@
 //! Who should discard when the forecasts otherwise agree. The player holding
 //! the fewest useful cards discards, so that everyone still has something to
-//! do in the final round (user review of p4v0s1 #34, 2026-12-13).
+//! do in the final round (user review of p4v0s1 #34, 2026-12-13). Between
+//! equals, the discarder is the one who draws: prefer a player who does not
+//! hold the successor of a card the team is still waiting to draw (#42).
 use super::{ComparisonBasis, ComparisonReason, EndpointComparison, PlannerActionEvaluation};
 use hanabi_core::{Action, PlayerView};
 
 /// Prefers the line whose discards fall on the players holding fewer useful
-/// cards. Applies only when both lines reach the same score, clue tokens,
+/// cards. Applies only between the deciding player's discard and another move,
+/// when both lines reach the same score, clue tokens,
 /// discard count and secured plays in every possible world at their shared
 /// horizon, and neither risks a strike or the loss of a needed card.
 pub(super) fn compare(
@@ -14,6 +17,11 @@ pub(super) fn compare(
     right: &PlannerActionEvaluation,
     basis: &mut Option<ComparisonBasis>,
 ) -> Option<EndpointComparison> {
+    // The question is whether the deciding player should be the one to
+    // discard: exactly one of the two moves is their discard.
+    if matches!(left.action, Action::Discard(_)) == matches!(right.action, Action::Discard(_)) {
+        return None;
+    }
     if [left, right].iter().any(|candidate| {
         super::has_unconditional_perfect_finish(candidate)
             || candidate.projection.maximum_strikes() != 0
@@ -23,10 +31,17 @@ pub(super) fn compare(
     }) {
         return None;
     }
+    // Only the steps shared by every possible world name their discarders.
+    let shared = left
+        .projection
+        .steps
+        .len()
+        .min(right.projection.steps.len());
     let horizon = left
         .projection
         .common_horizon()
-        .min(right.projection.common_horizon());
+        .min(right.projection.common_horizon())
+        .min(u8::try_from(shared).unwrap_or(u8::MAX));
     let left_values = left.projection.checkpoints_at(horizon);
     let right_values = right.projection.checkpoints_at(horizon);
     let first = *left_values.first()?;
@@ -54,11 +69,19 @@ pub(super) fn compare(
             .filter(|step| matches!(step.projected.action, Action::Discard(_)))
             .map(|step| step.projected.actor)
             .collect::<Vec<_>>();
+        // Fewest useful cards first. Between equals, the discarder draws,
+        // and a missing card is slow in the hand that holds its successor.
         (discarders.len() == usize::from(first.discards)).then(|| {
-            discarders
-                .iter()
-                .map(|player| crate::h_group::known_useful_cards(source, *player))
-                .sum::<usize>()
+            let total = |count: fn(&PlayerView, hanabi_core::PlayerId) -> usize| {
+                discarders
+                    .iter()
+                    .map(|player| count(source, *player))
+                    .sum::<usize>()
+            };
+            (
+                total(crate::h_group::known_useful_cards),
+                total(crate::h_group::slow_draws),
+            )
         })
     };
     let result = match load(left)?.cmp(&load(right)?) {

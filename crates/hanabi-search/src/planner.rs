@@ -4001,6 +4001,54 @@ mod tests {
     }
 
     #[test]
+    fn reviewed_turn_forty_two_discards_to_draw_the_missing_green_three() {
+        // p4v0s1 #42 (Bob), user review 2026-12-13: "it is optimal for bob to
+        // discard because he wants to try to draw g3. it would be bad if cathy
+        // drew g3, because then cathy would have to play g3 and g4 and it
+        // would be quite slow." Bob discarding and Cathy cluing yellow to
+        // Alice, or the reverse, reach the same position, and both hold one
+        // useful card. Cathy and Donald hold green 4, so green 3 is slow there.
+        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+            "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        ))
+        .unwrap();
+        let state = replay.state_at_turn(41).unwrap();
+        let view = state.view_for(state.current_player()).unwrap();
+        let count = |f: fn(&PlayerView, PlayerId) -> usize| {
+            [0, 1, 2, 3].map(|player| f(&view, PlayerId::new(player)))
+        };
+        assert_eq!(count(crate::h_group::known_useful_cards), [2, 1, 1, 2]);
+        assert_eq!(count(crate::h_group::slow_draws), [0, 0, 1, 1]);
+        let analysis = crate::analyze_position(
+            &view,
+            SupportedConvention::HGroup(crate::HGroupProfile::Max),
+            PlannerConfig {
+                objective: PlanningObjective::PerfectScore,
+                ..PlannerConfig::default()
+            },
+        )
+        .unwrap();
+        // Bob's chop is slot 3: his green 5 in slot 4 is clued.
+        let mut unclued = view.hands[1]
+            .iter()
+            .filter(|card| card.clues.is_untouched())
+            .map(|card| card.id);
+        let discard = Action::Discard(unclued.next().unwrap());
+        assert_eq!(analysis.planner.best_action, discard);
+        assert!(analysis.planner.comparisons.iter().any(|comparison| {
+            comparison.preferred == discard
+                && comparison.reason == ComparisonReason::DiscardAssignment
+                && matches!(
+                    comparison.left,
+                    Action::Clue {
+                        clue: hanabi_core::Clue::Suit(hanabi_core::Suit::Yellow),
+                        ..
+                    }
+                )
+        }));
+    }
+
+    #[test]
     fn turn_eighteen_forecast_lets_bob_play_blue_five_after_the_purple_clue() {
         // p4v0s1 #18 (user review): in the forecast of the fixture's purple to
         // Alice, Bob discarded at #23 instead of playing his known blue 5. In

@@ -2855,5 +2855,45 @@
     },
     "regressions": [],
     "coverage": "Replay legality only; no regression asserts these choices."
+  },
+  {
+    "id": "t42-bob-discards-to-draw-green-three",
+    "turn": 42,
+    "positionKey": "fd9d47d63b375944bd26a136f3c65014cb7c342db37501581a06ab5a1e77b645",
+    "status": "user-explained",
+    "perspective": "Bob deciding at position #42 (his move shows at #43). The user first supplied 3 to Alice; the engine rejected it because its focus is Alice's chop, purple 3, which she would misplay as yellow 3 or green 3, and preferred yellow to Alice as a Play Clue on her yellow 3. The user then replaced the move with a discard.",
+    "source": {
+      "conversation": "2026-12-13 current task",
+      "quote": "change the fixture so that bob discards. it is optimal for bob to discard because he wants to try to draw g3. it would be bad if cathy drew g3, because then cathy would have to play g3 and g4 and it would be quite slow.",
+      "boundary": "The reasoning is about who should draw a still-missing card: not the player who already holds its successor. It does not say how this weighs against a real difference in score or clue tokens."
+    },
+    "explanation": {
+      "engineBefore": "Bob discarding and Cathy cluing yellow to Alice, or Bob cluing and Cathy discarding, reach the same position after two moves. Bob (clued green 5) and Cathy (green 4) each hold one useful card, so the fewest-useful-cards rule tied and a fallback picked the clue.",
+      "fix": "DiscardAssignment gains a second key. Between discarders holding equally many useful cards, prefer the one with fewer slow draws: needed cards that no hand shows and whose direct successor that player holds. Green 3 is slow for Cathy and Donald (green 4) and not for Bob. The comparison also now uses the steps shared by every possible world, so it applies when one line branches on an unknown discard.",
+      "result": "The engine picks Bob's discard at #42.",
+      "fixture": "#43 is Bob discarding blue 2 from slot 3."
+    },
+    "regressions": [
+      "planner::tests::reviewed_turn_forty_two_discards_to_draw_the_missing_green_three (slow tier)"
+    ],
+    "coverage": "The regression checks both per-player counts, the chosen move and the comparison reason."
+  },
+  {
+    "id": "t42-user-completes-continuation-to-twenty-five",
+    "turn": 43,
+    "positionKey": null,
+    "status": "user-explained",
+    "perspective": "User-supplied continuation after Bob's discard at #43, through the end of the game.",
+    "source": {
+      "conversation": "2026-12-13 current task",
+      "quote": "update the fixture to, starting on turn 42: bob discards b2, yellow to alice, p2 discard, y3 play, 3 to donald, r1 discard, g3 play, y4 play, yellow to donald, g4 play, y5 play, green to bob, g5 play",
+      "boundary": "The moves were supplied without stated reasons; this is acceptance of the concrete moves, not a ruling on any of them."
+    },
+    "explanation": {
+      "continuation": "#43 Bob discards blue 2; #44 Cathy clues yellow to Alice; #45 Donald discards purple 2; #46 Alice plays yellow 3; #47 Bob clues 3 to Donald; #48 Cathy discards red 1; #49 Donald plays green 3; #50 Alice plays yellow 4; #51 Bob clues yellow to Donald; #52 Cathy plays green 4; #53 Donald plays yellow 5; #54 Alice clues green to Bob; #55 Bob plays green 5.",
+      "validation": "All 54 actions replay legally with no strikes, finishing at 25 with 6 clue tokens."
+    },
+    "regressions": [],
+    "coverage": "Replay legality only."
   }
 ]

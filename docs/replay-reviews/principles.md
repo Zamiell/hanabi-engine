@@ -623,3 +623,11 @@ Regression:
 `reviewed_turn_thirty_four_lets_the_player_without_useful_cards_discard` checks
 the counts, the choice and the comparison reason, with controls for identical
 discarders and for a line that is ahead.
+
+Extension, live turn 42, record `t42-bob-discards-to-draw-green-three`: the
+discarder is also the player who draws. When the discarders hold equally many
+useful cards, prefer the one who does not hold the successor of a card the team
+is still waiting to draw. The user explains that Bob should discard to try to
+draw green 3, because Cathy drawing it would have to play green 3 and then her
+green 4, which is slow. Regression:
+`reviewed_turn_forty_two_discards_to_draw_the_missing_green_three`.
