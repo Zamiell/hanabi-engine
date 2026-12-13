@@ -140,6 +140,29 @@ a reviewed reason.
   `eight_clue_save_identities`, `reclues_only_existing_plays`, `primary_reading`
   (the stall and Save inputs) and `visible_finesse_prefix`.
 
+- **Three more unread generator kinds are gated.** Out-of-Order Play (proposed
+  129 times and never read), Fill-In and Extra now need a reading too.
+- **The advanced generator is split.** `advanced_clue_candidates` went from
+  1,177 to 680 lines. Its inline tests are named functions
+  (`only_confirms_existing_connections`, `false_two_save_on_five`,
+  `stops_bad_existing_play`, `generator_bluff_kind`, `eight_clue_save`,
+  `out_of_order_shape`, `four_charm_shape`, `named_extra_signal`,
+  `double_bluff_is_safe`, `generic_play_is_safe`, `trash_chop_move_score`,
+  `has_visible_due_play`), and turning a classified clue into a proposal is
+  `advanced_proposal`.
+- **The basic generator's early exits are functions.**
+  `fully_clued_endgame_burns` and `required_fix_candidates`.
+- **The Extras recognizer is split by event and by family.**
+  `apply_extra_effects` (1,078 lines) is now a dispatcher over
+  `apply_finesse_extras`, `apply_chop_move_and_promise_extras`,
+  `apply_bluff_and_charm_extras`, `apply_ejection_extensions`,
+  `apply_extra_play_effects` and `apply_extra_discard_effects`. The four clue
+  stages shared no local state.
+- **The clue reducer is at 465 lines** after `choose_connection_identity` and
+  `non_focus_readings`.
+- **The connection search's Finesse stage is `find_finesse`.** `schedule` went
+  from 844 to about 650 lines.
+
 ## Measured and not landed
 
 - **4 Charm from recognition.** Replacing the generator's Charm test with the

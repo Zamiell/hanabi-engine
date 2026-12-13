@@ -1415,82 +1415,13 @@ impl ReplayReducer {
                         .retain(|hypothesis| play_identities.contains(hypothesis.focus_identity));
                 }
             }
-            let inferred_connection_identity = focus_identity
-                .or_else(|| {
-                    (play_identities.len() == 1)
-                        .then(|| play_identities.iter().next())
-                        .flatten()
-                })
-                .or_else(|| {
-                    // The recipient can initially have both a direct
-                    // and a delayed identity in their note. Preserve a
-                    // unique delayed interpretation so intervening
-                    // blind plays can demonstrate and resolve it.
-                    let delayed = IdentitySet::from_mask(
-                        play_identities
-                            .iter()
-                            .filter(|identity| {
-                                identity.rank.number()
-                                    > self.stack_heights[identity.suit.index()] + 1
-                            })
-                            .fold(0, |mask, identity| mask | (1 << identity.index())),
-                    );
-                    (delayed.len() == 1)
-                        .then(|| delayed.iter().next())
-                        .flatten()
-                })
-                .or_else(|| {
-                    // A loaded clue can leave the recipient with
-                    // several delayed identities. Prefer a clean line
-                    // over one that first requires a Fix, then compare
-                    // full executable line lengths, including playable
-                    // layers before a connector. Rank alone cannot
-                    // distinguish a plain Purple-2 Finesse from a
-                    // Red-2 Clandestine Finesse through Purple 1.
-                    rule_enabled(profile, HGroupRuleId::Extras)
-                        .then(|| {
-                            connection_hypotheses
-                                .iter()
-                                .filter(|hypothesis| hypothesis.loaded)
-                                .max_by_key(|hypothesis| {
-                                    let identity = hypothesis.focus_identity;
-                                    let base = identity
-                                        .rank
-                                        .number()
-                                        .saturating_sub(self.stack_heights[identity.suit.index()]);
-                                    let layers = hypothesis
-                                        .connection_steps
-                                        .iter()
-                                        .map(|connection| connection.cards.len().saturating_sub(1))
-                                        .sum::<usize>();
-                                    (
-                                        hypothesis.required_fix.is_none(),
-                                        usize::from(base) + layers,
-                                        core::cmp::Reverse(identity.index()),
-                                    )
-                                })
-                                .map(|hypothesis| hypothesis.focus_identity)
-                        })
-                        .flatten()
-                });
-            let connection_identity = if focus_identity.is_none()
-                && target_already_loaded
-                && !direct_play.is_empty()
-                && !inferred_connection_identity.is_some_and(|identity| {
-                    connection_hypotheses.iter().any(|hypothesis| {
-                        hypothesis.focus_identity == identity
-                            && hypothesis.loaded
-                            && hypothesis.required_fix.is_some()
-                    })
-                }) {
-                // A new direct Play Clue to a loaded player gives them
-                // another explicit play. It does not manufacture a
-                // second speculative finesse from delayed identities
-                // that happen to match the same rank/color clue.
-                None
-            } else {
-                inferred_connection_identity
-            };
+            let connection_identity = self.choose_connection_identity(
+                profile,
+                focus_identity,
+                play_identities,
+                &connection_hypotheses,
+                target_already_loaded && !direct_play.is_empty(),
+            );
             let focus_identities = if focus_was_chop {
                 play_identities.union(save_identities)
             } else {
@@ -1501,41 +1432,6 @@ impl ReplayReducer {
                 .copied()
                 .filter(|card| *card != focus)
                 .collect::<Vec<_>>();
-            let non_focus_identities = new_non_focus
-                .iter()
-                .copied()
-                .map(|card| {
-                    let direct = historical.identity(card).map_or_else(
-                        || IdentitySet::from_mask(self.facts[card.index()].identity_mask()),
-                        IdentitySet::singleton,
-                    );
-                    let good_touch = snapshot_good_touch_identities(
-                        card,
-                        direct,
-                        view,
-                        &self.hands,
-                        &previously_promptable,
-                        self.stack_heights,
-                        self.public_removed,
-                    );
-                    // Good Touch forbids an actual duplicate, but an
-                    // ambiguous focus does not claim every identity in
-                    // its domain. For a two-card rank-1 clue, the
-                    // non-focus card is still safe as the first play;
-                    // subtracting the focus's entire mask erased that
-                    // promise. Larger duplicate-rank clues retain
-                    // focused-play semantics: representing all their
-                    // pairwise distinctness requires correlated belief
-                    // branches rather than independent card masks.
-                    let claimed_focus = if focus_identities.len() == 1 || new_non_focus.len() != 1 {
-                        focus_identities
-                    } else {
-                        IdentitySet::default()
-                    };
-                    let good_touch = good_touch.without(claimed_focus);
-                    (card, good_touch)
-                })
-                .collect::<Vec<_>>();
             let completing_suit = (matches!(kind, HGroupClueKind::Play)
                 && play_identities.len() == 1)
                 .then(|| play_identities.iter().next())
@@ -1545,38 +1441,13 @@ impl ReplayReducer {
                         && identity.rank == Rank::Five
                         && is_playable_at(self.stack_heights, *identity)
                 });
-            let non_focus_trash_identities = non_focus_identities
-                .iter()
-                .filter_map(|(card, good_touch)| {
-                    let direct = historical.identity(*card).map_or_else(
-                        || IdentitySet::from_mask(self.facts[card.index()].identity_mask()),
-                        IdentitySet::singleton,
-                    );
-                    let trash = if completing_suit.is_some() {
-                        direct.without(focus_identities).without(*good_touch)
-                    } else if good_touch.is_empty() {
-                        // Every useful identity is already accounted for
-                        // (including the exact focus). Collateral can be
-                        // known trash, including identities secured in other hands,
-                        // not an impossible Good-Touch promise
-                        // that falls back to the full literal domain.
-                        // https://hanabi.github.io/level-1/#good-touch-principle
-                        let useful = snapshot_good_touch_identities(
-                            *card,
-                            direct,
-                            view,
-                            &self.hands,
-                            &previously_promptable,
-                            self.stack_heights,
-                            self.public_removed,
-                        );
-                        direct.without(useful)
-                    } else {
-                        IdentitySet::default()
-                    };
-                    (!trash.is_empty()).then_some((*card, trash))
-                })
-                .collect();
+            let (non_focus_identities, non_focus_trash_identities) = self.non_focus_readings(
+                &connection_context,
+                historical,
+                &new_non_focus,
+                focus_identities,
+                completing_suit.is_some(),
+            );
             self.clues.push(HGroupClueInterpretation {
                 turn: entry.turn,
                 giver: *giver,
@@ -1705,6 +1576,178 @@ impl ReplayReducer {
                 .insert_from(EffectSource::Promise(promise), focus);
         }
         self.historical_clue_tokens = self.historical_clue_tokens.saturating_sub(1);
+    }
+
+    /// The single identity whose connection this clue commits, if any: the
+    /// visible focus, a unique play identity, a unique delayed identity, or
+    /// the best loaded line.
+    fn choose_connection_identity(
+        &self,
+        profile: HGroupProfile,
+        focus_identity: Option<Card>,
+        play_identities: IdentitySet,
+        connection_hypotheses: &[ClueInterpretationHypothesis],
+        direct_play_to_loaded_target: bool,
+    ) -> Option<Card> {
+        let inferred_connection_identity = focus_identity
+            .or_else(|| {
+                (play_identities.len() == 1)
+                    .then(|| play_identities.iter().next())
+                    .flatten()
+            })
+            .or_else(|| {
+                // The recipient can initially have both a direct
+                // and a delayed identity in their note. Preserve a
+                // unique delayed interpretation so intervening
+                // blind plays can demonstrate and resolve it.
+                let delayed = IdentitySet::from_mask(
+                    play_identities
+                        .iter()
+                        .filter(|identity| {
+                            identity.rank.number() > self.stack_heights[identity.suit.index()] + 1
+                        })
+                        .fold(0, |mask, identity| mask | (1 << identity.index())),
+                );
+                (delayed.len() == 1)
+                    .then(|| delayed.iter().next())
+                    .flatten()
+            })
+            .or_else(|| {
+                // A loaded clue can leave the recipient with
+                // several delayed identities. Prefer a clean line
+                // over one that first requires a Fix, then compare
+                // full executable line lengths, including playable
+                // layers before a connector. Rank alone cannot
+                // distinguish a plain Purple-2 Finesse from a
+                // Red-2 Clandestine Finesse through Purple 1.
+                rule_enabled(profile, HGroupRuleId::Extras)
+                    .then(|| {
+                        connection_hypotheses
+                            .iter()
+                            .filter(|hypothesis| hypothesis.loaded)
+                            .max_by_key(|hypothesis| {
+                                let identity = hypothesis.focus_identity;
+                                let base = identity
+                                    .rank
+                                    .number()
+                                    .saturating_sub(self.stack_heights[identity.suit.index()]);
+                                let layers = hypothesis
+                                    .connection_steps
+                                    .iter()
+                                    .map(|connection| connection.cards.len().saturating_sub(1))
+                                    .sum::<usize>();
+                                (
+                                    hypothesis.required_fix.is_none(),
+                                    usize::from(base) + layers,
+                                    core::cmp::Reverse(identity.index()),
+                                )
+                            })
+                            .map(|hypothesis| hypothesis.focus_identity)
+                    })
+                    .flatten()
+            });
+        if focus_identity.is_none()
+            && direct_play_to_loaded_target
+            && !inferred_connection_identity.is_some_and(|identity| {
+                connection_hypotheses.iter().any(|hypothesis| {
+                    hypothesis.focus_identity == identity
+                        && hypothesis.loaded
+                        && hypothesis.required_fix.is_some()
+                })
+            })
+        {
+            // A new direct Play Clue to a loaded player gives them
+            // another explicit play. It does not manufacture a
+            // second speculative finesse from delayed identities
+            // that happen to match the same rank/color clue.
+            None
+        } else {
+            inferred_connection_identity
+        }
+    }
+
+    /// What the newly touched cards other than the focus may be under Good
+    /// Touch, and which of them the clue marks as known trash.
+    /// <https://hanabi.github.io/level-1/#good-touch-principle>
+    #[allow(clippy::type_complexity)]
+    fn non_focus_readings(
+        &self,
+        context: &ConnectionPlanningContext<'_>,
+        historical: HistoricalView<'_>,
+        new_non_focus: &[CardId],
+        focus_identities: IdentitySet,
+        completes_suit: bool,
+    ) -> (Vec<(CardId, IdentitySet)>, Vec<(CardId, IdentitySet)>) {
+        let view = context.view;
+        let previously_promptable = context.promptable_before.0;
+        let non_focus_identities = new_non_focus
+            .iter()
+            .copied()
+            .map(|card| {
+                let direct = historical.identity(card).map_or_else(
+                    || IdentitySet::from_mask(self.facts[card.index()].identity_mask()),
+                    IdentitySet::singleton,
+                );
+                let good_touch = snapshot_good_touch_identities(
+                    card,
+                    direct,
+                    view,
+                    &self.hands,
+                    previously_promptable,
+                    self.stack_heights,
+                    self.public_removed,
+                );
+                // Good Touch forbids an actual duplicate, but an
+                // ambiguous focus does not claim every identity in
+                // its domain. For a two-card rank-1 clue, the
+                // non-focus card is still safe as the first play;
+                // subtracting the focus's entire mask erased that
+                // promise. Larger duplicate-rank clues retain
+                // focused-play semantics: representing all their
+                // pairwise distinctness requires correlated belief
+                // branches rather than independent card masks.
+                let claimed_focus = if focus_identities.len() == 1 || new_non_focus.len() != 1 {
+                    focus_identities
+                } else {
+                    IdentitySet::default()
+                };
+                let good_touch = good_touch.without(claimed_focus);
+                (card, good_touch)
+            })
+            .collect::<Vec<_>>();
+        let non_focus_trash_identities = non_focus_identities
+            .iter()
+            .filter_map(|(card, good_touch)| {
+                let direct = historical.identity(*card).map_or_else(
+                    || IdentitySet::from_mask(self.facts[card.index()].identity_mask()),
+                    IdentitySet::singleton,
+                );
+                let trash = if completes_suit {
+                    direct.without(focus_identities).without(*good_touch)
+                } else if good_touch.is_empty() {
+                    // Every useful identity is already accounted for
+                    // (including the exact focus). Collateral can be
+                    // known trash, including identities secured in other hands,
+                    // not an impossible Good-Touch promise
+                    // that falls back to the full literal domain.
+                    // https://hanabi.github.io/level-1/#good-touch-principle
+                    let useful = snapshot_good_touch_identities(
+                        *card,
+                        direct,
+                        view,
+                        &self.hands,
+                        previously_promptable,
+                        self.stack_heights,
+                        self.public_removed,
+                    );
+                    direct.without(useful)
+                } else {
+                    IdentitySet::default()
+                };
+                (!trash.is_empty()).then_some((*card, trash))
+            })
+            .collect();
+        (non_focus_identities, non_focus_trash_identities)
     }
 
     /// The focus identities a 3 clue could be Bluffing with: none unless the

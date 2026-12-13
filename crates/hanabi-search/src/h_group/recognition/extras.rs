@@ -424,7 +424,6 @@ pub(in crate::h_group) fn apply_extra_effects(
     effects: &mut HGroupRuleEffects<'_>,
 ) {
     let entry = context.entry;
-    let hands = context.after.hands;
     match &entry.event {
         ObservedEvent::Clued {
             giver,
@@ -432,987 +431,26 @@ pub(in crate::h_group) fn apply_extra_effects(
             clue,
             touched,
             ..
-        } => {
-            let repaired_lie =
-                apply_lie_component_fix(context, effects, *giver, *target, *clue, touched);
-            if !repaired_lie {
-                if let Some(plan) =
-                    extended_finesse_plan(context, view, effects, *giver, *target, *clue, touched)
-                {
-                    if let Some(required) = plan.required_fix {
-                        effects.required_fixes.insert_unconditional(required);
-                    }
-                    for connection in plan.connections {
-                        let cards = connection.cards.clone();
-                        let promise = effects.pending.start(entry.turn, connection);
-                        if promise != PromiseId::UNASSIGNED {
-                            effects
-                                .invisibly_clued
-                                .extend_from(EffectSource::Promise(promise), cards.iter().copied());
-                        }
-                    }
-                    push_signal(
-                        effects.signals,
-                        entry,
-                        *giver,
-                        Some(*target),
-                        if plan.needs_fix {
-                            HGroupMoveKind::LieComponentFinesse
-                        } else {
-                            HGroupMoveKind::PlayClue
-                        },
-                        vec![plan.focus],
-                        Some(plan.focus_identity),
-                    );
-                }
-            }
-            let pending_cards = effects
-                .pending
-                .iter()
-                .filter(|connection| {
-                    connection.actor == *target
-                        && effects
-                            .pending
-                            .provenance(connection.promise)
-                            .is_some_and(|origin| origin.created_turn < entry.turn)
-                })
-                .flat_map(|connection| connection.cards.iter().copied())
-                .collect::<CardSet>();
-            let continuation = touched.iter().any(|card| pending_cards.contains(card))
-                && touched
-                    .iter()
-                    .any(|card| !was_clued_before(view, entry.turn, *card));
-            if continuation {
-                // https://hanabi.github.io/extras/play-clues/#the-continuation-clue-touching-both-inside-and-outside-a-layer
-                push_signal(
-                    effects.signals,
-                    entry,
-                    *giver,
-                    Some(*target),
-                    HGroupMoveKind::ContinuationClue,
-                    touched.clone(),
-                    None,
-                );
-            }
-            let just_in_time_targets = effects
-                .pending
-                .iter()
-                .filter_map(|connection| {
-                    let finesse_target = connection
-                        .cards
-                        .first()
-                        .copied()
-                        .filter(|card| touched.contains(card))?;
-                    (connection.actor == *target
-                        && connection.kind == HGroupConnectionKind::Finesse
-                        && next_player(*giver, hands.len()) == *target
-                        && touched
-                            .iter()
-                            .all(|card| was_clued_before(view, entry.turn, *card))
-                        && effects.signals.iter().any(|signal| {
-                            signal.turn < entry.turn
-                                && matches!(
-                                    signal.kind,
-                                    HGroupMoveKind::Finesse
-                                        | HGroupMoveKind::ReverseFinesse
-                                        | HGroupMoveKind::SelfFinesse
-                                        | HGroupMoveKind::LayeredFinesse
-                                        | HGroupMoveKind::ClandestineFinesse
-                                        | HGroupMoveKind::QueuedFinesse
-                                )
-                                && (signal.cards.contains(&connection.focus)
-                                    || connection
-                                        .cards
-                                        .iter()
-                                        .any(|card| signal.cards.contains(card)))
-                        }))
-                    .then_some(finesse_target)
-                })
-                .collect::<Vec<_>>();
-            for finesse_target in just_in_time_targets {
-                // https://hanabi.github.io/extras/fix-clues/#the-just-in-time-fix-clue-jit
-                // JIT fixes the final card that would otherwise be
-                // blind-played, not the separately clued focus at the end of
-                // the Finesse. Treating a fill-in on the focus as JIT gives a
-                // redundant clue false multi-action value.
-                push_signal(
-                    effects.signals,
-                    entry,
-                    *giver,
-                    Some(*target),
-                    HGroupMoveKind::JustInTimeFix,
-                    vec![finesse_target],
-                    context.historical.identity(finesse_target),
-                );
-            }
-            if !continuation {
-                let disproved = |connection: &ConnectionObligation, pending_card: CardId| {
-                    view.hands[target.index()]
-                        .iter()
-                        .find(|card| card.id == pending_card)
-                        .is_some_and(|card| !card.clues.allows(connection.expected))
-                };
-                // Excluding a later alternative only narrows the connection:
-                // its first candidate still carries the promise. At p4v0s1
-                // #20, Cathy's red clue shows Donald's slot 3 is not his
-                // fallback purple 3, while his clued 3 still can be.
-                // https://hanabi.github.io/level-2/#the-prompt--finesse
-                let mut narrowed = effects
-                    .pending
-                    .exclude_alternatives(entry.turn, *target, disproved);
-                let invalidated = effects
-                    .pending
-                    .iter()
-                    .filter(|connection| connection.actor == *target)
-                    .filter(|connection| {
-                        connection
-                            .cards
-                            .iter()
-                            .any(|pending_card| disproved(connection, *pending_card))
-                    })
-                    .map(|connection| connection.focus)
-                    .collect::<CardSet>();
-                narrowed.extend(
-                    effects
-                        .pending
-                        .iter()
-                        .filter(|connection| invalidated.contains(&connection.focus))
-                        .flat_map(|connection| connection.cards.iter().copied()),
-                );
-                let released = narrowed.into_iter().collect::<CardSet>();
-                effects.pending.cancel_where(
-                    entry.turn,
-                    ConnectionTransitionReason::FocusInvalidated,
-                    |connection| invalidated.contains(&connection.focus),
-                );
-                // A disproved layered connection must release every candidate
-                // that was protected solely by that connection. Keeping its
-                // trailing candidates invisibly clued after cancellation
-                // changes chop and can make a later 5CM look like a 5 Save.
-                for card in released {
-                    if !effects.explicitly_clued.contains(&card)
-                        && !effects
-                            .pending
-                            .iter()
-                            .any(|connection| connection.cards.contains(&card))
-                    {
-                        effects.invisibly_clued.remove(&card);
-                    }
-                }
-            }
-
-            // Source: https://hanabi.github.io/extras/chop-moves/#the-transfer-chop-move
-            let clue_focus = effects
-                .clues
-                .iter()
-                .rev()
-                .find(|clue| clue.turn == entry.turn)
-                .map(|clue| clue.focus);
-            let transferred = touched.iter().copied().find(|card| {
-                clue_focus == Some(*card)
-                    && effects.chop_moved.contains(card)
-                    && context.historical.identity(*card).is_some_and(|identity| {
-                        is_trash_at(context.before.stack_heights, identity)
-                            || hands.iter().flatten().copied().any(|other| {
-                                other != *card
-                                    && effects.explicitly_clued.contains(&other)
-                                    && context.historical.identity(other) == Some(identity)
-                            })
-                    })
-            });
-            if let Some(card) = transferred {
-                effects.chop_moved.remove(&card);
-                if !effects.discard_now.contains(&card) {
-                    effects.discard_now.push(card);
-                }
-                let gotten = protected_cards(
-                    effects.explicitly_clued,
-                    effects.invisibly_clued,
-                    effects.chop_moved,
-                );
-                if let Some(new_chop) = chop(&hands[target.index()], &gotten) {
-                    effects.chop_moved.insert(new_chop);
-                    push_signal(
-                        effects.signals,
-                        entry,
-                        *giver,
-                        Some(*target),
-                        HGroupMoveKind::TransferChopMove,
-                        vec![card, new_chop],
-                        context.historical.identity(card),
-                    );
-                }
-            }
-
-            // Source: https://hanabi.github.io/extras/chop-moves/#the-negative-self-chop-move
-            for (player_index, hand) in hands.iter().enumerate() {
-                for card in hand {
-                    if effects.explicitly_clued.contains(card) || effects.chop_moved.contains(card)
-                    {
-                        continue;
-                    }
-                    let identities =
-                        IdentitySet::from_mask(context.after.facts[card.index()].identity_mask());
-                    if !identities.is_empty()
-                        && identities
-                            .iter()
-                            .all(|identity| identity.rank == Rank::Five)
-                    {
-                        effects.chop_moved.insert(*card);
-                        push_signal(
-                            effects.signals,
-                            entry,
-                            *giver,
-                            Some(PlayerId::new(
-                                u8::try_from(player_index)
-                                    .expect("standard Hanabi has at most five players"),
-                            )),
-                            HGroupMoveKind::NegativeSelfChopMove,
-                            vec![*card],
-                            None,
-                        );
-                    }
-                }
-            }
-
-            // Source: https://hanabi.github.io/extras/discards-misplays/#the-promise-clue--the-promise-discard
-            if touched.len() >= 2 {
-                let promised = effects.pending.iter().find_map(|connection| {
-                    // A Promise Clue duplicates an earlier Finesse. A
-                    // connection created by this clue cannot establish its
-                    // own prior promise and cancel the newly requested play.
-                    if effects
-                        .pending
-                        .provenance(connection.promise)
-                        .is_none_or(|origin| origin.created_turn >= entry.turn)
-                    {
-                        return None;
-                    }
-                    let duplicate_touched = touched
-                        .iter()
-                        .copied()
-                        .any(|card| context.historical.identity(card) == Some(connection.expected));
-                    (connection.actor != *target && duplicate_touched)
-                        .then(|| connection.cards.first().copied())
-                        .flatten()
-                });
-                if let Some(promised) = promised {
-                    if !effects.discard_now.contains(&promised) {
-                        effects.discard_now.push(promised);
-                    }
-                    push_signal(
-                        effects.signals,
-                        entry,
-                        *giver,
-                        Some(*target),
-                        HGroupMoveKind::PromiseClue,
-                        vec![promised],
-                        context.historical.identity(promised),
-                    );
-                }
-            }
-
-            // Sources:
-            // - https://hanabi.github.io/extras/charms/#the-unknown-trash-charm-utc
-            // - https://hanabi.github.io/extras/charms/#the-junk-charm-for-1s
-            let current_interpretation = effects
-                .clues
-                .iter()
-                .rev()
-                .find(|candidate| candidate.turn == entry.turn);
-            let fake_save = context.before.clue_tokens == 1
-                && matches!(clue, Clue::Suit(_))
-                && current_interpretation.is_some_and(|meaning| {
-                    meaning.focus_was_chop
-                        && !meaning.save_identities.is_empty()
-                        && touched
-                            .iter()
-                            .filter(|card| {
-                                context.historical.identity(**card).is_some_and(|identity| {
-                                    identity.rank == Rank::Five || {
-                                        let removed = view
-                                            .history
-                                            .iter()
-                                            .filter(|prior| {
-                                                prior.turn < entry.turn
-                                                    && matches!(
-                                                        prior.event,
-                                                        ObservedEvent::Discarded {
-                                                            identity: removed,
-                                                            ..
-                                                        } | ObservedEvent::Played {
-                                                            identity: removed,
-                                                            successful: false,
-                                                            ..
-                                                        } if removed == identity
-                                                    )
-                                            })
-                                            .count();
-                                        removed + 1 == usize::from(identity.rank.copies())
-                                    }
-                                })
-                            })
-                            .count()
-                            >= 2
-                });
-            if fake_save {
-                // https://hanabi.github.io/extras/save-clues/#the-fake-save
-                push_signal(
-                    effects.signals,
-                    entry,
-                    *giver,
-                    Some(*target),
-                    HGroupMoveKind::FakeSave,
-                    touched.clone(),
-                    None,
-                );
-            }
-            let gotten_for_self_bluff = protected_cards(
-                effects.explicitly_clued,
-                effects.invisibly_clued,
-                effects.chop_moved,
-            );
-            let self_color_bluff = if matches!(clue, Clue::Suit(_))
-                && *target == next_player(*giver, hands.len())
-                && !context.after.early_game
-                && context.before.clue_tokens < 8
-            {
-                current_interpretation
-                    .filter(|meaning| meaning.kind == HGroupClueKind::Play)
-                    .and_then(|meaning| {
-                        context
-                            .historical
-                            .identity(meaning.focus)
-                            .map(|identity| (meaning, identity))
-                    })
-                    .and_then(|(meaning, identity)| {
-                        let distance = usize::from(identity.rank.number()).saturating_sub(
-                            usize::from(context.before.stack_heights[identity.suit.index()]) + 1,
-                        );
-                        let blind =
-                            finesse_position_id(&hands[target.index()], &gotten_for_self_bluff, 0)?;
-                        let blind_identity = context.historical.identity(blind)?;
-                        (distance >= 1
-                            && is_playable_at(context.before.stack_heights, blind_identity)
-                            && !clue.matches(blind_identity)
-                            && !effects.pending.iter().any(|connection| {
-                                connection.focus == meaning.focus && connection.actor != *target
-                            }))
-                        .then_some((blind, distance))
-                    })
-            } else {
-                None
-            };
-            if let Some((blind, distance)) = self_color_bluff {
-                effects.pending.cancel_where(
-                    entry.turn,
-                    ConnectionTransitionReason::Superseded,
-                    |connection| connection.focus == current_interpretation.expect("checked").focus,
-                );
-                effects.forced_playable.insert(blind);
-                let mut cards = vec![blind];
-                let kind = if distance >= 2 {
-                    let second = next_player(*target, hands.len());
-                    if let Some(second_blind) =
-                        finesse_position_id(&hands[second.index()], &gotten_for_self_bluff, 0)
-                            .filter(|card| {
-                                context.historical.identity(*card).is_some_and(|identity| {
-                                    is_playable_at(context.before.stack_heights, identity)
-                                })
-                            })
-                    {
-                        effects.forced_playable.insert(second_blind);
-                        cards.push(second_blind);
-                    }
-                    HGroupMoveKind::SelfColorDoubleBluff
-                } else {
-                    HGroupMoveKind::SelfColorBluff
-                };
-                push_signal(
-                    effects.signals,
-                    entry,
-                    *giver,
-                    Some(*target),
-                    kind,
-                    cards,
-                    context.historical.identity(blind),
-                );
-            }
-            let non_focus = current_interpretation
-                .map(|meaning| {
-                    touched
-                        .iter()
-                        .copied()
-                        .filter(|card| *card != meaning.focus)
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            let non_focus_all_trash = !non_focus.is_empty()
-                && non_focus.iter().all(|card| {
-                    context
-                        .historical
-                        .identity(*card)
-                        .is_some_and(|identity| is_trash_at(context.before.stack_heights, identity))
-                });
-            let ignition_already_recognized = effects
-                .signals
-                .iter()
-                .any(|signal| signal.turn == entry.turn && is_ignition(signal.kind));
-            let unknown_trash_charm = !ignition_already_recognized
-                && non_focus_all_trash
-                && effects.signals.iter().any(|signal| {
-                    signal.turn == entry.turn
-                        && signal.kind == HGroupMoveKind::UnknownTrashDischarge
-                });
-            let junk_charm = !ignition_already_recognized
-                && non_focus_all_trash
-                && *clue == Clue::Rank(Rank::One)
-                && current_interpretation.is_some_and(|meaning| {
-                    context
-                        .historical
-                        .identity(meaning.focus)
-                        .is_some_and(|identity| {
-                            is_playable_at(context.before.stack_heights, identity)
-                                && touched
-                                    .iter()
-                                    .filter(|card| {
-                                        context
-                                            .historical
-                                            .identity(**card)
-                                            .is_some_and(|other| other.suit == identity.suit)
-                                    })
-                                    .count()
-                                    == 1
-                        })
-                });
-            if unknown_trash_charm || junk_charm {
-                for prior in effects.signals.iter().filter(|signal| {
-                    signal.turn == entry.turn
-                        && matches!(
-                            signal.kind,
-                            HGroupMoveKind::UnknownTrashDischarge
-                                | HGroupMoveKind::UnknownDupeDischarge
-                        )
-                }) {
-                    if let Some(previous_forced) = prior.cards.first() {
-                        effects.forced_playable.remove(previous_forced);
-                    }
-                }
-                let gotten = protected_cards(
-                    effects.explicitly_clued,
-                    effects.invisibly_clued,
-                    effects.chop_moved,
-                );
-                let actor = next_player(*giver, hands.len());
-                if let Some(charmed) = finesse_position_id(&hands[actor.index()], &gotten, 3)
-                    .filter(|card| {
-                        context.historical.identity(*card).is_none_or(|identity| {
-                            is_playable_at(context.before.stack_heights, identity)
-                        })
-                    })
-                {
-                    effects.forced_playable.insert(charmed);
-                    push_signal(
-                        effects.signals,
-                        entry,
-                        *giver,
-                        Some(actor),
-                        if unknown_trash_charm {
-                            HGroupMoveKind::UnknownTrashCharm
-                        } else {
-                            HGroupMoveKind::JunkCharm
-                        },
-                        vec![charmed],
-                        context.historical.identity(charmed),
-                    );
-                }
-            }
-
-            // https://hanabi.github.io/extras/pushes-pulls/#the-trash-pull
-            // It is the last remaining interpretation of a known-trash clue:
-            // ordinary TCM and Trash Double Ignition both take precedence.
-            let all_touched_trash = !touched.is_empty()
-                && touched.iter().all(|card| {
-                    context
-                        .historical
-                        .identity(*card)
-                        .is_some_and(|identity| is_trash_at(context.before.stack_heights, identity))
-                });
-            if all_touched_trash
-                && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::TrashChopMove)
-                && !same_turn_signal(
-                    effects.signals,
-                    entry.turn,
-                    HGroupMoveKind::TrashDoubleIgnition,
-                )
-                && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::Stall)
-            {
-                let gotten = protected_cards(
-                    effects.explicitly_clued,
-                    effects.invisibly_clued,
-                    effects.chop_moved,
-                );
-                if let Some(pulled) = five_pulled_card(&hands[target.index()], touched, &gotten)
-                    .filter(|card| {
-                        context.historical.identity(*card).is_some_and(|identity| {
-                            is_playable_at(context.before.stack_heights, identity)
-                        })
-                    })
-                {
-                    effects.forced_playable.insert(pulled);
-                    push_signal(
-                        effects.signals,
-                        entry,
-                        *giver,
-                        Some(*target),
-                        HGroupMoveKind::TrashPull,
-                        vec![pulled],
-                        context.historical.identity(pulled),
-                    );
-                }
-            }
-            let has_ignition_or_ejection = effects.signals.iter().any(|signal| {
-                signal.turn == entry.turn
-                    && matches!(
-                        signal.kind,
-                        HGroupMoveKind::ReplayDoubleIgnition
-                            | HGroupMoveKind::UnnecessaryIgnition
-                            | HGroupMoveKind::TrashDoubleIgnition
-                            | HGroupMoveKind::PokeDoubleIgnition
-                            | HGroupMoveKind::ChopMoveIgnition
-                            | HGroupMoveKind::TempoClue
-                            | HGroupMoveKind::TempoClueChopMove
-                            | HGroupMoveKind::FiveColorEjection
-                            | HGroupMoveKind::UnknownTrashDischarge
-                            | HGroupMoveKind::UnknownDupeDischarge
-                            | HGroupMoveKind::OutOfPositionEjection
-                            | HGroupMoveKind::StackedEjection
-                            | HGroupMoveKind::TrashPull
-                    )
-            });
-            if !has_ignition_or_ejection {
-                let interpretation = effects
-                    .clues
-                    .iter()
-                    .rev()
-                    .find(|candidate| candidate.turn == entry.turn);
-                let all_previous = touched
-                    .iter()
-                    .all(|card| was_clued_before(view, entry.turn, *card));
-                let all_playable = touched.iter().all(|card| {
-                    context
-                        .historical
-                        .identity(*card)
-                        .is_some_and(|known| is_playable_at(context.before.stack_heights, known))
-                });
-                let all_trash = touched.iter().all(|card| {
-                    context
-                        .historical
-                        .identity(*card)
-                        .is_some_and(|known| is_trash_at(context.before.stack_heights, known))
-                });
-                let rank_choice = matches!(clue, Clue::Rank(Rank::Two | Rank::Five))
-                    && interpretation.is_some_and(|meaning| {
-                        if !meaning.focus_was_chop {
-                            return false;
-                        }
-                        // RCE relies on choosing a Save that delays the play
-                        // instead of a color clue that gets it played now.
-                        // A rank Save whose whole surviving domain is already
-                        // playable loses no tempo and cannot signal an Ejection.
-                        // Reviewed p4v0s415 turn 34: Alice's 5 is g5 or b5;
-                        // both are playable, so Cathy must not eject her y1.
-                        // https://hanabi.github.io/extras/ejections/#the-rank-choice-ejection-with-a-number-2-or-a-number-5-rce
-                        let possibilities = meaning.play_identities.union(meaning.save_identities);
-                        if !possibilities.is_empty()
-                            && possibilities.iter().all(|identity| {
-                                is_playable_at(context.before.stack_heights, identity)
-                            })
-                        {
-                            return false;
-                        }
-                        let Some(known) = context.historical.identity(meaning.focus) else {
-                            return false;
-                        };
-                        if !is_playable_at(context.before.stack_heights, known) {
-                            return false;
-                        }
-                        let gotten = protected_cards(
-                            effects.explicitly_clued,
-                            effects.invisibly_clued,
-                            effects.chop_moved,
-                        );
-                        let color_touched = hands[target.index()]
-                            .iter()
-                            .copied()
-                            .filter(|card| {
-                                context
-                                    .historical
-                                    .identity(*card)
-                                    .is_some_and(|identity| identity.suit == known.suit)
-                            })
-                            .collect::<Vec<_>>();
-                        color_touched.len() == 1
-                            && focus(
-                                &hands[target.index()],
-                                &color_touched,
-                                chop(&hands[target.index()], &gotten),
-                                &gotten,
-                            ) == Some(meaning.focus)
-                    });
-                let bad_chop_move =
-                    (!same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::PlayClue))
-                        .then(|| {
-                            effects.signals.iter().find(|signal| {
-                                signal.turn == entry.turn
-                                    && signal.kind == HGroupMoveKind::ChopMove
-                                    && signal.cards.iter().all(|card| {
-                                        context.historical.identity(*card).is_some_and(|known| {
-                                            is_trash_at(context.before.stack_heights, known)
-                                        })
-                                    })
-                            })
-                        })
-                        .flatten();
-                let trash_push = effects.signals.iter().find(|signal| {
-                    signal.turn == entry.turn && signal.kind == HGroupMoveKind::TrashPush
-                });
-                let pushed_identity = trash_push.and_then(|signal| {
-                    let focus = *signal.cards.first()?;
-                    let hand = &hands[target.index()];
-                    let position = hand.iter().position(|candidate| *candidate == focus)?;
-                    hand.get(position + 1)
-                        .and_then(|pushed| context.historical.identity(*pushed))
-                });
-                let trash_finesse = effects.signals.iter().any(|signal| {
-                    signal.turn == entry.turn
-                        && matches!(
-                            signal.kind,
-                            HGroupMoveKind::Finesse
-                                | HGroupMoveKind::ReverseFinesse
-                                | HGroupMoveKind::LayeredFinesse
-                                | HGroupMoveKind::Bluff
-                        )
-                }) && !same_turn_signal(
-                    effects.signals,
-                    entry.turn,
-                    HGroupMoveKind::TrashChopMove,
-                );
-                let special = if rank_choice {
-                    Some((HGroupMoveKind::RankChoiceEjection, 1))
-                } else if bad_chop_move.is_some() {
-                    Some((HGroupMoveKind::BadChopMoveEjection, 1))
-                } else if trash_finesse
-                    && pushed_identity
-                        .is_some_and(|known| is_trash_at(context.before.stack_heights, known))
-                {
-                    // https://hanabi.github.io/extras/ejections/#the-bad-trash-finesse-ejection--the-bad-trash-bluff-ejection
-                    Some((HGroupMoveKind::BadTrashFinesseEjection, 1))
-                } else if trash_finesse
-                    && pushed_identity.is_some_and(|known| {
-                        usize::from(known.rank.number())
-                            > usize::from(context.before.stack_heights[known.suit.index()]) + 2
-                    })
-                {
-                    // https://hanabi.github.io/extras/ejections/#the-trash-finesse-push-ejection--the-trash-bluff-push-ejection
-                    Some((HGroupMoveKind::TrashFinessePushEjection, 1))
-                } else if pushed_identity
-                    .is_some_and(|known| is_trash_at(context.before.stack_heights, known))
-                {
-                    Some((HGroupMoveKind::TrashPushDischarge, 2))
-                } else if pushed_identity.is_some_and(|known| {
-                    usize::from(known.rank.number())
-                        > usize::from(context.before.stack_heights[known.suit.index()]) + 2
-                }) {
-                    Some((HGroupMoveKind::TrashPushEjection, 1))
-                } else if all_previous
-                    && all_playable
-                    && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::Stall)
-                {
-                    Some((HGroupMoveKind::ReplayEjection, 1))
-                } else if all_previous
-                    && all_trash
-                    && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::Stall)
-                {
-                    Some((HGroupMoveKind::PokeEjection, 1))
-                } else if !all_previous
-                    && all_trash
-                    && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::ChopMove)
-                    && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::TrashPush)
-                {
-                    Some((HGroupMoveKind::TrashEjection, 1))
-                } else {
-                    None
-                };
-                if let Some((kind, position)) = special {
-                    let gotten = protected_cards(
-                        effects.explicitly_clued,
-                        effects.invisibly_clued,
-                        effects.chop_moved,
-                    );
-                    let actor = next_player(*giver, hands.len());
-                    if let Some(ejected) =
-                        finesse_position_id(&hands[actor.index()], &gotten, position)
-                    {
-                        if context
-                            .historical
-                            .identity(ejected)
-                            .is_none_or(|known| is_playable_at(context.before.stack_heights, known))
-                        {
-                            effects.forced_playable.insert(ejected);
-                            let mut affected = vec![ejected];
-                            affected.extend(touched.iter().copied());
-                            push_signal(
-                                effects.signals,
-                                entry,
-                                *giver,
-                                Some(actor),
-                                kind,
-                                affected,
-                                context.historical.identity(ejected),
-                            );
-                        }
-                    }
-                }
-            }
-        }
+        } => apply_extra_clue_effects(context, view, effects, *giver, *target, *clue, touched),
         ObservedEvent::Played {
             player,
             card,
             identity,
             successful,
-        } => {
-            if *successful
-                && same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::Priority)
-            {
-                let gotten = protected_cards(
-                    effects.explicitly_clued,
-                    effects.invisibly_clued,
-                    effects.chop_moved,
-                );
-                let next = next_player(*player, hands.len());
-                let next_blind =
-                    finesse_position_id(&hands[next.index()], &gotten, 0).filter(|candidate| {
-                        context
-                            .historical
-                            .identity(*candidate)
-                            .is_some_and(|known| is_playable_at(context.after.stack_heights, known))
-                    });
-                let held_connector = (identity.rank != Rank::Five)
-                    .then(|| Card::new(identity.suit, Rank::ALL[identity.rank.index() + 1]))
-                    .is_some_and(|connector| {
-                        context.before.hands[player.index()]
-                            .iter()
-                            .any(|candidate| {
-                                *candidate != *card
-                                    && effects.explicitly_clued.contains(candidate)
-                                    && context.historical.identity(*candidate) == Some(connector)
-                            })
-                    });
-                if held_connector {
-                    if let Some(blind) = next_blind {
-                        // https://hanabi.github.io/extras/special-bluffs/#the-known-priority-bluff
-                        effects.forced_playable.insert(blind);
-                        push_signal(
-                            effects.signals,
-                            entry,
-                            *player,
-                            Some(next),
-                            HGroupMoveKind::KnownPriorityBluff,
-                            vec![blind],
-                            context.historical.identity(blind),
-                        );
-                    }
-                } else {
-                    let declined_free_finesse = context.before.hands[player.index()]
-                        .iter()
-                        .copied()
-                        .filter(|candidate| *candidate != *card)
-                        .filter_map(|candidate| {
-                            let candidate_identity = context.historical.identity(candidate)?;
-                            is_playable_at(context.before.stack_heights, candidate_identity)
-                                .then_some(candidate_identity)
-                        })
-                        .any(|candidate_identity| {
-                            if candidate_identity.rank == Rank::Five {
-                                return false;
-                            }
-                            let connector = Card::new(
-                                candidate_identity.suit,
-                                Rank::ALL[candidate_identity.rank.index() + 1],
-                            );
-                            (1..hands.len()).any(|distance| {
-                                let target = PlayerId::new(
-                                    u8::try_from((player.index() + distance) % hands.len())
-                                        .unwrap_or(0),
-                                );
-                                finesse_position_id(&hands[target.index()], &gotten, 0).is_some_and(
-                                    |candidate| {
-                                        context.historical.identity(candidate) == Some(connector)
-                                    },
-                                )
-                            })
-                        });
-                    if declined_free_finesse {
-                        if let Some(blind) = next_blind {
-                            // https://hanabi.github.io/extras/special-finesses/#inverted-priority-finesse
-                            effects.forced_playable.insert(blind);
-                            push_signal(
-                                effects.signals,
-                                entry,
-                                *player,
-                                Some(next),
-                                HGroupMoveKind::InvertedPriorityFinesse,
-                                vec![blind],
-                                context.historical.identity(blind),
-                            );
-                        }
-                    }
-                }
-            }
-            if *successful && !was_clued_before(view, entry.turn, *card) {
-                effects.forced_playable.remove(card);
-                // Source: https://hanabi.github.io/extras/ejection-extensions/#the-double-ejection
-                let ejection = effects.signals.iter().rev().any(|signal| {
-                    signal.turn < entry.turn
-                        && signal.cards.first() == Some(card)
-                        && matches!(
-                            signal.kind,
-                            HGroupMoveKind::Ejection
-                                | HGroupMoveKind::FiveColorEjection
-                                | HGroupMoveKind::OutOfPositionEjection
-                                | HGroupMoveKind::StackedEjection
-                        )
-                });
-                if ejection {
-                    let target = next_player(*player, hands.len());
-                    let gotten = protected_cards(
-                        effects.explicitly_clued,
-                        effects.invisibly_clued,
-                        effects.chop_moved,
-                    );
-                    let direct_was_available =
-                        [Clue::Suit(identity.suit), Clue::Rank(identity.rank)]
-                            .into_iter()
-                            .any(|direct| {
-                                let touched = context.before.hands[player.index()]
-                                    .iter()
-                                    .copied()
-                                    .filter(|candidate| {
-                                        context
-                                            .historical
-                                            .identity(*candidate)
-                                            .is_some_and(|known| direct.matches(known))
-                                    })
-                                    .collect::<Vec<_>>();
-                                focus(
-                                    &context.before.hands[player.index()],
-                                    &touched,
-                                    chop(&context.before.hands[player.index()], &gotten),
-                                    &gotten,
-                                ) == Some(*card)
-                            });
-                    if direct_was_available {
-                        if let Some(second) =
-                            finesse_position_id(&hands[target.index()], &gotten, 1)
-                        {
-                            effects.forced_playable.insert(second);
-                            push_signal(
-                                effects.signals,
-                                entry,
-                                *player,
-                                Some(target),
-                                HGroupMoveKind::DoubleEjection,
-                                vec![second],
-                                context.historical.identity(second),
-                            );
-                        }
-                    }
-                }
-            } else if !successful {
-                // Source: https://hanabi.github.io/extras/chop-moves/#the-misplay-chop-move
-                let origin = effects
-                    .clues
-                    .iter()
-                    .rev()
-                    .find(|clue| clue.target == *player && clue.focus == *card);
-                if let Some(origin) = origin {
-                    let hand = &context.before.hands[player.index()];
-                    if let Some(position) = hand.iter().position(|candidate| *candidate == *card) {
-                        let kept = origin
-                            .new_non_focus
-                            .iter()
-                            .copied()
-                            .chain(core::iter::once(origin.focus))
-                            .collect::<CardSet>();
-                        let moved = hand[..position]
-                            .iter()
-                            .rev()
-                            .copied()
-                            .filter(|candidate| !kept.contains(candidate))
-                            .collect::<Vec<_>>();
-                        effects.chop_moved.extend(moved.iter().copied());
-                        if !moved.is_empty() {
-                            push_signal(
-                                effects.signals,
-                                entry,
-                                *player,
-                                Some(*player),
-                                HGroupMoveKind::MisplayChopMove,
-                                moved,
-                                None,
-                            );
-                        }
-                    }
-                }
-            }
-        }
+        } => apply_extra_play_effects(
+            context,
+            view,
+            effects,
+            *player,
+            *card,
+            *identity,
+            *successful,
+        ),
         ObservedEvent::Discarded {
             player,
             card,
             identity,
-        } => {
-            let prior_same_one = identity.rank == Rank::One
-                && is_playable_at(context.before.stack_heights, *identity)
-                && view.history.iter().any(|prior| {
-                    prior.turn < entry.turn
-                        && matches!(
-                            prior.event,
-                            ObservedEvent::Discarded {
-                                player: prior_player,
-                                identity: prior_identity,
-                                ..
-                            } if prior_player == *player && prior_identity == *identity
-                        )
-                });
-            if prior_same_one {
-                // https://hanabi.github.io/extras/miscellaneous/#the-elimination-rewrite-for-1s
-                push_signal(
-                    effects.signals,
-                    entry,
-                    *player,
-                    Some(*player),
-                    HGroupMoveKind::EliminationRewrite,
-                    context.after.hands[player.index()].clone(),
-                    Some(*identity),
-                );
-            }
-            if effects.signals.iter().any(|signal| {
-                signal.turn < entry.turn
-                    && signal.kind == HGroupMoveKind::PromiseClue
-                    && signal.cards.contains(card)
-            }) {
-                push_signal(
-                    effects.signals,
-                    entry,
-                    *player,
-                    Some(*player),
-                    HGroupMoveKind::PromiseDiscard,
-                    vec![*card],
-                    context.historical.identity(*card),
-                );
-            }
-        }
+        } => apply_extra_discard_effects(context, view, effects, *player, *card, *identity),
         ObservedEvent::Drew { .. } => {}
     }
 
@@ -1494,6 +532,1064 @@ pub(in crate::h_group) fn apply_extra_effects(
             HGroupMoveKind::Extra,
             cards,
             None,
+        );
+    }
+}
+
+/// Extras a clue can carry.
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+fn apply_extra_clue_effects(
+    context: &HGroupTurnContext<'_>,
+    view: &PlayerView,
+    effects: &mut HGroupRuleEffects<'_>,
+    giver: PlayerId,
+    target: PlayerId,
+    clue: Clue,
+    touched: &[CardId],
+) {
+    let (giver, target, clue) = (&giver, &target, &clue);
+    apply_finesse_extras(context, view, effects, *giver, *target, *clue, touched);
+    apply_chop_move_and_promise_extras(context, effects, *giver, *target, touched);
+    apply_bluff_and_charm_extras(context, view, effects, *giver, *target, *clue, touched);
+    apply_ejection_extensions(context, view, effects, *giver, *target, *clue, touched);
+}
+
+/// Lie-component repairs, Continuation Clues and Just-in-Time Fixes.
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+fn apply_finesse_extras(
+    context: &HGroupTurnContext<'_>,
+    view: &PlayerView,
+    effects: &mut HGroupRuleEffects<'_>,
+    giver: PlayerId,
+    target: PlayerId,
+    clue: Clue,
+    touched: &[CardId],
+) {
+    let entry = context.entry;
+    let hands = context.after.hands;
+    let (giver, target, clue) = (&giver, &target, &clue);
+    let repaired_lie = apply_lie_component_fix(context, effects, *giver, *target, *clue, touched);
+    if !repaired_lie {
+        if let Some(plan) =
+            extended_finesse_plan(context, view, effects, *giver, *target, *clue, touched)
+        {
+            if let Some(required) = plan.required_fix {
+                effects.required_fixes.insert_unconditional(required);
+            }
+            for connection in plan.connections {
+                let cards = connection.cards.clone();
+                let promise = effects.pending.start(entry.turn, connection);
+                if promise != PromiseId::UNASSIGNED {
+                    effects
+                        .invisibly_clued
+                        .extend_from(EffectSource::Promise(promise), cards.iter().copied());
+                }
+            }
+            push_signal(
+                effects.signals,
+                entry,
+                *giver,
+                Some(*target),
+                if plan.needs_fix {
+                    HGroupMoveKind::LieComponentFinesse
+                } else {
+                    HGroupMoveKind::PlayClue
+                },
+                vec![plan.focus],
+                Some(plan.focus_identity),
+            );
+        }
+    }
+    let pending_cards = effects
+        .pending
+        .iter()
+        .filter(|connection| {
+            connection.actor == *target
+                && effects
+                    .pending
+                    .provenance(connection.promise)
+                    .is_some_and(|origin| origin.created_turn < entry.turn)
+        })
+        .flat_map(|connection| connection.cards.iter().copied())
+        .collect::<CardSet>();
+    let continuation = touched.iter().any(|card| pending_cards.contains(card))
+        && touched
+            .iter()
+            .any(|card| !was_clued_before(view, entry.turn, *card));
+    if continuation {
+        // https://hanabi.github.io/extras/play-clues/#the-continuation-clue-touching-both-inside-and-outside-a-layer
+        push_signal(
+            effects.signals,
+            entry,
+            *giver,
+            Some(*target),
+            HGroupMoveKind::ContinuationClue,
+            touched.to_vec(),
+            None,
+        );
+    }
+    let just_in_time_targets = effects
+        .pending
+        .iter()
+        .filter_map(|connection| {
+            let finesse_target = connection
+                .cards
+                .first()
+                .copied()
+                .filter(|card| touched.contains(card))?;
+            (connection.actor == *target
+                && connection.kind == HGroupConnectionKind::Finesse
+                && next_player(*giver, hands.len()) == *target
+                && touched
+                    .iter()
+                    .all(|card| was_clued_before(view, entry.turn, *card))
+                && effects.signals.iter().any(|signal| {
+                    signal.turn < entry.turn
+                        && matches!(
+                            signal.kind,
+                            HGroupMoveKind::Finesse
+                                | HGroupMoveKind::ReverseFinesse
+                                | HGroupMoveKind::SelfFinesse
+                                | HGroupMoveKind::LayeredFinesse
+                                | HGroupMoveKind::ClandestineFinesse
+                                | HGroupMoveKind::QueuedFinesse
+                        )
+                        && (signal.cards.contains(&connection.focus)
+                            || connection
+                                .cards
+                                .iter()
+                                .any(|card| signal.cards.contains(card)))
+                }))
+            .then_some(finesse_target)
+        })
+        .collect::<Vec<_>>();
+    for finesse_target in just_in_time_targets {
+        // https://hanabi.github.io/extras/fix-clues/#the-just-in-time-fix-clue-jit
+        // JIT fixes the final card that would otherwise be
+        // blind-played, not the separately clued focus at the end of
+        // the Finesse. Treating a fill-in on the focus as JIT gives a
+        // redundant clue false multi-action value.
+        push_signal(
+            effects.signals,
+            entry,
+            *giver,
+            Some(*target),
+            HGroupMoveKind::JustInTimeFix,
+            vec![finesse_target],
+            context.historical.identity(finesse_target),
+        );
+    }
+    if !continuation {
+        let disproved = |connection: &ConnectionObligation, pending_card: CardId| {
+            view.hands[target.index()]
+                .iter()
+                .find(|card| card.id == pending_card)
+                .is_some_and(|card| !card.clues.allows(connection.expected))
+        };
+        // Excluding a later alternative only narrows the connection:
+        // its first candidate still carries the promise. At p4v0s1
+        // #20, Cathy's red clue shows Donald's slot 3 is not his
+        // fallback purple 3, while his clued 3 still can be.
+        // https://hanabi.github.io/level-2/#the-prompt--finesse
+        let mut narrowed = effects
+            .pending
+            .exclude_alternatives(entry.turn, *target, disproved);
+        let invalidated = effects
+            .pending
+            .iter()
+            .filter(|connection| connection.actor == *target)
+            .filter(|connection| {
+                connection
+                    .cards
+                    .iter()
+                    .any(|pending_card| disproved(connection, *pending_card))
+            })
+            .map(|connection| connection.focus)
+            .collect::<CardSet>();
+        narrowed.extend(
+            effects
+                .pending
+                .iter()
+                .filter(|connection| invalidated.contains(&connection.focus))
+                .flat_map(|connection| connection.cards.iter().copied()),
+        );
+        let released = narrowed.into_iter().collect::<CardSet>();
+        effects.pending.cancel_where(
+            entry.turn,
+            ConnectionTransitionReason::FocusInvalidated,
+            |connection| invalidated.contains(&connection.focus),
+        );
+        // A disproved layered connection must release every candidate
+        // that was protected solely by that connection. Keeping its
+        // trailing candidates invisibly clued after cancellation
+        // changes chop and can make a later 5CM look like a 5 Save.
+        for card in released {
+            if !effects.explicitly_clued.contains(&card)
+                && !effects
+                    .pending
+                    .iter()
+                    .any(|connection| connection.cards.contains(&card))
+            {
+                effects.invisibly_clued.remove(&card);
+            }
+        }
+    }
+}
+
+/// Transfer and Negative Self Chop Moves and the Promise Clue.
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+fn apply_chop_move_and_promise_extras(
+    context: &HGroupTurnContext<'_>,
+    effects: &mut HGroupRuleEffects<'_>,
+    giver: PlayerId,
+    target: PlayerId,
+    touched: &[CardId],
+) {
+    let entry = context.entry;
+    let hands = context.after.hands;
+    let (giver, target) = (&giver, &target);
+    // Source: https://hanabi.github.io/extras/chop-moves/#the-transfer-chop-move
+    let clue_focus = effects
+        .clues
+        .iter()
+        .rev()
+        .find(|clue| clue.turn == entry.turn)
+        .map(|clue| clue.focus);
+    let transferred = touched.iter().copied().find(|card| {
+        clue_focus == Some(*card)
+            && effects.chop_moved.contains(card)
+            && context.historical.identity(*card).is_some_and(|identity| {
+                is_trash_at(context.before.stack_heights, identity)
+                    || hands.iter().flatten().copied().any(|other| {
+                        other != *card
+                            && effects.explicitly_clued.contains(&other)
+                            && context.historical.identity(other) == Some(identity)
+                    })
+            })
+    });
+    if let Some(card) = transferred {
+        effects.chop_moved.remove(&card);
+        if !effects.discard_now.contains(&card) {
+            effects.discard_now.push(card);
+        }
+        let gotten = protected_cards(
+            effects.explicitly_clued,
+            effects.invisibly_clued,
+            effects.chop_moved,
+        );
+        if let Some(new_chop) = chop(&hands[target.index()], &gotten) {
+            effects.chop_moved.insert(new_chop);
+            push_signal(
+                effects.signals,
+                entry,
+                *giver,
+                Some(*target),
+                HGroupMoveKind::TransferChopMove,
+                vec![card, new_chop],
+                context.historical.identity(card),
+            );
+        }
+    }
+
+    // Source: https://hanabi.github.io/extras/chop-moves/#the-negative-self-chop-move
+    for (player_index, hand) in hands.iter().enumerate() {
+        for card in hand {
+            if effects.explicitly_clued.contains(card) || effects.chop_moved.contains(card) {
+                continue;
+            }
+            let identities =
+                IdentitySet::from_mask(context.after.facts[card.index()].identity_mask());
+            if !identities.is_empty()
+                && identities
+                    .iter()
+                    .all(|identity| identity.rank == Rank::Five)
+            {
+                effects.chop_moved.insert(*card);
+                push_signal(
+                    effects.signals,
+                    entry,
+                    *giver,
+                    Some(PlayerId::new(
+                        u8::try_from(player_index)
+                            .expect("standard Hanabi has at most five players"),
+                    )),
+                    HGroupMoveKind::NegativeSelfChopMove,
+                    vec![*card],
+                    None,
+                );
+            }
+        }
+    }
+
+    // Source: https://hanabi.github.io/extras/discards-misplays/#the-promise-clue--the-promise-discard
+    if touched.len() >= 2 {
+        let promised = effects.pending.iter().find_map(|connection| {
+            // A Promise Clue duplicates an earlier Finesse. A
+            // connection created by this clue cannot establish its
+            // own prior promise and cancel the newly requested play.
+            if effects
+                .pending
+                .provenance(connection.promise)
+                .is_none_or(|origin| origin.created_turn >= entry.turn)
+            {
+                return None;
+            }
+            let duplicate_touched = touched
+                .iter()
+                .copied()
+                .any(|card| context.historical.identity(card) == Some(connection.expected));
+            (connection.actor != *target && duplicate_touched)
+                .then(|| connection.cards.first().copied())
+                .flatten()
+        });
+        if let Some(promised) = promised {
+            if !effects.discard_now.contains(&promised) {
+                effects.discard_now.push(promised);
+            }
+            push_signal(
+                effects.signals,
+                entry,
+                *giver,
+                Some(*target),
+                HGroupMoveKind::PromiseClue,
+                vec![promised],
+                context.historical.identity(promised),
+            );
+        }
+    }
+}
+
+/// Fake Saves, Self Color Bluffs, the trash Charms and the Trash Pull.
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+fn apply_bluff_and_charm_extras(
+    context: &HGroupTurnContext<'_>,
+    view: &PlayerView,
+    effects: &mut HGroupRuleEffects<'_>,
+    giver: PlayerId,
+    target: PlayerId,
+    clue: Clue,
+    touched: &[CardId],
+) {
+    let entry = context.entry;
+    let hands = context.after.hands;
+    let (giver, target, clue) = (&giver, &target, &clue);
+    // Sources:
+    // - https://hanabi.github.io/extras/charms/#the-unknown-trash-charm-utc
+    // - https://hanabi.github.io/extras/charms/#the-junk-charm-for-1s
+    let current_interpretation = effects
+        .clues
+        .iter()
+        .rev()
+        .find(|candidate| candidate.turn == entry.turn);
+    let fake_save = context.before.clue_tokens == 1
+        && matches!(clue, Clue::Suit(_))
+        && current_interpretation.is_some_and(|meaning| {
+            meaning.focus_was_chop
+                && !meaning.save_identities.is_empty()
+                && touched
+                    .iter()
+                    .filter(|card| {
+                        context.historical.identity(**card).is_some_and(|identity| {
+                            identity.rank == Rank::Five || {
+                                let removed = view
+                                    .history
+                                    .iter()
+                                    .filter(|prior| {
+                                        prior.turn < entry.turn
+                                            && matches!(
+                                                prior.event,
+                                                ObservedEvent::Discarded {
+                                                    identity: removed,
+                                                    ..
+                                                } | ObservedEvent::Played {
+                                                    identity: removed,
+                                                    successful: false,
+                                                    ..
+                                                } if removed == identity
+                                            )
+                                    })
+                                    .count();
+                                removed + 1 == usize::from(identity.rank.copies())
+                            }
+                        })
+                    })
+                    .count()
+                    >= 2
+        });
+    if fake_save {
+        // https://hanabi.github.io/extras/save-clues/#the-fake-save
+        push_signal(
+            effects.signals,
+            entry,
+            *giver,
+            Some(*target),
+            HGroupMoveKind::FakeSave,
+            touched.to_vec(),
+            None,
+        );
+    }
+    let gotten_for_self_bluff = protected_cards(
+        effects.explicitly_clued,
+        effects.invisibly_clued,
+        effects.chop_moved,
+    );
+    let self_color_bluff = if matches!(clue, Clue::Suit(_))
+        && *target == next_player(*giver, hands.len())
+        && !context.after.early_game
+        && context.before.clue_tokens < 8
+    {
+        current_interpretation
+            .filter(|meaning| meaning.kind == HGroupClueKind::Play)
+            .and_then(|meaning| {
+                context
+                    .historical
+                    .identity(meaning.focus)
+                    .map(|identity| (meaning, identity))
+            })
+            .and_then(|(meaning, identity)| {
+                let distance = usize::from(identity.rank.number()).saturating_sub(
+                    usize::from(context.before.stack_heights[identity.suit.index()]) + 1,
+                );
+                let blind = finesse_position_id(&hands[target.index()], &gotten_for_self_bluff, 0)?;
+                let blind_identity = context.historical.identity(blind)?;
+                (distance >= 1
+                    && is_playable_at(context.before.stack_heights, blind_identity)
+                    && !clue.matches(blind_identity)
+                    && !effects.pending.iter().any(|connection| {
+                        connection.focus == meaning.focus && connection.actor != *target
+                    }))
+                .then_some((blind, distance))
+            })
+    } else {
+        None
+    };
+    if let Some((blind, distance)) = self_color_bluff {
+        effects.pending.cancel_where(
+            entry.turn,
+            ConnectionTransitionReason::Superseded,
+            |connection| connection.focus == current_interpretation.expect("checked").focus,
+        );
+        effects.forced_playable.insert(blind);
+        let mut cards = vec![blind];
+        let kind = if distance >= 2 {
+            let second = next_player(*target, hands.len());
+            if let Some(second_blind) =
+                finesse_position_id(&hands[second.index()], &gotten_for_self_bluff, 0).filter(
+                    |card| {
+                        context.historical.identity(*card).is_some_and(|identity| {
+                            is_playable_at(context.before.stack_heights, identity)
+                        })
+                    },
+                )
+            {
+                effects.forced_playable.insert(second_blind);
+                cards.push(second_blind);
+            }
+            HGroupMoveKind::SelfColorDoubleBluff
+        } else {
+            HGroupMoveKind::SelfColorBluff
+        };
+        push_signal(
+            effects.signals,
+            entry,
+            *giver,
+            Some(*target),
+            kind,
+            cards,
+            context.historical.identity(blind),
+        );
+    }
+    let non_focus = current_interpretation
+        .map(|meaning| {
+            touched
+                .iter()
+                .copied()
+                .filter(|card| *card != meaning.focus)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let non_focus_all_trash = !non_focus.is_empty()
+        && non_focus.iter().all(|card| {
+            context
+                .historical
+                .identity(*card)
+                .is_some_and(|identity| is_trash_at(context.before.stack_heights, identity))
+        });
+    let ignition_already_recognized = effects
+        .signals
+        .iter()
+        .any(|signal| signal.turn == entry.turn && is_ignition(signal.kind));
+    let unknown_trash_charm = !ignition_already_recognized
+        && non_focus_all_trash
+        && effects.signals.iter().any(|signal| {
+            signal.turn == entry.turn && signal.kind == HGroupMoveKind::UnknownTrashDischarge
+        });
+    let junk_charm = !ignition_already_recognized
+        && non_focus_all_trash
+        && *clue == Clue::Rank(Rank::One)
+        && current_interpretation.is_some_and(|meaning| {
+            context
+                .historical
+                .identity(meaning.focus)
+                .is_some_and(|identity| {
+                    is_playable_at(context.before.stack_heights, identity)
+                        && touched
+                            .iter()
+                            .filter(|card| {
+                                context
+                                    .historical
+                                    .identity(**card)
+                                    .is_some_and(|other| other.suit == identity.suit)
+                            })
+                            .count()
+                            == 1
+                })
+        });
+    if unknown_trash_charm || junk_charm {
+        for prior in effects.signals.iter().filter(|signal| {
+            signal.turn == entry.turn
+                && matches!(
+                    signal.kind,
+                    HGroupMoveKind::UnknownTrashDischarge | HGroupMoveKind::UnknownDupeDischarge
+                )
+        }) {
+            if let Some(previous_forced) = prior.cards.first() {
+                effects.forced_playable.remove(previous_forced);
+            }
+        }
+        let gotten = protected_cards(
+            effects.explicitly_clued,
+            effects.invisibly_clued,
+            effects.chop_moved,
+        );
+        let actor = next_player(*giver, hands.len());
+        if let Some(charmed) =
+            finesse_position_id(&hands[actor.index()], &gotten, 3).filter(|card| {
+                context
+                    .historical
+                    .identity(*card)
+                    .is_none_or(|identity| is_playable_at(context.before.stack_heights, identity))
+            })
+        {
+            effects.forced_playable.insert(charmed);
+            push_signal(
+                effects.signals,
+                entry,
+                *giver,
+                Some(actor),
+                if unknown_trash_charm {
+                    HGroupMoveKind::UnknownTrashCharm
+                } else {
+                    HGroupMoveKind::JunkCharm
+                },
+                vec![charmed],
+                context.historical.identity(charmed),
+            );
+        }
+    }
+
+    // https://hanabi.github.io/extras/pushes-pulls/#the-trash-pull
+    // It is the last remaining interpretation of a known-trash clue:
+    // ordinary TCM and Trash Double Ignition both take precedence.
+    let all_touched_trash = !touched.is_empty()
+        && touched.iter().all(|card| {
+            context
+                .historical
+                .identity(*card)
+                .is_some_and(|identity| is_trash_at(context.before.stack_heights, identity))
+        });
+    if all_touched_trash
+        && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::TrashChopMove)
+        && !same_turn_signal(
+            effects.signals,
+            entry.turn,
+            HGroupMoveKind::TrashDoubleIgnition,
+        )
+        && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::Stall)
+    {
+        let gotten = protected_cards(
+            effects.explicitly_clued,
+            effects.invisibly_clued,
+            effects.chop_moved,
+        );
+        if let Some(pulled) =
+            five_pulled_card(&hands[target.index()], touched, &gotten).filter(|card| {
+                context
+                    .historical
+                    .identity(*card)
+                    .is_some_and(|identity| is_playable_at(context.before.stack_heights, identity))
+            })
+        {
+            effects.forced_playable.insert(pulled);
+            push_signal(
+                effects.signals,
+                entry,
+                *giver,
+                Some(*target),
+                HGroupMoveKind::TrashPull,
+                vec![pulled],
+                context.historical.identity(pulled),
+            );
+        }
+    }
+}
+
+/// The Ejection and Discharge extensions.
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+fn apply_ejection_extensions(
+    context: &HGroupTurnContext<'_>,
+    view: &PlayerView,
+    effects: &mut HGroupRuleEffects<'_>,
+    giver: PlayerId,
+    target: PlayerId,
+    clue: Clue,
+    touched: &[CardId],
+) {
+    let entry = context.entry;
+    let hands = context.after.hands;
+    let (giver, target, clue) = (&giver, &target, &clue);
+    let has_ignition_or_ejection = effects.signals.iter().any(|signal| {
+        signal.turn == entry.turn
+            && matches!(
+                signal.kind,
+                HGroupMoveKind::ReplayDoubleIgnition
+                    | HGroupMoveKind::UnnecessaryIgnition
+                    | HGroupMoveKind::TrashDoubleIgnition
+                    | HGroupMoveKind::PokeDoubleIgnition
+                    | HGroupMoveKind::ChopMoveIgnition
+                    | HGroupMoveKind::TempoClue
+                    | HGroupMoveKind::TempoClueChopMove
+                    | HGroupMoveKind::FiveColorEjection
+                    | HGroupMoveKind::UnknownTrashDischarge
+                    | HGroupMoveKind::UnknownDupeDischarge
+                    | HGroupMoveKind::OutOfPositionEjection
+                    | HGroupMoveKind::StackedEjection
+                    | HGroupMoveKind::TrashPull
+            )
+    });
+    if !has_ignition_or_ejection {
+        let interpretation = effects
+            .clues
+            .iter()
+            .rev()
+            .find(|candidate| candidate.turn == entry.turn);
+        let all_previous = touched
+            .iter()
+            .all(|card| was_clued_before(view, entry.turn, *card));
+        let all_playable = touched.iter().all(|card| {
+            context
+                .historical
+                .identity(*card)
+                .is_some_and(|known| is_playable_at(context.before.stack_heights, known))
+        });
+        let all_trash = touched.iter().all(|card| {
+            context
+                .historical
+                .identity(*card)
+                .is_some_and(|known| is_trash_at(context.before.stack_heights, known))
+        });
+        let rank_choice = matches!(clue, Clue::Rank(Rank::Two | Rank::Five))
+            && interpretation.is_some_and(|meaning| {
+                if !meaning.focus_was_chop {
+                    return false;
+                }
+                // RCE relies on choosing a Save that delays the play
+                // instead of a color clue that gets it played now.
+                // A rank Save whose whole surviving domain is already
+                // playable loses no tempo and cannot signal an Ejection.
+                // Reviewed p4v0s415 turn 34: Alice's 5 is g5 or b5;
+                // both are playable, so Cathy must not eject her y1.
+                // https://hanabi.github.io/extras/ejections/#the-rank-choice-ejection-with-a-number-2-or-a-number-5-rce
+                let possibilities = meaning.play_identities.union(meaning.save_identities);
+                if !possibilities.is_empty()
+                    && possibilities
+                        .iter()
+                        .all(|identity| is_playable_at(context.before.stack_heights, identity))
+                {
+                    return false;
+                }
+                let Some(known) = context.historical.identity(meaning.focus) else {
+                    return false;
+                };
+                if !is_playable_at(context.before.stack_heights, known) {
+                    return false;
+                }
+                let gotten = protected_cards(
+                    effects.explicitly_clued,
+                    effects.invisibly_clued,
+                    effects.chop_moved,
+                );
+                let color_touched = hands[target.index()]
+                    .iter()
+                    .copied()
+                    .filter(|card| {
+                        context
+                            .historical
+                            .identity(*card)
+                            .is_some_and(|identity| identity.suit == known.suit)
+                    })
+                    .collect::<Vec<_>>();
+                color_touched.len() == 1
+                    && focus(
+                        &hands[target.index()],
+                        &color_touched,
+                        chop(&hands[target.index()], &gotten),
+                        &gotten,
+                    ) == Some(meaning.focus)
+            });
+        let bad_chop_move =
+            (!same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::PlayClue))
+                .then(|| {
+                    effects.signals.iter().find(|signal| {
+                        signal.turn == entry.turn
+                            && signal.kind == HGroupMoveKind::ChopMove
+                            && signal.cards.iter().all(|card| {
+                                context.historical.identity(*card).is_some_and(|known| {
+                                    is_trash_at(context.before.stack_heights, known)
+                                })
+                            })
+                    })
+                })
+                .flatten();
+        let trash_push = effects
+            .signals
+            .iter()
+            .find(|signal| signal.turn == entry.turn && signal.kind == HGroupMoveKind::TrashPush);
+        let pushed_identity = trash_push.and_then(|signal| {
+            let focus = *signal.cards.first()?;
+            let hand = &hands[target.index()];
+            let position = hand.iter().position(|candidate| *candidate == focus)?;
+            hand.get(position + 1)
+                .and_then(|pushed| context.historical.identity(*pushed))
+        });
+        let trash_finesse =
+            effects.signals.iter().any(|signal| {
+                signal.turn == entry.turn
+                    && matches!(
+                        signal.kind,
+                        HGroupMoveKind::Finesse
+                            | HGroupMoveKind::ReverseFinesse
+                            | HGroupMoveKind::LayeredFinesse
+                            | HGroupMoveKind::Bluff
+                    )
+            }) && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::TrashChopMove);
+        let special = if rank_choice {
+            Some((HGroupMoveKind::RankChoiceEjection, 1))
+        } else if bad_chop_move.is_some() {
+            Some((HGroupMoveKind::BadChopMoveEjection, 1))
+        } else if trash_finesse
+            && pushed_identity.is_some_and(|known| is_trash_at(context.before.stack_heights, known))
+        {
+            // https://hanabi.github.io/extras/ejections/#the-bad-trash-finesse-ejection--the-bad-trash-bluff-ejection
+            Some((HGroupMoveKind::BadTrashFinesseEjection, 1))
+        } else if trash_finesse
+            && pushed_identity.is_some_and(|known| {
+                usize::from(known.rank.number())
+                    > usize::from(context.before.stack_heights[known.suit.index()]) + 2
+            })
+        {
+            // https://hanabi.github.io/extras/ejections/#the-trash-finesse-push-ejection--the-trash-bluff-push-ejection
+            Some((HGroupMoveKind::TrashFinessePushEjection, 1))
+        } else if pushed_identity
+            .is_some_and(|known| is_trash_at(context.before.stack_heights, known))
+        {
+            Some((HGroupMoveKind::TrashPushDischarge, 2))
+        } else if pushed_identity.is_some_and(|known| {
+            usize::from(known.rank.number())
+                > usize::from(context.before.stack_heights[known.suit.index()]) + 2
+        }) {
+            Some((HGroupMoveKind::TrashPushEjection, 1))
+        } else if all_previous
+            && all_playable
+            && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::Stall)
+        {
+            Some((HGroupMoveKind::ReplayEjection, 1))
+        } else if all_previous
+            && all_trash
+            && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::Stall)
+        {
+            Some((HGroupMoveKind::PokeEjection, 1))
+        } else if !all_previous
+            && all_trash
+            && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::ChopMove)
+            && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::TrashPush)
+        {
+            Some((HGroupMoveKind::TrashEjection, 1))
+        } else {
+            None
+        };
+        if let Some((kind, position)) = special {
+            let gotten = protected_cards(
+                effects.explicitly_clued,
+                effects.invisibly_clued,
+                effects.chop_moved,
+            );
+            let actor = next_player(*giver, hands.len());
+            if let Some(ejected) = finesse_position_id(&hands[actor.index()], &gotten, position) {
+                if context
+                    .historical
+                    .identity(ejected)
+                    .is_none_or(|known| is_playable_at(context.before.stack_heights, known))
+                {
+                    effects.forced_playable.insert(ejected);
+                    let mut affected = vec![ejected];
+                    affected.extend(touched.iter().copied());
+                    push_signal(
+                        effects.signals,
+                        entry,
+                        *giver,
+                        Some(actor),
+                        kind,
+                        affected,
+                        context.historical.identity(ejected),
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Extras a play can carry.
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+fn apply_extra_play_effects(
+    context: &HGroupTurnContext<'_>,
+    view: &PlayerView,
+    effects: &mut HGroupRuleEffects<'_>,
+    player: PlayerId,
+    card: CardId,
+    identity: Card,
+    successful: bool,
+) {
+    let entry = context.entry;
+    let hands = context.after.hands;
+    let (player, card, identity, successful) = (&player, &card, &identity, &successful);
+    if *successful && same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::Priority) {
+        let gotten = protected_cards(
+            effects.explicitly_clued,
+            effects.invisibly_clued,
+            effects.chop_moved,
+        );
+        let next = next_player(*player, hands.len());
+        let next_blind =
+            finesse_position_id(&hands[next.index()], &gotten, 0).filter(|candidate| {
+                context
+                    .historical
+                    .identity(*candidate)
+                    .is_some_and(|known| is_playable_at(context.after.stack_heights, known))
+            });
+        let held_connector = (identity.rank != Rank::Five)
+            .then(|| Card::new(identity.suit, Rank::ALL[identity.rank.index() + 1]))
+            .is_some_and(|connector| {
+                context.before.hands[player.index()]
+                    .iter()
+                    .any(|candidate| {
+                        *candidate != *card
+                            && effects.explicitly_clued.contains(candidate)
+                            && context.historical.identity(*candidate) == Some(connector)
+                    })
+            });
+        if held_connector {
+            if let Some(blind) = next_blind {
+                // https://hanabi.github.io/extras/special-bluffs/#the-known-priority-bluff
+                effects.forced_playable.insert(blind);
+                push_signal(
+                    effects.signals,
+                    entry,
+                    *player,
+                    Some(next),
+                    HGroupMoveKind::KnownPriorityBluff,
+                    vec![blind],
+                    context.historical.identity(blind),
+                );
+            }
+        } else {
+            let declined_free_finesse = context.before.hands[player.index()]
+                .iter()
+                .copied()
+                .filter(|candidate| *candidate != *card)
+                .filter_map(|candidate| {
+                    let candidate_identity = context.historical.identity(candidate)?;
+                    is_playable_at(context.before.stack_heights, candidate_identity)
+                        .then_some(candidate_identity)
+                })
+                .any(|candidate_identity| {
+                    if candidate_identity.rank == Rank::Five {
+                        return false;
+                    }
+                    let connector = Card::new(
+                        candidate_identity.suit,
+                        Rank::ALL[candidate_identity.rank.index() + 1],
+                    );
+                    (1..hands.len()).any(|distance| {
+                        let target = PlayerId::new(
+                            u8::try_from((player.index() + distance) % hands.len()).unwrap_or(0),
+                        );
+                        finesse_position_id(&hands[target.index()], &gotten, 0).is_some_and(
+                            |candidate| context.historical.identity(candidate) == Some(connector),
+                        )
+                    })
+                });
+            if declined_free_finesse {
+                if let Some(blind) = next_blind {
+                    // https://hanabi.github.io/extras/special-finesses/#inverted-priority-finesse
+                    effects.forced_playable.insert(blind);
+                    push_signal(
+                        effects.signals,
+                        entry,
+                        *player,
+                        Some(next),
+                        HGroupMoveKind::InvertedPriorityFinesse,
+                        vec![blind],
+                        context.historical.identity(blind),
+                    );
+                }
+            }
+        }
+    }
+    if *successful && !was_clued_before(view, entry.turn, *card) {
+        effects.forced_playable.remove(card);
+        // Source: https://hanabi.github.io/extras/ejection-extensions/#the-double-ejection
+        let ejection = effects.signals.iter().rev().any(|signal| {
+            signal.turn < entry.turn
+                && signal.cards.first() == Some(card)
+                && matches!(
+                    signal.kind,
+                    HGroupMoveKind::Ejection
+                        | HGroupMoveKind::FiveColorEjection
+                        | HGroupMoveKind::OutOfPositionEjection
+                        | HGroupMoveKind::StackedEjection
+                )
+        });
+        if ejection {
+            let target = next_player(*player, hands.len());
+            let gotten = protected_cards(
+                effects.explicitly_clued,
+                effects.invisibly_clued,
+                effects.chop_moved,
+            );
+            let direct_was_available = [Clue::Suit(identity.suit), Clue::Rank(identity.rank)]
+                .into_iter()
+                .any(|direct| {
+                    let touched = context.before.hands[player.index()]
+                        .iter()
+                        .copied()
+                        .filter(|candidate| {
+                            context
+                                .historical
+                                .identity(*candidate)
+                                .is_some_and(|known| direct.matches(known))
+                        })
+                        .collect::<Vec<_>>();
+                    focus(
+                        &context.before.hands[player.index()],
+                        &touched,
+                        chop(&context.before.hands[player.index()], &gotten),
+                        &gotten,
+                    ) == Some(*card)
+                });
+            if direct_was_available {
+                if let Some(second) = finesse_position_id(&hands[target.index()], &gotten, 1) {
+                    effects.forced_playable.insert(second);
+                    push_signal(
+                        effects.signals,
+                        entry,
+                        *player,
+                        Some(target),
+                        HGroupMoveKind::DoubleEjection,
+                        vec![second],
+                        context.historical.identity(second),
+                    );
+                }
+            }
+        }
+    } else if !successful {
+        // Source: https://hanabi.github.io/extras/chop-moves/#the-misplay-chop-move
+        let origin = effects
+            .clues
+            .iter()
+            .rev()
+            .find(|clue| clue.target == *player && clue.focus == *card);
+        if let Some(origin) = origin {
+            let hand = &context.before.hands[player.index()];
+            if let Some(position) = hand.iter().position(|candidate| *candidate == *card) {
+                let kept = origin
+                    .new_non_focus
+                    .iter()
+                    .copied()
+                    .chain(core::iter::once(origin.focus))
+                    .collect::<CardSet>();
+                let moved = hand[..position]
+                    .iter()
+                    .rev()
+                    .copied()
+                    .filter(|candidate| !kept.contains(candidate))
+                    .collect::<Vec<_>>();
+                effects.chop_moved.extend(moved.iter().copied());
+                if !moved.is_empty() {
+                    push_signal(
+                        effects.signals,
+                        entry,
+                        *player,
+                        Some(*player),
+                        HGroupMoveKind::MisplayChopMove,
+                        moved,
+                        None,
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Extras a discard can carry.
+fn apply_extra_discard_effects(
+    context: &HGroupTurnContext<'_>,
+    view: &PlayerView,
+    effects: &mut HGroupRuleEffects<'_>,
+    player: PlayerId,
+    card: CardId,
+    identity: Card,
+) {
+    let entry = context.entry;
+    let (player, card, identity) = (&player, &card, &identity);
+    let prior_same_one = identity.rank == Rank::One
+        && is_playable_at(context.before.stack_heights, *identity)
+        && view.history.iter().any(|prior| {
+            prior.turn < entry.turn
+                && matches!(
+                    prior.event,
+                    ObservedEvent::Discarded {
+                        player: prior_player,
+                        identity: prior_identity,
+                        ..
+                    } if prior_player == *player && prior_identity == *identity
+                )
+        });
+    if prior_same_one {
+        // https://hanabi.github.io/extras/miscellaneous/#the-elimination-rewrite-for-1s
+        push_signal(
+            effects.signals,
+            entry,
+            *player,
+            Some(*player),
+            HGroupMoveKind::EliminationRewrite,
+            context.after.hands[player.index()].clone(),
+            Some(*identity),
+        );
+    }
+    if effects.signals.iter().any(|signal| {
+        signal.turn < entry.turn
+            && signal.kind == HGroupMoveKind::PromiseClue
+            && signal.cards.contains(card)
+    }) {
+        push_signal(
+            effects.signals,
+            entry,
+            *player,
+            Some(*player),
+            HGroupMoveKind::PromiseDiscard,
+            vec![*card],
+            context.historical.identity(*card),
         );
     }
 }

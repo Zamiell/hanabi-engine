@@ -84,180 +84,11 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
     if view.clue_tokens == 0 {
         return Vec::new();
     }
-    let stacks = view
-        .play_stacks
-        .each_ref()
-        .map(|stack| u8::try_from(stack.len()).expect("five ranks"));
-    let endgame_cards = (view.deck_size <= view.hands.len())
-        .then(|| super::convention_card_inferences(deductions, replay));
-    if rule_enabled(profile, HGroupRuleId::Stalling)
-        && replay.required_fixes.iter().next().is_none()
-        && super::primary::fully_clued_endgame(
-            stacks,
-            view.deck_size,
-            view.hands.len(),
-            view.hands.iter().flatten().map(|card| {
-                let identities = card.identity.map_or_else(
-                    || {
-                        endgame_cards
-                            .as_ref()
-                            .and_then(|cards| cards.iter().find(|note| note.card == card.id))
-                            .map_or_else(IdentitySet::all, |note| note.identities)
-                    },
-                    IdentitySet::singleton,
-                );
-                (replay.cards.explicitly_clued.contains(&card.id), identities)
-            }),
-        )
-    {
-        return view
-            .legal_actions()
-            .into_iter()
-            .filter_map(|action| {
-                let Action::Clue { target, clue } = action else {
-                    return None;
-                };
-                let playable = view.hands[target.index()].iter().any(|card| {
-                    replay.cards.explicitly_clued.contains(&card.id)
-                        && card.identity.is_some_and(|identity| {
-                            clue.matches(identity) && is_playable_now(view, identity)
-                        })
-                });
-                Some(ClueProposal::new(
-                    action,
-                    Some(HGroupMoveKind::Burn),
-                    ClueValue::new(burn_clue_score(view, target, clue, playable)),
-                    CluePurpose::Advanced,
-                    ClueSchedule::new(false, false),
-                    0,
-                ))
-            })
-            .collect();
+    if let Some(burns) = fully_clued_endgame_burns(deductions, profile, replay) {
+        return burns;
     }
-    if let Some(required) = replay
-        .required_fixes
-        .iter()
-        .find(|obligation| {
-            obligation.required.actor == view.observer
-                && fix_condition_is_live(view, obligation.condition)
-        })
-        .map(|obligation| obligation.required)
-    {
-        let target_hand = &view.hands[required.target.index()];
-        let required_focus_card = target_hand.iter().find(|card| card.id == required.focus);
-        let required_candidates = view
-            .legal_actions()
-            .into_iter()
-            .filter_map(|action| {
-                let Action::Clue { target, clue } = action else {
-                    return None;
-                };
-                let touched = target_hand
-                    .iter()
-                    .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-                    .map(|card| card.id)
-                    .collect::<Vec<_>>();
-                let unambiguously_stops_play = required_focus_card.is_some_and(|card| {
-                    let mut facts = card.clues;
-                    facts.add_positive_clue(clue);
-                    let possibilities = IdentitySet::from_mask(facts.identity_mask());
-                    !possibilities.is_empty()
-                        && possibilities
-                            .iter()
-                            .all(|identity| !is_playable_now(view, identity))
-                });
-                let contradicts_promised_play =
-                    replay.pending_connections.iter().any(|connection| {
-                        connection.actor == required.target
-                            && connection.cards.contains(&required.focus)
-                            && replay.pending_connections.is_active(connection)
-                            && !clue.matches(connection.expected)
-                    });
-                (target == required.target
-                    && clue.matches(required.identity)
-                    && touched.contains(&required.focus)
-                    // A Fix is interpreted before ordinary direct-clue
-                    // playability. Contradicting the identity promised for
-                    // this exact Finesse position proves that the blind play
-                    // was a lie, even if the new positive clue alone would
-                    // still allow some other playable identity.
-                    && (contradicts_promised_play || unambiguously_stops_play)
-                    && required_focus_card.is_some_and(|card| !card.clues.has_positive_clue(clue))
-                    && !prospective_clue_has_unsafe_connection(
-                        view,
-                        profile,
-                        target,
-                        required.focus,
-                        clue,
-                        &touched,
-                        false,
-                    ))
-                .then(|| {
-                    let information =
-                        convention_information_value(view, profile, replay, target, clue, &touched);
-                    (
-                        ClueProposal::new(
-                            action,
-                            Some(HGroupMoveKind::FixClue),
-                            ClueValue::new(600),
-                            CluePurpose::Fix,
-                            ClueSchedule::new(false, false),
-                            0,
-                        ),
-                        touched,
-                        information,
-                    )
-                })
-            })
-            .collect::<Vec<_>>();
-        if !required_candidates.is_empty() {
-            let comparison_keys = required_candidates
-                .iter()
-                .map(|(candidate, touched, information)| {
-                    let color_tie_break = matches!(
-                        candidate.action,
-                        Action::Clue {
-                            clue: Clue::Suit(_),
-                            ..
-                        }
-                    ) && required_candidates.iter().any(
-                        |(alternative, other_touched, other_information)| {
-                            matches!(
-                                alternative.action,
-                                Action::Clue {
-                                    target,
-                                    clue: Clue::Rank(_),
-                                } if target == candidate.target()
-                            ) && other_touched == touched
-                                && other_information == information
-                        },
-                    );
-                    (*information, color_tie_break)
-                })
-                .collect::<Vec<_>>();
-            let information_ranks = comparison_keys
-                .iter()
-                .map(|key| {
-                    comparison_keys
-                        .iter()
-                        .filter(|alternative| *alternative < key)
-                        .count()
-                })
-                .collect::<Vec<_>>();
-            return required_candidates
-                .into_iter()
-                .zip(information_ranks)
-                .map(|((mut candidate, _, _), information_rank)| {
-                    // Valid Fixes are compared by recipient-visible negative
-                    // information. The Level 1 color preference is retained
-                    // only as the final tie-break for identical touch sets.
-                    candidate.value.add_information(
-                        u16::try_from(information_rank).unwrap_or(u16::MAX - candidate.score()),
-                    );
-                    candidate
-                })
-                .collect();
-        }
+    if let Some(fixes) = required_fix_candidates(deductions, profile, replay) {
+        return fixes;
     }
     let promptable = replay.promptable();
     let fixed_cards = replay.cards.facts.fixed_cards();
@@ -1094,6 +925,208 @@ pub(super) fn creates_false_anxiety(
     })
 }
 
+/// When every remaining card is clued in the End-Game, the only clues left
+/// are Burns.
+/// <https://hanabi.github.io/level-8/#burning-end-game-stalling>
+fn fully_clued_endgame_burns(
+    deductions: &LogicalDeductions,
+    profile: HGroupProfile,
+    replay: &HGroupState,
+) -> Option<Vec<ClueProposal>> {
+    let view = deductions.view();
+    let stacks = view
+        .play_stacks
+        .each_ref()
+        .map(|stack| u8::try_from(stack.len()).expect("five ranks"));
+    let endgame_cards = (view.deck_size <= view.hands.len())
+        .then(|| super::convention_card_inferences(deductions, replay));
+    if rule_enabled(profile, HGroupRuleId::Stalling)
+        && replay.required_fixes.iter().next().is_none()
+        && super::primary::fully_clued_endgame(
+            stacks,
+            view.deck_size,
+            view.hands.len(),
+            view.hands.iter().flatten().map(|card| {
+                let identities = card.identity.map_or_else(
+                    || {
+                        endgame_cards
+                            .as_ref()
+                            .and_then(|cards| cards.iter().find(|note| note.card == card.id))
+                            .map_or_else(IdentitySet::all, |note| note.identities)
+                    },
+                    IdentitySet::singleton,
+                );
+                (replay.cards.explicitly_clued.contains(&card.id), identities)
+            }),
+        )
+    {
+        return Some(
+            view.legal_actions()
+                .into_iter()
+                .filter_map(|action| {
+                    let Action::Clue { target, clue } = action else {
+                        return None;
+                    };
+                    let playable = view.hands[target.index()].iter().any(|card| {
+                        replay.cards.explicitly_clued.contains(&card.id)
+                            && card.identity.is_some_and(|identity| {
+                                clue.matches(identity) && is_playable_now(view, identity)
+                            })
+                    });
+                    Some(ClueProposal::new(
+                        action,
+                        Some(HGroupMoveKind::Burn),
+                        ClueValue::new(burn_clue_score(view, target, clue, playable)),
+                        CluePurpose::Advanced,
+                        ClueSchedule::new(false, false),
+                        0,
+                    ))
+                })
+                .collect(),
+        );
+    }
+    None
+}
+
+/// When the giver owes a Fix whose condition is live, the only clues are
+/// the ones that give it, ranked by the negative information they add.
+#[allow(clippy::too_many_lines)]
+fn required_fix_candidates(
+    deductions: &LogicalDeductions,
+    profile: HGroupProfile,
+    replay: &HGroupState,
+) -> Option<Vec<ClueProposal>> {
+    let view = deductions.view();
+    if let Some(required) = replay
+        .required_fixes
+        .iter()
+        .find(|obligation| {
+            obligation.required.actor == view.observer
+                && fix_condition_is_live(view, obligation.condition)
+        })
+        .map(|obligation| obligation.required)
+    {
+        let target_hand = &view.hands[required.target.index()];
+        let required_focus_card = target_hand.iter().find(|card| card.id == required.focus);
+        let required_candidates = view
+            .legal_actions()
+            .into_iter()
+            .filter_map(|action| {
+                let Action::Clue { target, clue } = action else {
+                    return None;
+                };
+                let touched = target_hand
+                    .iter()
+                    .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
+                    .map(|card| card.id)
+                    .collect::<Vec<_>>();
+                let unambiguously_stops_play = required_focus_card.is_some_and(|card| {
+                    let mut facts = card.clues;
+                    facts.add_positive_clue(clue);
+                    let possibilities = IdentitySet::from_mask(facts.identity_mask());
+                    !possibilities.is_empty()
+                        && possibilities
+                            .iter()
+                            .all(|identity| !is_playable_now(view, identity))
+                });
+                let contradicts_promised_play =
+                    replay.pending_connections.iter().any(|connection| {
+                        connection.actor == required.target
+                            && connection.cards.contains(&required.focus)
+                            && replay.pending_connections.is_active(connection)
+                            && !clue.matches(connection.expected)
+                    });
+                (target == required.target
+                    && clue.matches(required.identity)
+                    && touched.contains(&required.focus)
+                    // A Fix is interpreted before ordinary direct-clue
+                    // playability. Contradicting the identity promised for
+                    // this exact Finesse position proves that the blind play
+                    // was a lie, even if the new positive clue alone would
+                    // still allow some other playable identity.
+                    && (contradicts_promised_play || unambiguously_stops_play)
+                    && required_focus_card.is_some_and(|card| !card.clues.has_positive_clue(clue))
+                    && !prospective_clue_has_unsafe_connection(
+                        view,
+                        profile,
+                        target,
+                        required.focus,
+                        clue,
+                        &touched,
+                        false,
+                    ))
+                .then(|| {
+                    let information =
+                        convention_information_value(view, profile, replay, target, clue, &touched);
+                    (
+                        ClueProposal::new(
+                            action,
+                            Some(HGroupMoveKind::FixClue),
+                            ClueValue::new(600),
+                            CluePurpose::Fix,
+                            ClueSchedule::new(false, false),
+                            0,
+                        ),
+                        touched,
+                        information,
+                    )
+                })
+            })
+            .collect::<Vec<_>>();
+        if !required_candidates.is_empty() {
+            let comparison_keys = required_candidates
+                .iter()
+                .map(|(candidate, touched, information)| {
+                    let color_tie_break = matches!(
+                        candidate.action,
+                        Action::Clue {
+                            clue: Clue::Suit(_),
+                            ..
+                        }
+                    ) && required_candidates.iter().any(
+                        |(alternative, other_touched, other_information)| {
+                            matches!(
+                                alternative.action,
+                                Action::Clue {
+                                    target,
+                                    clue: Clue::Rank(_),
+                                } if target == candidate.target()
+                            ) && other_touched == touched
+                                && other_information == information
+                        },
+                    );
+                    (*information, color_tie_break)
+                })
+                .collect::<Vec<_>>();
+            let information_ranks = comparison_keys
+                .iter()
+                .map(|key| {
+                    comparison_keys
+                        .iter()
+                        .filter(|alternative| *alternative < key)
+                        .count()
+                })
+                .collect::<Vec<_>>();
+            return Some(
+                required_candidates
+                    .into_iter()
+                    .zip(information_ranks)
+                    .map(|((mut candidate, _, _), information_rank)| {
+                        // Valid Fixes are compared by recipient-visible negative
+                        // information. The Level 1 color preference is retained
+                        // only as the final tie-break for identical touch sets.
+                        candidate.value.add_information(
+                            u16::try_from(information_rank).unwrap_or(u16::MAX - candidate.score()),
+                        );
+                        candidate
+                    })
+                    .collect(),
+            );
+        }
+    }
+    None
+}
+
 /// What each player would read if one legal clue were given.
 ///
 /// Recognition (the history reducer run on the position after the clue) is
@@ -1230,22 +1263,8 @@ pub(super) fn advanced_clue_candidates(
             .copied()
             .filter(|card| !promptable.contains(card))
             .collect::<Vec<_>>();
-        let only_confirms_existing_connections = !touched.is_empty()
-            && touched.iter().all(|card| {
-                replay.pending_connections.iter().any(|connection| {
-                    connection.actor == target
-                        && connection.cards.contains(card)
-                        && clue.matches(connection.expected)
-                })
-            })
-            && touched.iter().any(|card| {
-                replay.pending_connections.iter().any(|connection| {
-                    connection.actor == target
-                        && connection.cards.contains(card)
-                        && clue.matches(connection.expected)
-                        && replay.pending_connections.is_active(connection)
-                })
-            });
+        let only_confirms_existing_connections =
+            only_confirms_existing_connections(replay, target, clue, &touched);
         if only_confirms_existing_connections {
             // Every touched card already has the same identity promise, and
             // at least one is the active connection step. Naming that due
@@ -1374,65 +1393,23 @@ pub(super) fn advanced_clue_candidates(
                 .find(|candidate| candidate.id == card)
                 .is_some_and(|card| !card.clues.has_positive_clue(clue))
         });
-        let false_two_save_on_five = clue == Clue::Rank(Rank::Five)
-            && touched
-                .iter()
-                .all(|card| replay.cards.explicitly_clued.contains(card))
-            && chop(layout, gotten).is_some_and(|target_chop| {
-                let saved_twos = replay.clues.iter().rev().find_map(|interpretation| {
-                    let twos = IdentitySet::from_mask(
-                        interpretation
-                            .save_identities
-                            .iter()
-                            .filter(|identity| {
-                                identity.rank == Rank::Two && is_eventually_useful(view, *identity)
-                            })
-                            .fold(0, |mask, identity| mask | (1 << identity.index())),
-                    );
-                    (!twos.is_empty() && !layout.contains(&interpretation.focus)).then_some(twos)
-                });
-                saved_twos.is_some_and(|twos| {
-                    super::sight_of(view, target_chop).may_be(|actual| !twos.contains(actual))
-                })
-            });
+        let false_two_save_on_five =
+            false_two_save_on_five(view, replay, gotten, target, clue, &touched);
         if false_two_save_on_five {
             // A repeated 5 transfers the identity of a previously lost saved
             // 2 onto the recipient's chop. The giver sees that chop and must
             // not use the clue as a generic stall when the promise is false.
             continue;
         }
-        let stops_bad_existing_play = touched.iter().copied().any(|card| {
-            let has_existing_play = replay.cards.already_playing.contains(&card)
-                || replay.cards.forced_playable.contains(&card)
-                || replay.pending_connections.iter().any(|connection| {
-                    connection.actor == target && connection.cards.contains(&card)
-                });
-            let confirms_existing_promise = convention_cards
-                .iter()
-                .find(|knowledge| knowledge.card == card)
-                .is_some_and(|knowledge| {
-                    knowledge
-                        .identities
-                        .iter()
-                        .any(|identity| clue.matches(identity))
-                })
-                || replay.pending_connections.iter().any(|connection| {
-                    connection.actor == target
-                        && connection.cards.contains(&card)
-                        && clue.matches(connection.expected)
-                        && replay.pending_connections.is_active(connection)
-                });
-            has_existing_play
-                && !confirms_existing_promise
-                && super::sight_of(view, card).is_seen_as(|identity| {
-                    !is_playable_now(view, identity)
-                        && !convention_playable(view, gotten, card, identity)
-                        && !replay.pending_connections.iter().any(|connection| {
-                            connection.focus == card
-                                && replay.pending_connections.is_active(connection)
-                        })
-                })
-        });
+        let stops_bad_existing_play = stops_bad_existing_play(
+            view,
+            replay,
+            gotten,
+            convention_cards,
+            target,
+            clue,
+            &touched,
+        );
         let duplicate_touch = identities.len() != identity_set(identities.iter().copied()).len();
         let ejection_actor = next_player(view.current_player, view.hands.len());
         let unresolved_same_clue_connector = target == ejection_actor
@@ -1572,32 +1549,16 @@ pub(super) fn advanced_clue_candidates(
         let has_elimination_notes = replay.cards.facts.identity_claims().iter().any(|claim| {
             claim.source == HGroupMoveKind::Elimination && claim.target == Some(target)
         });
-        let safe_generic_play = clue_focus
-            .and_then(|focus| identity_of(view, focus).map(|identity| (focus, identity)))
-            .is_none_or(|(focus, identity)| {
-                let height = view.play_stacks[identity.suit.index()].len();
-                usize::from(identity.rank.number()) == height + 1
-                    || delayed_connection_score(
-                        view,
-                        profile,
-                        target,
-                        focus,
-                        identity,
-                        previously_fixed.contains(&focus)
-                            || replay.cards.invalidated_focuses.contains(&focus),
-                        previously_fixed,
-                        &replay.cards.explicitly_clued,
-                        &replay.cards.already_playing,
-                        &replay.pending_connections,
-                        &replay.cards.facts,
-                        &replay.cards.chop_moved,
-                        convention_cards,
-                    )
-                    .is_some()
-                        && !prospective_clue_has_unsafe_connection(
-                            view, profile, target, focus, clue, &touched, false,
-                        )
-            });
+        let safe_generic_play = generic_play_is_safe(
+            view,
+            replay,
+            convention_cards,
+            profile,
+            target,
+            clue,
+            &touched,
+            clue_focus,
+        );
         let elimination = has_elimination_notes
             && touched.len() == 1
             && replay.cards.explicitly_clued.contains(&touched[0])
@@ -1618,186 +1579,51 @@ pub(super) fn advanced_clue_candidates(
             fixed_cards: previously_fixed,
             convention_cards,
         });
-        let out_of_order = clue_focus
-            .and_then(|focus| identity_of(view, focus).map(|identity| (focus, identity)))
-            .is_some_and(|(focus, identity)| {
-                let height = view.play_stacks[identity.suit.index()].len();
-                let fix_is_available =
-                    hand.iter()
-                        .find(|card| card.id == focus)
-                        .is_some_and(|card| {
-                            let mut prospective = card.clues;
-                            prospective.add_positive_clue(clue);
-                            !prospective.has_positive_clue(Clue::Suit(identity.suit))
-                                || !prospective.has_positive_clue(Clue::Rank(identity.rank))
-                        });
-                safe_generic_play
-                    && respects_good_touch
-                    && fix_is_available
-                    && target != next_player(view.current_player, view.hands.len())
-                    && usize::from(identity.rank.number()) > height + 1
-                    && touched.iter().copied().any(|card| {
-                        card != focus
-                            && super::sight_of(view, card).is_seen_as(|candidate| {
-                                candidate.suit == identity.suit
-                                    && candidate.rank.number() > u8::try_from(height).unwrap_or(0)
-                                    && candidate.rank.number() < identity.rank.number()
-                            })
-                    })
-                    && out_of_order_connections_accounted(
-                        view,
-                        target,
-                        focus,
-                        identity,
-                        &touched,
-                        gotten,
-                        &replay.cards.already_playing,
-                    )
-            });
-        let bluff_kind = clue_focus
-            .and_then(|focus| identity_of(view, focus))
-            .and_then(|focus| {
-                let actor = next_player(view.current_player, view.hands.len());
-                if !bluff_target_order_is_legal(clue, actor, target) {
-                    return None;
-                }
-                if super::bluff::bluff_is_queued(&replay.pending_connections, actor, None) {
-                    return None;
-                }
-                let height = view.play_stacks[focus.suit.index()].len();
-                let connector = Card::new(focus.suit, *Rank::ALL.get(height)?);
-                if super::bluff::bluff_connector_is_promised(
-                    view,
-                    &replay.hands,
-                    &replay.cards.already_playing,
-                    &replay.pending_connections,
-                    connector,
-                    None,
-                ) {
-                    return None;
-                }
-                let kind = if bluff_focus_is_one_away(view, focus, gotten, convention_cards) {
-                    BluffTargetKind::Ordinary
-                } else if clue == Clue::Rank(Rank::Three)
-                    && focus.rank == Rank::Three
-                    && is_eventually_useful(view, focus)
-                    && !is_playable_now(view, focus)
-                {
-                    BluffTargetKind::Three
-                } else {
-                    return None;
-                };
-                let blind = view.hands[actor.index()]
-                    .iter()
-                    .rev()
-                    .find(|candidate| !gotten.contains(&candidate.id))?;
-                let actual = blind.identity?;
-                if !is_playable_now(view, actual) || bluff_play_connects(clue, actual) {
-                    return None;
-                }
-                Some(kind)
-            });
+        let out_of_order = out_of_order_shape(
+            view,
+            replay,
+            gotten,
+            target,
+            clue,
+            &touched,
+            clue_focus,
+            safe_generic_play && respects_good_touch,
+        );
+        let bluff_kind = generator_bluff_kind(
+            view,
+            replay,
+            gotten,
+            convention_cards,
+            target,
+            clue,
+            clue_focus,
+        );
         let distinct_touched_identities = identity_set(identities.iter().copied());
         let every_touched_card_is_playable = identities.len() == touched.len()
             && playable == identities.len()
             && distinct_touched_identities.len() == identities.len();
-        let charm_actor = next_player(view.current_player, view.hands.len());
-        let charm_double_bluff_actor = next_player(charm_actor, view.hands.len());
-        let charm_double_bluff_available =
-            finesse_position(&view.hands[charm_double_bluff_actor.index()], gotten, 0)
-                .and_then(|card| card.identity)
-                .is_some_and(|identity| is_playable_now(view, identity));
-        let charm = rule_enabled(profile, HGroupRuleId::Charms)
-            && !safe_generic_play
-            && !charm_double_bluff_available
-            && target != next_player(view.current_player, view.hands.len())
-            && clue_focus.is_some_and(|focus| {
-                newly_touched.contains(&focus)
-                    && !gotten.contains(&focus)
-                    && !was_clued_before(view, view.turn, focus)
-                    && super::sight_of(view, focus).is_seen_as(|identity| {
-                        identity.rank == Rank::Four
-                            && view.play_stacks[identity.suit.index()].is_empty()
-                            && super::recognition::unassigned_finesse_ranks(
-                                view,
-                                view.current_player,
-                                charm_actor,
-                                identity,
-                                std::array::from_fn(|suit| {
-                                    u8::try_from(view.play_stacks[suit].len())
-                                        .expect("standard stack height")
-                                }),
-                                &replay.cards.explicitly_clued,
-                                view.turn,
-                            ) >= 3
-                    })
-                    && finesse_position(&view.hands[charm_actor.index()], gotten, 3)
-                        .and_then(|card| card.identity)
-                        .is_some_and(|identity| is_playable_now(view, identity))
-            });
-        let eight_clue_save = rule_enabled(profile, HGroupRuleId::Stalling)
-            && !replay.early_game
-            && view.clue_tokens == MAX_CLUE_TOKENS
-            && clue_focus.is_some_and(|focus| !gotten.contains(&focus))
-            && clue_focus.is_some_and(|focus| layout.last() != Some(&focus))
-            && clue_focus
-                .and_then(|focus| identity_of(view, focus))
-                .is_some_and(|identity| {
-                    is_eventually_useful(view, identity)
-                        && !view.hands.iter().flatten().any(|other| {
-                            gotten.contains(&other.id)
-                                && Some(other.id) != clue_focus
-                                && (other.identity == Some(identity)
-                                    || convention_cards.iter().any(|note| {
-                                        note.card == other.id
-                                            && note.identities == IdentitySet::singleton(identity)
-                                    }))
-                        })
-                });
+        let charm = four_charm_shape(
+            view,
+            replay,
+            gotten,
+            profile,
+            target,
+            clue_focus,
+            &newly_touched,
+            safe_generic_play,
+        );
+        let eight_clue_save = eight_clue_save(
+            view,
+            replay,
+            gotten,
+            convention_cards,
+            profile,
+            target,
+            clue_focus,
+        );
         let trash_chop_move = rule_enabled(profile, HGroupRuleId::ChopMoves)
             && reading.reads(target, HGroupMoveKind::TrashChopMove);
-        let max_signal = rule_enabled(profile, HGroupRuleId::Extras)
-            .then(|| {
-                let recipient_signals = reading.kinds(target);
-                reading.team_kinds(view).into_iter().find(|kind| {
-                    matches!(
-                        kind,
-                        HGroupMoveKind::JustInTimeFix
-                            | HGroupMoveKind::FakeSave
-                            | HGroupMoveKind::SelfColorBluff
-                            | HGroupMoveKind::SelfColorDoubleBluff
-                            | HGroupMoveKind::UnknownTrashCharm
-                            | HGroupMoveKind::JunkCharm
-                            | HGroupMoveKind::TrashPull
-                            | HGroupMoveKind::OutOfPositionEjection
-                            | HGroupMoveKind::OutOfPositionDischarge
-                            | HGroupMoveKind::StackedEjection
-                            | HGroupMoveKind::StackedDischarge
-                            | HGroupMoveKind::TrashPushDischarge
-                            | HGroupMoveKind::TrashPushEjection
-                            | HGroupMoveKind::BadChopMoveEjection
-                            | HGroupMoveKind::BadTrashFinesseEjection
-                            | HGroupMoveKind::TrashFinessePushEjection
-                            | HGroupMoveKind::RankChoiceEjection
-                            | HGroupMoveKind::LieComponentFinesse
-                            | HGroupMoveKind::TrashEjection
-                            | HGroupMoveKind::ReplayEjection
-                            | HGroupMoveKind::PokeEjection
-                    ) && (!matches!(
-                        kind,
-                        HGroupMoveKind::JustInTimeFix | HGroupMoveKind::LieComponentFinesse
-                    ) || recipient_signals.contains(kind))
-                        && !(recipient_signals.contains(&HGroupMoveKind::PlayClue)
-                            && matches!(
-                                kind,
-                                HGroupMoveKind::UnknownTrashDischarge
-                                    | HGroupMoveKind::UnknownDupeDischarge
-                                    | HGroupMoveKind::OutOfPositionDischarge
-                                    | HGroupMoveKind::StackedDischarge
-                            ))
-                })
-            })
-            .flatten();
+        let max_signal = named_extra_signal(view, profile, &reading, target);
 
         if max_signal == Some(HGroupMoveKind::TrashPushDischarge) {
             // Recognition from the blind player's perspective is not proof
@@ -1853,36 +1679,7 @@ pub(super) fn advanced_clue_candidates(
         let distribution = rule_enabled(profile, HGroupRuleId::EndGame)
             && view.deck_size <= view.hands.len()
             && reading.reads(view.observer, HGroupMoveKind::DistributionClue);
-        let double_bluff = rule_enabled(profile, HGroupRuleId::DoubleBluffs)
-            && reading.compiled().is_some_and(|compiled| {
-                // Receiver recognition alone is not giver-side safety:
-                // the first reactor cannot see their own finesse card.
-                // Both immediate blind plays must work in the giver's
-                // view, not merely be imaginable by the receiver.
-                // https://hanabi.github.io/level-15/#the-double-bluff
-                let first = next_player(view.current_player, view.hands.len());
-                let second = next_player(first, view.hands.len());
-                let mut heights = core::array::from_fn(|index| {
-                    u8::try_from(view.play_stacks[index].len()).expect("stack fits in u8")
-                });
-                [first, second].into_iter().all(|player| {
-                    let Some(identity) = finesse_position(
-                        &view.hands[player.index()],
-                        &replay.cards.explicitly_clued,
-                        0,
-                    )
-                    .and_then(|card| card.identity) else {
-                        return false;
-                    };
-                    if !is_playable_at(heights, identity) {
-                        return false;
-                    }
-                    heights[identity.suit.index()] = identity.rank.number();
-                    true
-                }) && compiled
-                    .signal_kinds(first)
-                    .is_some_and(|kinds| kinds.contains(&HGroupMoveKind::DoubleBluff))
-            });
+        let double_bluff = double_bluff_is_safe(view, replay, profile, &reading);
         // A Chop Move Ignition is read by the giver's next player, who sees
         // that the Chop Moved card was playable and could have been Play
         // Clued directly. It replaces the apparent Bluff on that player.
@@ -1942,7 +1739,10 @@ pub(super) fn advanced_clue_candidates(
             Some((HGroupMoveKind::Discharge, 285))
         } else if rule_enabled(profile, HGroupRuleId::Elimination) && elimination {
             Some((HGroupMoveKind::Elimination, 230))
-        } else if rule_enabled(profile, HGroupRuleId::OutOfOrderPlay) && out_of_order {
+        } else if rule_enabled(profile, HGroupRuleId::OutOfOrderPlay)
+            && out_of_order
+            && reading.anyone_reads(view, HGroupMoveKind::OccupiedPlay)
+        {
             // The structural shape is not enough: an Out-of-Order Play Clue
             // must add a physical clue fact to the wrongly focused card. A
             // literal repeat creates no new play or protection and therefore
@@ -1954,33 +1754,7 @@ pub(super) fn advanced_clue_candidates(
             // - https://hanabi.github.io/level-20/#the-out-of-order-play-clue-triple-o--ooo
             fills_in.then_some((HGroupMoveKind::OccupiedPlay, 220))
         } else if let Some(kind) = max_signal {
-            let score = if matches!(
-                kind,
-                HGroupMoveKind::SelfColorBluff | HGroupMoveKind::SelfColorDoubleBluff
-            ) {
-                330
-            } else if matches!(
-                kind,
-                HGroupMoveKind::OutOfPositionEjection
-                    | HGroupMoveKind::OutOfPositionDischarge
-                    | HGroupMoveKind::StackedEjection
-                    | HGroupMoveKind::StackedDischarge
-                    | HGroupMoveKind::UnknownTrashCharm
-                    | HGroupMoveKind::JunkCharm
-                    | HGroupMoveKind::TrashPushDischarge
-                    | HGroupMoveKind::TrashPushEjection
-                    | HGroupMoveKind::BadChopMoveEjection
-                    | HGroupMoveKind::BadTrashFinesseEjection
-                    | HGroupMoveKind::TrashFinessePushEjection
-                    | HGroupMoveKind::RankChoiceEjection
-                    | HGroupMoveKind::TrashEjection
-                    | HGroupMoveKind::ReplayEjection
-                    | HGroupMoveKind::PokeEjection
-            ) {
-                290
-            } else {
-                145
-            };
+            let score = named_extra_score(kind);
             Some((kind, score))
         } else if let Some(reading) = tempo_reading {
             // The giver's own recognition decides valuable, Stall or Chop
@@ -2014,35 +1788,9 @@ pub(super) fn advanced_clue_candidates(
             // and gives the recipient a demonstrated safe discard. Spending
             // the token is urgent when it moves a still-useful chop, but not
             // when the nominal chop has already become trash.
-            let protects_useful_chop = chop(layout, gotten)
-                .and_then(|card| identity_of(view, card))
-                .is_some_and(|identity| is_eventually_useful(view, identity));
-            let clued_or_promised = replay.promptable();
-            let actor_has_known_trash = replay.hands[view.observer.index()].iter().any(|card| {
-                convention_cards
-                    .iter()
-                    .find(|note| note.card == *card)
-                    .is_some_and(|note| {
-                        !note.identities.is_empty()
-                            && note.identities.iter().all(|identity| {
-                                is_convention_trash(
-                                    view,
-                                    identity,
-                                    &clued_or_promised,
-                                    convention_cards,
-                                )
-                            })
-                    })
-            });
-            let target_distance = (target.index() + view.hands.len() - view.current_player.index())
-                % view.hands.len();
             Some((
                 HGroupMoveKind::TrashChopMove,
-                if protects_useful_chop && !actor_has_known_trash && target_distance <= 2 {
-                    310
-                } else {
-                    210
-                },
+                trash_chop_move_score(view, replay, gotten, convention_cards, target),
             ))
         } else if five_chop_move {
             // A Chop Move on an identity already secured elsewhere protects
@@ -2058,6 +1806,7 @@ pub(super) fn advanced_clue_candidates(
             && !newly_touched.is_empty()
             && touched.len() > newly_touched.len()
             && delayed.is_none()
+            && reading.anyone_reads(view, HGroupMoveKind::Extra)
         {
             Some((HGroupMoveKind::Extra, 145))
         } else if off_chop_five
@@ -2083,9 +1832,11 @@ pub(super) fn advanced_clue_candidates(
                 || view.clue_tokens == MAX_CLUE_TOKENS
                 || endgame_stalling)
         {
-            if super::prospective::fill_in_narrows_superposition(
-                view, profile, target, clue, &touched,
-            ) {
+            if reading.anyone_reads(view, HGroupMoveKind::FillInClue)
+                && super::prospective::fill_in_narrows_superposition(
+                    view, profile, target, clue, &touched,
+                )
+            {
                 Some((HGroupMoveKind::FillInClue, 40))
             } else {
                 // Level 8 recommends re-cluing already playable cards when
@@ -2113,241 +1864,808 @@ pub(super) fn advanced_clue_candidates(
             ));
         }
         classifications.extend(classification);
-        for (kind, mut score) in classifications {
-            let replaces_ordinary_play = named_interpretation_replaces_ordinary(kind);
-            if matches!(
-                kind,
-                HGroupMoveKind::OutOfPositionEjection | HGroupMoveKind::StackedEjection
-            ) && !reading
-                .compiled()
-                .is_some_and(|compiled| compiled.ejection_is_demonstrable(view, target, kind))
-            {
-                continue;
-            }
-            // A reactor may infer a blind play because they cannot see its face.
-            // That is not evidence the giver can safely initiate the move. Named
-            // replacement meanings must still respect visible, completed stacks.
-            if replaces_ordinary_play
-                && reading
-                    .compiled()
-                    .is_some_and(|compiled| compiled.forces_visible_trash(view))
-            {
-                continue;
-            }
-            let recognized_stacked_ejection = matches!(
-                max_signal,
-                Some(HGroupMoveKind::StackedEjection | HGroupMoveKind::StackedDischarge)
-            );
-            let stacked_ejection_card = recognized_stacked_ejection
-                .then(|| reading.compiled()?.stacked_ejection_card(view))
-                .flatten();
-            let protects_critical_chop = clue_focus == chop(layout, gotten)
-                && clue_focus
-                    .and_then(|focus| identity_of(view, focus))
-                    .is_some_and(|identity| {
-                        identity.rank == Rank::Five || is_critical_save_identity(view, identity)
-                    });
-            let target_already_has_a_play = subjective_playable_cards(view, profile, target)
-                .is_some_and(|cards| !cards.is_empty())
-                || replay.hands[target.index()].iter().any(|card| {
-                    (replay.cards.already_playing.contains(card)
-                        || replay.cards.forced_playable.contains(card)
-                        || replay.pending_connections.iter().any(|connection| {
-                            connection.actor == target
-                                && connection.cards.contains(card)
-                                && replay.pending_connections.is_active(connection)
-                        }))
-                        && super::sight_of(view, *card)
-                            .is_seen_as(|identity| is_playable_now(view, identity))
-                });
-            let ejection_actor_already_has_a_play =
-                replay.hands[ejection_actor.index()].iter().any(|card| {
-                    (replay.cards.already_playing.contains(card)
-                        || replay.cards.forced_playable.contains(card)
-                        || replay.pending_connections.iter().any(|connection| {
-                            connection.actor == ejection_actor
-                                && connection.cards.contains(card)
-                                && replay.pending_connections.is_active(connection)
-                        }))
-                        && super::sight_of(view, *card)
-                            .is_seen_as(|identity| is_playable_now(view, identity))
-                });
-            let urgently_protects_critical_chop =
-                protects_critical_chop && !target_already_has_a_play;
-            let stacked_ejection_adds_an_action = stacked_ejection_card.is_none_or(|ejected| {
-                replay
-                    .pending_connections
-                    .iter()
-                    .find_map(|connection| {
-                        let position = connection.cards.iter().position(|card| *card == ejected)?;
-                        if position == 0 {
-                            return Some(false);
-                        }
-                        Some(
-                            connection
-                                .cards
-                                .first()
-                                .and_then(|card| identity_of(view, *card))
-                                == Some(connection.expected),
-                        )
-                    })
-                    .unwrap_or(true)
-            });
-            let ejection_adds_an_action = if recognized_stacked_ejection {
-                // If the loaded connection's first candidate is the promised
-                // identity, that candidate would resolve the connection and the
-                // second card would never be played. Ejecting the second card
-                // therefore adds a real play. If the first candidate is merely a
-                // different playable card, ordinary connection continuation was
-                // already going to reach the second card, so the Ejection only
-                // reorders an existing line.
-                stacked_ejection_adds_an_action
-            } else {
-                !ejection_actor_already_has_a_play
-            };
-            if replaces_ordinary_play
-                && urgently_protects_critical_chop
-                && ejection_adds_an_action
-                && giver_has_playable_now
-            {
-                // Ejections and Discharges replace the clue's apparent Play
-                // connection. When that move also protects a critical chop from
-                // the recipient's next action, it has the urgency of a Save while
-                // retaining its advanced meaning. A generic Ejection does not add
-                // an action when its blind player was already scheduled to make
-                // that same play; in that case Clarity prefers the ordinary
-                // Save. A Stacked Ejection is the exception because it explicitly
-                // changes which loaded card is due first. This special boost is
-                // needed only when the clue must beat the giver's otherwise-due
-                // play; without that conflict, Clarity prefers an available
-                // ordinary Save over the more complicated Ejection line.
-                score = score.max(450);
-            }
-            let score_is_low = view.play_stacks.iter().map(Vec::len).sum::<usize>() < 10;
-            let unsafe_unsuppressed_play = (kind == HGroupMoveKind::ChopMove && !all_trash)
-                || matches!(
-                    kind,
-                    HGroupMoveKind::FixClue
-                        | HGroupMoveKind::Elimination
-                        | HGroupMoveKind::OccupiedPlay
-                        | HGroupMoveKind::TempoClue
-                        | HGroupMoveKind::TempoClueChopMove
-                        | HGroupMoveKind::Extra
-                        | HGroupMoveKind::Stall
-                        | HGroupMoveKind::FillInClue
-                        | HGroupMoveKind::Burn
-                )
-                || (kind == HGroupMoveKind::FiveStall && !replay.early_game && !score_is_low);
-            if !safe_generic_play && unsafe_unsuppressed_play {
-                // These moves do not replace a delayed Play interpretation. If
-                // the focused card can be read as a Play clue, its ordinary
-                // Prompt/Finesse chain must also be valid. Otherwise an advanced
-                // stall or chop move can manufacture a false layered finesse.
-                continue;
-            }
-            if (!replaces_ordinary_play
-                || target == next_player(view.current_player, view.hands.len()))
-                && clue_focus.is_some_and(|focus| {
-                    prospective_clue_has_unsafe_connection(
-                        view, profile, target, focus, clue, &touched, false,
-                    )
-                })
-            {
-                // Advanced classifications can create indirect effects (for
-                // example, a same-clue chop move followed by a 2 Save on 5) that
-                // are not represented by the focused card's generic safety test.
-                // Validate the recipient's complete post-clue inference as well.
-                // Named blind-play lines can repair a recipient's provisional
-                // reading on an intervening turn. When the recipient acts next,
-                // no such intervening resolution exists: Ejection recognition by
-                // someone else cannot excuse the recipient's immediate misplay.
-                continue;
-            }
-            let efficiency = if matches!(
-                kind,
-                HGroupMoveKind::ReplayDoubleIgnition
-                    | HGroupMoveKind::UnnecessaryIgnition
-                    | HGroupMoveKind::TrashDoubleIgnition
-                    | HGroupMoveKind::PokeDoubleIgnition
-                    | HGroupMoveKind::ChopMoveIgnition
-                    | HGroupMoveKind::BombDoubleIgnition
-                    | HGroupMoveKind::BombTripleIgnition
-            ) {
-                2 * u16::try_from(newly_touched.len()).unwrap_or(0)
-            } else {
-                0
-            };
-            let mut proposal = ClueProposal::new(
-                action,
-                Some(kind),
-                ClueValue::new(
-                    score
-                        + efficiency
-                        + u16::from(kind != HGroupMoveKind::Burn && matches!(clue, Clue::Suit(_))),
-                ),
-                if matches!(kind, HGroupMoveKind::SaveClue | HGroupMoveKind::FakeSave) {
-                    CluePurpose::Save
-                } else if kind == HGroupMoveKind::LieComponentFinesse {
-                    CluePurpose::Play
-                } else {
-                    CluePurpose::Advanced
-                },
-                ClueSchedule::new(
-                    kind == HGroupMoveKind::FakeSave || urgently_protects_critical_chop,
-                    // A Fill-In Stall may touch a playable card, but it does not
-                    // acquire that play. Do not grant it scheduling credit.
-                    playable > 0
-                        && !matches!(
-                            kind,
-                            HGroupMoveKind::Stall
-                                | HGroupMoveKind::FillInClue
-                                | HGroupMoveKind::Burn
-                        ),
-                ),
-                if kind == HGroupMoveKind::LieComponentFinesse {
-                    clue_focus
-                        .and_then(|focus| identity_of(view, focus))
-                        .map_or(0, |identity| {
-                            u8::try_from(
-                                usize::from(identity.rank.number()).saturating_sub(
-                                    view.play_stacks[identity.suit.index()].len() + 1,
-                                ),
-                            )
-                            .expect("a standard connection has at most four steps")
-                        })
-                } else {
-                    0
-                },
-            );
-            if kind == HGroupMoveKind::Bluff {
-                let actor = next_player(view.current_player, view.hands.len());
-                proposal.required_response = view.hands[actor.index()]
-                    .iter()
-                    .rev()
-                    .find(|card| !gotten.contains(&card.id))
-                    .map(|card| (actor, card.id));
-            }
-            if kind == HGroupMoveKind::FivePull {
-                // The pull is a behavioral promise, not merely a label on a
-                // saved 5. Send its first response through the same owner-view
-                // safety check as other blind plays. A connecting pull must
-                // first demonstrate the forward Finesse.
-                // https://hanabi.github.io/level-19/#the-5-pull-prompt--the-5-pull-finesse
-                proposal.required_response = five_pulled.and_then(|pulled| {
-                    let identity = identity_of(view, pulled)?;
-                    if is_playable_now(view, identity) {
-                        Some((target, pulled))
-                    } else {
-                        let actor = next_player(view.current_player, view.hands.len());
-                        finesse_position(&view.hands[actor.index()], gotten, 0)
-                            .map(|card| (actor, card.id))
-                    }
-                });
-            }
-            candidates.push(proposal);
-        }
+        let inputs = AdvancedProposalInputs {
+            view,
+            replay,
+            gotten,
+            profile,
+            reading: &reading,
+            target,
+            clue,
+            action,
+            touched: &touched,
+            newly_touched: &newly_touched,
+            clue_focus,
+            max_signal,
+            giver_has_playable_now,
+            all_trash,
+            safe_generic_play,
+            playable,
+            five_pulled,
+        };
+        candidates.extend(
+            classifications
+                .into_iter()
+                .filter_map(|(kind, score)| advanced_proposal(&inputs, kind, score)),
+        );
     }
     candidates
+}
+
+/// Every touched card already carries this clue's identity promise, and at
+/// least one is the active connection step.
+fn only_confirms_existing_connections(
+    replay: &HGroupState,
+    target: PlayerId,
+    clue: Clue,
+    touched: &[CardId],
+) -> bool {
+    !touched.is_empty()
+        && touched.iter().all(|card| {
+            replay.pending_connections.iter().any(|connection| {
+                connection.actor == target
+                    && connection.cards.contains(card)
+                    && clue.matches(connection.expected)
+            })
+        })
+        && touched.iter().any(|card| {
+            replay.pending_connections.iter().any(|connection| {
+                connection.actor == target
+                    && connection.cards.contains(card)
+                    && clue.matches(connection.expected)
+                    && replay.pending_connections.is_active(connection)
+            })
+        })
+}
+
+/// A repeated 5 clue would move a previously lost 2 Save's identity onto a
+/// chop the giver can see is something else.
+fn false_two_save_on_five(
+    view: &PlayerView,
+    replay: &HGroupState,
+    gotten: &CardSet,
+    target: PlayerId,
+    clue: Clue,
+    touched: &[CardId],
+) -> bool {
+    let layout = &replay.hands[target.index()];
+    clue == Clue::Rank(Rank::Five)
+        && touched
+            .iter()
+            .all(|card| replay.cards.explicitly_clued.contains(card))
+        && chop(layout, gotten).is_some_and(|target_chop| {
+            let saved_twos = replay.clues.iter().rev().find_map(|interpretation| {
+                let twos = IdentitySet::from_mask(
+                    interpretation
+                        .save_identities
+                        .iter()
+                        .filter(|identity| {
+                            identity.rank == Rank::Two && is_eventually_useful(view, *identity)
+                        })
+                        .fold(0, |mask, identity| mask | (1 << identity.index())),
+                );
+                (!twos.is_empty() && !layout.contains(&interpretation.focus)).then_some(twos)
+            });
+            saved_twos.is_some_and(|twos| {
+                super::sight_of(view, target_chop).may_be(|actual| !twos.contains(actual))
+            })
+        })
+}
+
+/// The clue touches a card the recipient was going to play that the giver
+/// sees is not playable, without confirming its existing promise.
+fn stops_bad_existing_play(
+    view: &PlayerView,
+    replay: &HGroupState,
+    gotten: &CardSet,
+    convention_cards: &[HGroupCardInference],
+    target: PlayerId,
+    clue: Clue,
+    touched: &[CardId],
+) -> bool {
+    touched.iter().copied().any(|card| {
+        let has_existing_play = replay.cards.already_playing.contains(&card)
+            || replay.cards.forced_playable.contains(&card)
+            || replay
+                .pending_connections
+                .iter()
+                .any(|connection| connection.actor == target && connection.cards.contains(&card));
+        let confirms_existing_promise = convention_cards
+            .iter()
+            .find(|knowledge| knowledge.card == card)
+            .is_some_and(|knowledge| {
+                knowledge
+                    .identities
+                    .iter()
+                    .any(|identity| clue.matches(identity))
+            })
+            || replay.pending_connections.iter().any(|connection| {
+                connection.actor == target
+                    && connection.cards.contains(&card)
+                    && clue.matches(connection.expected)
+                    && replay.pending_connections.is_active(connection)
+            });
+        has_existing_play
+            && !confirms_existing_promise
+            && super::sight_of(view, card).is_seen_as(|identity| {
+                !is_playable_now(view, identity)
+                    && !convention_playable(view, gotten, card, identity)
+                    && !replay.pending_connections.iter().any(|connection| {
+                        connection.focus == card && replay.pending_connections.is_active(connection)
+                    })
+            })
+    })
+}
+
+/// Which Bluff a clue on this focus would be for the next player, judged
+/// from the cards the giver sees.
+fn generator_bluff_kind(
+    view: &PlayerView,
+    replay: &HGroupState,
+    gotten: &CardSet,
+    convention_cards: &[HGroupCardInference],
+    target: PlayerId,
+    clue: Clue,
+    clue_focus: Option<CardId>,
+) -> Option<BluffTargetKind> {
+    clue_focus
+        .and_then(|focus| identity_of(view, focus))
+        .and_then(|focus| {
+            let actor = next_player(view.current_player, view.hands.len());
+            if !bluff_target_order_is_legal(clue, actor, target) {
+                return None;
+            }
+            if super::bluff::bluff_is_queued(&replay.pending_connections, actor, None) {
+                return None;
+            }
+            let height = view.play_stacks[focus.suit.index()].len();
+            let connector = Card::new(focus.suit, *Rank::ALL.get(height)?);
+            if super::bluff::bluff_connector_is_promised(
+                view,
+                &replay.hands,
+                &replay.cards.already_playing,
+                &replay.pending_connections,
+                connector,
+                None,
+            ) {
+                return None;
+            }
+            let kind = if bluff_focus_is_one_away(view, focus, gotten, convention_cards) {
+                BluffTargetKind::Ordinary
+            } else if clue == Clue::Rank(Rank::Three)
+                && focus.rank == Rank::Three
+                && is_eventually_useful(view, focus)
+                && !is_playable_now(view, focus)
+            {
+                BluffTargetKind::Three
+            } else {
+                return None;
+            };
+            let blind = view.hands[actor.index()]
+                .iter()
+                .rev()
+                .find(|candidate| !gotten.contains(&candidate.id))?;
+            let actual = blind.identity?;
+            if !is_playable_now(view, actual) || bluff_play_connects(clue, actual) {
+                return None;
+            }
+            Some(kind)
+        })
+}
+
+/// At 8 clues, a clue on an unprotected card off chop saves it when it is
+/// still useful and not already gotten elsewhere.
+/// <https://hanabi.github.io/level-9/#the-8-clue-save-8cs>
+fn eight_clue_save(
+    view: &PlayerView,
+    replay: &HGroupState,
+    gotten: &CardSet,
+    convention_cards: &[HGroupCardInference],
+    profile: HGroupProfile,
+    target: PlayerId,
+    clue_focus: Option<CardId>,
+) -> bool {
+    let layout = &replay.hands[target.index()];
+    rule_enabled(profile, HGroupRuleId::Stalling)
+        && !replay.early_game
+        && view.clue_tokens == MAX_CLUE_TOKENS
+        && clue_focus.is_some_and(|focus| !gotten.contains(&focus))
+        && clue_focus.is_some_and(|focus| layout.last() != Some(&focus))
+        && clue_focus
+            .and_then(|focus| identity_of(view, focus))
+            .is_some_and(|identity| {
+                is_eventually_useful(view, identity)
+                    && !view.hands.iter().flatten().any(|other| {
+                        gotten.contains(&other.id)
+                            && Some(other.id) != clue_focus
+                            && (other.identity == Some(identity)
+                                || convention_cards.iter().any(|note| {
+                                    note.card == other.id
+                                        && note.identities == IdentitySet::singleton(identity)
+                                }))
+                    })
+            })
+}
+
+/// The clue has the shape of an Out-of-Order Play Clue: a delayed focus
+/// whose same-suit connector is touched by the same clue, with a Fix still
+/// available.
+/// <https://hanabi.github.io/level-20/#the-out-of-order-play-clue-triple-o--ooo>
+#[allow(clippy::too_many_arguments)]
+fn out_of_order_shape(
+    view: &PlayerView,
+    replay: &HGroupState,
+    gotten: &CardSet,
+    target: PlayerId,
+    clue: Clue,
+    touched: &[CardId],
+    clue_focus: Option<CardId>,
+    safe_and_good_touch: bool,
+) -> bool {
+    let hand = &view.hands[target.index()];
+    clue_focus
+        .and_then(|focus| identity_of(view, focus).map(|identity| (focus, identity)))
+        .is_some_and(|(focus, identity)| {
+            let height = view.play_stacks[identity.suit.index()].len();
+            let fix_is_available = hand
+                .iter()
+                .find(|card| card.id == focus)
+                .is_some_and(|card| {
+                    let mut prospective = card.clues;
+                    prospective.add_positive_clue(clue);
+                    !prospective.has_positive_clue(Clue::Suit(identity.suit))
+                        || !prospective.has_positive_clue(Clue::Rank(identity.rank))
+                });
+            safe_and_good_touch
+                && fix_is_available
+                && target != next_player(view.current_player, view.hands.len())
+                && usize::from(identity.rank.number()) > height + 1
+                && touched.iter().copied().any(|card| {
+                    card != focus
+                        && super::sight_of(view, card).is_seen_as(|candidate| {
+                            candidate.suit == identity.suit
+                                && candidate.rank.number() > u8::try_from(height).unwrap_or(0)
+                                && candidate.rank.number() < identity.rank.number()
+                        })
+                })
+                && out_of_order_connections_accounted(
+                    view,
+                    target,
+                    focus,
+                    identity,
+                    touched,
+                    gotten,
+                    &replay.cards.already_playing,
+                )
+        })
+}
+
+/// The Extras convention some player reads into this clue, if any. A
+/// Just-in-Time Fix or lie-component Finesse must be the recipient's own
+/// reading, and a Discharge does not replace a Play Clue the recipient reads.
+fn named_extra_signal(
+    view: &PlayerView,
+    profile: HGroupProfile,
+    reading: &ClueReading,
+    target: PlayerId,
+) -> Option<HGroupMoveKind> {
+    rule_enabled(profile, HGroupRuleId::Extras)
+        .then(|| {
+            let recipient_signals = reading.kinds(target);
+            reading.team_kinds(view).into_iter().find(|kind| {
+                matches!(
+                    kind,
+                    HGroupMoveKind::JustInTimeFix
+                        | HGroupMoveKind::FakeSave
+                        | HGroupMoveKind::SelfColorBluff
+                        | HGroupMoveKind::SelfColorDoubleBluff
+                        | HGroupMoveKind::UnknownTrashCharm
+                        | HGroupMoveKind::JunkCharm
+                        | HGroupMoveKind::TrashPull
+                        | HGroupMoveKind::OutOfPositionEjection
+                        | HGroupMoveKind::OutOfPositionDischarge
+                        | HGroupMoveKind::StackedEjection
+                        | HGroupMoveKind::StackedDischarge
+                        | HGroupMoveKind::TrashPushDischarge
+                        | HGroupMoveKind::TrashPushEjection
+                        | HGroupMoveKind::BadChopMoveEjection
+                        | HGroupMoveKind::BadTrashFinesseEjection
+                        | HGroupMoveKind::TrashFinessePushEjection
+                        | HGroupMoveKind::RankChoiceEjection
+                        | HGroupMoveKind::LieComponentFinesse
+                        | HGroupMoveKind::TrashEjection
+                        | HGroupMoveKind::ReplayEjection
+                        | HGroupMoveKind::PokeEjection
+                ) && (!matches!(
+                    kind,
+                    HGroupMoveKind::JustInTimeFix | HGroupMoveKind::LieComponentFinesse
+                ) || recipient_signals.contains(kind))
+                    && !(recipient_signals.contains(&HGroupMoveKind::PlayClue)
+                        && matches!(
+                            kind,
+                            HGroupMoveKind::UnknownTrashDischarge
+                                | HGroupMoveKind::UnknownDupeDischarge
+                                | HGroupMoveKind::OutOfPositionDischarge
+                                | HGroupMoveKind::StackedDischarge
+                        ))
+            })
+        })
+        .flatten()
+}
+
+/// The next player reads a Double Bluff, and both immediate blind plays work
+/// from the cards the giver sees.
+/// <https://hanabi.github.io/level-15/#the-double-bluff>
+fn double_bluff_is_safe(
+    view: &PlayerView,
+    replay: &HGroupState,
+    profile: HGroupProfile,
+    reading: &ClueReading,
+) -> bool {
+    rule_enabled(profile, HGroupRuleId::DoubleBluffs)
+        && reading.compiled().is_some_and(|compiled| {
+            // Receiver recognition alone is not giver-side safety:
+            // the first reactor cannot see their own finesse card.
+            // Both immediate blind plays must work in the giver's
+            // view, not merely be imaginable by the receiver.
+            // https://hanabi.github.io/level-15/#the-double-bluff
+            let first = next_player(view.current_player, view.hands.len());
+            let second = next_player(first, view.hands.len());
+            let mut heights = core::array::from_fn(|index| {
+                u8::try_from(view.play_stacks[index].len()).expect("stack fits in u8")
+            });
+            [first, second].into_iter().all(|player| {
+                let Some(identity) = finesse_position(
+                    &view.hands[player.index()],
+                    &replay.cards.explicitly_clued,
+                    0,
+                )
+                .and_then(|card| card.identity) else {
+                    return false;
+                };
+                if !is_playable_at(heights, identity) {
+                    return false;
+                }
+                heights[identity.suit.index()] = identity.rank.number();
+                true
+            }) && compiled
+                .signal_kinds(first)
+                .is_some_and(|kinds| kinds.contains(&HGroupMoveKind::DoubleBluff))
+        })
+}
+
+/// The clue has the shape of a 4 Charm: an unplayable focused 4 of an
+/// unstarted suit, given past the next player, whose Fourth Finesse Position
+/// plays.
+/// <https://hanabi.github.io/level-23/#the-4-charm>
+#[allow(clippy::too_many_arguments)]
+fn four_charm_shape(
+    view: &PlayerView,
+    replay: &HGroupState,
+    gotten: &CardSet,
+    profile: HGroupProfile,
+    target: PlayerId,
+    clue_focus: Option<CardId>,
+    newly_touched: &[CardId],
+    safe_generic_play: bool,
+) -> bool {
+    let charm_actor = next_player(view.current_player, view.hands.len());
+    let charm_double_bluff_actor = next_player(charm_actor, view.hands.len());
+    let charm_double_bluff_available =
+        finesse_position(&view.hands[charm_double_bluff_actor.index()], gotten, 0)
+            .and_then(|card| card.identity)
+            .is_some_and(|identity| is_playable_now(view, identity));
+    rule_enabled(profile, HGroupRuleId::Charms)
+        && !safe_generic_play
+        && !charm_double_bluff_available
+        && target != next_player(view.current_player, view.hands.len())
+        && clue_focus.is_some_and(|focus| {
+            newly_touched.contains(&focus)
+                && !gotten.contains(&focus)
+                && !was_clued_before(view, view.turn, focus)
+                && super::sight_of(view, focus).is_seen_as(|identity| {
+                    identity.rank == Rank::Four
+                        && view.play_stacks[identity.suit.index()].is_empty()
+                        && super::recognition::unassigned_finesse_ranks(
+                            view,
+                            view.current_player,
+                            charm_actor,
+                            identity,
+                            std::array::from_fn(|suit| {
+                                u8::try_from(view.play_stacks[suit].len())
+                                    .expect("standard stack height")
+                            }),
+                            &replay.cards.explicitly_clued,
+                            view.turn,
+                        ) >= 3
+                })
+                && finesse_position(&view.hands[charm_actor.index()], gotten, 3)
+                    .and_then(|card| card.identity)
+                    .is_some_and(|identity| is_playable_now(view, identity))
+        })
+}
+
+/// The player holds a card they are already due to play (an explicit play,
+/// a forced play, or an active connection step) that the giver sees is
+/// playable now.
+fn has_visible_due_play(view: &PlayerView, replay: &HGroupState, player: PlayerId) -> bool {
+    replay.hands[player.index()].iter().any(|card| {
+        (replay.cards.already_playing.contains(card)
+            || replay.cards.forced_playable.contains(card)
+            || replay.pending_connections.iter().any(|connection| {
+                connection.actor == player
+                    && connection.cards.contains(card)
+                    && replay.pending_connections.is_active(connection)
+            }))
+            && super::sight_of(view, *card).is_seen_as(|identity| is_playable_now(view, identity))
+    })
+}
+
+/// Base value of an Extras convention: Self Color Bluffs like a Bluff,
+/// blind-play conventions like an Ejection, the rest like an Extra.
+const fn named_extra_score(kind: HGroupMoveKind) -> u16 {
+    if matches!(
+        kind,
+        HGroupMoveKind::SelfColorBluff | HGroupMoveKind::SelfColorDoubleBluff
+    ) {
+        330
+    } else if matches!(
+        kind,
+        HGroupMoveKind::OutOfPositionEjection
+            | HGroupMoveKind::OutOfPositionDischarge
+            | HGroupMoveKind::StackedEjection
+            | HGroupMoveKind::StackedDischarge
+            | HGroupMoveKind::UnknownTrashCharm
+            | HGroupMoveKind::JunkCharm
+            | HGroupMoveKind::TrashPushDischarge
+            | HGroupMoveKind::TrashPushEjection
+            | HGroupMoveKind::BadChopMoveEjection
+            | HGroupMoveKind::BadTrashFinesseEjection
+            | HGroupMoveKind::TrashFinessePushEjection
+            | HGroupMoveKind::RankChoiceEjection
+            | HGroupMoveKind::TrashEjection
+            | HGroupMoveKind::ReplayEjection
+            | HGroupMoveKind::PokeEjection
+    ) {
+        290
+    } else {
+        145
+    }
+}
+
+/// A Trash Chop Move is urgent when it moves a still-useful chop, the giver
+/// has no known trash of their own to discard instead, and the recipient
+/// acts soon.
+/// <https://hanabi.github.io/level-4/#the-trash-chop-move-tcm>
+fn trash_chop_move_score(
+    view: &PlayerView,
+    replay: &HGroupState,
+    gotten: &CardSet,
+    convention_cards: &[HGroupCardInference],
+    target: PlayerId,
+) -> u16 {
+    let layout = &replay.hands[target.index()];
+    let protects_useful_chop = chop(layout, gotten)
+        .and_then(|card| identity_of(view, card))
+        .is_some_and(|identity| is_eventually_useful(view, identity));
+    let clued_or_promised = replay.promptable();
+    let actor_has_known_trash = replay.hands[view.observer.index()].iter().any(|card| {
+        convention_cards
+            .iter()
+            .find(|note| note.card == *card)
+            .is_some_and(|note| {
+                !note.identities.is_empty()
+                    && note.identities.iter().all(|identity| {
+                        is_convention_trash(view, identity, &clued_or_promised, convention_cards)
+                    })
+            })
+    });
+    let target_distance =
+        (target.index() + view.hands.len() - view.current_player.index()) % view.hands.len();
+    if protects_useful_chop && !actor_has_known_trash && target_distance <= 2 {
+        310
+    } else {
+        210
+    }
+}
+
+/// The focused card is playable now, or its ordinary delayed Play reading is
+/// a safe connection.
+#[allow(clippy::too_many_arguments)]
+fn generic_play_is_safe(
+    view: &PlayerView,
+    replay: &HGroupState,
+    convention_cards: &[HGroupCardInference],
+    profile: HGroupProfile,
+    target: PlayerId,
+    clue: Clue,
+    touched: &[CardId],
+    clue_focus: Option<CardId>,
+) -> bool {
+    let previously_fixed = replay.cards.facts.fixed_cards();
+    clue_focus
+        .and_then(|focus| identity_of(view, focus).map(|identity| (focus, identity)))
+        .is_none_or(|(focus, identity)| {
+            let height = view.play_stacks[identity.suit.index()].len();
+            usize::from(identity.rank.number()) == height + 1
+                || delayed_connection_score(
+                    view,
+                    profile,
+                    target,
+                    focus,
+                    identity,
+                    previously_fixed.contains(&focus)
+                        || replay.cards.invalidated_focuses.contains(&focus),
+                    previously_fixed,
+                    &replay.cards.explicitly_clued,
+                    &replay.cards.already_playing,
+                    &replay.pending_connections,
+                    &replay.cards.facts,
+                    &replay.cards.chop_moved,
+                    convention_cards,
+                )
+                .is_some()
+                    && !prospective_clue_has_unsafe_connection(
+                        view, profile, target, focus, clue, touched, false,
+                    )
+        })
+}
+
+/// What one classified clue needs to become a proposal.
+#[derive(Clone, Copy)]
+struct AdvancedProposalInputs<'a> {
+    view: &'a PlayerView,
+    replay: &'a HGroupState,
+    gotten: &'a CardSet,
+    profile: HGroupProfile,
+    reading: &'a ClueReading,
+    target: PlayerId,
+    clue: Clue,
+    action: Action,
+    touched: &'a [CardId],
+    newly_touched: &'a [CardId],
+    clue_focus: Option<CardId>,
+    max_signal: Option<HGroupMoveKind>,
+    giver_has_playable_now: bool,
+    all_trash: bool,
+    safe_generic_play: bool,
+    playable: usize,
+    five_pulled: Option<CardId>,
+}
+
+/// Applies the giver-side safety checks to one classified clue and builds its
+/// proposal: value, purpose, urgency and the response it requires.
+#[allow(clippy::too_many_lines)]
+fn advanced_proposal(
+    inputs: &AdvancedProposalInputs<'_>,
+    kind: HGroupMoveKind,
+    mut score: u16,
+) -> Option<ClueProposal> {
+    let AdvancedProposalInputs {
+        view,
+        replay,
+        gotten,
+        profile,
+        reading,
+        target,
+        clue,
+        action,
+        touched,
+        newly_touched,
+        clue_focus,
+        max_signal,
+        giver_has_playable_now,
+        all_trash,
+        safe_generic_play,
+        playable,
+        five_pulled,
+    } = *inputs;
+    let layout = &replay.hands[target.index()];
+    let ejection_actor = next_player(view.current_player, view.hands.len());
+    let replaces_ordinary_play = named_interpretation_replaces_ordinary(kind);
+    if matches!(
+        kind,
+        HGroupMoveKind::OutOfPositionEjection | HGroupMoveKind::StackedEjection
+    ) && !reading
+        .compiled()
+        .is_some_and(|compiled| compiled.ejection_is_demonstrable(view, target, kind))
+    {
+        return None;
+    }
+    // A reactor may infer a blind play because they cannot see its face.
+    // That is not evidence the giver can safely initiate the move. Named
+    // replacement meanings must still respect visible, completed stacks.
+    if replaces_ordinary_play
+        && reading
+            .compiled()
+            .is_some_and(|compiled| compiled.forces_visible_trash(view))
+    {
+        return None;
+    }
+    let recognized_stacked_ejection = matches!(
+        max_signal,
+        Some(HGroupMoveKind::StackedEjection | HGroupMoveKind::StackedDischarge)
+    );
+    let stacked_ejection_card = recognized_stacked_ejection
+        .then(|| reading.compiled()?.stacked_ejection_card(view))
+        .flatten();
+    let protects_critical_chop = clue_focus == chop(layout, gotten)
+        && clue_focus
+            .and_then(|focus| identity_of(view, focus))
+            .is_some_and(|identity| {
+                identity.rank == Rank::Five || is_critical_save_identity(view, identity)
+            });
+    let target_already_has_a_play = subjective_playable_cards(view, profile, target)
+        .is_some_and(|cards| !cards.is_empty())
+        || has_visible_due_play(view, replay, target);
+    let ejection_actor_already_has_a_play = has_visible_due_play(view, replay, ejection_actor);
+    let urgently_protects_critical_chop = protects_critical_chop && !target_already_has_a_play;
+    let stacked_ejection_adds_an_action = stacked_ejection_card.is_none_or(|ejected| {
+        replay
+            .pending_connections
+            .iter()
+            .find_map(|connection| {
+                let position = connection.cards.iter().position(|card| *card == ejected)?;
+                if position == 0 {
+                    return Some(false);
+                }
+                Some(
+                    connection
+                        .cards
+                        .first()
+                        .and_then(|card| identity_of(view, *card))
+                        == Some(connection.expected),
+                )
+            })
+            .unwrap_or(true)
+    });
+    let ejection_adds_an_action = if recognized_stacked_ejection {
+        // If the loaded connection's first candidate is the promised
+        // identity, that candidate would resolve the connection and the
+        // second card would never be played. Ejecting the second card
+        // therefore adds a real play. If the first candidate is merely a
+        // different playable card, ordinary connection continuation was
+        // already going to reach the second card, so the Ejection only
+        // reorders an existing line.
+        stacked_ejection_adds_an_action
+    } else {
+        !ejection_actor_already_has_a_play
+    };
+    if replaces_ordinary_play
+        && urgently_protects_critical_chop
+        && ejection_adds_an_action
+        && giver_has_playable_now
+    {
+        // Ejections and Discharges replace the clue's apparent Play
+        // connection. When that move also protects a critical chop from
+        // the recipient's next action, it has the urgency of a Save while
+        // retaining its advanced meaning. A generic Ejection does not add
+        // an action when its blind player was already scheduled to make
+        // that same play; in that case Clarity prefers the ordinary
+        // Save. A Stacked Ejection is the exception because it explicitly
+        // changes which loaded card is due first. This special boost is
+        // needed only when the clue must beat the giver's otherwise-due
+        // play; without that conflict, Clarity prefers an available
+        // ordinary Save over the more complicated Ejection line.
+        score = score.max(450);
+    }
+    let score_is_low = view.play_stacks.iter().map(Vec::len).sum::<usize>() < 10;
+    let unsafe_unsuppressed_play = (kind == HGroupMoveKind::ChopMove && !all_trash)
+        || matches!(
+            kind,
+            HGroupMoveKind::FixClue
+                | HGroupMoveKind::Elimination
+                | HGroupMoveKind::OccupiedPlay
+                | HGroupMoveKind::TempoClue
+                | HGroupMoveKind::TempoClueChopMove
+                | HGroupMoveKind::Extra
+                | HGroupMoveKind::Stall
+                | HGroupMoveKind::FillInClue
+                | HGroupMoveKind::Burn
+        )
+        || (kind == HGroupMoveKind::FiveStall && !replay.early_game && !score_is_low);
+    if !safe_generic_play && unsafe_unsuppressed_play {
+        // These moves do not replace a delayed Play interpretation. If
+        // the focused card can be read as a Play clue, its ordinary
+        // Prompt/Finesse chain must also be valid. Otherwise an advanced
+        // stall or chop move can manufacture a false layered finesse.
+        return None;
+    }
+    if (!replaces_ordinary_play || target == next_player(view.current_player, view.hands.len()))
+        && clue_focus.is_some_and(|focus| {
+            prospective_clue_has_unsafe_connection(
+                view, profile, target, focus, clue, touched, false,
+            )
+        })
+    {
+        // Advanced classifications can create indirect effects (for
+        // example, a same-clue chop move followed by a 2 Save on 5) that
+        // are not represented by the focused card's generic safety test.
+        // Validate the recipient's complete post-clue inference as well.
+        // Named blind-play lines can repair a recipient's provisional
+        // reading on an intervening turn. When the recipient acts next,
+        // no such intervening resolution exists: Ejection recognition by
+        // someone else cannot excuse the recipient's immediate misplay.
+        return None;
+    }
+    let efficiency = if matches!(
+        kind,
+        HGroupMoveKind::ReplayDoubleIgnition
+            | HGroupMoveKind::UnnecessaryIgnition
+            | HGroupMoveKind::TrashDoubleIgnition
+            | HGroupMoveKind::PokeDoubleIgnition
+            | HGroupMoveKind::ChopMoveIgnition
+            | HGroupMoveKind::BombDoubleIgnition
+            | HGroupMoveKind::BombTripleIgnition
+    ) {
+        2 * u16::try_from(newly_touched.len()).unwrap_or(0)
+    } else {
+        0
+    };
+    let mut proposal = ClueProposal::new(
+        action,
+        Some(kind),
+        ClueValue::new(
+            score
+                + efficiency
+                + u16::from(kind != HGroupMoveKind::Burn && matches!(clue, Clue::Suit(_))),
+        ),
+        if matches!(kind, HGroupMoveKind::SaveClue | HGroupMoveKind::FakeSave) {
+            CluePurpose::Save
+        } else if kind == HGroupMoveKind::LieComponentFinesse {
+            CluePurpose::Play
+        } else {
+            CluePurpose::Advanced
+        },
+        ClueSchedule::new(
+            kind == HGroupMoveKind::FakeSave || urgently_protects_critical_chop,
+            // A Fill-In Stall may touch a playable card, but it does not
+            // acquire that play. Do not grant it scheduling credit.
+            playable > 0
+                && !matches!(
+                    kind,
+                    HGroupMoveKind::Stall | HGroupMoveKind::FillInClue | HGroupMoveKind::Burn
+                ),
+        ),
+        if kind == HGroupMoveKind::LieComponentFinesse {
+            clue_focus
+                .and_then(|focus| identity_of(view, focus))
+                .map_or(0, |identity| {
+                    u8::try_from(
+                        usize::from(identity.rank.number())
+                            .saturating_sub(view.play_stacks[identity.suit.index()].len() + 1),
+                    )
+                    .expect("a standard connection has at most four steps")
+                })
+        } else {
+            0
+        },
+    );
+    if kind == HGroupMoveKind::Bluff {
+        let actor = next_player(view.current_player, view.hands.len());
+        proposal.required_response = view.hands[actor.index()]
+            .iter()
+            .rev()
+            .find(|card| !gotten.contains(&card.id))
+            .map(|card| (actor, card.id));
+    }
+    if kind == HGroupMoveKind::FivePull {
+        // The pull is a behavioral promise, not merely a label on a
+        // saved 5. Send its first response through the same owner-view
+        // safety check as other blind plays. A connecting pull must
+        // first demonstrate the forward Finesse.
+        // https://hanabi.github.io/level-19/#the-5-pull-prompt--the-5-pull-finesse
+        proposal.required_response = five_pulled.and_then(|pulled| {
+            let identity = identity_of(view, pulled)?;
+            if is_playable_now(view, identity) {
+                Some((target, pulled))
+            } else {
+                let actor = next_player(view.current_player, view.hands.len());
+                finesse_position(&view.hands[actor.index()], gotten, 0).map(|card| (actor, card.id))
+            }
+        });
+    }
+    Some(proposal)
 }
 
 /// Level 4: a Trash Chop Move "pseudo-saves" useful cards that cannot be
