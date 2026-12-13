@@ -2556,14 +2556,42 @@ fn advanced_proposal(
                 | HGroupMoveKind::Burn
         )
         || (kind == HGroupMoveKind::FiveStall && !replay.early_game && !score_is_low);
-    if !safe_generic_play && unsafe_unsuppressed_play {
+    // A Locked giver's stall that every player reads as a stall, and nobody
+    // as a play, promises nothing: its focus need not be a valid Play Clue
+    // target. https://hanabi.github.io/level-9/#stalling-situations
+    let giver_locked = replay.hands[view.observer.index()]
+        .iter()
+        .all(|card| gotten.contains(card));
+    let read_only_as_stall = giver_locked
+        && matches!(
+            kind,
+            HGroupMoveKind::Stall | HGroupMoveKind::FillInClue | HGroupMoveKind::Burn
+        )
+        && {
+            let kinds = reading.team_kinds(view);
+            kinds.contains(&HGroupMoveKind::Stall)
+                && !kinds.iter().any(|kind| {
+                    matches!(
+                        kind,
+                        HGroupMoveKind::PlayClue
+                            | HGroupMoveKind::Prompt
+                            | HGroupMoveKind::Finesse
+                            | HGroupMoveKind::ReverseFinesse
+                            | HGroupMoveKind::SelfFinesse
+                            | HGroupMoveKind::LayeredFinesse
+                            | HGroupMoveKind::Bluff
+                    )
+                })
+        };
+    if !safe_generic_play && unsafe_unsuppressed_play && !read_only_as_stall {
         // These moves do not replace a delayed Play interpretation. If
         // the focused card can be read as a Play clue, its ordinary
         // Prompt/Finesse chain must also be valid. Otherwise an advanced
         // stall or chop move can manufacture a false layered finesse.
         return None;
     }
-    if (!replaces_ordinary_play || target == next_player(view.current_player, view.hands.len()))
+    if !read_only_as_stall
+        && (!replaces_ordinary_play || target == next_player(view.current_player, view.hands.len()))
         && clue_focus.is_some_and(|focus| {
             prospective_clue_has_unsafe_connection(
                 view, profile, target, focus, clue, touched, false,

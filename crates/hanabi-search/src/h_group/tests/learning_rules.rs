@@ -1364,3 +1364,61 @@ fn turn_fifty_burn_re_clues_a_known_playable_card() {
         .unwrap();
     assert!(green.score() < best.score());
 }
+
+#[test]
+fn locked_hand_fill_in_is_a_stall_not_a_finesse() {
+    // p4v0s3 #11 (Cathy): every card in her hand is clued, so she is Locked
+    // (Severity 3). Nobody shows a playable card, a chop needing a Save or an
+    // unclued 5, so her green to Bob, which only touches his Chop Moved
+    // green 4, is a Fill-In Clue. "Players in stalling situations are not
+    // able to give tricky-looking Finesses, because everyone else will think
+    // that they are just giving a stall clue."
+    // - https://hanabi.github.io/level-9/#stalling-situations
+    // - https://hanabi.github.io/level-9/#the-fill-in-clue
+    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+    ))
+    .unwrap();
+    let after_clue = replay.state_at_turn(11).unwrap();
+    for player in 0..4 {
+        let view = after_clue.view_for(PlayerId::new(player)).unwrap();
+        let deductions = LogicalDeductions::new(view).unwrap();
+        let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
+        let kinds = reading
+            .signals
+            .iter()
+            .filter(|signal| signal.turn == 10)
+            .map(|signal| signal.kind)
+            .collect::<Vec<_>>();
+        assert!(kinds.contains(&HGroupMoveKind::FillInClue), "{player}: {kinds:?}");
+        assert!(
+            !kinds.iter().any(|kind| matches!(
+                kind,
+                HGroupMoveKind::PlayClue
+                    | HGroupMoveKind::Finesse
+                    | HGroupMoveKind::LayeredFinesse
+                    | HGroupMoveKind::Bluff
+            )),
+            "{player}: {kinds:?}"
+        );
+        assert!(reading.pending_connections.iter().next().is_none(), "{player}");
+    }
+    // Cathy herself proposes the Fill-In rather than a Hard Burn, which has
+    // lower precedence in the stall table.
+    let before_clue = replay.state_at_turn(10).unwrap();
+    let view = before_clue.view_for(before_clue.current_player()).unwrap();
+    let deductions = LogicalDeductions::new(view).unwrap();
+    let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
+    let best = candidates
+        .iter()
+        .max_by_key(|candidate| candidate.score())
+        .unwrap();
+    assert_eq!(
+        best.action,
+        Action::Clue {
+            target: PlayerId::new(1),
+            clue: Clue::Suit(Suit::Green),
+        }
+    );
+    assert_eq!(best.move_kind(), Some(HGroupMoveKind::FillInClue));
+}

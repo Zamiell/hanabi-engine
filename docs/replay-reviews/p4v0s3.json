@@ -76,7 +76,9 @@
       "continuation": "#11 Bob clues 2 to Donald; #12 Cathy clues green to Bob; #13 Donald discards purple 3; #14 Alice clues green to Donald; #15 Bob plays yellow 3; #16 Cathy clues purple to Donald; #17 Donald plays green 1; #18 Alice plays yellow 4; #19 Bob blind-plays purple 1; #20 Cathy plays green 2; #21 Donald discards yellow 4.",
       "validation": "All 20 actions replay legally with no strikes: score 7, 1 clue token. The fixture ends there."
     },
-    "regressions": [],
-    "coverage": "Replay legality only."
+    "regressions": [
+      "h_group::tests::learning_rules::locked_hand_fill_in_is_a_stall_not_a_finesse"
+    ],
+    "coverage": "Replay legality, plus Cathy's #12 green to Bob as a Locked Hand Fill-In Clue (documented at level 9, not a user ruling). No negative control yet for a Locked giver with a visibly better clue."
   }
 ]

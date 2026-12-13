@@ -2526,6 +2526,130 @@ impl ReplayReducer {
         (play_identities, impossible_shorter_readings)
     }
 
+    /// Record a clue's literal information without any convention promise.
+    fn record_literal_clue(&mut self, frame: &ReplayEvent<'_>, kinds: &[HGroupMoveKind]) {
+        let entry = frame.entry;
+        let ObservedEvent::Clued {
+            giver,
+            target,
+            clue,
+            touched,
+            untouched,
+        } = &entry.event
+        else {
+            unreachable!("event dispatcher selects its handler")
+        };
+        let previously_gotten = self.explicitly_clued.iter().copied().collect::<Vec<_>>();
+        if let Some(focus) = touched.first().copied() {
+            self.clues.push(HGroupClueInterpretation {
+                turn: entry.turn,
+                giver: *giver,
+                target: *target,
+                clue: *clue,
+                touched: touched.clone(),
+                stack_heights: self.stack_heights,
+                focus,
+                focus_was_chop: false,
+                kind: HGroupClueKind::Unrecognized,
+                focus_identities: IdentitySet::default(),
+                play_identities: IdentitySet::default(),
+                save_identities: IdentitySet::default(),
+                new_non_focus: Vec::new(),
+                non_focus_identities: Vec::new(),
+                non_focus_trash_identities: Vec::new(),
+                previously_gotten,
+                hypotheses: Vec::new(),
+                unresolved_visible_prefix: Vec::new(),
+            });
+        }
+        for card in touched {
+            self.facts[card.index()].add_positive_clue(*clue);
+            self.explicitly_clued.insert(*card);
+        }
+        for card in untouched {
+            self.facts[card.index()].add_negative_clue(*clue);
+        }
+        self.historical_clue_tokens = self.historical_clue_tokens.saturating_sub(1);
+        for kind in kinds {
+            push_signal(
+                &mut self.signals,
+                entry,
+                *giver,
+                Some(*target),
+                *kind,
+                touched.clone(),
+                None,
+            );
+        }
+    }
+
+    /// A Fill-In Clue or Hard Burn from a Locked player: it only touches
+    /// cards that are already clued or Chop Moved, and the reader can see no
+    /// higher-precedence clue the giver could have given instead (a Play
+    /// Clue, a Save Clue or a 5 Stall). "Players in stalling situations are
+    /// not able to give tricky-looking Finesses, because everyone else will
+    /// think that they are just giving a stall clue."
+    /// <https://hanabi.github.io/level-9/#stalling-situations>
+    fn locked_hand_stall(&self, frame: &ReplayEvent<'_>) -> Option<HGroupMoveKind> {
+        let ObservedEvent::Clued {
+            giver,
+            clue,
+            touched,
+            ..
+        } = &frame.entry.event
+        else {
+            return None;
+        };
+        let gotten =
+            |card: &CardId| self.explicitly_clued.contains(card) || self.chop_moved.contains(card);
+        if touched.is_empty()
+            || !touched.iter().all(gotten)
+            || !self.hands[giver.index()].iter().all(gotten)
+        {
+            return None;
+        }
+        let adds_information = touched.iter().any(|card| {
+            let mut after = self.facts[card.index()];
+            after.add_positive_clue(*clue);
+            after.identity_mask() != self.facts[card.index()].identity_mask()
+        });
+        let gotten_cards = self
+            .hands
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|card| gotten(card))
+            .collect::<CardSet>();
+        let (discarded, _) = discards_and_five_stall(&frame.view.history[..frame.entry_index]);
+        let better_clue_is_visible = self.hands.iter().enumerate().any(|(player, hand)| {
+            if player == giver.index() {
+                return false;
+            }
+            let chop = chop(hand, &gotten_cards);
+            hand.iter().any(|card| {
+                if gotten(card) {
+                    return false;
+                }
+                let Some(identity) = frame.historical.identity(*card) else {
+                    return false;
+                };
+                let needed = identity.rank.number() > self.stack_heights[identity.suit.index()];
+                let on_chop = chop == Some(*card);
+                is_playable_at(self.stack_heights, identity)
+                    || (needed
+                        && on_chop
+                        && (identity.rank.number() == 2
+                            || discarded[identity.index()] + 1 >= identity.rank.copies()))
+                    || (needed && identity.rank.number() == 5)
+            })
+        });
+        (!better_clue_is_visible).then_some(if adds_information {
+            HGroupMoveKind::FillInClue
+        } else {
+            HGroupMoveKind::Burn
+        })
+    }
+
     /// Phase 1 of a clue: retract superseded promises and decide whether the
     /// clue is a required Fix, repairing the promises it fixes. `None` when
     /// the clue is fully handled here (a fully clued endgame stall).
@@ -2540,7 +2664,7 @@ impl ReplayReducer {
             target,
             clue,
             touched,
-            untouched,
+            untouched: _,
         } = &frame.entry.event
         else {
             unreachable!("event dispatcher selects its handler")
@@ -2608,46 +2732,19 @@ impl ReplayReducer {
         {
             // Preserve literal information, but do not manufacture a new
             // convention promise after the team's remaining plays are clued.
-            let previously_gotten = self.explicitly_clued.iter().copied().collect::<Vec<_>>();
-            if let Some(focus) = touched.first().copied() {
-                self.clues.push(HGroupClueInterpretation {
-                    turn: entry.turn,
-                    giver: *giver,
-                    target: *target,
-                    clue: *clue,
-                    touched: touched.clone(),
-                    stack_heights: self.stack_heights,
-                    focus,
-                    focus_was_chop: false,
-                    kind: HGroupClueKind::Unrecognized,
-                    focus_identities: IdentitySet::default(),
-                    play_identities: IdentitySet::default(),
-                    save_identities: IdentitySet::default(),
-                    new_non_focus: Vec::new(),
-                    non_focus_identities: Vec::new(),
-                    non_focus_trash_identities: Vec::new(),
-                    previously_gotten,
-                    hypotheses: Vec::new(),
-                    unresolved_visible_prefix: Vec::new(),
-                });
-            }
-            for card in touched {
-                self.facts[card.index()].add_positive_clue(*clue);
-                self.explicitly_clued.insert(*card);
-            }
-            for card in untouched {
-                self.facts[card.index()].add_negative_clue(*clue);
-            }
-            self.historical_clue_tokens = self.historical_clue_tokens.saturating_sub(1);
-            push_signal(
-                &mut self.signals,
-                entry,
-                *giver,
-                Some(*target),
-                HGroupMoveKind::Burn,
-                touched.clone(),
-                None,
-            );
+            self.record_literal_clue(frame, &[HGroupMoveKind::Burn]);
+            return None;
+        }
+
+        if rule_enabled(profile, HGroupRuleId::Stalling)
+            && self.required_fixes.iter().next().is_none()
+            && let Some(stall) = self.locked_hand_stall(frame)
+        {
+            // A Locked player with no better clue to give is stalling. The
+            // clue adds its literal information only; it is not a Play Clue
+            // and starts no Prompt or Finesse.
+            // https://hanabi.github.io/level-9/#the-fill-in-clue
+            self.record_literal_clue(frame, &[stall, HGroupMoveKind::Stall]);
             return None;
         }
 
