@@ -41,6 +41,16 @@ pub(super) fn apply_strategic_clue_values(
     if !rule_enabled(profile, HGroupRuleId::TempoCluesAndClarity) {
         return;
     }
+    // Burns are deliberately useless clues: they get no cards and start no
+    // line, so team value has nothing to compare. Their own score already
+    // prefers re-cluing a known playable card.
+    // https://hanabi.github.io/level-8/#burning-end-game-stalling
+    if candidates
+        .iter()
+        .all(|candidate| candidate.move_kind() == Some(HGroupMoveKind::Burn))
+    {
+        return;
+    }
     let source = deductions.view();
     let baseline_team = compiled_baseline_team(source, profile);
     let baselines = (0..source.hands.len())

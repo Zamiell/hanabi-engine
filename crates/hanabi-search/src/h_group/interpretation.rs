@@ -51,10 +51,12 @@ pub(super) fn h_group_clue_candidates(
 }
 
 // Prefer filling in a useful known card over repeating its existing clue.
-// Trash collateral and color-versus-rank do not improve a Burn.
+// A card with no clue yet is not known: touching it is a new touch, not a
+// fill-in. Trash collateral and color-versus-rank do not improve a Burn.
 fn burn_clue_score(view: &PlayerView, target: PlayerId, clue: Clue, playable: bool) -> u16 {
     let fill_in = view.hands[target.index()].iter().any(|card| {
-        !card.clues.has_positive_clue(clue)
+        !card.clues.is_untouched()
+            && !card.clues.has_positive_clue(clue)
             && card.identity.is_some_and(|identity| {
                 clue.matches(identity)
                     && usize::from(identity.rank.number())

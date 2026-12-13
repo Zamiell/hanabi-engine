@@ -1327,3 +1327,40 @@ fn turn_forty_six_play_clue_does_not_duplicate_a_clued_card() {
     };
     assert!(score(Clue::Rank(Rank::Three)) > score(Clue::Suit(Suit::Green)));
 }
+
+#[test]
+fn turn_fifty_burn_re_clues_a_known_playable_card() {
+    // p4v0s1 #50 (Bob): every remaining card is clued, so each clue is a
+    // Burn and every line is the same. "The best way to give a useless clue
+    // is to re-clue cards which are already known to be playable": yellow to
+    // Donald fills in his clued, playable yellow 5. Green to Donald newly
+    // touches his green 4, a duplicate of Cathy's clued green 4.
+    // https://hanabi.github.io/level-8/#burning-end-game-stalling
+    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .unwrap();
+    let state = replay.state_at_turn(49).unwrap();
+    let view = state.view_for(state.current_player()).unwrap();
+    let deductions = LogicalDeductions::new(view).unwrap();
+    let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
+    assert!(
+        candidates
+            .iter()
+            .all(|candidate| candidate.move_kind() == Some(HGroupMoveKind::Burn))
+    );
+    let best = candidates
+        .iter()
+        .max_by_key(|candidate| candidate.score())
+        .unwrap();
+    let to_donald = |clue| Action::Clue {
+        target: PlayerId::new(3),
+        clue,
+    };
+    assert_eq!(best.action, to_donald(Clue::Suit(Suit::Yellow)));
+    let green = candidates
+        .iter()
+        .find(|candidate| candidate.action == to_donald(Clue::Suit(Suit::Green)))
+        .unwrap();
+    assert!(green.score() < best.score());
+}
