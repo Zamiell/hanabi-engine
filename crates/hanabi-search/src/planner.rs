@@ -1,3 +1,4 @@
+mod discard_assignment;
 mod majority;
 
 use core::{cmp::Ordering, fmt, str::FromStr};
@@ -616,6 +617,8 @@ pub enum ComparisonReason {
     TeammateClueHandoff,
     MajorityCoverage,
     KnownCoverageScheduling,
+    /// Otherwise equal lines: the player with the fewest useful cards discards.
+    DiscardAssignment,
     ConventionPreference,
     /// Same touched cards and convention line; color over rank.
     SameMoveInformation,
@@ -645,6 +648,7 @@ impl ComparisonReason {
             Self::SavePrinciple
             | Self::PolicyTier
             | Self::ConventionPlayOrder
+            | Self::DiscardAssignment
             | Self::SameMoveInformation => ComparisonAuthority::Policy,
             Self::BottomDeckRisk
             | Self::ForecastBottomDeckRisk
@@ -1480,6 +1484,16 @@ fn compare_symbolic_candidates_in_view(
                     if let Some(preference) = majority::known_coverage(source, a, b, &mut basis) {
                         endpoint = preference;
                     }
+                }
+            }
+            if matches!(
+                endpoint,
+                EndpointComparison::Equivalent | EndpointComparison::Incomparable
+            ) {
+                if let Some(preference) =
+                    source.and_then(|source| discard_assignment::compare(source, a, b, &mut basis))
+                {
+                    endpoint = preference;
                 }
             }
             match endpoint {
@@ -3917,6 +3931,72 @@ mod tests {
                 target: hanabi_core::PlayerId::new(2),
                 clue: hanabi_core::Clue::Rank(hanabi_core::Rank::Five),
             }
+        );
+    }
+
+    #[test]
+    fn reviewed_turn_thirty_four_lets_the_player_without_useful_cards_discard() {
+        // p4v0s1 #34 (Bob), user review 2026-12-13. Bob's chop cannot be a
+        // card the team still needs: every remaining possibility is trash or
+        // has a copy he can see. Saving Alice's yellow 4 himself or leaving
+        // that Save to Donald reaches the same score and clue tokens, so the
+        // player with the fewest useful cards discards. Bob holds none.
+        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+            "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        ))
+        .unwrap();
+        let state = replay.state_at_turn(33).unwrap();
+        let view = state.view_for(state.current_player()).unwrap();
+        let held = |player| crate::h_group::known_useful_cards(&view, PlayerId::new(player));
+        // Alice: red 5 and yellow 4. Cathy: red 4 and green 4. Donald: yellow 5.
+        assert_eq!([held(0), held(1), held(2), held(3)], [2, 0, 2, 1]);
+        let analysis = crate::analyze_position(
+            &view,
+            SupportedConvention::HGroup(crate::HGroupProfile::Max),
+            PlannerConfig {
+                objective: PlanningObjective::PerfectScore,
+                ..PlannerConfig::default()
+            },
+        )
+        .unwrap();
+        let chop = view.hands[1].iter().map(|card| card.id).min().unwrap();
+        let discard = Action::Discard(chop);
+        assert_eq!(analysis.planner.best_action, discard);
+        let save = Action::Clue {
+            target: PlayerId::new(0),
+            clue: hanabi_core::Clue::Rank(hanabi_core::Rank::Four),
+        };
+        let evaluation = |action| {
+            analysis
+                .planner
+                .root_actions
+                .iter()
+                .find(|evaluation| evaluation.action == action)
+                .unwrap()
+        };
+        assert_eq!(
+            discard_assignment::compare(&view, evaluation(save), evaluation(discard), &mut None),
+            Some(EndpointComparison::PreferRight(
+                ComparisonReason::DiscardAssignment
+            ))
+        );
+        // Controls: the rule needs different discarders and equal forecasts.
+        assert_eq!(
+            discard_assignment::compare(&view, evaluation(discard), evaluation(discard), &mut None),
+            None
+        );
+        let mut ahead = evaluation(save).clone();
+        for checkpoint in &mut ahead.projection.checkpoints {
+            checkpoint.value.score += 1;
+        }
+        for branch in &mut ahead.projection.discard_branches {
+            for checkpoint in &mut branch.continuation.checkpoints {
+                checkpoint.value.score += 1;
+            }
+        }
+        assert_eq!(
+            discard_assignment::compare(&view, &ahead, evaluation(discard), &mut None),
+            None
         );
     }
 

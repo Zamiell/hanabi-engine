@@ -602,3 +602,24 @@ because Finesse Positions move. Only connectors the observer can see are
 committed; hidden ones keep their uncertainty. The regression
 `reviewed_finessed_red_three_cannot_be_promised_by_a_later_three_clue` checks
 the committed connection, both notes and a hidden-red-3 negative control.
+
+## The player with the fewest useful cards discards
+
+Current fixture `p4v0s1`, live turn 34, record
+`t34-player-with-fewest-useful-cards-discards`: the user explains that an
+unknown discard matters only when the card could still be needed, and that when
+someone has to discard, it should be the player holding the fewest useful cards,
+so that everyone has something to do in the final round. Bob can rule out every
+needed card from his chop and holds no useful cards, so he discards and leaves
+the Save on Alice's yellow 4 to Donald.
+
+This decides between lines that are otherwise equal. The implementation applies
+it only when both forecasts reach the same score, clue tokens, discard count and
+secured plays in every possible world, and neither risks a strike or the loss of
+a needed card. It does not weigh the discarder against a real difference in
+score or resources; that would need a further ruling.
+
+Regression:
+`reviewed_turn_thirty_four_lets_the_player_without_useful_cards_discard` checks
+the counts, the choice and the comparison reason, with controls for identical
+discarders and for a line that is ahead.

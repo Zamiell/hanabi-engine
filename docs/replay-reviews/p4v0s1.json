@@ -2797,5 +2797,26 @@
     },
     "regressions": [],
     "coverage": "No regression asserts the #27 choice; the engine already picks the Save."
+  },
+  {
+    "id": "t34-player-with-fewest-useful-cards-discards",
+    "turn": 34,
+    "positionKey": "b579b526533fc98d0bb8d8e1ad59a473e31e571432f49bee21e4e00bb40d27e8",
+    "status": "user-explained",
+    "perspective": "Bob deciding at position #34 (his move shows at #35). In the fixture he discards his slot 4; the engine preferred 4 to Alice, a Save Clue on her yellow 4. The engine's forecasts had Donald give the same Save at #37 in the fixture's line, and Donald discard at #37 in its own.",
+    "source": {
+      "conversation": "2026-12-13 current task",
+      "quote": "It sounds like the engine is not understanding when to take into account unknown discards. Most of the time, the engine should try to prevent discarding unknown cards, but ONLY when those unknown cards could be a important for later. In this game state, there is nothing left for Bob to discard that would be important. Specifically, the cards left to play in the game are: y3, y4, y5, g3, g4, g5. Of these, the visible cards are: y4, y5, g4. So that leaves: y3, g5. Bob knows he cannot be discarding y3 or g5, as both of those would have been clued and not left to be on his chop. Thus, he can eliminate every possibility and Bob can discard at will. The next consideration is: WHO should be discarding? From Bob's perspective, he has 0 useful cards in his hand, Alice has 1, Cathy has 2, Donald has 1. And the person with the lowest number of useful cards should be the one discarding, so that way everyone has something to do in the final turn of the game.",
+      "boundary": "Two rulings: an unknown discard is a concern only when the card could still be needed, and among otherwise equal lines the player with the fewest useful cards discards. The user's per-player counts (Alice 1, Cathy 2, Donald 1) differ slightly from the engine's count of visible needed cards (Alice 2: red 5 and yellow 4; Cathy 2; Donald 1); Bob is lowest either way. The ruling does not say how much score, tempo or clue-token difference the discarder rule may override, so the implementation applies it only when the forecasts agree."
+    },
+    "explanation": {
+      "engineBefore": "Bob's chop was already read as harmless: its possibilities were red 1, red 2, red 3, red 4, yellow 1, green 1, green 2 and green 4, and the two useful ones (red 4, green 4) are visible in Cathy's hand. The comparison still could not rank the lines. They agreed on score 19 and 3 clue tokens after four actions in every possibility for Bob's card, but one possibility differed in a minor term, so neither dominated and the Save won on convention priority (ConventionPreference).",
+      "fix": "New comparison reason DiscardAssignment (planner/discard_assignment.rs). When two lines reach the same score, clue tokens, discard count and secured plays in every possible world at their shared horizon, with no strike, Save Principle violation, bottom-deck risk or critical loss in either, the line whose discarders hold fewer known useful cards is preferred. Counts are from the deciding player's view: visible needed cards for teammates, clued possibly-needed cards for themself.",
+      "result": "The engine now picks Bob's discard at #34."
+    },
+    "regressions": [
+      "planner::tests::reviewed_turn_thirty_four_lets_the_player_without_useful_cards_discard"
+    ],
+    "coverage": "The regression checks the per-player counts, the chosen move and the comparison reason, with controls for identical discarders and for a line that is a point ahead."
   }
 ]

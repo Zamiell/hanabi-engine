@@ -983,6 +983,30 @@ fn begin_replay_memo(limit: usize) -> ReplayMemoGuard {
     ReplayMemoGuard(owns_scope)
 }
 
+/// The cards `player` holds that the observer knows the team still needs.
+/// Another player's cards are counted by their visible identities. The
+/// observer's own count is their clued cards that may still be useful, since
+/// they cannot see the rest.
+pub(crate) fn known_useful_cards(view: &PlayerView, player: PlayerId) -> usize {
+    let mut counted = Vec::new();
+    view.hands[player.index()]
+        .iter()
+        .filter(|card| match card.identity {
+            Some(identity) => {
+                let fresh = !counted.contains(&identity);
+                counted.push(identity);
+                fresh && is_eventually_useful(view, identity)
+            }
+            None => {
+                !card.clues.is_untouched()
+                    && IdentitySet::from_mask(card.clues.identity_mask())
+                        .iter()
+                        .any(|identity| is_eventually_useful(view, identity))
+            }
+        })
+        .count()
+}
+
 /// Share exact immutable reductions through one analysis, including all
 /// hypothetical perspectives. Never keep entries between requests. The key
 /// includes the lower-order/inverse-planning stage as well as the full view.
