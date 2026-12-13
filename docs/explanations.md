@@ -90,12 +90,18 @@ The report contains:
   evidence remain explicit. Assumptions retain their originating turn, focus,
   and prerequisite response decision; they cannot establish that same response.
   Missing interpretations are null, not invented from the deck.
-- Each line's `narrative` renders those actions in English from the forecasting
-  observer's view: "#21 Alice blind-plays slot 1 (purple 2)" (a play of a card
-  no clue has touched is a blind-play). Slots are tracked through the line;
-  projected draws and the observer's own cards are "unseen", never filled from
-  the deck. A play or discard whose actor holds a different belief adds it
-  ("which Bob thinks could be red 1 / red 2 …").
+- Each line's `narrative` renders those actions as sentences to paste into a
+  report, from the forecasting observer's view. Each starts with the move's
+  Hanab Live number (the player deciding at position `#N` makes move `#N+1`):
+  "#21: Alice blind-plays purple 2 from slot 1." (a play of a card no clue has
+  touched is a blind-play). Slots are tracked through the line; projected draws
+  and the observer's own cards are unknown, never filled from the deck. A play
+  or discard of a card its actor does not know says so and adds what the
+  observer sees: "#9: Donald discards slot 4, an unknown card (actually purple
+  2)." A belief of up to three identities is listed ("known to be yellow 1 or
+  yellow 2"). The line ends with "The forecast stops before #N, at score S with
+  T clue tokens." and names any pending discard; the raw frontier follows in
+  parentheses.
 - Each projected clue states the giver's reading, captured from the giver's own
   inference after the clue: "purple to Bob … as a Reverse Finesse on Alice's
   purple 2". Connections name the cards that must blind-play or be prompted; a

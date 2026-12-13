@@ -321,6 +321,23 @@ clues red to Alice as a Play Clue on her red 1.
 In the fixture: 4 to Alice as a Bluff on Donald's red 1.
 ```
 
+Give each projected line as a numbered list with one move per item, each
+starting with its Hanab Live move number. The explanation prints every projected
+move in that form ("#9: Donald discards slot 4, an unknown card (actually purple
+2).") and ends each line with where and why the forecast stops. Copy those
+sentences; do not renumber, merge, or summarize them into a paragraph, in recaps
+as well as first reports. For example:
+
+```text
+In the fixture:
+
+1. #8: Cathy clues 3 to Bob, touching slot 4 (yellow 3), as a Tempo Clue on
+   Bob's yellow 3 and a Tempo Clue Chop Move on Bob's green 4.
+2. #9: Donald clues yellow to Alice, touching slot 2 (yellow 4), as a Play Clue
+   on Alice's yellow 4.
+3. The forecast stops before #10, at score 2 with 4 clue tokens.
+```
+
 Take the meanings from the engine's explanation lines, which state each
 projected clue's reading; do not substitute your own interpretation.
 

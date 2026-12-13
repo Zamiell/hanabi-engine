@@ -51,7 +51,7 @@ fn text_explanation_and_option_errors_are_explicit() {
         "Hanab Live turn 1 (after 0 completed actions)",
         "Candidate actions",
         "Recorded pairwise",
-        "Stop:",
+        "The forecast stops",
         "not inevitable losses",
     ] {
         assert!(text.contains(expected), "missing {expected}: {text}");

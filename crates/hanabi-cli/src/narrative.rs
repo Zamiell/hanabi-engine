@@ -28,7 +28,7 @@ fn domain(identities: IdentitySet) -> String {
         .iter()
         .map(card_name)
         .collect::<Vec<_>>()
-        .join(" / ")
+        .join(" or ")
 }
 
 impl Table {
@@ -71,15 +71,6 @@ impl Table {
         })
     }
 
-    /// "slot 3 (red 4)" or "slot 1 (unseen)".
-    fn card_text(&self, card: CardId) -> String {
-        match self.locate(card) {
-            Some((_, slot, Some(face))) => format!("slot {slot} ({})", card_name(face)),
-            Some((_, slot, None)) => format!("slot {slot} (unseen)"),
-            None => "an untracked card".to_owned(),
-        }
-    }
-
     fn leave_hand(&mut self, player: PlayerId, card: CardId) {
         let hand = &mut self.hands[player.index()];
         hand.retain(|(id, _)| *id != card);
@@ -91,7 +82,8 @@ impl Table {
         }
     }
 
-    /// Describe one step at Hanab Live position `#N`, then apply it.
+    /// Describe one step as a sentence labelled with its Hanab Live move
+    /// number, ready to paste into a report, then apply it.
     pub(crate) fn step(
         &mut self,
         step: &PlanStep,
@@ -113,13 +105,29 @@ impl Table {
                 } else {
                     "discards"
                 };
-                let mut text = format!("{name} {verb} {}", self.card_text(card));
-                let face = self.locate(card).and_then(|(_, _, face)| face);
-                if let Some(belief) = step.interpreted_identities {
-                    if face.is_none_or(|face| belief != IdentitySet::singleton(face)) {
-                        let _ = write!(text, ", which {name} thinks could be {}", domain(belief));
+                let located = self.locate(card);
+                let slot = located.map_or(0, |(_, slot, _)| slot);
+                let face = located.and_then(|(_, _, face)| face);
+                let belief = step.interpreted_identities;
+                let knows = face.is_some_and(|face| {
+                    belief.is_none_or(|belief| belief == IdentitySet::singleton(face))
+                });
+                // "Bob plays yellow 3 from slot 4", "Bob discards slot 4,
+                // known to be yellow 1 or yellow 2 (actually yellow 1)", or
+                // "Donald discards slot 4, an unknown card (actually purple 2)".
+                let actually = face.map_or_else(String::new, |face| {
+                    format!(" (actually {})", card_name(face))
+                });
+                let text = match (face, belief) {
+                    (Some(face), _) if knows => {
+                        format!("{name} {verb} {} from slot {slot}", card_name(face))
                     }
-                }
+                    (_, Some(belief)) if (1..=3).contains(&belief.len()) => format!(
+                        "{name} {verb} slot {slot}, known to be {}{actually}",
+                        domain(belief)
+                    ),
+                    _ => format!("{name} {verb} slot {slot}, an unknown card{actually}"),
+                };
                 self.leave_hand(actor, card);
                 text
             }
@@ -148,30 +156,48 @@ impl Table {
                 };
                 let mut text = format!("{name} clues {clue} to {}", players[target.index()]);
                 if !touched.is_empty() {
-                    let _ = write!(text, ", touching {}", touched.join(", "));
+                    let _ = write!(text, ", touching {},", touched.join(" and "));
                 }
                 if let Some(meaning) = meaning {
                     text += &self.clue_meaning(meaning, players);
+                } else if !touched.is_empty() {
+                    text.pop();
                 }
                 if !unseen.is_empty() {
                     let _ = write!(
                         text,
-                        "{} unseen slot{} {} may be touched",
-                        if touched.is_empty() { ";" } else { "; also" },
+                        "; unseen slot{} {} may {}be touched",
                         if unseen.len() == 1 { "" } else { "s" },
-                        unseen.join(", ")
+                        unseen.join(" and "),
+                        if touched.is_empty() { "" } else { "also " },
                     );
                 }
                 text
             }
         };
+        text.push('.');
         if let Some(risk) = consequences.bottom_deck_risk {
-            let _ = write!(text, " [loses the last visible {}]", card_name(risk));
+            let _ = write!(text, " This loses the last visible {}.", card_name(risk));
         }
         if let Some(violation) = consequences.save_principle_violation {
-            let _ = write!(text, " [Save Principle violation: {violation:?}]");
+            let _ = write!(text, " This breaks the Save Principle ({violation:?}).");
         }
-        format!("#{} {text}", step.turn + 1)
+        // A move is labelled by the Hanab Live position that first shows its
+        // result: the player deciding at position `#N` makes move `#N+1`.
+        format!("#{}: {text}", step.turn + 2)
+    }
+
+    /// "Donald discarding slot 3, an unknown card (actually yellow 4)".
+    pub(crate) fn pending_discard(&self, card: CardId, players: &[String]) -> Option<String> {
+        let (player, slot, face) = self.locate(card)?;
+        Some(format!(
+            "{} discarding slot {slot}, an unknown card{}",
+            players[player],
+            face.map_or_else(String::new, |face| format!(
+                " (actually {})",
+                card_name(face)
+            ))
+        ))
     }
 
     /// "Alice's purple 2" or "Alice's unseen slot 1".
@@ -563,12 +589,12 @@ mod tests {
         assert!(
             table
                 .step(&donald(19, 23), &players, None)
-                .starts_with("#20 Donald blind-plays slot 1 (red 1)")
+                .starts_with("#21: Donald blind-plays red 1 from slot 1.")
         );
         assert!(
             table
                 .step(&donald(23, 14), &players, None)
-                .starts_with("#24 Donald plays slot 2 (purple 3)")
+                .starts_with("#25: Donald plays purple 3 from slot 2.")
         );
         let red = Action::Clue {
             target: PlayerId::new(0),
@@ -578,7 +604,7 @@ mod tests {
         assert!(
             table
                 .step(&step(25, 0, Action::Play(CardId::new(21))), &players, None)
-                .starts_with("#26 Alice plays slot 2 (red 1)")
+                .starts_with("#27: Alice plays red 1 from slot 2.")
         );
     }
 

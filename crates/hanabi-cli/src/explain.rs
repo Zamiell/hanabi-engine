@@ -1,4 +1,5 @@
 //! Typed reports built from retained evidence, never a second inference run.
+use std::fmt::Write as _;
 use std::{collections::BTreeMap, process::Command, time::Instant};
 
 use hanabi_core::{Action, PlayerView};
@@ -783,6 +784,51 @@ struct LineEvidence<'a> {
     horizons: &'a [usize],
 }
 
+/// The end of a forecast as a sentence to paste, then the raw frontier for
+/// diagnosis.
+fn stop_text(
+    out: &mut Vec<String>,
+    projection: &hanabi_search::ProjectionEvidence,
+    view: &PlayerView,
+    table: &Table,
+    players: &[String],
+    indent: &str,
+) {
+    let score = view.play_stacks.iter().map(Vec::len).sum::<usize>()
+        + projection
+            .steps
+            .iter()
+            .map(|step| usize::from(step.consequences.score_gain))
+            .sum::<usize>();
+    let before = projection
+        .steps
+        .last()
+        .map(|step| format!(" before #{}", step.turn + 3))
+        .unwrap_or_default();
+    let mut stop = format!(
+        "{indent}The forecast stops{before}, at score {score} with {} clue tokens.",
+        projection.resources.tokens
+    );
+    if let Some(pending) = projection.unresolved_discard
+        && let Some(discard) = table.pending_discard(pending.card, players)
+    {
+        let _ = write!(
+            stop,
+            " The next move would be {discard}{}; it is not necessarily forced.",
+            if pending.bottom_deck_risk {
+                ", a possible bottom-deck risk"
+            } else {
+                ""
+            }
+        );
+    }
+    out.push(stop);
+    out.push(format!(
+        "{indent}  (frontier: {:?}; pending discard: {:?})",
+        projection.frontier, projection.unresolved_discard
+    ));
+}
+
 fn projection_text(
     out: &mut Vec<String>,
     projection: &hanabi_search::ProjectionEvidence,
@@ -823,14 +869,11 @@ fn projection_text(
             ));
         }
     }
-    out.push(format!(
-        "{indent}Stop: {:?}; tokens {}; pending discard: {:?} (not necessarily forced)",
-        projection.frontier, projection.resources.tokens, projection.unresolved_discard
-    ));
+    stop_text(out, projection, view, &table, players, indent);
     for branch in &projection.clue_branches {
         out.push(format!(
             "{indent}If the clue at #{} touches {:?}:",
-            branch.turn + 1,
+            branch.turn + 2,
             branch.touched
         ));
         projection_text(
@@ -845,7 +888,7 @@ fn projection_text(
     for branch in &projection.discard_branches {
         out.push(format!(
             "{indent}If the discard at #{} reveals {}:",
-            branch.turn + 1,
+            branch.turn + 2,
             crate::narrative::card_name(branch.identity)
         ));
         projection_text(
@@ -862,7 +905,7 @@ fn projection_text(
             "{indent}If {} privately holds {:?} at #{}:",
             players[branch.actor.index()],
             branch.assignments,
-            branch.turn + 1
+            branch.turn + 2
         ));
         projection_text(
             out,
