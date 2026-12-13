@@ -166,9 +166,8 @@ use prospective::{
     prospective_clue_marks_focus_saved, prospective_clue_primary_interpretation,
     prospective_clue_primary_kind, prospective_clue_signal_kinds, prospective_clue_view,
     prospective_play_has_unsafe_inference, prospective_play_view,
-    prospective_stacked_ejection_card, prospective_team_clue_signal_kinds,
-    subjective_action_context_before, subjective_convention_cards, subjective_playable_cards,
-    with_prospective_analysis_cache,
+    prospective_team_clue_signal_kinds, subjective_action_context_before,
+    subjective_convention_cards, subjective_playable_cards, with_prospective_analysis_cache,
 };
 use rule_engine::{RuleExecutionContext, apply_post_event_rules};
 use rules::{HGroupRuleId, RulePhase, rule_enabled};

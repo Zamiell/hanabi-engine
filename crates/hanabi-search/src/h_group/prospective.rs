@@ -285,6 +285,88 @@ impl CompiledProspectiveClue {
         false
     }
 
+    /// A blind reactor's inferred obligation cannot license the giver to play
+    /// visible trash. Check the reactor's own interpretation against only faces
+    /// visible to the giver, including named meanings replacing the ordinary clue.
+    /// <https://hanabi.github.io/extras/ejections/#the-trash-ejection>
+    pub(super) fn forces_visible_trash(&self, source: &PlayerView) -> bool {
+        source.hands.iter().enumerate().any(|(index, hand)| {
+            let observer = PlayerId::new(u8::try_from(index).expect("at most five players"));
+            let Some(projection) = self.projection(observer) else {
+                return false;
+            };
+            hand.iter().any(|card| {
+                card.identity
+                    .is_some_and(|identity| super::card_is_trash(source, identity))
+                    && projection.replay.cards.forced_playable.contains(&card.id)
+                    && projection.replay.signals.iter().any(|signal| {
+                        signal.turn == source.turn
+                            && signal.target == Some(observer)
+                            && signal.cards.first() == Some(&card.id)
+                    })
+            })
+        })
+    }
+
+    /// An Ejection must have a demonstrable reactor, not merely appear in one
+    /// observer's speculative signal list. In a partial-world forecast, an unseen
+    /// teammate card cannot be credited as a successful blind play.
+    /// <https://hanabi.github.io/extras/ejection-extensions/#the-out-of-position-ejection>
+    pub(super) fn ejection_is_demonstrable(
+        &self,
+        source: &PlayerView,
+        target: PlayerId,
+        kind: HGroupMoveKind,
+    ) -> bool {
+        // A recipient acting before any reactor cannot interpret this as a Fix
+        // while candidate admission assumes they understand an Ejection.
+        if target == next_player(source.observer, source.hands.len())
+            && self
+                .signal_kinds(target)
+                .is_some_and(|kinds| kinds.contains(&HGroupMoveKind::FixClue))
+        {
+            return false;
+        }
+        (0..source.hands.len()).any(|player| {
+            let actor = PlayerId::new(u8::try_from(player).expect("at most five players"));
+            let Some(projection) = self.projection(actor) else {
+                return false;
+            };
+            projection.replay.signals.iter().any(|signal| {
+                signal.turn == source.turn
+                    && signal.kind == kind
+                    && signal.target == Some(actor)
+                    && signal.cards.first().is_some_and(|card| {
+                        super::sight_of(source, *card)
+                            .is_seen_as(|identity| is_playable_now(source, identity))
+                            && projection.inferred.playable_now.contains(card)
+                    })
+            })
+        })
+    }
+
+    /// Card ordered to blind-play by a team-recognized Stacked Ejection or
+    /// Stacked Discharge.
+    pub(super) fn stacked_ejection_card(&self, source: &PlayerView) -> Option<CardId> {
+        (0..source.hands.len()).find_map(|player| {
+            let observer = PlayerId::new(
+                u8::try_from(player).expect("standard Hanabi has at most five players"),
+            );
+            self.projection(observer)?
+                .replay
+                .signals
+                .iter()
+                .find(|signal| {
+                    signal.turn == source.turn
+                        && matches!(
+                            signal.kind,
+                            HGroupMoveKind::StackedEjection | HGroupMoveKind::StackedDischarge
+                        )
+                })
+                .and_then(|signal| signal.cards.first().copied())
+        })
+    }
+
     fn primary_interpretation(&self) -> Option<HGroupClueInterpretation> {
         let Action::Clue { target, .. } = self.action else {
             return None;
@@ -949,116 +1031,6 @@ pub(super) fn prospective_team_clue_signal_kinds(
         }
     }
     kinds
-}
-
-/// A blind reactor's inferred obligation cannot license the giver to play
-/// visible trash. Check the reactor's own interpretation against only faces
-/// visible to the giver, including named meanings replacing the ordinary clue.
-/// <https://hanabi.github.io/extras/ejections/#the-trash-ejection>
-pub(super) fn prospective_clue_forces_visible_trash(
-    source: &PlayerView,
-    profile: HGroupProfile,
-    target: PlayerId,
-    clue: Clue,
-    touched: &[CardId],
-) -> bool {
-    let Some(snapshot) = compiled_prospective_clue(source, profile, target, clue, touched) else {
-        return false;
-    };
-    source.hands.iter().enumerate().any(|(index, hand)| {
-        let observer = PlayerId::new(u8::try_from(index).expect("at most five players"));
-        let Some(projection) = snapshot.projection(observer) else {
-            return false;
-        };
-        hand.iter().any(|card| {
-            card.identity
-                .is_some_and(|identity| super::card_is_trash(source, identity))
-                && projection.replay.cards.forced_playable.contains(&card.id)
-                && projection.replay.signals.iter().any(|signal| {
-                    signal.turn == source.turn
-                        && signal.target == Some(observer)
-                        && signal.cards.first() == Some(&card.id)
-                })
-        })
-    })
-}
-
-/// An Ejection must have a demonstrable reactor, not merely appear in one
-/// observer's speculative signal list. In a partial-world forecast, an unseen
-/// teammate card cannot be credited as a successful blind play.
-/// <https://hanabi.github.io/extras/ejection-extensions/#the-out-of-position-ejection>
-pub(super) fn prospective_ejection_is_demonstrable(
-    source: &PlayerView,
-    profile: HGroupProfile,
-    target: PlayerId,
-    clue: Clue,
-    touched: &[CardId],
-    kind: HGroupMoveKind,
-) -> bool {
-    let Some(snapshot) = compiled_prospective_clue(source, profile, target, clue, touched) else {
-        return false;
-    };
-    // A recipient acting before any reactor cannot interpret this as a Fix
-    // while candidate admission assumes they understand an Ejection.
-    if target == next_player(source.observer, source.hands.len())
-        && snapshot
-            .signal_kinds(target)
-            .is_some_and(|kinds| kinds.contains(&HGroupMoveKind::FixClue))
-    {
-        return false;
-    }
-    (0..source.hands.len()).any(|player| {
-        let actor = PlayerId::new(u8::try_from(player).expect("at most five players"));
-        let Some(projection) = snapshot.projection(actor) else {
-            return false;
-        };
-        projection.replay.signals.iter().any(|signal| {
-            signal.turn == source.turn
-                && signal.kind == kind
-                && signal.target == Some(actor)
-                && signal.cards.first().is_some_and(|card| {
-                    super::sight_of(source, *card)
-                        .is_seen_as(|identity| is_playable_now(source, identity))
-                        && projection.inferred.playable_now.contains(card)
-                })
-        })
-    })
-}
-
-/// Card ordered to blind-play by a team-recognized Stacked Ejection or
-/// Stacked Discharge in a hypothetical clue.
-pub(super) fn prospective_stacked_ejection_card(
-    source: &PlayerView,
-    profile: HGroupProfile,
-    target: PlayerId,
-    clue: Clue,
-    touched: &[CardId],
-) -> Option<CardId> {
-    let turn = source.turn;
-    let snapshot = compiled_prospective_clue(source, profile, target, clue, touched)?;
-    for player in 0..source.hands.len() {
-        let observer =
-            PlayerId::new(u8::try_from(player).expect("standard Hanabi has at most five players"));
-        let Some(projection) = snapshot.team.projection(observer) else {
-            continue;
-        };
-        if let Some(card) = projection
-            .replay
-            .signals
-            .iter()
-            .find(|signal| {
-                signal.turn == turn
-                    && matches!(
-                        signal.kind,
-                        HGroupMoveKind::StackedEjection | HGroupMoveKind::StackedDischarge
-                    )
-            })
-            .and_then(|signal| signal.cards.first().copied())
-        {
-            return Some(card);
-        }
-    }
-    None
 }
 
 /// Primary meaning assigned by the same replay reducer that handles a real

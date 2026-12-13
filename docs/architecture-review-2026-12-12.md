@@ -125,6 +125,21 @@ a reviewed reason.
   that no player read, which the admission guard then rejected (p4v0s9 #5); it
   no longer proposes it. Every baseline turn is unchanged.
 
+- **Six more generator kinds are confirmed by recognition.** A survey of every
+  generator call on the five replays showed the hand-written ladder naming kinds
+  no player reads (Replay Double Ignition 295 of 295 times, 5 Stall 88 of 755,
+  5's Chop Move 6 of 149); the admission guard then rejected them, and the
+  clue's real meaning further down the ladder was never proposed. Replay, Poke
+  and Trash Double Ignition, 5 Stall and 5's Chop Move now need a player to read
+  them, so the ladder falls through to the next meaning. The ladder's remaining
+  prospective lookups (Tempo, Trash Chop Move, the Extras signals, Ejection and
+  Stacked Ejection checks) go through the same `ClueReading`. Every baseline
+  turn is unchanged.
+- **Five more reducer phases.** `reduce_clue` went from 834 to about 600 lines:
+  `displace_giver_connections`, `three_bluff_targets`,
+  `eight_clue_save_identities`, `reclues_only_existing_plays`, `primary_reading`
+  (the stall and Save inputs) and `visible_finesse_prefix`.
+
 ## Measured and not landed
 
 - **4 Charm from recognition.** Replacing the generator's Charm test with the
@@ -150,10 +165,11 @@ a reviewed reason.
 ## Still proposed
 
 1. The rest of the advanced generator's hand-written recognition: Bluff target
-   kind, Fix, Out-of-Order, Trash Chop Move, 5's Chop Move, 8 Clue Save, 5 Stall
-   and the Ignition variants. Each conversion is one `ClueReading` lookup plus
-   the giver-side safety and value checks that remain. Convert one at a time
-   against the baseline table, as above.
-2. The remaining 834 lines of `reduce_clue`: the stall and Save inputs and the
-   non-focus identity bookkeeping are the next two phases.
+   kind, Fix, Out-of-Order, 8 Clue Save and the generic Ejection, Discharge and
+   Burn names. The survey shows these are not swaps: the generator's Fix flag
+   and a player's Fix reading differ on over a thousand generator calls, and
+   Out-of-Order is proposed 129 times without ever being read. Each is a
+   behavior change to review against the reviewed positions.
+2. The remaining 600 lines of `reduce_clue`: choosing the connection identity
+   and the non-focus identity bookkeeping.
 3. World-by-world comparison of branched forecasts, then the own-chop split.

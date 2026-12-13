@@ -24,9 +24,9 @@ use super::{
     projected_h_group_replay, prospective_clue_has_unsafe_connection,
     prospective_clue_marks_focus_saved, prospective_clue_primary_interpretation,
     prospective_clue_signal_kinds, prospective_clue_view, prospective_play_view,
-    prospective_stacked_ejection_card, prospective_team_clue_signal_kinds,
-    replay_identity_is_queued, rule_enabled, subjective_convention_cards,
-    subjective_playable_cards, was_clued_before, with_prospective_analysis_cache,
+    prospective_team_clue_signal_kinds, replay_identity_is_queued, rule_enabled,
+    subjective_convention_cards, subjective_playable_cards, was_clued_before,
+    with_prospective_analysis_cache,
 };
 
 mod candidate_validation;
@@ -1132,6 +1132,39 @@ impl ClueReading {
             .is_some_and(|kinds| kinds.contains(&kind))
     }
 
+    /// Every signal `reader` records for this clue.
+    fn kinds(&self, reader: PlayerId) -> Vec<HGroupMoveKind> {
+        self.compiled
+            .as_ref()
+            .and_then(|compiled| compiled.signal_kinds(reader))
+            .unwrap_or_default()
+    }
+
+    /// Every signal any player records for this clue, without repeats.
+    fn team_kinds(&self, view: &PlayerView) -> Vec<HGroupMoveKind> {
+        let mut kinds = Vec::new();
+        for player in 0..view.hands.len() {
+            let reader = PlayerId::new(u8::try_from(player).expect("standard player count"));
+            for kind in self.kinds(reader) {
+                if !kinds.contains(&kind) {
+                    kinds.push(kind);
+                }
+            }
+        }
+        kinds
+    }
+
+    /// The giver's own Tempo Clue reading of this clue.
+    fn tempo(&self, view: &PlayerView) -> Option<super::facts::TempoRecord> {
+        self.compiled
+            .as_ref()?
+            .projection(view.current_player)?
+            .replay
+            .cards
+            .facts
+            .tempo_reading(view.turn)
+    }
+
     /// True when any player records a signal of `kind` for this clue.
     fn anyone_reads(&self, view: &PlayerView, kind: HGroupMoveKind) -> bool {
         (0..view.hands.len()).any(|player| {
@@ -1256,7 +1289,9 @@ pub(super) fn advanced_clue_candidates(
             && clue == Clue::Rank(Rank::Five))
         .then(|| five_chop_moved_card(layout, &touched, gotten))
         .flatten();
-        let five_chop_move = five_chop_moved.is_some() && !stalling;
+        let five_chop_move = five_chop_moved.is_some()
+            && !stalling
+            && reading.anyone_reads(view, HGroupMoveKind::FiveChopMove);
         let five_chop_move_has_value = five_chop_moved
             .and_then(|moved| identity_of(view, moved).map(|identity| (moved, identity)))
             .is_some_and(|(moved, identity)| {
@@ -1332,9 +1367,7 @@ pub(super) fn advanced_clue_candidates(
         // Cheap pre-filter only; recognition decides whether this is a Tempo
         // Clue and what it means.
         let tempo_reading = (rule_enabled(profile, HGroupRuleId::TempoCluesAndClarity) && tempo)
-            .then(|| {
-                super::prospective::prospective_tempo_reading(view, profile, target, clue, &touched)
-            })
+            .then(|| reading.tempo(view))
             .flatten();
         let fills_in = touched.iter().copied().any(|card| {
             hand.iter()
@@ -1722,51 +1755,47 @@ pub(super) fn advanced_clue_candidates(
                         })
                 });
         let trash_chop_move = rule_enabled(profile, HGroupRuleId::ChopMoves)
-            && prospective_clue_signal_kinds(view, profile, target, clue, &touched)
-                .contains(&HGroupMoveKind::TrashChopMove);
+            && reading.reads(target, HGroupMoveKind::TrashChopMove);
         let max_signal = rule_enabled(profile, HGroupRuleId::Extras)
             .then(|| {
-                let recipient_signals =
-                    prospective_clue_signal_kinds(view, profile, target, clue, &touched);
-                prospective_team_clue_signal_kinds(view, profile, target, clue, &touched)
-                    .into_iter()
-                    .find(|kind| {
-                        matches!(
-                            kind,
-                            HGroupMoveKind::JustInTimeFix
-                                | HGroupMoveKind::FakeSave
-                                | HGroupMoveKind::SelfColorBluff
-                                | HGroupMoveKind::SelfColorDoubleBluff
-                                | HGroupMoveKind::UnknownTrashCharm
-                                | HGroupMoveKind::JunkCharm
-                                | HGroupMoveKind::TrashPull
-                                | HGroupMoveKind::OutOfPositionEjection
-                                | HGroupMoveKind::OutOfPositionDischarge
-                                | HGroupMoveKind::StackedEjection
-                                | HGroupMoveKind::StackedDischarge
-                                | HGroupMoveKind::TrashPushDischarge
-                                | HGroupMoveKind::TrashPushEjection
-                                | HGroupMoveKind::BadChopMoveEjection
-                                | HGroupMoveKind::BadTrashFinesseEjection
-                                | HGroupMoveKind::TrashFinessePushEjection
-                                | HGroupMoveKind::RankChoiceEjection
-                                | HGroupMoveKind::LieComponentFinesse
-                                | HGroupMoveKind::TrashEjection
-                                | HGroupMoveKind::ReplayEjection
-                                | HGroupMoveKind::PokeEjection
-                        ) && (!matches!(
-                            kind,
-                            HGroupMoveKind::JustInTimeFix | HGroupMoveKind::LieComponentFinesse
-                        ) || recipient_signals.contains(kind))
-                            && !(recipient_signals.contains(&HGroupMoveKind::PlayClue)
-                                && matches!(
-                                    kind,
-                                    HGroupMoveKind::UnknownTrashDischarge
-                                        | HGroupMoveKind::UnknownDupeDischarge
-                                        | HGroupMoveKind::OutOfPositionDischarge
-                                        | HGroupMoveKind::StackedDischarge
-                                ))
-                    })
+                let recipient_signals = reading.kinds(target);
+                reading.team_kinds(view).into_iter().find(|kind| {
+                    matches!(
+                        kind,
+                        HGroupMoveKind::JustInTimeFix
+                            | HGroupMoveKind::FakeSave
+                            | HGroupMoveKind::SelfColorBluff
+                            | HGroupMoveKind::SelfColorDoubleBluff
+                            | HGroupMoveKind::UnknownTrashCharm
+                            | HGroupMoveKind::JunkCharm
+                            | HGroupMoveKind::TrashPull
+                            | HGroupMoveKind::OutOfPositionEjection
+                            | HGroupMoveKind::OutOfPositionDischarge
+                            | HGroupMoveKind::StackedEjection
+                            | HGroupMoveKind::StackedDischarge
+                            | HGroupMoveKind::TrashPushDischarge
+                            | HGroupMoveKind::TrashPushEjection
+                            | HGroupMoveKind::BadChopMoveEjection
+                            | HGroupMoveKind::BadTrashFinesseEjection
+                            | HGroupMoveKind::TrashFinessePushEjection
+                            | HGroupMoveKind::RankChoiceEjection
+                            | HGroupMoveKind::LieComponentFinesse
+                            | HGroupMoveKind::TrashEjection
+                            | HGroupMoveKind::ReplayEjection
+                            | HGroupMoveKind::PokeEjection
+                    ) && (!matches!(
+                        kind,
+                        HGroupMoveKind::JustInTimeFix | HGroupMoveKind::LieComponentFinesse
+                    ) || recipient_signals.contains(kind))
+                        && !(recipient_signals.contains(&HGroupMoveKind::PlayClue)
+                            && matches!(
+                                kind,
+                                HGroupMoveKind::UnknownTrashDischarge
+                                    | HGroupMoveKind::UnknownDupeDischarge
+                                    | HGroupMoveKind::OutOfPositionDischarge
+                                    | HGroupMoveKind::StackedDischarge
+                            ))
+                })
             })
             .flatten();
 
@@ -1811,8 +1840,16 @@ pub(super) fn advanced_clue_candidates(
         }
 
         let all_previously_touched = newly_touched.is_empty();
-        let replay_ignition = all_previously_touched && every_touched_card_is_playable && !stalling;
-        let poke_ignition = all_previously_touched && all_touched_trash && !stalling;
+        // The shape tests below only nominate; a Double Ignition is one only
+        // when a player reads it.
+        let replay_ignition = all_previously_touched
+            && every_touched_card_is_playable
+            && !stalling
+            && reading.anyone_reads(view, HGroupMoveKind::ReplayDoubleIgnition);
+        let poke_ignition = all_previously_touched
+            && all_touched_trash
+            && !stalling
+            && reading.anyone_reads(view, HGroupMoveKind::PokeDoubleIgnition);
         let distribution = rule_enabled(profile, HGroupRuleId::EndGame)
             && view.deck_size <= view.hands.len()
             && reading.reads(view.observer, HGroupMoveKind::DistributionClue);
@@ -1869,7 +1906,10 @@ pub(super) fn advanced_clue_candidates(
         } else if unnecessary_ignition {
             Some((HGroupMoveKind::UnnecessaryIgnition, 360))
         } else if rule_enabled(profile, HGroupRuleId::Ignition)
-            && (replay_ignition || poke_ignition || trash_ignition)
+            && (replay_ignition
+                || poke_ignition
+                || (trash_ignition
+                    && reading.anyone_reads(view, HGroupMoveKind::TrashDoubleIgnition)))
             && double_ignition_available
         {
             Some((
@@ -2020,7 +2060,12 @@ pub(super) fn advanced_clue_candidates(
             && delayed.is_none()
         {
             Some((HGroupMoveKind::Extra, 145))
-        } else if off_chop_five && stalling && playable == 0 && !newly_touched.is_empty() {
+        } else if off_chop_five
+            && stalling
+            && playable == 0
+            && !newly_touched.is_empty()
+            && reading.anyone_reads(view, HGroupMoveKind::FiveStall)
+        {
             Some((HGroupMoveKind::FiveStall, 80))
         } else if charm {
             // A 4 Charm is still a Play Clue on the focused 4, while also
@@ -2073,18 +2118,19 @@ pub(super) fn advanced_clue_candidates(
             if matches!(
                 kind,
                 HGroupMoveKind::OutOfPositionEjection | HGroupMoveKind::StackedEjection
-            ) && !super::prospective::prospective_ejection_is_demonstrable(
-                view, profile, target, clue, &touched, kind,
-            ) {
+            ) && !reading
+                .compiled()
+                .is_some_and(|compiled| compiled.ejection_is_demonstrable(view, target, kind))
+            {
                 continue;
             }
             // A reactor may infer a blind play because they cannot see its face.
             // That is not evidence the giver can safely initiate the move. Named
             // replacement meanings must still respect visible, completed stacks.
             if replaces_ordinary_play
-                && super::prospective::prospective_clue_forces_visible_trash(
-                    view, profile, target, clue, &touched,
-                )
+                && reading
+                    .compiled()
+                    .is_some_and(|compiled| compiled.forces_visible_trash(view))
             {
                 continue;
             }
@@ -2093,7 +2139,7 @@ pub(super) fn advanced_clue_candidates(
                 Some(HGroupMoveKind::StackedEjection | HGroupMoveKind::StackedDischarge)
             );
             let stacked_ejection_card = recognized_stacked_ejection
-                .then(|| prospective_stacked_ejection_card(view, profile, target, clue, &touched))
+                .then(|| reading.compiled()?.stacked_ejection_card(view))
                 .flatten();
             let protects_critical_chop = clue_focus == chop(layout, gotten)
                 && clue_focus

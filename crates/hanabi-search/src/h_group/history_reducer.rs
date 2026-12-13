@@ -1141,8 +1141,7 @@ impl ReplayReducer {
         let active_invisible =
             active_invisibly_clued(&self.invisibly_clued, &self.pending_connections);
         let gotten = protected_cards(&self.explicitly_clued, &active_invisible, &self.chop_moved);
-        let hand = &self.hands[target.index()];
-        let old_chop = chop(hand, &gotten);
+        let old_chop = chop(&self.hands[target.index()], &gotten);
         // Chop movement protects a card but does not give it a Good Touch
         // promise. Its first physical clue must create the same continuing
         // collateral promise as a first clue on any other unpromised card.
@@ -1159,40 +1158,8 @@ impl ReplayReducer {
             .union(&active_invisible)
             .copied()
             .collect::<CardSet>();
-        let displaced_connections = self
-            .pending_connections
-            .iter()
-            .filter(|connection| connection.actor == *giver)
-            .filter(|connection| {
-                touched
-                    .iter()
-                    .any(|card| historical.identity(*card) == Some(connection.expected))
-            })
-            .flat_map(|connection| connection.cards.iter().copied())
-            .collect::<CardSet>();
-        if !displaced_connections.is_empty() {
-            self.pending_connections.cancel_where(
-                entry.turn,
-                ConnectionTransitionReason::DisplacedByClue,
-                |connection| {
-                    connection.actor == *giver
-                        && touched
-                            .iter()
-                            .any(|card| historical.identity(*card) == Some(connection.expected))
-                },
-            );
-            for displaced in displaced_connections {
-                self.already_playing.remove(&displaced);
-                if !self.explicitly_clued.contains(&displaced)
-                    && !self
-                        .pending_connections
-                        .iter()
-                        .any(|connection| connection.cards.contains(&displaced))
-                {
-                    self.invisibly_clued.remove(&displaced);
-                }
-            }
-        }
+        self.displace_giver_connections(*giver, touched, historical, entry.turn);
+        let hand = &self.hands[target.index()];
         if let Some(focus) = focus(hand, touched, old_chop, &gotten) {
             let focus_identity = historical.identity(focus);
             // Save meaning depends on the actual pre-clue chop, not
@@ -1354,157 +1321,19 @@ impl ReplayReducer {
                 play_identities,
                 impossible_shorter_readings,
             );
-            let mut intermediate_bluff = false;
-            if rule_enabled(profile, HGroupRuleId::IntermediateBluffs)
-                && *clue == Clue::Rank(Rank::Three)
-                && focus_identities
-                    .iter()
-                    .all(|identity| !is_playable_at(self.stack_heights, identity))
-            {
-                let actor = next_player(*giver, self.hands.len());
-                let bluff_card = finesse_position_id(&self.hands[actor.index()], &gotten, 0);
-                let bluff_is_credible = bluff_card.is_some_and(|card| {
-                    historical
-                        .identity(card)
-                        .map_or(actor == view.observer, |identity| {
-                            is_playable_at(self.stack_heights, identity)
-                                && !bluff_play_connects(*clue, identity)
-                        })
-                });
-                if bluff_target_order_is_legal(*clue, actor, *target) && bluff_is_credible {
-                    let three_bluff_targets = IdentitySet::from_mask(
-                        focus_identities
-                            .iter()
-                            .filter(|identity| {
-                                bluff_target_kind_at(self.stack_heights, *clue, *identity)
-                                    == Some(BluffTargetKind::Three)
-                            })
-                            .fold(0, |mask, identity| mask | (1 << identity.index())),
-                    );
-                    intermediate_bluff = !three_bluff_targets.is_empty();
-                    play_identities = play_identities.union(three_bluff_targets);
-                }
-            }
-            let eight_clue_save_position = rule_enabled(profile, HGroupRuleId::Stalling)
-                && !self.early_game
-                && clue_tokens_before == MAX_CLUE_TOKENS
-                && !gotten.contains(&focus)
-                && self.hands[target.index()].last() != Some(&focus);
-            // Level 9 changes where a Save may be given, not what
-            // needs saving. Resolve secured identities from this
-            // event's information, never from later draws/reveals.
-            // https://hanabi.github.io/level-9/#the-8-clue-save-8cs
-            let eight_save_identities = if eight_clue_save_position {
-                IdentitySet::from_mask(
-                    focus_identities
-                        .iter()
-                        .filter(|identity| {
-                            identity.rank.number() > self.stack_heights[identity.suit.index()]
-                                && !gotten.iter().copied().any(|other| {
-                                    if other == focus {
-                                        return false;
-                                    }
-                                    historical.identity(other) == Some(*identity)
-                                        || primary::protected_identity_from_clues(
-                                            other,
-                                            before.facts[other.index()],
-                                            self.stack_heights,
-                                            self.clues.iter(),
-                                        ) == Some(*identity)
-                                })
-                        })
-                        .fold(0, |mask, identity| mask | (1 << identity.index())),
-                )
-            } else {
-                IdentitySet::default()
-            };
-            let eight_clue_save = !eight_save_identities.is_empty();
-            let save_identities = snapshot_save_identities(
-                if eight_clue_save_position {
-                    eight_save_identities
-                } else {
-                    focus_identities
-                },
-                *clue,
-                *giver,
-                focus,
+            let three_bluff_targets =
+                self.three_bluff_targets(&connection_context, historical, focus_identities);
+            let mut intermediate_bluff = !three_bluff_targets.is_empty();
+            play_identities = play_identities.union(three_bluff_targets);
+            let (interpretation_plan, low_score_number_five) = self.primary_reading(
+                &connection_context,
+                historical,
                 focus_was_chop,
-                eight_clue_save,
-                view,
-                &self.hands,
-                &gotten,
+                focus_identities,
                 play_identities,
-                self.stack_heights,
-                self.public_removed,
+                clue_tokens_before,
+                is_required_fix,
             );
-            let score = self
-                .stack_heights
-                .iter()
-                .map(|height| usize::from(*height))
-                .sum::<usize>();
-            let low_score_number_five = rule_enabled(profile, HGroupRuleId::FiveTech)
-                        && *clue == Clue::Rank(Rank::Five)
-                        // Level 19 turns off Play Clues, not ordinary 5 Saves.
-                        // https://hanabi.github.io/level-19/#no-play-clues-with-a-number-5-clue-in-the-low-score-phase
-                        && save_identities.is_empty()
-                        && score < 2 * Suit::ALL.len();
-            let early_five_stall = rule_enabled(profile, HGroupRuleId::BasicMoves)
-                && self.early_game
-                && *clue == Clue::Rank(Rank::Five)
-                && !focus_was_chop;
-            let eight_clue_five_stall = rule_enabled(profile, HGroupRuleId::Stalling)
-                        && !self.early_game
-                        && clue_tokens_before == MAX_CLUE_TOKENS
-                        && *clue == Clue::Rank(Rank::Five)
-                        && !focus_was_chop
-                        && !eight_clue_save
-                        // Eight tokens allow a last-resort Stall; they do
-                        // not erase a valid Play Clue on an off-chop five.
-                        // https://hanabi.github.io/level-9/#5-stalls-are-a-last-resort
-                        && play_identities.is_empty();
-            let five_chop_move = rule_enabled(profile, HGroupRuleId::ChopMoves)
-                && *clue == Clue::Rank(Rank::Five)
-                && !early_five_stall
-                && !eight_clue_five_stall
-                && five_chop_moved_card(&self.hands[target.index()], touched, &gotten).is_some();
-            let no_information_reclue = touched
-                .iter()
-                .all(|card| was_clued_before_with(view, entry.turn, *card, *clue));
-            // Reconfirming an existing play is a Burn/Fill-In, not a
-            // fresh Play or Tempo promise. Preserve the older promise.
-            // https://hanabi.github.io/level-6/#the-tempo-clue
-            let already_playing_reclue = touched.iter().all(|card| {
-                previously_promptable.contains(card)
-                    && (self.already_playing.contains(card)
-                        || primary::prior_play_is_ready(
-                            *card,
-                            before.facts[card.index()],
-                            self.stack_heights,
-                            self.clues.iter(),
-                        )
-                        || convention_facts_before_clue
-                            .known_identity(*card)
-                            .is_some_and(|identity| is_playable_at(self.stack_heights, identity)))
-            });
-            let interpretation_plan = ClueInterpretationPlan::resolve(PrimaryClueInputs {
-                clue: *clue,
-                play_identities,
-                save_identities,
-                stack_heights: self.stack_heights,
-                eight_clue_save,
-                suppressions: [
-                    is_required_fix.then_some(primary::PrimarySuppression::Fix),
-                    five_chop_move.then_some(primary::PrimarySuppression::FiveChopMove),
-                    low_score_number_five.then_some(primary::PrimarySuppression::LowScoreFive),
-                    early_five_stall.then_some(primary::PrimarySuppression::EarlyFiveStall),
-                    eight_clue_five_stall
-                        .then_some(primary::PrimarySuppression::EightClueFiveStall),
-                    no_information_reclue
-                        .then_some(primary::PrimarySuppression::NoInformationReclue),
-                    already_playing_reclue
-                        .then_some(primary::PrimarySuppression::AlreadyPlayingReclue),
-                ],
-            });
             let kind = interpretation_plan.kind;
             // An observer can recognize a visible Finesse prefix
             // without knowing the hidden continuation. Keep that
@@ -1515,78 +1344,12 @@ impl ReplayReducer {
                 && matches!(clue, Clue::Suit(_))
                 && rule_enabled(profile, HGroupRuleId::BasicMoves)
             {
-                historical
-                    .identity(focus)
-                    .and_then(|identity| {
-                        let height = self.stack_heights[identity.suit.index()];
-                        if identity.rank.number() <= height + 2 {
-                            return None;
-                        }
-                        let context = ConnectionPlanningContext {
-                            allow_blind_reverse_empathy: true,
-                            ..connection_context
-                        };
-                        let plan = context.simulate(
-                            identity,
-                            &self.pending_connections,
-                            &self.invisibly_clued,
-                        );
-                        let complete = ((height + 1)..identity.rank.number()).all(|rank| {
-                            let expected =
-                                Card::new(identity.suit, Rank::ALL[usize::from(rank - 1)]);
-                            self.pending_connections.identity_is_queued(expected)
-                                || interpretation::snapshot_accounted(
-                                    expected,
-                                    focus,
-                                    view,
-                                    &self.hands,
-                                    &self.facts,
-                                    &previously_promptable,
-                                )
-                                || plan
-                                    .connection_steps
-                                    .iter()
-                                    .any(|step| step.expected == expected)
-                        });
-                        let feasible = plan.connection_steps.iter().all(|step| {
-                            step.cards.last().is_some_and(|card| {
-                                historical.identity(*card) == Some(step.expected)
-                                    || (step.actor == view.observer
-                                        && step.cards.iter().all(|candidate| {
-                                            self.facts[candidate.index()].allows(step.expected)
-                                        })
-                                        && historical.has_unseen_copy(step.expected, &self.hands))
-                            })
-                        });
-                        (complete && feasible && plan.required_fix.is_none()).then(|| {
-                            plan.connection_steps
-                                .into_iter()
-                                .take_while(|step| {
-                                    step.kind == HGroupConnectionKind::Finesse
-                                        && step.cards.last().is_some_and(|card| {
-                                            historical.identity(*card) == Some(step.expected)
-                                        })
-                                })
-                                .collect::<Vec<_>>()
-                        })
-                    })
-                    .unwrap_or_default()
+                self.visible_finesse_prefix(&connection_context, historical, &previously_promptable)
             } else {
                 Vec::new()
             };
             play_identities = interpretation_plan.play_identities;
             let save_identities = interpretation_plan.save_identities;
-            debug_assert_eq!(
-                interpretation_plan.suppression.is_some(),
-                matches!(kind, HGroupClueKind::Unrecognized)
-                    && (is_required_fix
-                        || five_chop_move
-                        || low_score_number_five
-                        || early_five_stall
-                        || eight_clue_five_stall
-                        || no_information_reclue
-                        || already_playing_reclue)
-            );
             let target_already_loaded = self.pending_connections.iter().any(|connection| {
                 connection.actor == *target && self.pending_connections.is_active(connection)
             });
@@ -1942,6 +1705,332 @@ impl ReplayReducer {
                 .insert_from(EffectSource::Promise(promise), focus);
         }
         self.historical_clue_tokens = self.historical_clue_tokens.saturating_sub(1);
+    }
+
+    /// The focus identities a 3 clue could be Bluffing with: none unless the
+    /// next player's Finesse Position holds a card that would play without
+    /// connecting to the clue.
+    /// <https://hanabi.github.io/level-13/#the-3-bluff>
+    fn three_bluff_targets(
+        &self,
+        context: &ConnectionPlanningContext<'_>,
+        historical: HistoricalView<'_>,
+        focus_identities: IdentitySet,
+    ) -> IdentitySet {
+        let clue = context.clue;
+        if !rule_enabled(context.profile, HGroupRuleId::IntermediateBluffs)
+            || clue != Clue::Rank(Rank::Three)
+            || focus_identities
+                .iter()
+                .any(|identity| is_playable_at(self.stack_heights, identity))
+        {
+            return IdentitySet::default();
+        }
+        let actor = next_player(context.giver, self.hands.len());
+        let bluff_card =
+            finesse_position_id(&self.hands[actor.index()], context.protected_before, 0);
+        let bluff_is_credible = bluff_card.is_some_and(|card| {
+            historical
+                .identity(card)
+                .map_or(actor == context.view.observer, |identity| {
+                    is_playable_at(self.stack_heights, identity)
+                        && !bluff_play_connects(clue, identity)
+                })
+        });
+        if !bluff_target_order_is_legal(clue, actor, context.target) || !bluff_is_credible {
+            return IdentitySet::default();
+        }
+        IdentitySet::from_mask(
+            focus_identities
+                .iter()
+                .filter(|identity| {
+                    bluff_target_kind_at(self.stack_heights, clue, *identity)
+                        == Some(BluffTargetKind::Three)
+                })
+                .fold(0, |mask, identity| mask | (1 << identity.index())),
+        )
+    }
+
+    /// Level 9 changes where a Save may be given, not what
+    /// needs saving. Resolve secured identities from this
+    /// event's information, never from later draws/reveals.
+    /// <https://hanabi.github.io/level-9/#the-8-clue-save-8cs>
+    fn eight_clue_save_identities(
+        &self,
+        context: &ConnectionPlanningContext<'_>,
+        historical: HistoricalView<'_>,
+        focus_identities: IdentitySet,
+    ) -> IdentitySet {
+        let focus = context.focus;
+        let gotten = context.protected_before;
+        IdentitySet::from_mask(
+            focus_identities
+                .iter()
+                .filter(|identity| {
+                    identity.rank.number() > self.stack_heights[identity.suit.index()]
+                        && !gotten.iter().copied().any(|other| {
+                            if other == focus {
+                                return false;
+                            }
+                            historical.identity(other) == Some(*identity)
+                                || primary::protected_identity_from_clues(
+                                    other,
+                                    context.facts_before[other.index()],
+                                    self.stack_heights,
+                                    self.clues.iter(),
+                                ) == Some(*identity)
+                        })
+                })
+                .fold(0, |mask, identity| mask | (1 << identity.index())),
+        )
+    }
+
+    /// Reconfirming an existing play is a Burn/Fill-In, not a fresh Play or
+    /// Tempo promise. Preserve the older promise.
+    /// <https://hanabi.github.io/level-6/#the-tempo-clue>
+    fn reclues_only_existing_plays(&self, context: &ConnectionPlanningContext<'_>) -> bool {
+        let touched = context.touches.0;
+        let previously_promptable = context.promptable_before.0;
+        let convention_facts_before_clue = context.convention_facts;
+        touched.iter().all(|card| {
+            previously_promptable.contains(card)
+                && (self.already_playing.contains(card)
+                    || primary::prior_play_is_ready(
+                        *card,
+                        context.facts_before[card.index()],
+                        self.stack_heights,
+                        self.clues.iter(),
+                    )
+                    || convention_facts_before_clue
+                        .known_identity(*card)
+                        .is_some_and(|identity| is_playable_at(self.stack_heights, identity)))
+        })
+    }
+
+    /// Chooses the clue's primary reading (Play, Save, or neither) from the
+    /// focus's possible identities, after the stalls and other readings that
+    /// suppress it. Also reports a Low Score Phase number 5.
+    #[allow(clippy::too_many_arguments)]
+    fn primary_reading(
+        &self,
+        context: &ConnectionPlanningContext<'_>,
+        historical: HistoricalView<'_>,
+        focus_was_chop: bool,
+        focus_identities: IdentitySet,
+        play_identities: IdentitySet,
+        clue_tokens_before: u8,
+        is_required_fix: bool,
+    ) -> (ClueInterpretationPlan, bool) {
+        let profile = context.profile;
+        let view = context.view;
+        let turn = context.turn;
+        let (giver, target, clue) = (&context.giver, &context.target, &context.clue);
+        let touched = context.touches.0;
+        let focus = context.focus;
+        let gotten = context.protected_before;
+        let eight_clue_save_position = rule_enabled(profile, HGroupRuleId::Stalling)
+            && !self.early_game
+            && clue_tokens_before == MAX_CLUE_TOKENS
+            && !gotten.contains(&focus)
+            && self.hands[target.index()].last() != Some(&focus);
+        let eight_save_identities = if eight_clue_save_position {
+            self.eight_clue_save_identities(context, historical, focus_identities)
+        } else {
+            IdentitySet::default()
+        };
+        let eight_clue_save = !eight_save_identities.is_empty();
+        let save_identities = snapshot_save_identities(
+            if eight_clue_save_position {
+                eight_save_identities
+            } else {
+                focus_identities
+            },
+            *clue,
+            *giver,
+            focus,
+            focus_was_chop,
+            eight_clue_save,
+            view,
+            &self.hands,
+            gotten,
+            play_identities,
+            self.stack_heights,
+            self.public_removed,
+        );
+        let score = self
+            .stack_heights
+            .iter()
+            .map(|height| usize::from(*height))
+            .sum::<usize>();
+        let low_score_number_five = rule_enabled(profile, HGroupRuleId::FiveTech)
+                    && *clue == Clue::Rank(Rank::Five)
+                    // Level 19 turns off Play Clues, not ordinary 5 Saves.
+                    // https://hanabi.github.io/level-19/#no-play-clues-with-a-number-5-clue-in-the-low-score-phase
+                    && save_identities.is_empty()
+                    && score < 2 * Suit::ALL.len();
+        let early_five_stall = rule_enabled(profile, HGroupRuleId::BasicMoves)
+            && self.early_game
+            && *clue == Clue::Rank(Rank::Five)
+            && !focus_was_chop;
+        let eight_clue_five_stall = rule_enabled(profile, HGroupRuleId::Stalling)
+                    && !self.early_game
+                    && clue_tokens_before == MAX_CLUE_TOKENS
+                    && *clue == Clue::Rank(Rank::Five)
+                    && !focus_was_chop
+                    && !eight_clue_save
+                    // Eight tokens allow a last-resort Stall; they do
+                    // not erase a valid Play Clue on an off-chop five.
+                    // https://hanabi.github.io/level-9/#5-stalls-are-a-last-resort
+                    && play_identities.is_empty();
+        let five_chop_move = rule_enabled(profile, HGroupRuleId::ChopMoves)
+            && *clue == Clue::Rank(Rank::Five)
+            && !early_five_stall
+            && !eight_clue_five_stall
+            && five_chop_moved_card(&self.hands[target.index()], touched, gotten).is_some();
+        let no_information_reclue = touched
+            .iter()
+            .all(|card| was_clued_before_with(view, turn, *card, *clue));
+        let already_playing_reclue = self.reclues_only_existing_plays(context);
+        let interpretation_plan = ClueInterpretationPlan::resolve(PrimaryClueInputs {
+            clue: *clue,
+            play_identities,
+            save_identities,
+            stack_heights: self.stack_heights,
+            eight_clue_save,
+            suppressions: [
+                is_required_fix.then_some(primary::PrimarySuppression::Fix),
+                five_chop_move.then_some(primary::PrimarySuppression::FiveChopMove),
+                low_score_number_five.then_some(primary::PrimarySuppression::LowScoreFive),
+                early_five_stall.then_some(primary::PrimarySuppression::EarlyFiveStall),
+                eight_clue_five_stall.then_some(primary::PrimarySuppression::EightClueFiveStall),
+                no_information_reclue.then_some(primary::PrimarySuppression::NoInformationReclue),
+                already_playing_reclue.then_some(primary::PrimarySuppression::AlreadyPlayingReclue),
+            ],
+        });
+        debug_assert_eq!(
+            interpretation_plan.suppression.is_some(),
+            matches!(interpretation_plan.kind, HGroupClueKind::Unrecognized)
+                && (is_required_fix
+                    || five_chop_move
+                    || low_score_number_five
+                    || early_five_stall
+                    || eight_clue_five_stall
+                    || no_information_reclue
+                    || already_playing_reclue)
+        );
+        (interpretation_plan, low_score_number_five)
+    }
+
+    /// An observer can recognize a visible Finesse prefix without knowing the
+    /// hidden continuation. Returns the visible Finesse steps of a complete,
+    /// feasible line to the focus, kept apart from committed identities.
+    /// <https://hanabi.github.io/level-5/#the-ambiguous-finesse>
+    fn visible_finesse_prefix(
+        &self,
+        connection_context: &ConnectionPlanningContext<'_>,
+        historical: HistoricalView<'_>,
+        previously_promptable: &CardSet,
+    ) -> Vec<ClueConnectionStep> {
+        let view = connection_context.view;
+        let focus = connection_context.focus;
+        historical
+            .identity(focus)
+            .and_then(|identity| {
+                let height = self.stack_heights[identity.suit.index()];
+                if identity.rank.number() <= height + 2 {
+                    return None;
+                }
+                let context = ConnectionPlanningContext {
+                    allow_blind_reverse_empathy: true,
+                    ..*connection_context
+                };
+                let plan =
+                    context.simulate(identity, &self.pending_connections, &self.invisibly_clued);
+                let complete = ((height + 1)..identity.rank.number()).all(|rank| {
+                    let expected = Card::new(identity.suit, Rank::ALL[usize::from(rank - 1)]);
+                    self.pending_connections.identity_is_queued(expected)
+                        || interpretation::snapshot_accounted(
+                            expected,
+                            focus,
+                            view,
+                            &self.hands,
+                            &self.facts,
+                            previously_promptable,
+                        )
+                        || plan
+                            .connection_steps
+                            .iter()
+                            .any(|step| step.expected == expected)
+                });
+                let feasible = plan.connection_steps.iter().all(|step| {
+                    step.cards.last().is_some_and(|card| {
+                        historical.identity(*card) == Some(step.expected)
+                            || (step.actor == view.observer
+                                && step.cards.iter().all(|candidate| {
+                                    self.facts[candidate.index()].allows(step.expected)
+                                })
+                                && historical.has_unseen_copy(step.expected, &self.hands))
+                    })
+                });
+                (complete && feasible && plan.required_fix.is_none()).then(|| {
+                    plan.connection_steps
+                        .into_iter()
+                        .take_while(|step| {
+                            step.kind == HGroupConnectionKind::Finesse
+                                && step.cards.last().is_some_and(|card| {
+                                    historical.identity(*card) == Some(step.expected)
+                                })
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .unwrap_or_default()
+    }
+
+    /// A giver who clues a card they were themselves promised to play has
+    /// handed that play to the recipient: their own pending connections for
+    /// the touched identities are cancelled.
+    fn displace_giver_connections(
+        &mut self,
+        giver: PlayerId,
+        touched: &[CardId],
+        historical: HistoricalView<'_>,
+        turn: u32,
+    ) {
+        let displaced_connections = self
+            .pending_connections
+            .iter()
+            .filter(|connection| connection.actor == giver)
+            .filter(|connection| {
+                touched
+                    .iter()
+                    .any(|card| historical.identity(*card) == Some(connection.expected))
+            })
+            .flat_map(|connection| connection.cards.iter().copied())
+            .collect::<CardSet>();
+        if !displaced_connections.is_empty() {
+            self.pending_connections.cancel_where(
+                turn,
+                ConnectionTransitionReason::DisplacedByClue,
+                |connection| {
+                    connection.actor == giver
+                        && touched
+                            .iter()
+                            .any(|card| historical.identity(*card) == Some(connection.expected))
+                },
+            );
+            for displaced in displaced_connections {
+                self.already_playing.remove(&displaced);
+                if !self.explicitly_clued.contains(&displaced)
+                    && !self
+                        .pending_connections
+                        .iter()
+                        .any(|connection| connection.cards.contains(&displaced))
+                {
+                    self.invisibly_clued.remove(&displaced);
+                }
+            }
+        }
     }
 
     /// Phase 4 of a clue: commit the chosen Play reading's connections.
