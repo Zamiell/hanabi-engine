@@ -2811,9 +2811,10 @@ impl ReplayReducer {
             return None;
         }
 
-        if rule_enabled(profile, HGroupRuleId::Stalling)
-            && self.required_fixes.iter().next().is_none()
-            && let Some(stall) = self.stalling_situation_stall(frame)
+        if let Some(stall) = (rule_enabled(profile, HGroupRuleId::Stalling)
+            && self.required_fixes.iter().next().is_none())
+        .then(|| self.stalling_situation_stall(frame))
+        .flatten()
         {
             // A player in a stalling situation with no better clue to give
             // is stalling. The
@@ -3517,12 +3518,13 @@ impl ReplayReducer {
                 && *player != view.observer
                 && subjective.and_then(|context| context.chop) == Some(*card));
         if chop(&self.hands[player.index()], &gotten) == Some(*card) {
-            if self.early_game
-                && frame.clue_tokens_before > 0
-                && let Some(two) = self.declined_two_save(frame, *player, &gotten)
-                && !self.unneeded_two_saves.contains(&two)
-            {
-                self.unneeded_two_saves.push(two);
+            if self.early_game && frame.clue_tokens_before > 0 {
+                if let Some(two) = self
+                    .declined_two_save(frame, *player, &gotten)
+                    .filter(|two| !self.unneeded_two_saves.contains(two))
+                {
+                    self.unneeded_two_saves.push(two);
+                }
             }
             self.early_game = false;
         }

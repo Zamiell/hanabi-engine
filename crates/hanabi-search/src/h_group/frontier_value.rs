@@ -175,22 +175,30 @@ fn evaluate_observed(
                 }
             }
         }
-        if inferred.playable_now.is_empty()
-            && let Some(chop) = inferred.chops.get(player).copied().flatten()
-            && let Some(identity) = frontier.hands[player]
-                .iter()
-                .find(|card| card.id == chop)
-                .and_then(|card| card.identity)
-            && is_eventually_useful(frontier, identity)
-            && !frontier.hands.iter().flatten().any(|card| {
-                // The observer's own card counts when its clues name it.
-                let known = card.identity.or_else(|| {
-                    let domain = IdentitySet::from_mask(card.clues.identity_mask());
-                    (domain.len() == 1).then(|| domain.iter().next()).flatten()
-                });
-                card.id != chop && known == Some(identity)
-            })
-        {
+        let exposed_chop = inferred
+            .chops
+            .get(player)
+            .copied()
+            .flatten()
+            .filter(|_| inferred.playable_now.is_empty())
+            .and_then(|chop| {
+                frontier.hands[player]
+                    .iter()
+                    .find(|card| card.id == chop)
+                    .and_then(|card| card.identity)
+                    .map(|identity| (chop, identity))
+            });
+        if exposed_chop.is_some_and(|(chop, identity)| {
+            is_eventually_useful(frontier, identity)
+                && !frontier.hands.iter().flatten().any(|card| {
+                    // The observer's own card counts when its clues name it.
+                    let known = card.identity.or_else(|| {
+                        let domain = IdentitySet::from_mask(card.clues.identity_mask());
+                        (domain.len() == 1).then(|| domain.iter().next()).flatten()
+                    });
+                    card.id != chop && known == Some(identity)
+                })
+        }) {
             value.exposed_bottom_deck_chops = value.exposed_bottom_deck_chops.saturating_add(1);
         }
         let bottom_deck_chop = inferred

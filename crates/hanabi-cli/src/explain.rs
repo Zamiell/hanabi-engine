@@ -809,9 +809,11 @@ fn stop_text(
         "{indent}The forecast stops{before}, at score {score} with {} clue tokens.",
         projection.resources.tokens
     );
-    if let Some(pending) = projection.unresolved_discard
-        && let Some(discard) = table.pending_discard(pending.card, players)
-    {
+    if let Some((pending, discard)) = projection.unresolved_discard.and_then(|pending| {
+        table
+            .pending_discard(pending.card, players)
+            .map(|discard| (pending, discard))
+    }) {
         let _ = write!(
             stop,
             " The next move would be {discard}{}; it is not necessarily forced.",
