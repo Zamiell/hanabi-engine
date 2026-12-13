@@ -1100,8 +1100,17 @@ fn project_symbolic_roots(
 ) -> Result<(), PlannerError> {
     // Project the incumbent first without changing the final comparator's
     // stable candidate order or skipping any alternatives when time permits.
+    // Then the few plays and discards, before the many clues: when every
+    // clue is an interchangeable Burn, the budget must not run out before
+    // the actor's own discard has a forecast to compare.
     let mut order = (0..evaluations.len()).collect::<Vec<_>>();
-    order.sort_by_key(|index| Some(evaluations[*index].action) != preferred);
+    order.sort_by_key(|index| {
+        let action = evaluations[*index].action;
+        (
+            Some(action) != preferred,
+            matches!(action, Action::Clue { .. }),
+        )
+    });
     for index in order {
         let evaluation = &mut evaluations[index];
         control.checkpoint().map_err(PlannerError::Stopped)?;
