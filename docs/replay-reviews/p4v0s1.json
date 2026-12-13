@@ -2894,6 +2894,26 @@
       "validation": "All 54 actions replay legally with no strikes, finishing at 25 with 6 clue tokens."
     },
     "regressions": [],
+    "coverage": "Replay legality only.",
+    "supersededBy": "t47-user-has-cathy-burn-instead-of-discarding",
+    "supersededNote": "Moves from #48 on were replaced on 2026-12-13; #43 to #47 still stand."
+  },
+  {
+    "id": "t47-user-has-cathy-burn-instead-of-discarding",
+    "turn": 47,
+    "positionKey": null,
+    "status": "user-explained",
+    "perspective": "User-supplied continuation from Cathy's decision at #47 through the end of the game.",
+    "source": {
+      "conversation": "2026-12-13 current task",
+      "quote": "change the fixture to burn, starting on turn 47: yellow to alice, g3 play, y4 play, yellow to donald, g4 play, y5 play, green to bob, g5 play",
+      "boundary": "Given after the assistant reported that the discard and the Burn both reach a certain 25 in the same number of turns and asked which Cathy should choose. The user chose the Burn without stating a reason; this is acceptance of the concrete moves, not a general ruling that a Burn beats a harmless discard."
+    },
+    "explanation": {
+      "continuation": "#48 Cathy clues yellow to Alice; #49 Donald plays green 3; #50 Alice plays yellow 4; #51 Bob clues yellow to Donald; #52 Cathy plays green 4; #53 Donald plays yellow 5; #54 Alice clues green to Bob; #55 Bob plays green 5.",
+      "validation": "All 54 actions replay legally with no strikes, finishing at 25 with 4 clue tokens."
+    },
+    "regressions": [],
     "coverage": "Replay legality only."
   }
 ]

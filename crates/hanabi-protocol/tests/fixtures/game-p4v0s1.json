@@ -111,7 +111,11 @@
       "receiverIndex": 3,
       "clue": { "type": "rank", "rank": 3 }
     },
-    { "type": "discard", "order": 23 },
+    {
+      "type": "clue",
+      "receiverIndex": 0,
+      "clue": { "type": "color", "color": 1 }
+    },
     { "type": "play", "order": 44 },
     { "type": "play", "order": 2 },
     {
