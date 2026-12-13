@@ -241,6 +241,12 @@ impl ClueProposal {
         self.semantics.move_kind
     }
 
+    /// Replaces a generic kind with the specific convention the giver's own
+    /// reading records for the clue.
+    pub(super) const fn name_specific_kind(&mut self, kind: HGroupMoveKind) {
+        self.semantics.move_kind = Some(kind);
+    }
+
     pub(super) fn explanation(self) -> crate::ClueExplanation {
         crate::ClueExplanation {
             safety_continuation: None,

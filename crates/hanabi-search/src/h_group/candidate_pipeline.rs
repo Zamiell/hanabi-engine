@@ -187,6 +187,33 @@ fn contradicts_giver_reading(
     !reading_names(view, profile, target, clue, &touched, kind)
 }
 
+/// Generation proposes every save as a generic Save Clue. When the giver's
+/// own reading records an 8 Clue Save, the clue is admitted under that name,
+/// so that policy and explanations see the convention actually used.
+/// <https://hanabi.github.io/level-9/#the-8-clue-save-8cs>
+fn name_eight_clue_save(
+    view: &hanabi_core::PlayerView,
+    profile: HGroupProfile,
+    proposal: &mut ClueProposal,
+) {
+    let hanabi_core::Action::Clue { target, clue } = proposal.action else {
+        return;
+    };
+    if proposal.move_kind() != Some(super::HGroupMoveKind::SaveClue) {
+        return;
+    }
+    let touched = view.hands[target.index()]
+        .iter()
+        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
+        .map(|card| card.id)
+        .collect::<Vec<_>>();
+    if super::prospective::prospective_team_clue_signal_kinds(view, profile, target, clue, &touched)
+        .contains(&super::HGroupMoveKind::EightClueSave)
+    {
+        proposal.name_specific_kind(super::HGroupMoveKind::EightClueSave);
+    }
+}
+
 fn validate_proposals(
     deductions: &LogicalDeductions,
     profile: HGroupProfile,
@@ -207,6 +234,7 @@ fn validate_proposals(
             });
             continue;
         }
+        name_eight_clue_save(deductions.view(), profile, &mut proposal);
         let outcome =
             super::clue_outcome::scheduled_clue_outcome(deductions.view(), profile, &proposal);
         let validation = super::principle_validation::validate(

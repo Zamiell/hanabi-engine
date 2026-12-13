@@ -1537,3 +1537,52 @@ fn discard_ending_the_early_game_shows_a_two_needs_no_save() {
         assert_eq!(unneeded(&state, player), Vec::new(), "{player}");
     }
 }
+
+#[test]
+fn an_eight_clue_save_is_admitted_under_its_own_kind() {
+    // A branch from p4v0s3 #7 (Cathy), following the engine's forecast of
+    // yellow to Alice until the team is back at 8 clue tokens. Cathy's 2 to
+    // Bob then touches his purple 2, which is not on chop: an 8 Clue Save.
+    // Generation proposed it as a generic Save Clue and it was admitted and
+    // explained as one (the user asked why, 2026-12-13). Only the naming is
+    // asserted; the branch is not a reviewed line.
+    // <https://hanabi.github.io/level-9/#the-8-clue-save-8cs>
+    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+    ))
+    .unwrap();
+    let mut state = replay.state_at_turn(6).unwrap();
+    for action in [
+        Action::Clue {
+            target: PlayerId::new(0),
+            clue: Clue::Suit(Suit::Yellow),
+        },
+        Action::Discard(CardId::new(12)),
+        Action::Discard(CardId::new(0)),
+        Action::Play(CardId::new(6)),
+        Action::Clue {
+            target: PlayerId::new(3),
+            clue: Clue::Rank(Rank::Three),
+        },
+        Action::Discard(CardId::new(15)),
+        Action::Play(CardId::new(2)),
+        Action::Discard(CardId::new(7)),
+    ] {
+        state.apply(action).unwrap();
+    }
+    assert_eq!(state.current_player(), PlayerId::new(2));
+    assert_eq!(state.clue_tokens(), 8);
+    let view = state.view_for(PlayerId::new(2)).unwrap();
+    let deductions = LogicalDeductions::new(view).unwrap();
+    let two_to_bob = h_group_clue_candidates(&deductions, HGroupProfile::Max)
+        .into_iter()
+        .find(|candidate| {
+            candidate.action
+                == Action::Clue {
+                    target: PlayerId::new(1),
+                    clue: Clue::Rank(Rank::Two),
+                }
+        })
+        .expect("2 to Bob is a candidate");
+    assert_eq!(two_to_bob.move_kind(), Some(HGroupMoveKind::EightClueSave));
+}
