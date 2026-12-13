@@ -2835,6 +2835,25 @@
       "fixtureRevision": "The fixture now ends after 43 actions at score 19 with 7 clue tokens; the previous continuation to 25 (dda533b) is in git history. Records for later turns are stale against the current fixture."
     },
     "regressions": [],
+    "coverage": "Replay legality only; no regression asserts these choices.",
+    "supersededBy": "t39-user-has-cathy-give-the-yellow-four-save (moves from #40 on)"
+  },
+  {
+    "id": "t39-user-has-cathy-give-the-yellow-four-save",
+    "turn": 39,
+    "positionKey": "bb4424ba2702cead3402c78123f74173db88b960e236798246b7b15774af01f3",
+    "status": "user-explained",
+    "perspective": "Cathy deciding at position #39 (her move shows at #40). The previous fixture (fff231e) had Cathy discard and Donald give the Save; the engine preferred Cathy cluing 4 to Alice. Both lines were shown to the user, noting that Cathy can prove her chop harmless while Donald cannot prove his.",
+    "source": {
+      "conversation": "2026-12-13 current task",
+      "quote": "ok change the fixture to clue 4s on turn 39 then: y2 discard, b4 discard, 3s to alice. does the engine agree with that?",
+      "boundary": "The user supplied the moves without a stated reason, in reply to a question about why Cathy should discard. This accepts the engine's Save at #39; it is not a ruling on who gives a Save that is not yet urgent."
+    },
+    "explanation": {
+      "continuation": "#40 Cathy clues 4 to Alice (Save on yellow 4, also touching blue 4); #41 Donald discards yellow 2 (slot 3); #42 Alice discards her clued blue 4; #43 Bob clues 3 to Alice.",
+      "fixtureRevision": "The fixture now ends after 42 actions at score 19 with 4 clue tokens. This supersedes the #40 to #44 moves of t38-user-replaces-continuation-with-discards-then-save; Bob's red 2 discard at #39 stands."
+    },
+    "regressions": [],
     "coverage": "Replay legality only; no regression asserts these choices."
   }
 ]
