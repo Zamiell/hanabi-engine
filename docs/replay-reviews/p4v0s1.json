@@ -2818,5 +2818,23 @@
       "planner::tests::reviewed_turn_thirty_four_lets_the_player_without_useful_cards_discard"
     ],
     "coverage": "The regression checks the per-player counts, the chosen move and the comparison reason, with controls for identical discarders and for a line that is a point ahead."
+  },
+  {
+    "id": "t38-user-replaces-continuation-with-discards-then-save",
+    "turn": 38,
+    "positionKey": "5f512d695c2b7b6746f42ee7a6c2c750dcc3bac84fde226590532814094f5668",
+    "status": "user-explained",
+    "perspective": "Bob deciding at position #38 (his move shows at #39). The fixture had Bob clue 4 to Alice as a Save Clue on her yellow 4; the engine preferred discarding his slot 3 and leaving the Save to a later player. Both lines were shown to the user, with every player holding one useful card, so the fewest-useful-cards rule did not decide.",
+    "source": {
+      "conversation": "2026-12-13 current task",
+      "quote": "change the fixture to, starting on turn 38: bob discards r2, cathy discards r1, 4s to alice, b4 discard, b2 discard, g1 discard. does the engine agree now up to that point?",
+      "boundary": "The user supplied the moves without a stated reason. This accepts the concrete moves; it is not a ruling on who gives a Save that is not yet urgent."
+    },
+    "explanation": {
+      "continuation": "#39 Bob discards red 2 (slot 3); #40 Cathy discards red 1 (slot 3); #41 Donald clues 4 to Alice (Save on yellow 4, also touching blue 4); #42 Alice discards her clued blue 4; #43 Bob discards blue 2 (slot 3); #44 Cathy discards green 1 (slot 3).",
+      "fixtureRevision": "The fixture now ends after 43 actions at score 19 with 7 clue tokens; the previous continuation to 25 (dda533b) is in git history. Records for later turns are stale against the current fixture."
+    },
+    "regressions": [],
+    "coverage": "Replay legality only; no regression asserts these choices."
   }
 ]
