@@ -57,6 +57,26 @@
       "validation": "All 11 actions replay legally with no strikes: score 3, 2 clue tokens. The fixture ends there. The previous 50-action game is kept as crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json, and every test that read a p4v0s3 position is pinned to it with its assertions unchanged. The fixture's card notes were dropped, since they described the old game."
     },
     "regressions": [],
+    "coverage": "Replay legality only.",
+    "supersededBy": "t10-user-has-bob-save-donalds-two-first",
+    "supersededNote": "Moves from #11 on were replaced on 2026-12-13; #2 to #10 still stand."
+  },
+  {
+    "id": "t10-user-has-bob-save-donalds-two-first",
+    "turn": 10,
+    "positionKey": null,
+    "status": "user-explained",
+    "perspective": "User-supplied continuation from Bob's decision at #10.",
+    "source": {
+      "conversation": "2026-12-13 current task",
+      "quote": "change the fixture to 2 save donald. then: green to bob, p3 discard, green to donald, y3 play, purple to donald, g1 play, y4 play, p1 play, g2 play, y4 discard. does the engine agree with all of that",
+      "boundary": "Given after the assistant asked whether Bob should play yellow 3 first and leave Donald's 2 Save to Cathy, or save first. The user chose the 2 Save without stating a reason; this is acceptance of the concrete moves, not a general ruling on play-versus-save order."
+    },
+    "explanation": {
+      "continuation": "#11 Bob clues 2 to Donald; #12 Cathy clues green to Bob; #13 Donald discards purple 3; #14 Alice clues green to Donald; #15 Bob plays yellow 3; #16 Cathy clues purple to Donald; #17 Donald plays green 1; #18 Alice plays yellow 4; #19 Bob blind-plays purple 1; #20 Cathy plays green 2; #21 Donald discards yellow 4.",
+      "validation": "All 20 actions replay legally with no strikes: score 7, 1 clue token. The fixture ends there."
+    },
+    "regressions": [],
     "coverage": "Replay legality only."
   }
 ]
