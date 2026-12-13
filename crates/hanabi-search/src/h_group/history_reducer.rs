@@ -2583,14 +2583,16 @@ impl ReplayReducer {
         }
     }
 
-    /// A Fill-In Clue or Hard Burn from a Locked player: it only touches
-    /// cards that are already clued or Chop Moved, and the reader can see no
+    /// A Fill-In Clue or Hard Burn from a player in a Double Discard
+    /// situation, with a Locked Hand or at 8 clues: it only touches cards
+    /// that are already clued or Chop Moved, and the reader can see no
     /// higher-precedence clue the giver could have given instead (a Play
     /// Clue, a Save Clue or a 5 Stall). "Players in stalling situations are
     /// not able to give tricky-looking Finesses, because everyone else will
     /// think that they are just giving a stall clue."
-    /// <https://hanabi.github.io/level-9/#stalling-situations>
-    fn locked_hand_stall(&self, frame: &ReplayEvent<'_>) -> Option<HGroupMoveKind> {
+    /// - <https://hanabi.github.io/level-9/#stalling-situations>
+    /// - <https://hanabi.github.io/level-9/#double-discard-avoidance-dda>
+    fn stalling_situation_stall(&self, frame: &ReplayEvent<'_>) -> Option<HGroupMoveKind> {
         let ObservedEvent::Clued {
             giver,
             clue,
@@ -2602,17 +2604,9 @@ impl ReplayReducer {
         };
         let gotten =
             |card: &CardId| self.explicitly_clued.contains(card) || self.chop_moved.contains(card);
-        if touched.is_empty()
-            || !touched.iter().all(gotten)
-            || !self.hands[giver.index()].iter().all(gotten)
-        {
+        if touched.is_empty() || !touched.iter().all(gotten) {
             return None;
         }
-        let adds_information = touched.iter().any(|card| {
-            let mut after = self.facts[card.index()];
-            after.add_positive_clue(*clue);
-            after.identity_mask() != self.facts[card.index()].identity_mask()
-        });
         let gotten_cards = self
             .hands
             .iter()
@@ -2620,7 +2614,39 @@ impl ReplayReducer {
             .copied()
             .filter(|card| gotten(card))
             .collect::<CardSet>();
-        let (discarded, _) = discards_and_five_stall(&frame.view.history[..frame.entry_index]);
+        let history = &frame.view.history[..frame.entry_index];
+        let (discarded, _) = discards_and_five_stall(history);
+        let locked = self.hands[giver.index()].iter().all(gotten);
+        let at_eight = self.historical_clue_tokens == MAX_CLUE_TOKENS && frame.entry.turn > 0;
+        // The previous player discarded or misplayed a card, and the giver's
+        // own chop could be its last copy.
+        let double_discard = history
+            .iter()
+            .rev()
+            .find(|prior| !matches!(prior.event, ObservedEvent::Drew { .. }))
+            .and_then(|prior| match prior.event {
+                ObservedEvent::Discarded { identity, .. }
+                | ObservedEvent::Played {
+                    identity,
+                    successful: false,
+                    ..
+                } => Some(identity),
+                _ => None,
+            })
+            .is_some_and(|identity| {
+                identity.rank.number() > self.stack_heights[identity.suit.index()]
+                    && discarded[identity.index()] + 1 == identity.rank.copies()
+                    && chop(&self.hands[giver.index()], &gotten_cards)
+                        .is_some_and(|card| self.facts[card.index()].allows(identity))
+            });
+        if !(locked || at_eight || double_discard) {
+            return None;
+        }
+        let adds_information = touched.iter().any(|card| {
+            let mut after = self.facts[card.index()];
+            after.add_positive_clue(*clue);
+            after.identity_mask() != self.facts[card.index()].identity_mask()
+        });
         let better_clue_is_visible = self.hands.iter().enumerate().any(|(player, hand)| {
             if player == giver.index() {
                 return false;
@@ -2738,9 +2764,10 @@ impl ReplayReducer {
 
         if rule_enabled(profile, HGroupRuleId::Stalling)
             && self.required_fixes.iter().next().is_none()
-            && let Some(stall) = self.locked_hand_stall(frame)
+            && let Some(stall) = self.stalling_situation_stall(frame)
         {
-            // A Locked player with no better clue to give is stalling. The
+            // A player in a stalling situation with no better clue to give
+            // is stalling. The
             // clue adds its literal information only; it is not a Play Clue
             // and starts no Prompt or Finesse.
             // https://hanabi.github.io/level-9/#the-fill-in-clue

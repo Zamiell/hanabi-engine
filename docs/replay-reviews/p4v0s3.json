@@ -80,5 +80,25 @@
       "h_group::tests::learning_rules::locked_hand_fill_in_is_a_stall_not_a_finesse"
     ],
     "coverage": "Replay legality, plus Cathy's #12 green to Bob as a Locked Hand Fill-In Clue (documented at level 9, not a user ruling). No negative control yet for a Locked giver with a visibly better clue."
+  },
+  {
+    "id": "t13-green-to-cathy-in-double-discard-is-a-stall",
+    "turn": 13,
+    "positionKey": null,
+    "status": "user-explained",
+    "perspective": "Alice deciding at #13, in a Double Discard situation after Donald's purple 3 discard.",
+    "source": {
+      "conversation": "2026-12-13 current task",
+      "quote": "would it be a stall clue since Alice is in a double discard situation? or no?",
+      "boundary": "Asked as a question about the engine's preferred green to Cathy (reported as a Reverse Finesse on Donald's green 1). The answer comes from level 9's Double Discard Avoidance text, not from a user ruling: a fill-in by a player in DDA is not read as a Play Clue or Finesse unless a better clue can be seen."
+    },
+    "explanation": {
+      "reading": "Donald cannot see his own green 1, so he sees no better clue for Alice and reads green to Cathy as a Fill-In Clue; he does not blind-play. Bob and Cathy see Donald's playable green 1 and read a Finesse. The Reverse Finesse therefore does not work, and the engine now agrees with the fixture's green to Donald.",
+      "docs": "https://hanabi.github.io/level-9/#double-discard-avoidance-dda"
+    },
+    "regressions": [
+      "h_group::tests::learning_rules::double_discard_fill_in_is_a_stall_to_the_player_who_sees_no_better_clue"
+    ],
+    "coverage": "Each player's reading of the hypothetical clue, with Bob and Cathy as the negative control. The planner's choice at #13 is covered only by the replay scan."
   }
 ]
