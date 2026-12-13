@@ -26,6 +26,9 @@ pub(super) struct PerspectiveProjector<'a> {
 #[derive(Clone)]
 struct AssumedIdentity {
     identity: Card,
+    /// Proven by the source's clues and card counting alone. Such a face is
+    /// knowledge, not an assumption a forecast depends on.
+    literal: bool,
     dependencies: Vec<super::hypothesis::AssumptionDependency>,
 }
 
@@ -90,6 +93,7 @@ impl<'a> PerspectiveProjector<'a> {
                     note.card,
                     AssumedIdentity {
                         identity,
+                        literal,
                         dependencies,
                     },
                 ))
@@ -132,6 +136,7 @@ impl<'a> PerspectiveProjector<'a> {
                 card,
                 AssumedIdentity {
                     identity: connection.expected,
+                    literal: false,
                     dependencies: super::hypothesis::identity_dependencies(
                         self.source,
                         &source_replay,
@@ -176,6 +181,9 @@ impl<'a> PerspectiveProjector<'a> {
                                 return None;
                             }
                             let identity = inferred.identity;
+                            if inferred.literal {
+                                return Some(identity);
+                            }
                             assumptions.push(super::PerspectiveAssumption {
                                 turn: self.source.turn,
                                 source_observer: self.source.observer,

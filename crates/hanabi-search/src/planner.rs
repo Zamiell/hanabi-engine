@@ -4051,6 +4051,43 @@ mod tests {
     }
 
     #[test]
+    fn turn_fifty_three_proven_own_card_is_not_an_assumption() {
+        // p4v0s1 #53 (Alice): Bob's green 5 is the last card. Cluing it and
+        // discarding both win in two actions. Alice has proven her slot 3 is
+        // yellow 1 by card counting, so modelling Bob's view of it is not an
+        // assumption, and the clue's win is as certain as the discard's.
+        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+            "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+        ))
+        .unwrap();
+        let state = replay.state_at_turn(52).unwrap();
+        let view = state.view_for(state.current_player()).unwrap();
+        let analysis = crate::analyze_position(
+            &view,
+            SupportedConvention::HGroup(crate::HGroupProfile::Max),
+            PlannerConfig {
+                objective: PlanningObjective::PerfectScore,
+                ..PlannerConfig::default()
+            },
+        )
+        .unwrap();
+        let clue = analysis
+            .planner
+            .root_actions
+            .iter()
+            .find(|evaluation| {
+                evaluation.action
+                    == Action::Clue {
+                        target: PlayerId::new(1),
+                        clue: hanabi_core::Clue::Suit(hanabi_core::Suit::Green),
+                    }
+            })
+            .unwrap();
+        assert_eq!(clue.projection.assumptions.len(), 0);
+        assert_eq!(perfect_finish_actions(&clue.projection), Some(2));
+    }
+
+    #[test]
     fn turn_eighteen_forecast_lets_bob_play_blue_five_after_the_purple_clue() {
         // p4v0s1 #18 (user review): in the forecast of the fixture's purple to
         // Alice, Bob discarded at #23 instead of playing his known blue 5. In
