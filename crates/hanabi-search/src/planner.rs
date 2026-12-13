@@ -4007,7 +4007,7 @@ mod tests {
         // drew g3, because then cathy would have to play g3 and g4 and it
         // would be quite slow." Bob discarding and Cathy cluing yellow to
         // Alice, or the reverse, reach the same position, and both hold one
-        // useful card. Cathy and Donald hold green 4, so green 3 is slow there.
+        // useful card. Cathy holds the clued green 4, so green 3 is slow there.
         let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
             "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
         ))
@@ -4017,8 +4017,10 @@ mod tests {
         let count = |f: fn(&PlayerView, PlayerId) -> usize| {
             [0, 1, 2, 3].map(|player| f(&view, PlayerId::new(player)))
         };
-        assert_eq!(count(crate::h_group::known_useful_cards), [2, 1, 1, 2]);
-        assert_eq!(count(crate::h_group::slow_draws), [0, 0, 1, 1]);
+        // Donald's unclued green 4 duplicates Cathy's clued one, so it is
+        // neither a useful card of his nor a reason green 3 is slow for him.
+        assert_eq!(count(crate::h_group::known_useful_cards), [2, 1, 1, 1]);
+        assert_eq!(count(crate::h_group::slow_draws), [0, 0, 1, 0]);
         let analysis = crate::analyze_position(
             &view,
             SupportedConvention::HGroup(crate::HGroupProfile::Max),

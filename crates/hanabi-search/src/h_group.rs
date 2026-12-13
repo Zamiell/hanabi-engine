@@ -983,63 +983,80 @@ fn begin_replay_memo(limit: usize) -> ReplayMemoGuard {
     ReplayMemoGuard(owns_scope)
 }
 
+/// What the observer knows a held card to be: its visible identity, or for
+/// their own clued card the single still-needed identity its clues allow.
+fn known_needed_identity(view: &PlayerView, card: &hanabi_core::ObservedCard) -> Option<Card> {
+    let identity = card.identity.or_else(|| {
+        let mut needed = IdentitySet::from_mask(card.clues.identity_mask())
+            .iter()
+            .filter(|identity| is_eventually_useful(view, *identity));
+        let only = needed.next()?;
+        (!card.clues.is_untouched() && needed.next().is_none()).then_some(only)
+    })?;
+    is_eventually_useful(view, identity).then_some(identity)
+}
+
+/// The needed identities `player` will supply. An unclued card is left out
+/// when another player holds a clued copy, which is the one the team plays.
+fn supplied_identities(view: &PlayerView, player: PlayerId) -> Vec<Card> {
+    let mut supplied = Vec::new();
+    for card in &view.hands[player.index()] {
+        let Some(identity) = known_needed_identity(view, card) else {
+            continue;
+        };
+        let clued_elsewhere = card.clues.is_untouched()
+            && view.hands.iter().enumerate().any(|(other, hand)| {
+                other != player.index()
+                    && hand.iter().any(|held| {
+                        !held.clues.is_untouched()
+                            && known_needed_identity(view, held) == Some(identity)
+                    })
+            });
+        if !clued_elsewhere && !supplied.contains(&identity) {
+            supplied.push(identity);
+        }
+    }
+    supplied
+}
+
 /// The cards `player` holds that the observer knows the team still needs.
-/// Another player's cards are counted by their visible identities. The
-/// observer's own count is their clued cards that may still be useful, since
-/// they cannot see the rest.
+/// The observer's own clued cards count even when their exact identity is
+/// open, since clued cards are useful; their unclued cards cannot be counted.
 pub(crate) fn known_useful_cards(view: &PlayerView, player: PlayerId) -> usize {
-    let mut counted = Vec::new();
-    view.hands[player.index()]
+    let open_clued = view.hands[player.index()]
         .iter()
-        .filter(|card| match card.identity {
-            Some(identity) => {
-                let fresh = !counted.contains(&identity);
-                counted.push(identity);
-                fresh && is_eventually_useful(view, identity)
-            }
-            None => {
-                !card.clues.is_untouched()
-                    && IdentitySet::from_mask(card.clues.identity_mask())
-                        .iter()
-                        .any(|identity| is_eventually_useful(view, identity))
-            }
+        .filter(|card| {
+            card.identity.is_none()
+                && !card.clues.is_untouched()
+                && known_needed_identity(view, card).is_none()
+                && IdentitySet::from_mask(card.clues.identity_mask())
+                    .iter()
+                    .any(|identity| is_eventually_useful(view, identity))
         })
-        .count()
+        .count();
+    supplied_identities(view, player).len() + open_clued
 }
 
 /// How many still-unseen needed cards would be slow for `player` to draw:
-/// cards whose direct successor that player already holds, so that one player
+/// cards whose direct successor that player supplies, so that one player
 /// would have to play both in turn. A card is unseen when the observer sees
 /// no copy in any other hand.
 pub(crate) fn slow_draws(view: &PlayerView, player: PlayerId) -> usize {
-    let holds = |wanted: Card| {
-        view.hands[player.index()].iter().any(|card| {
-            card.identity.map_or_else(
-                || {
-                    !card.clues.is_untouched()
-                        && IdentitySet::from_mask(card.clues.identity_mask())
-                            .iter()
-                            .filter(|identity| is_eventually_useful(view, *identity))
-                            .eq([wanted])
-                },
-                |identity| identity == wanted,
-            )
-        })
-    };
-    hanabi_core::Suit::ALL
+    supplied_identities(view, player)
         .iter()
-        .flat_map(|suit| Rank::ALL.iter().map(|rank| Card::new(*suit, *rank)))
-        .filter(|needed| {
-            is_eventually_useful(view, *needed)
-                && !view
-                    .hands
-                    .iter()
-                    .flatten()
-                    .any(|card| card.identity == Some(*needed))
-                && Rank::ALL
-                    .iter()
-                    .find(|rank| rank.number() == needed.rank.number() + 1)
-                    .is_some_and(|next| holds(Card::new(needed.suit, *next)))
+        .filter(|held| {
+            Rank::ALL
+                .iter()
+                .find(|rank| rank.number() + 1 == held.rank.number())
+                .map(|previous| Card::new(held.suit, *previous))
+                .is_some_and(|needed| {
+                    is_eventually_useful(view, needed)
+                        && !view
+                            .hands
+                            .iter()
+                            .flatten()
+                            .any(|card| card.identity == Some(needed))
+                })
         })
         .count()
 }

@@ -1296,3 +1296,34 @@ fn reviewed_delayed_red_three_uses_givers_visible_nonduplicate() {
         assert!(!h_group_clue_candidates(&masked,HGroupProfile::Max).iter().any(|c|c.action==red));
     }
 }
+
+#[test]
+fn turn_forty_six_play_clue_does_not_duplicate_a_clued_card() {
+    // p4v0s1 #46 (Bob): 3 to Donald and green to Donald both get his green 3,
+    // and both lines finish at 25 on the same turn. Green also touches his
+    // green 4, a duplicate of Cathy's clued green 4, which Good Touch forbids.
+    // The clean clue must rank above it. Candidate scores only.
+    // https://hanabi.github.io/level-1/#good-touch-principle
+    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .unwrap();
+    let state = replay.state_at_turn(45).unwrap();
+    let view = state.view_for(state.current_player()).unwrap();
+    let deductions = LogicalDeductions::new(view).unwrap();
+    let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
+    let score = |clue| {
+        candidates
+            .iter()
+            .find(|candidate| {
+                candidate.action
+                    == Action::Clue {
+                        target: PlayerId::new(3),
+                        clue,
+                    }
+            })
+            .map(|candidate| candidate.score())
+            .unwrap()
+    };
+    assert!(score(Clue::Rank(Rank::Three)) > score(Clue::Suit(Suit::Green)));
+}

@@ -2928,8 +2928,31 @@ pub(super) fn play_clue_score(
             fixed_cards.contains(&focus) || invalidated_focuses.contains(&focus),
         )?
     };
+    // Good Touch: a newly touched card that duplicates a card someone else
+    // already has clued is a card the team must not play. It counts against
+    // the clue instead of for it, so the clean clue on the same focus wins.
+    // https://hanabi.github.io/level-1/#good-touch-principle
+    let duplicated = newly_touched
+        .iter()
+        .filter(|card| {
+            **card != focus
+                && identity_of(view, **card).is_some_and(|identity| {
+                    is_eventually_useful(view, identity)
+                        && view.hands.iter().flatten().any(|other| {
+                            other.id != **card
+                                && explicitly_clued.contains(&other.id)
+                                && !fixed_cards.contains(&other.id)
+                                && identity_of(view, other.id) == Some(identity)
+                        })
+                })
+        })
+        .count();
+    let duplicated = u16::try_from(duplicated).unwrap_or(0);
+    let clean = u16::try_from(newly_touched.len())
+        .unwrap_or(0)
+        .saturating_sub(duplicated);
     Some(
-        base + 2 * u16::try_from(newly_touched.len()).unwrap_or(0)
+        (base + 2 * clean).saturating_sub(2 * duplicated)
             + u16::from(matches!(clue, Clue::Suit(_)))
             + KNOWN_TRASH_COLLATERAL_BONUS
                 .saturating_mul(u16::try_from(trash_collateral.len()).unwrap_or(u16::MAX)),
