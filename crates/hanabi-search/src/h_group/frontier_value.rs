@@ -186,7 +186,8 @@ fn evaluate_observed(
                     .and_then(|card| card.identity)
                     .map(|identity| (chop, identity))
             });
-        if exposed_chop.is_some_and(|(chop, identity)| {
+        if let Some((chop, _)) = exposed_chop.filter(|(chop, identity)| {
+            let (chop, identity) = (*chop, *identity);
             is_eventually_useful(frontier, identity)
                 && !frontier.hands.iter().flatten().any(|card| {
                     // The observer's own card counts when its clues name it.
@@ -197,6 +198,7 @@ fn evaluate_observed(
                     card.id != chop && known == Some(identity)
                 })
         }) {
+            value.exposed_bottom_deck_chop_cards |= 1_u64 << chop.index();
             value.exposed_bottom_deck_chops = value.exposed_bottom_deck_chops.saturating_add(1);
         }
         let bottom_deck_chop = inferred

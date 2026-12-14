@@ -232,6 +232,9 @@ pub struct ProjectedPositionValue {
     /// other copy: discarding it risks the other copy being at the bottom of
     /// the deck. The observer's own exactly-known cards count as copies.
     pub exposed_bottom_deck_chops: u8,
+    /// Those chop cards, one bit per card order, so a comparison can tell a
+    /// risk one line took from the same risk another line only postponed.
+    pub exposed_bottom_deck_chop_cards: u64,
     pub blocked_clued_cards: u8,
     pub secured_future_plays: u8,
     /// Distinct future points established by owner knowledge, with every
@@ -2339,6 +2342,47 @@ fn compare_identified_losses(
     }
 }
 
+/// Bottom-deck-risk discards in `risky` that `safe` has not avoided.
+///
+/// A discard a player chose with a clue token in hand is no loss against a
+/// line that stops with the same card unprotected on its chop and no token
+/// left: that line is where the first one stood before choosing (p4v0s2 #6:
+/// Alice discards yellow 4 with a clue available; the other line ends with
+/// it on her chop and 0 clue tokens). A discard forced by an empty clue bank
+/// stays a difference (p4v0s1 #14, Donald's purple 4).
+fn chosen_and_only_postponed(
+    risky: &PlannerActionEvaluation,
+    safe: &PlannerActionEvaluation,
+    horizon: usize,
+) -> usize {
+    let pending = safe
+        .symbolic_line
+        .position_value
+        .filter(|value| value.clues == 0)
+        .map_or(0, |value| value.exposed_bottom_deck_chop_cards);
+    let Some(end_tokens) = risky.symbolic_line.position_value.map(|value| value.clues) else {
+        return 0;
+    };
+    let steps = &risky.projection.steps;
+    steps
+        .iter()
+        .enumerate()
+        .take(horizon)
+        .filter(|(index, step)| {
+            let Action::Discard(card) = step.projected.action else {
+                return false;
+            };
+            let later = steps[*index..].iter().fold(0_i32, |net, later| {
+                net + i32::from(later.consequences.clues_gained)
+                    - i32::from(later.consequences.clues_spent)
+            });
+            step.consequences.bottom_deck_risk.is_some()
+                && pending & (1_u64 << card.index()) != 0
+                && i32::from(end_tokens) - later >= 1
+        })
+        .count()
+}
+
 fn compare_bottom_deck_risks(
     left: &PlannerActionEvaluation,
     right: &PlannerActionEvaluation,
@@ -2395,6 +2439,13 @@ fn compare_bottom_deck_risks(
     };
     if (prefix == Ordering::Less && unresolved_exposure(left))
         || (prefix == Ordering::Greater && unresolved_exposure(right))
+    {
+        return Ordering::Equal;
+    }
+    if (prefix == Ordering::Less
+        && chosen_and_only_postponed(right, left, horizon) >= right_prefix - left_prefix)
+        || (prefix == Ordering::Greater
+            && chosen_and_only_postponed(left, right, horizon) >= left_prefix - right_prefix)
     {
         return Ordering::Equal;
     }
@@ -4932,6 +4983,47 @@ mod tests {
         assert_eq!(compare_bottom_deck_risks(red, green), Ordering::Greater);
         assert_eq!(compare_bottom_deck_risks(green, red), Ordering::Less);
         assert_eq!(analysis.planner.best_action, clue(hanabi_core::Suit::Green));
+    }
+
+    #[test]
+    fn a_chosen_discard_is_no_loss_against_a_line_that_only_postpones_it() {
+        // p4v0s2 #6: in the fixture Bob clues blue to Donald (a 5 Color
+        // Ejection). Twelve actions on, Alice discards her yellow 4 with a
+        // clue token in hand. The 5 Save line stops at the same point with
+        // that yellow 4 still on her chop and no clue tokens, so it has not
+        // avoided the risk. The control is p4v0s1 #14 above, where the
+        // discard is forced by an empty clue bank.
+        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
+            "../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
+        ))
+        .unwrap();
+        let state = replay.state_at_turn(5).unwrap();
+        let analysis = crate::analyze_position(
+            &state.view_for(state.current_player()).unwrap(),
+            SupportedConvention::HGroup(crate::HGroupProfile::Max),
+            PlannerConfig::default(),
+        )
+        .unwrap();
+        let donald = hanabi_core::PlayerId::new(3);
+        let candidate = |clue| {
+            analysis
+                .planner
+                .root_actions
+                .iter()
+                .find(|c| {
+                    c.action
+                        == Action::Clue {
+                            target: donald,
+                            clue,
+                        }
+                })
+                .unwrap()
+        };
+        let blue = candidate(hanabi_core::Clue::Suit(hanabi_core::Suit::Blue));
+        let five = candidate(hanabi_core::Clue::Rank(hanabi_core::Rank::Five));
+        assert_eq!(compare_bottom_deck_risks(blue, five), Ordering::Equal);
+        assert_eq!(compare_bottom_deck_risks(five, blue), Ordering::Equal);
+        assert_eq!(analysis.planner.best_action, blue.action);
     }
 
     #[test]
