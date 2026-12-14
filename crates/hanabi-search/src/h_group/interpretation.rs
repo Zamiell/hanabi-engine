@@ -1591,16 +1591,17 @@ pub(super) fn advanced_clue_candidates(
         let every_touched_card_is_playable = identities.len() == touched.len()
             && playable == identities.len()
             && distinct_touched_identities.len() == identities.len();
-        let charm = four_charm_shape(
-            view,
-            replay,
-            gotten,
-            profile,
-            target,
-            clue_focus,
-            &newly_touched,
-            safe_generic_play,
-        );
+        // The Charmed player's reading names a 4 Charm; the giver adds only
+        // that their Fourth Finesse Position card really plays.
+        // <https://hanabi.github.io/level-23/#the-4-charm>
+        let charm = {
+            let actor = next_player(view.current_player, view.hands.len());
+            rule_enabled(profile, HGroupRuleId::Charms)
+                && reading.reads(actor, HGroupMoveKind::Charm)
+                && finesse_position(&view.hands[actor.index()], gotten, 3)
+                    .and_then(|card| card.identity)
+                    .is_some_and(|identity| is_playable_now(view, identity))
+        };
         // Recognition decides whether this is an 8 Clue Save; the generator
         // keeps no test of its own.
         // <https://hanabi.github.io/level-9/#the-8-clue-save-8cs>
@@ -2129,57 +2130,6 @@ fn double_bluff_is_safe(
             }) && compiled
                 .signal_kinds(first)
                 .is_some_and(|kinds| kinds.contains(&HGroupMoveKind::DoubleBluff))
-        })
-}
-
-/// The clue has the shape of a 4 Charm: an unplayable focused 4 of an
-/// unstarted suit, given past the next player, whose Fourth Finesse Position
-/// plays.
-/// <https://hanabi.github.io/level-23/#the-4-charm>
-#[allow(clippy::too_many_arguments)]
-fn four_charm_shape(
-    view: &PlayerView,
-    replay: &HGroupState,
-    gotten: &CardSet,
-    profile: HGroupProfile,
-    target: PlayerId,
-    clue_focus: Option<CardId>,
-    newly_touched: &[CardId],
-    safe_generic_play: bool,
-) -> bool {
-    let charm_actor = next_player(view.current_player, view.hands.len());
-    let charm_double_bluff_actor = next_player(charm_actor, view.hands.len());
-    let charm_double_bluff_available =
-        finesse_position(&view.hands[charm_double_bluff_actor.index()], gotten, 0)
-            .and_then(|card| card.identity)
-            .is_some_and(|identity| is_playable_now(view, identity));
-    rule_enabled(profile, HGroupRuleId::Charms)
-        && !safe_generic_play
-        && !charm_double_bluff_available
-        && target != next_player(view.current_player, view.hands.len())
-        && clue_focus.is_some_and(|focus| {
-            newly_touched.contains(&focus)
-                && !gotten.contains(&focus)
-                && !was_clued_before(view, view.turn, focus)
-                && super::sight_of(view, focus).is_seen_as(|identity| {
-                    identity.rank == Rank::Four
-                        && view.play_stacks[identity.suit.index()].is_empty()
-                        && super::recognition::unassigned_finesse_ranks(
-                            view,
-                            view.current_player,
-                            charm_actor,
-                            identity,
-                            std::array::from_fn(|suit| {
-                                u8::try_from(view.play_stacks[suit].len())
-                                    .expect("standard stack height")
-                            }),
-                            &replay.cards.explicitly_clued,
-                            view.turn,
-                        ) >= 3
-                })
-                && finesse_position(&view.hands[charm_actor.index()], gotten, 3)
-                    .and_then(|card| card.identity)
-                    .is_some_and(|identity| is_playable_now(view, identity))
         })
 }
 
