@@ -206,18 +206,24 @@ Each step left the engine's choice identical on every turn of the five replays
   one card two identities.
 - **Minimum Rust is 1.100**, so `let` chains no longer break the MSRV job.
 
+## Done on December 14
+
+- **Bluff candidates come from recognition.** The generator's own Bluff test
+  (`generator_bluff_kind`) is deleted; a clue is a Bluff or 3 Bluff when the
+  giver's own reading records one. Three recognition bugs had blocked this, and
+  each was a place the two implementations disagreed:
+  - The giver read the reviewed 3 Bluff at p4v0s2 #2 as a Finesse on Donald's
+    purple 1 plus a Layered Finesse on Cathy. A chain that runs through the
+    reactor's own blind cards is hidden from the reactor, who blind-plays at
+    once; a 1 never connects to a number 3 (level 13, Example 5).
+  - The ordinary Bluff rule took the leftmost touched card as the focus even
+    when the chop was touched (p4v0s1 #14, yellow to Alice).
+  - In forecasts, a reader other than the Bluffed player recorded a Bluff when
+    that player's blind card was an unknown draw. This one has no focused
+    regression; the five-replay scan covers it.
+
 ## Measured and not landed
 
-- **Bluff from recognition.** Three versions were tried. Any player reading a
-  Bluff: 3 default-tier tests fail, because the Bluffed player cannot see that
-  their own card does not play. The giver's own reading: the reviewed 3 Bluff at
-  p4v0s2 #2 is lost, because the giver reads 3 to Alice as a Layered Finesse
-  while only Cathy reads the Bluff. The Bluffed player's reading plus the
-  giver's check that the blind card plays: 9 tests fail in both directions.
-  Generation and recognition disagree about Bluffs, and the reviewed positions
-  side with the generator in most cases, so its test stays. The
-  giver-reads-a-Finesse case at p4v0s2 #2 looks like a recognition gap worth its
-  own investigation.
 - **Forecast branches for the forecaster's own chop, again.** Rebuilt on top of
   the world-by-world comparison: 8 default-tier tests fail (11 before), among
   them the reviewed p4v0s3 #7 and p4v0s1 #14, and the suite runs 1.3 times
@@ -233,11 +239,9 @@ Each step left the engine's choice identical on every turn of the five replays
 
 What is left changes engine behavior. None is a mechanical refactor.
 
-1. Bluff candidates from recognition (see above): first find why the giver's own
-   reading of a 3 Bluff is a Layered Finesse.
-2. World-by-world versions of the remaining branch summaries, then the own-chop
+1. World-by-world versions of the remaining branch summaries, then the own-chop
    split.
-3. Elimination from recognition, once a reviewed position proposes one.
-4. The remaining 456 lines of `schedule` and the 530 lines of
+2. Elimination from recognition, once a reviewed position proposes one.
+3. The remaining 456 lines of `schedule` and the 530 lines of
    `BasicClueContext::proposal` are ordered rule ladders; further stages need
    the loop's mutable search state made explicit first.

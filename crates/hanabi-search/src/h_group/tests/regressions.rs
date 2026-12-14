@@ -1392,3 +1392,111 @@ fn a_play_clue_on_the_endangered_chop_satisfies_the_save_before_a_due_play() {
         Some(clue(2, Clue::Suit(Suit::Yellow)))
     );
 }
+
+/// p4v0s2 #2, the reviewed 3 Bluff: Bob clues 3 to Alice's purple 3 while
+/// Cathy, next to act, has purple 1 on Finesse Position. Cathy cannot see the
+/// purple 2 behind it, so she blind-plays at once, and a 1 never connects to
+/// a number 3: nobody is promised purple 2. The giver read it as a Finesse on
+/// Donald's purple 1 with a Layered Finesse on Cathy, which would play
+/// purple 1 twice.
+/// <https://hanabi.github.io/level-13/#example-5---number-3-with-suit-connect-valid>
+#[test]
+fn a_three_bluff_through_the_reactors_own_blind_cards_promises_nothing_more() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
+    ))
+    .expect("p4v0s2 fixture is valid");
+    let mut state = replay.state_at_turn(1).expect("p4v0s2 #2 exists");
+    let (alice, bob, cathy, donald) = (
+        PlayerId::new(0),
+        PlayerId::new(1),
+        PlayerId::new(2),
+        PlayerId::new(3),
+    );
+    let reading_for = |state: &hanabi_core::FullState, player| {
+        replay_h_group(
+            &LogicalDeductions::new(state.view_for(player).unwrap()).unwrap(),
+            HGroupProfile::Max,
+        )
+    };
+    let (alices_three, cathys_one) = (CardId::new(0), CardId::new(11));
+    // Negative control: before the clue nobody reads a Bluff.
+    assert!(
+        !reading_for(&state, bob)
+            .signals
+            .iter()
+            .any(|signal| signal.kind == HGroupMoveKind::ThreeBluff)
+    );
+    state
+        .apply(Action::Clue {
+            target: alice,
+            clue: Clue::Rank(Rank::Three),
+        })
+        .expect("Bob's 3 to Alice is legal");
+    for player in [bob, cathy, donald] {
+        let reading = reading_for(&state, player);
+        assert!(
+            reading.signals.iter().any(|signal| signal.turn == 1
+                && signal.kind == HGroupMoveKind::ThreeBluff
+                && signal.cards == [cathys_one, alices_three]),
+            "{player:?}: {:#?}",
+            reading.signals
+        );
+        assert!(reading.cards.forced_playable.contains(&cathys_one), "{player:?}");
+        assert!(
+            !reading
+                .pending_connections
+                .iter()
+                .any(|connection| connection.focus == alices_three),
+            "{player:?} still promises a card for the 3"
+        );
+    }
+}
+
+/// p4v0s1 #14, a branch: Bob clues yellow to Alice, touching her yellow 4 and
+/// the yellow 1 on her chop. The chop is the focus, and it is trash, so the
+/// clue is no Bluff on Cathy. The Bluff rule used to take the leftmost
+/// touched card (the one-away yellow 4) as the focus.
+/// <https://hanabi.github.io/beginner/chop-focus/>
+#[test]
+fn a_bluff_is_judged_on_the_chop_focus_not_the_leftmost_touched_card() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .expect("p4v0s1 fixture is valid");
+    let mut state = replay.state_at_turn(13).expect("p4v0s1 #14 exists");
+    let (alice, bob, cathy) = (PlayerId::new(0), PlayerId::new(1), PlayerId::new(2));
+    assert_eq!(state.current_player(), bob);
+    state
+        .apply(Action::Clue {
+            target: alice,
+            clue: Clue::Suit(Suit::Yellow),
+        })
+        .expect("Bob's yellow to Alice is legal");
+    let reading = replay_h_group(
+        &LogicalDeductions::new(state.view_for(bob).unwrap()).unwrap(),
+        HGroupProfile::Max,
+    );
+    let clue = reading
+        .clues
+        .iter()
+        .rev()
+        .find(|clue| clue.turn == 13)
+        .expect("the clue is read");
+    assert_eq!(clue.focus, CardId::new(1), "the chop is the focus");
+    assert!(
+        !reading
+            .signals
+            .iter()
+            .any(|signal| signal.turn == 13 && signal.kind == HGroupMoveKind::Bluff),
+        "{:#?}",
+        reading.signals
+    );
+    assert!(
+        !reading
+            .pending_connections
+            .iter()
+            .any(|connection| connection.actor == cathy),
+        "Cathy is promised nothing"
+    );
+}

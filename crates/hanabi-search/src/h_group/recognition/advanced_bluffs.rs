@@ -249,10 +249,21 @@ pub(in crate::h_group) fn apply_intermediate_bluff_effects(
     // Sources:
     // - https://hanabi.github.io/level-2/#the-reverse-finesse
     // - https://hanabi.github.io/level-13/#the-3-bluff
-    let complete_double_finesse = interpretation
-        .hypotheses
-        .iter()
-        .any(|hypothesis| hypothesis.connection_steps.len() > 1);
+    // The reactor acts first and cannot see a chain that runs through their
+    // own blind cards. From their seat a 3 clue is a 3 Bluff, so they
+    // blind-play Finesse Position at once, and a 1 never connects to a
+    // number 3: nothing further is promised.
+    // https://hanabi.github.io/level-13/#example-5---number-3-with-suit-connect-valid
+    let hidden_from_reactor = |hypothesis: &crate::h_group::ClueInterpretationHypothesis| {
+        actor != view.observer
+            && hypothesis.connection_steps.iter().any(|step| {
+                step.actor == actor && step.kind == crate::HGroupConnectionKind::Finesse
+            })
+    };
+    let complete_double_finesse = interpretation.hypotheses.iter().any(|hypothesis| {
+        hypothesis.connection_steps.len() > 1 && !hidden_from_reactor(hypothesis)
+    });
+    let chain_hidden_from_reactor = interpretation.hypotheses.iter().any(hidden_from_reactor);
     let special_three = !complete_double_finesse
         && !interpretation.focus_identities.is_empty()
         && interpretation.focus_identities.iter().all(|identity| {
@@ -282,10 +293,25 @@ pub(in crate::h_group) fn apply_intermediate_bluff_effects(
             .focus_identities
             .iter()
             .all(|identity| bluff_target_kind_at(stack_heights, *clue, identity).is_some());
+    // The chain the reactor cannot see is the reading the 3 Bluff replaces,
+    // not an older play obligation.
+    let superseded_new_connections = if special_three && chain_hidden_from_reactor {
+        effects
+            .pending
+            .iter()
+            .filter(|connection| {
+                connection.focus == focus && effects.pending.was_created_on(connection, entry.turn)
+            })
+            .map(|connection| connection.promise)
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
     if effects.pending.iter().any(|connection| {
         connection.actor == actor
             && effects.pending.is_active(connection)
             && !impossible_new_connections.contains(&connection.promise)
+            && !superseded_new_connections.contains(&connection.promise)
     }) {
         // A loaded player must perform the play already promised to them.
         // The same guard is used by the ordinary Bluff rule; omitting it here
@@ -297,6 +323,10 @@ pub(in crate::h_group) fn apply_intermediate_bluff_effects(
         return;
     };
     let bluff_identity = identity_of(view, bluff_card);
+    // Only the Bluffed player may take their own unseen card on trust.
+    if bluff_identity.is_none() && view.observer != actor {
+        return;
+    }
     if bluff_identity.is_some_and(|identity| {
         !is_playable_at(stack_heights, identity) || bluff_play_connects(*clue, identity)
     }) {
@@ -341,7 +371,10 @@ pub(in crate::h_group) fn apply_intermediate_bluff_effects(
     effects.pending.cancel_where(
         entry.turn,
         ConnectionTransitionReason::Superseded,
-        |connection| impossible_new_connections.contains(&connection.promise),
+        |connection| {
+            impossible_new_connections.contains(&connection.promise)
+                || superseded_new_connections.contains(&connection.promise)
+        },
     );
     effects.forced_playable.insert(bluff_card);
     push_signal(

@@ -34,7 +34,16 @@ pub(in crate::h_group) fn apply_bluff_effects(
     else {
         return;
     };
-    let Some(focus) = touched.last().copied() else {
+    // The clue's focus is the one its interpretation names (the chop when
+    // it is touched), not simply the leftmost touched card.
+    let Some(focus) = effects
+        .clues
+        .iter()
+        .rev()
+        .find(|candidate| candidate.turn == entry.turn)
+        .map(|interpretation| interpretation.focus)
+        .or_else(|| touched.last().copied())
+    else {
         return;
     };
     let Some(focus_identity) = identity_of(view, focus) else {
@@ -89,6 +98,12 @@ pub(in crate::h_group) fn apply_bluff_effects(
             return;
         }
         let bluff_identity = identity_of(view, bluff_card);
+        // Only the Bluffed player may take their own unseen card on trust.
+        // To anyone else, a blind card they cannot see (an unknown draw in a
+        // forecast) is no evidence that it plays.
+        if bluff_identity.is_none() && view.observer != actor {
+            return;
+        }
         if bluff_identity.is_some_and(|identity| {
             !is_playable_at(stack_heights, identity) || bluff_play_connects(*clue, identity)
         }) {
