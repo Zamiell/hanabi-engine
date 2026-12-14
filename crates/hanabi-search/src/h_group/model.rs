@@ -464,6 +464,42 @@ pub(super) struct HGroupState {
 }
 
 impl HGroupState {
+    /// Whether `player` is already due to play: they hold a card with an
+    /// explicit or forced play, or an active connection step is theirs. This
+    /// is the one definition of "occupied"; callers add only what they need
+    /// to see (see `has_visible_due_play`).
+    pub(super) fn has_due_play(&self, player: PlayerId) -> bool {
+        self.pending_connections.iter().any(|connection| {
+            connection.actor == player && self.pending_connections.is_active(connection)
+        }) || self.hands[player.index()]
+            .iter()
+            .any(|card| self.cards.owes_play(*card))
+    }
+
+    /// The card is one `player` is already due to play: an explicit play, a
+    /// forced play, or a card of an active connection step.
+    pub(super) fn is_due_play_card(&self, player: PlayerId, card: CardId) -> bool {
+        self.cards.owes_play(card)
+            || self.pending_connections.iter().any(|connection| {
+                connection.actor == player
+                    && connection.cards.contains(&card)
+                    && self.pending_connections.is_active(connection)
+            })
+    }
+
+    /// `player` holds a due play that `view`'s observer sees is playable now.
+    pub(super) fn has_visible_due_play(
+        &self,
+        view: &hanabi_core::PlayerView,
+        player: PlayerId,
+    ) -> bool {
+        self.hands[player.index()].iter().any(|card| {
+            self.is_due_play_card(player, *card)
+                && super::sight_of(view, *card)
+                    .is_seen_as(|identity| super::is_playable_now(view, identity))
+        })
+    }
+
     /// A normal Gentleman's Discard gives the recipient an exact identity
     /// note. Level 25 therefore treats the transferred card as clued for
     /// Priority, not as an urgent blind-play that jumps ahead of every older

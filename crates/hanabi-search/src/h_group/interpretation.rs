@@ -35,7 +35,7 @@ pub(super) use candidate_validation::{
     h_group_rejected_clues_from_replay, recipient_replay_assessment,
 };
 pub(super) use knowledge::{
-    SnapshotContext, build_convention_knowledge, convention_card_inferences, convention_playable,
+    SnapshotContext, build_convention_knowledge, convention_card_inferences,
     delayed_focus_identities, find_prompt, identities_at_distance_at, snapshot_accounted,
     snapshot_good_touch_identities, snapshot_play_identities, snapshot_save_identities,
     two_save_allowed,
@@ -1400,16 +1400,6 @@ pub(super) fn advanced_clue_candidates(
             // not use the clue as a generic stall when the promise is false.
             continue;
         }
-        let stops_bad_existing_play = stops_bad_existing_play(
-            view,
-            replay,
-            gotten,
-            convention_cards,
-            target,
-            clue,
-            &touched,
-        );
-        let duplicate_touch = identities.len() != identity_set(identities.iter().copied()).len();
         let ejection_actor = next_player(view.current_player, view.hands.len());
         let unresolved_same_clue_connector = target == ejection_actor
             && clue_focus
@@ -1453,10 +1443,7 @@ pub(super) fn advanced_clue_candidates(
             && touched
                 .iter()
                 .all(|card| replay.cards.explicitly_clued.contains(card))
-            && ((fills_in && (duplicate_touch || stops_bad_existing_play))
-                || no_information_one_fix)
-            // Recognition names a Fix; the shape above only says one is
-            // worth looking for.
+            // Recognition names a Fix.
             && reading.anyone_reads(view, HGroupMoveKind::FixClue);
         // The reactor, not the giver, counts their own assigned blind steps.
         // Use the same owner projection as execution rather than counting
@@ -1684,11 +1671,7 @@ pub(super) fn advanced_clue_candidates(
         // recognizer) it has no value when they already owe a play.
         // Source: https://hanabi.github.io/level-21/#the-chop-move-ignition-cmi-with-1-card-chop-moved
         let ignited = next_player(view.current_player, view.hands.len());
-        let ignited_is_occupied = replay.pending_connections.iter().any(|connection| {
-            connection.actor == ignited && replay.pending_connections.is_active(connection)
-        }) || replay.hands[ignited.index()]
-            .iter()
-            .any(|card| replay.cards.owes_play(*card));
+        let ignited_is_occupied = replay.has_due_play(ignited);
         let chop_move_ignition = !ignited_is_occupied
             && rule_enabled(profile, HGroupRuleId::Ignition)
             && reading.reads(ignited, HGroupMoveKind::ChopMoveIgnition);
@@ -1946,50 +1929,6 @@ fn false_two_save_on_five(
         })
 }
 
-/// The clue touches a card the recipient was going to play that the giver
-/// sees is not playable, without confirming its existing promise.
-fn stops_bad_existing_play(
-    view: &PlayerView,
-    replay: &HGroupState,
-    gotten: &CardSet,
-    convention_cards: &[HGroupCardInference],
-    target: PlayerId,
-    clue: Clue,
-    touched: &[CardId],
-) -> bool {
-    touched.iter().copied().any(|card| {
-        let has_existing_play = replay.cards.owes_play(card)
-            || replay
-                .pending_connections
-                .iter()
-                .any(|connection| connection.actor == target && connection.cards.contains(&card));
-        let confirms_existing_promise = convention_cards
-            .iter()
-            .find(|knowledge| knowledge.card == card)
-            .is_some_and(|knowledge| {
-                knowledge
-                    .identities
-                    .iter()
-                    .any(|identity| clue.matches(identity))
-            })
-            || replay.pending_connections.iter().any(|connection| {
-                connection.actor == target
-                    && connection.cards.contains(&card)
-                    && clue.matches(connection.expected)
-                    && replay.pending_connections.is_active(connection)
-            });
-        has_existing_play
-            && !confirms_existing_promise
-            && super::sight_of(view, card).is_seen_as(|identity| {
-                !is_playable_now(view, identity)
-                    && !convention_playable(view, gotten, card, identity)
-                    && !replay.pending_connections.iter().any(|connection| {
-                        connection.focus == card && replay.pending_connections.is_active(connection)
-                    })
-            })
-    })
-}
-
 /// Which Bluff a clue on this focus would be for the next player, judged
 /// from the cards the giver sees.
 fn generator_bluff_kind(
@@ -2244,21 +2183,6 @@ fn four_charm_shape(
         })
 }
 
-/// The player holds a card they are already due to play (an explicit play,
-/// a forced play, or an active connection step) that the giver sees is
-/// playable now.
-fn has_visible_due_play(view: &PlayerView, replay: &HGroupState, player: PlayerId) -> bool {
-    replay.hands[player.index()].iter().any(|card| {
-        (replay.cards.owes_play(*card)
-            || replay.pending_connections.iter().any(|connection| {
-                connection.actor == player
-                    && connection.cards.contains(card)
-                    && replay.pending_connections.is_active(connection)
-            }))
-            && super::sight_of(view, *card).is_seen_as(|identity| is_playable_now(view, identity))
-    })
-}
-
 /// Base value of an Extras convention: Self Color Bluffs like a Bluff,
 /// blind-play conventions like an Ejection, the rest like an Extra.
 const fn named_extra_score(kind: HGroupMoveKind) -> u16 {
@@ -2457,8 +2381,8 @@ fn advanced_proposal(
             });
     let target_already_has_a_play = subjective_playable_cards(view, profile, target)
         .is_some_and(|cards| !cards.is_empty())
-        || has_visible_due_play(view, replay, target);
-    let ejection_actor_already_has_a_play = has_visible_due_play(view, replay, ejection_actor);
+        || replay.has_visible_due_play(view, target);
+    let ejection_actor_already_has_a_play = replay.has_visible_due_play(view, ejection_actor);
     let urgently_protects_critical_chop = protects_critical_chop && !target_already_has_a_play;
     let stacked_ejection_adds_an_action = stacked_ejection_card.is_none_or(|ejected| {
         replay
