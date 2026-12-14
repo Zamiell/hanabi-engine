@@ -1546,3 +1546,44 @@ fn the_giver_bluffs_through_a_clued_card_they_have_settled_for_themselves() {
         "{kinds:?}"
     );
 }
+
+/// p4v0s2 #8: Alice's red to Cathy's red 4 put a Finesse for red 3 on
+/// Donald, who sees no red 3 in any other hand and so reads it on himself.
+/// His model of Bob hides Donald's hand, and Bob there took the same Finesse
+/// on his own hand and misplayed his chop as red 3. Bob really sees Donald's
+/// card, so in the model he sees the promised red 3 there.
+#[test]
+fn a_modelled_teammate_leaves_the_forecasters_own_finesse_on_the_forecaster() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
+    ))
+    .expect("p4v0s2 fixture is valid");
+    let state = replay.state_at_turn(7).expect("p4v0s2 #8 exists");
+    let (bob, donald) = (PlayerId::new(1), PlayerId::new(3));
+    assert_eq!(state.current_player(), donald);
+    let view = state.view_for(donald).unwrap();
+    let (deductions, model) = super::perspective::PerspectiveProjector::new(&view, HGroupProfile::Max)
+        .project(bob, super::PerspectiveDepth::NestedRecipients)
+        .expect("Donald can model Bob");
+    let red_three = Card::new(Suit::Red, Rank::Three);
+    let finesse = model
+        .pending_connections
+        .iter()
+        .filter(|connection| connection.expected == red_three)
+        .collect::<Vec<_>>();
+    assert!(!finesse.is_empty(), "the red 3 Finesse is still pending");
+    assert!(
+        finesse.iter().all(|connection| connection.actor == donald),
+        "{finesse:#?}"
+    );
+    // Negative control: only the promised card is shown. Donald's other
+    // unclued cards stay hidden in his model of Bob.
+    let shown = |card: usize| {
+        deductions.view().hands[donald.index()]
+            .iter()
+            .find(|held| held.id == CardId::new(card))
+            .and_then(|held| held.identity)
+    };
+    assert_eq!(shown(17), Some(red_three));
+    assert_eq!(shown(14), None);
+}

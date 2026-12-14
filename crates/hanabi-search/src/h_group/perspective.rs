@@ -20,7 +20,25 @@ use super::{
 pub(super) struct PerspectiveProjector<'a> {
     source: &'a PlayerView,
     profile: HGroupProfile,
-    source_known_cards: OnceLock<HashMap<CardId, AssumedIdentity>>,
+    source_known_cards: OnceLock<SourceKnowledge>,
+}
+
+/// What the source's own reading says about its own hand.
+struct SourceKnowledge {
+    /// Cards every teammate is taken to see as this identity.
+    known: HashMap<CardId, AssumedIdentity>,
+    /// Unclued cards the source holds for a Finesse it reads on itself.
+    own_finesses: Vec<OwnFinesse>,
+}
+
+/// A Finesse the source reads on its own unclued card. The face is a
+/// promise, not a fact, so it is shown to a modelled teammate only when
+/// that teammate would otherwise take the same Finesse on themselves.
+#[derive(Clone)]
+struct OwnFinesse {
+    card: CardId,
+    focus: CardId,
+    assumed: AssumedIdentity,
 }
 
 #[derive(Clone)]
@@ -58,7 +76,7 @@ impl<'a> PerspectiveProjector<'a> {
         Some((projected.deductions, projected.replay))
     }
 
-    fn inferred_source_cards(&self) -> HashMap<CardId, AssumedIdentity> {
+    fn inferred_source_cards(&self) -> SourceKnowledge {
         // Hypothesize what another player sees if our convention
         // promises are right. This map must not become observed truth.
         let mut source_observation = self.source.clone();
@@ -66,7 +84,10 @@ impl<'a> PerspectiveProjector<'a> {
             card.identity = None;
         }
         let Some(source_deductions) = LogicalDeductions::new(source_observation).ok() else {
-            return HashMap::new();
+            return SourceKnowledge {
+                known: HashMap::new(),
+                own_finesses: Vec::new(),
+            };
         };
         let source_replay = replay_h_group_inner(
             &source_deductions,
@@ -108,6 +129,7 @@ impl<'a> PerspectiveProjector<'a> {
         // them, so naming a slot is not evidence of its face.
         // <https://hanabi.github.io/level-2/#the-prompt>
         let own_hand = &self.source.hands[self.source.observer.index()];
+        let mut own_finesses = Vec::new();
         for connection in source_replay.pending_connections.iter() {
             // A later step of a chain still names its card; it is merely
             // waiting for an earlier connector.
@@ -120,8 +142,7 @@ impl<'a> PerspectiveProjector<'a> {
             let clued = self.source.history.iter().any(|entry| {
                 matches!(&entry.event, ObservedEvent::Clued { touched, .. } if touched.contains(&card))
             });
-            if !clued
-                || known.contains_key(&card)
+            if known.contains_key(&card)
                 || own_hand.iter().all(|observed| observed.id != card)
                 || known
                     .values()
@@ -132,26 +153,105 @@ impl<'a> PerspectiveProjector<'a> {
             {
                 continue;
             }
-            known.insert(
-                card,
-                AssumedIdentity {
-                    identity: connection.expected,
-                    literal: false,
-                    dependencies: super::hypothesis::identity_dependencies(
-                        self.source,
-                        &source_replay,
-                        card,
-                    ),
-                },
-            );
+            let assumed = AssumedIdentity {
+                identity: connection.expected,
+                literal: false,
+                dependencies: super::hypothesis::identity_dependencies(
+                    self.source,
+                    &source_replay,
+                    card,
+                ),
+            };
+            if clued {
+                known.insert(card, assumed);
+            } else if connection.kind == super::HGroupConnectionKind::Finesse
+                && source_replay.pending_connections.is_active(connection)
+                && source_replay
+                    .pending_connections
+                    .provenance(connection.promise)
+                    .is_some_and(|origin| self.source_saw_every_other_hand_at(origin.created_turn))
+            {
+                own_finesses.push(OwnFinesse {
+                    card,
+                    focus: connection.focus,
+                    assumed,
+                });
+            }
         }
-        known
+        SourceKnowledge {
+            known,
+            own_finesses,
+        }
     }
 
+    /// Whether the source could see every other player's card that was in
+    /// a hand when the clue of `turn` was given. A source that is itself a
+    /// model of a player has hidden cards in other hands; its reading that
+    /// a Finesse is "on me" is then only a guess. Later blank draws cannot
+    /// be that clue's connector and do not matter.
+    fn source_saw_every_other_hand_at(&self, turn: u32) -> bool {
+        self.source
+            .hands
+            .iter()
+            .enumerate()
+            .filter(|(player, _)| *player != self.source.observer.index())
+            .flat_map(|(_, hand)| hand)
+            .filter(|card| card.identity.is_none())
+            .all(|card| {
+                self.source.history.iter().any(|entry| {
+                    entry.turn > turn
+                        && matches!(entry.event, ObservedEvent::Drew { card: drawn, .. } if drawn == card.id)
+                })
+            })
+    }
+
+    /// The source sees every other hand, so a Finesse it reads on its own
+    /// unclued card is on no one else. A modelled teammate cannot see the
+    /// source's hand in the model and would take the same Finesse on their
+    /// own hand, then misplay (p4v0s2 #8: Donald holds the promised red 3;
+    /// his model of Bob played Bob's chop as red 3). Only in that case does
+    /// the teammate see the promised face on the source's card.
     pub(super) fn project_with_evidence(
         &self,
         observer: PlayerId,
         depth: PerspectiveDepth,
+    ) -> Option<ConditionalObserverProjection> {
+        let first = self.project_given(observer, depth, &[])?;
+        let source_hand_is_resolved = self.source.hands[self.source.observer.index()]
+            .iter()
+            .all(|card| card.identity.is_some());
+        if !depth.models_other_players()
+            || observer == self.source.observer
+            || source_hand_is_resolved
+        {
+            return Some(first);
+        }
+        let misplaced = self
+            .source_known_cards
+            .get_or_init(|| self.inferred_source_cards())
+            .own_finesses
+            .iter()
+            .filter(|own| {
+                first.replay.pending_connections.iter().any(|connection| {
+                    connection.actor == observer
+                        && connection.focus == own.focus
+                        && connection.expected == own.assumed.identity
+                })
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        if misplaced.is_empty() {
+            return Some(first);
+        }
+        self.project_given(observer, depth, &misplaced)
+            .or(Some(first))
+    }
+
+    fn project_given(
+        &self,
+        observer: PlayerId,
+        depth: PerspectiveDepth,
+        own_finesses: &[OwnFinesse],
     ) -> Option<ConditionalObserverProjection> {
         let source_hand_is_resolved = self.source.hands[self.source.observer.index()]
             .iter()
@@ -160,8 +260,10 @@ impl<'a> PerspectiveProjector<'a> {
             && observer != self.source.observer
             && !source_hand_is_resolved
         {
-            self.source_known_cards
+            &self
+                .source_known_cards
                 .get_or_init(|| self.inferred_source_cards())
+                .known
         } else {
             static EMPTY: OnceLock<HashMap<CardId, AssumedIdentity>> = OnceLock::new();
             EMPTY.get_or_init(HashMap::new)
@@ -174,7 +276,12 @@ impl<'a> PerspectiveProjector<'a> {
                 card.identity = (player != observer.index())
                     .then(|| {
                         identity_of(self.source, card.id).or_else(|| {
-                            let inferred = source_known_cards.get(&card.id)?;
+                            let inferred = source_known_cards.get(&card.id).or_else(|| {
+                                own_finesses
+                                    .iter()
+                                    .find(|own| own.card == card.id)
+                                    .map(|own| &own.assumed)
+                            })?;
                             if inferred.dependencies.iter().any(|dependency| {
                                 dependency.would_prove_itself(observer, self.source.turn)
                             }) {
