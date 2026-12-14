@@ -36,11 +36,20 @@ pub(in crate::h_group) fn apply_bluff_effects(
     };
     // The clue's focus is the one its interpretation names (the chop when
     // it is touched), not simply the leftmost touched card.
-    let Some(focus) = effects
+    let interpretation = effects
         .clues
         .iter()
         .rev()
-        .find(|candidate| candidate.turn == entry.turn)
+        .find(|candidate| candidate.turn == entry.turn);
+    // A Save Clue is not a Play Clue, so it cannot be a Bluff: the next
+    // player does not blind-play for a 2 Save on chop (p4v0s2 #12).
+    // https://hanabi.github.io/level-7/#the-bluff
+    if interpretation
+        .is_some_and(|interpretation| matches!(interpretation.kind, HGroupClueKind::Save(_)))
+    {
+        return;
+    }
+    let Some(focus) = interpretation
         .map(|interpretation| interpretation.focus)
         .or_else(|| touched.last().copied())
     else {

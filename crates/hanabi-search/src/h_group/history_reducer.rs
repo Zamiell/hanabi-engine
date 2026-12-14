@@ -3279,6 +3279,15 @@ impl ReplayReducer {
         // Sources:
         // - https://hanabi.github.io/level-5/#the-layered-finesse
         // - https://hanabi.github.io/level-5/#the-ambiguous-finesse
+        // A blind play straight after a clue from the player before answers
+        // that clue (a Bluff or a Finesse of its own). It demonstrates
+        // nothing about an older clue's connector (p4v0s2 #12: Bob's Bluffed
+        // purple 4 must not put Cathy's red 3 Finesse on her own hand).
+        let answered_clue = self.clues.last().filter(|clue| {
+            clue.turn + 1 == entry.turn
+                && next_player(clue.giver, self.hands.len()) == *player
+                && clue.target != *player
+        });
         let demonstrated_layer = (*successful
             && rule_enabled(profile, HGroupRuleId::SpecialFinesses)
             && next_player(*player, self.hands.len()) == view.observer
@@ -3305,6 +3314,7 @@ impl ReplayReducer {
                         && connection.actor != view.observer
                         && connection.actor == next_player(view.observer, self.hands.len())
                         && connection.expected != *identity
+                        && answered_clue.is_none_or(|clue| clue.focus == connection.focus)
                         && self.pending_connections.is_active(connection)
                 })
                 .cloned()

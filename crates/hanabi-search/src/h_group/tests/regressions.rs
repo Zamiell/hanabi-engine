@@ -1645,3 +1645,87 @@ fn a_later_play_does_not_relabel_the_clue_that_touched_the_played_card() {
         );
     }
 }
+
+/// p4v0s2 #12, two bugs in Donald's forecasts from the reviewed position.
+///
+/// A 2 Save on Cathy's chop was also read as a Bluff on Bob by the players
+/// who see his purple 4; a Save Clue is never a Bluff.
+///
+/// After Alice's blue Bluff, Bob's blind purple 4 was taken to "demonstrate"
+/// a layer of Alice's much older red clue, putting Cathy's red 3 Finesse on
+/// her own hand although she sees Donald's red 3. A blind play straight
+/// after a clue answers that clue.
+#[test]
+fn a_save_is_not_a_bluff_and_a_bluffed_play_demonstrates_no_older_layer() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
+    ))
+    .expect("p4v0s2 fixture is valid");
+    let (alice, bob, cathy, donald) = (
+        PlayerId::new(0),
+        PlayerId::new(1),
+        PlayerId::new(2),
+        PlayerId::new(3),
+    );
+    let read = |state: &hanabi_core::FullState, reader| {
+        replay_h_group(
+            &LogicalDeductions::new(state.view_for(reader).unwrap()).unwrap(),
+            HGroupProfile::Max,
+        )
+    };
+
+    // The fixture's Donald plays red 2; then Alice saves blue 2 with a 2.
+    let mut state = replay.state_at_turn(12).expect("p4v0s2 #13 exists");
+    assert_eq!(state.current_player(), alice);
+    state
+        .apply(Action::Clue {
+            target: cathy,
+            clue: Clue::Rank(Rank::Two),
+        })
+        .expect("2 to Cathy is legal");
+    for reader in [alice, bob, cathy, donald] {
+        let reading = read(&state, reader);
+        let kinds = reading
+            .signals
+            .iter()
+            .filter(|signal| signal.turn == 12)
+            .map(|signal| signal.kind)
+            .collect::<Vec<_>>();
+        assert!(kinds.contains(&HGroupMoveKind::SaveClue), "{reader:?} {kinds:?}");
+        assert!(!kinds.contains(&HGroupMoveKind::Bluff), "{reader:?} {kinds:?}");
+    }
+
+    // Donald clues yellow to Bob, Alice Bluffs with blue to Cathy, and Bob
+    // blind-plays purple 4.
+    let mut state = replay.state_at_turn(11).expect("p4v0s2 #12 exists");
+    assert_eq!(state.current_player(), donald);
+    for action in [
+        Action::Clue {
+            target: bob,
+            clue: Clue::Suit(Suit::Yellow),
+        },
+        Action::Clue {
+            target: cathy,
+            clue: Clue::Suit(Suit::Blue),
+        },
+        Action::Play(CardId::new(6)),
+    ] {
+        state.apply(action).expect("the branch is legal");
+    }
+    let reading = read(&state, cathy);
+    let red_three = Card::new(Suit::Red, Rank::Three);
+    let holders = reading
+        .pending_connections
+        .iter()
+        .filter(|connection| connection.expected == red_three)
+        .map(|connection| connection.actor)
+        .collect::<Vec<_>>();
+    assert_eq!(holders, vec![donald]);
+    // The play is still read as the Bluff it answered.
+    assert!(
+        reading
+            .signals
+            .iter()
+            .any(|signal| signal.turn == 13 && signal.kind == HGroupMoveKind::Bluff)
+    );
+}
