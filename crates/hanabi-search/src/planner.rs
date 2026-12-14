@@ -2131,11 +2131,28 @@ fn compare_endpoint_evidence(
                 || left_values.clone(),
                 || right_values.clone(),
             );
+            // Compare world by world: a branch that assumes a hidden card is
+            // red 4 is weighed only against the other line's branches where
+            // that card can also be red 4, never against a different deal.
+            let left_worlds = left.projection.world_checkpoints_at(horizon);
+            let right_worlds = right.projection.world_checkpoints_at(horizon);
+            let mut pairs = Vec::new();
+            for (left_world, a) in &left_worlds {
+                for (right_world, b) in &right_worlds {
+                    if crate::h_group::worlds_agree(left_world, right_world) {
+                        pairs.push((a.value, b.value));
+                    }
+                }
+            }
+            if pairs.is_empty() {
+                pairs = left_values
+                    .iter()
+                    .flat_map(|a| right_values.iter().map(|b| (a.value, b.value)))
+                    .collect();
+            }
             let every_pair =
                 |predicate: fn(ProjectedPositionValue, ProjectedPositionValue) -> bool| {
-                    left_values
-                        .iter()
-                        .all(|a| right_values.iter().all(|b| predicate(a.value, b.value)))
+                    pairs.iter().all(|(a, b)| predicate(*a, *b))
                 };
             // Clue-versus-clue development requires strictly more *realized*
             // points in every branch, not speculative access or a longer queue.

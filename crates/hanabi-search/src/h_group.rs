@@ -146,6 +146,7 @@ use outcome::{
 };
 use perspective::{PerspectiveProjector, ProspectiveTransition};
 use plan::ConditionalPlan;
+pub(crate) use plan::worlds_agree;
 pub use plan::{
     ClueTouchBranch, ConditionalAlternative, DiscardRevealBranch, HiddenCardCondition,
     PerspectiveAssumption, PlanFrontier, PlanStep, PrivateHandBranch, ProjectedAction,

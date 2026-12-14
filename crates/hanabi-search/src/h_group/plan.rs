@@ -399,6 +399,55 @@ impl ProjectionEvidence {
         }
     }
 
+    /// The checkpoints after `actions` moves, each with the world it holds
+    /// in: the hidden identities its branch path assumed. Two lines' worlds
+    /// can then be compared like for like (see `worlds_agree`).
+    pub(crate) fn world_checkpoints_at(
+        &self,
+        actions: u8,
+    ) -> Vec<(Vec<(CardId, Card)>, crate::RotationCheckpoint)> {
+        let mut found = Vec::new();
+        self.collect_world_checkpoints(actions, &mut Vec::new(), &mut found);
+        found
+    }
+
+    fn collect_world_checkpoints(
+        &self,
+        actions: u8,
+        world: &mut Vec<(CardId, Card)>,
+        found: &mut Vec<(Vec<(CardId, Card)>, crate::RotationCheckpoint)>,
+    ) {
+        if !self.has_branches() {
+            found.extend(
+                self.checkpoints
+                    .iter()
+                    .filter(|checkpoint| checkpoint.actions == actions)
+                    .map(|checkpoint| (world.clone(), *checkpoint)),
+            );
+            return;
+        }
+        for branch in &self.clue_branches {
+            branch
+                .continuation
+                .collect_world_checkpoints(actions, world, found);
+        }
+        for branch in &self.discard_branches {
+            world.push((branch.card, branch.identity));
+            branch
+                .continuation
+                .collect_world_checkpoints(actions, world, found);
+            world.pop();
+        }
+        for branch in &self.private_branches {
+            let depth = world.len();
+            world.extend(branch.assignments.iter().copied());
+            branch
+                .continuation
+                .collect_world_checkpoints(actions, world, found);
+            world.truncate(depth);
+        }
+    }
+
     pub(crate) fn checkpoints_at(&self, actions: u8) -> Vec<crate::RotationCheckpoint> {
         if self.has_branches() {
             self.branches()
@@ -765,6 +814,17 @@ impl ConditionalPlan {
     }
 }
 
+/// Two branch worlds can both be true: no card is given two identities.
+/// A pair that disagrees describes two different deals and proves nothing
+/// about either line.
+pub(crate) fn worlds_agree(left: &[(CardId, Card)], right: &[(CardId, Card)]) -> bool {
+    left.iter().all(|(card, identity)| {
+        right
+            .iter()
+            .all(|(other, assumed)| other != card || assumed == identity)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use hanabi_core::CardId;
@@ -1062,5 +1122,17 @@ mod tests {
                 ..SymbolicLineOutcome::default()
             }
         );
+    }
+
+    #[test]
+    fn worlds_agree_unless_a_card_has_two_identities() {
+        use hanabi_core::{Rank, Suit};
+        let red = Card::new(Suit::Red, Rank::Four);
+        let green = Card::new(Suit::Green, Rank::Four);
+        let (a, b) = (CardId::new(3), CardId::new(7));
+        assert!(worlds_agree(&[], &[(a, red)]));
+        assert!(worlds_agree(&[(a, red)], &[(a, red), (b, green)]));
+        assert!(worlds_agree(&[(a, red)], &[(b, green)]));
+        assert!(!worlds_agree(&[(a, red)], &[(a, green)]));
     }
 }
