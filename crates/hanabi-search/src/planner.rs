@@ -467,12 +467,26 @@ impl ProjectedPositionValue {
     /// This guards the development shortcut, not the general clue/play order:
     /// a clue can still win on safety, policy, or its longer observed line.
     fn developed_points_preference(self, other: Self) -> bool {
+        // A critical Save the other line has funded but not yet given is an
+        // obligation, not a card this line developed and the other did not
+        // (p4v0s9 #20: Cathy's blue 5 is saved one action later, with five
+        // clue tokens in hand). `preserves_funded_progress` allows the same.
+        let pending = if other.clue_demand >= other.exposed_critical_chops {
+            other
+                .exposed_critical_chops
+                .saturating_sub(self.exposed_critical_chops)
+        } else {
+            0
+        };
         self.score >= other.score
             && other
                 .exposed_chop_quality
                 .no_worse_than(self.exposed_chop_quality)
             && self.score.saturating_add(self.secured_future_plays)
-                > other.score.saturating_add(other.secured_future_plays)
+                > other
+                    .score
+                    .saturating_add(other.secured_future_plays)
+                    .saturating_add(pending)
             && self.clues >= self.clue_demand
             && other.clues >= other.clue_demand
             && self.exposed_critical_chops <= other.exposed_critical_chops
@@ -3307,6 +3321,37 @@ mod tests {
         let unfunded_five = ProjectedPositionValue { clues: 0, ..five };
         assert!(!unfunded_five.preserves_funded_progress(red));
         assert!(!red.preserves_funded_progress(five));
+    }
+
+    /// p4v0s9 #20 at the shared horizon of nine actions: the blue 2 line has
+    /// already given Cathy's blue 5 Save; the fixture's yellow line gives it
+    /// one action later with five clue tokens in hand. A funded pending
+    /// Save is not a card the other line developed.
+    #[test]
+    fn a_funded_pending_save_is_not_missing_development() {
+        let play = ProjectedPositionValue {
+            score: 13,
+            clues: 1,
+            secured_future_plays: 3,
+            ..ProjectedPositionValue::default()
+        };
+        let clue = ProjectedPositionValue {
+            score: 13,
+            clues: 5,
+            clue_demand: 1,
+            exposed_critical_chops: 1,
+            secured_future_plays: 2,
+            ..ProjectedPositionValue::default()
+        };
+        assert!(!play.developed_points_preference(clue));
+        // Negative control: with no pending Save to account for it, the
+        // extra secured card is real development.
+        let no_pending = ProjectedPositionValue {
+            clue_demand: 0,
+            exposed_critical_chops: 0,
+            ..clue
+        };
+        assert!(play.developed_points_preference(no_pending));
     }
 
     #[test]
