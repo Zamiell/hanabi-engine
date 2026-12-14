@@ -1586,4 +1586,17 @@ fn a_modelled_teammate_leaves_the_forecasters_own_finesse_on_the_forecaster() {
     };
     assert_eq!(shown(17), Some(red_three));
     assert_eq!(shown(14), None);
+    // Cathy holds the red 4 the clue touched. She really sees Donald's red
+    // 3 too, so his model of her shows it; without it she would take her
+    // own red card for the red 3 and misplay it once red 2 is played.
+    let cathy = PlayerId::new(2);
+    let (deductions, _) =
+        super::perspective::PerspectiveProjector::new(&view, HGroupProfile::Max)
+            .project(cathy, super::PerspectiveDepth::NestedRecipients)
+            .expect("Donald can model Cathy");
+    let shown = deductions.view().hands[donald.index()]
+        .iter()
+        .find(|held| held.id == CardId::new(17))
+        .and_then(|held| held.identity);
+    assert_eq!(shown, Some(red_three));
 }

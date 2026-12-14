@@ -222,6 +222,32 @@ pub struct RotationCheckpoint {
     pub value: ProjectedPositionValue,
 }
 
+/// Which cards `exposed_bottom_deck_chops` counts, one bit per card order.
+///
+/// This names the cards; it is not a dimension of value. Two positions that
+/// expose different cards but agree on every count are equally good, so all
+/// values compare equal.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ExposedChopCards(u64);
+
+impl ExposedChopCards {
+    pub(crate) const fn insert(&mut self, card: hanabi_core::CardId) {
+        self.0 |= 1_u64 << card.index();
+    }
+
+    pub(crate) const fn contains(self, card: hanabi_core::CardId) -> bool {
+        self.0 & (1_u64 << card.index()) != 0
+    }
+}
+
+impl PartialEq for ExposedChopCards {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for ExposedChopCards {}
+
 /// Observable resources and conditional opportunities, not a sampled world.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ProjectedPositionValue {
@@ -232,9 +258,9 @@ pub struct ProjectedPositionValue {
     /// other copy: discarding it risks the other copy being at the bottom of
     /// the deck. The observer's own exactly-known cards count as copies.
     pub exposed_bottom_deck_chops: u8,
-    /// Those chop cards, one bit per card order, so a comparison can tell a
-    /// risk one line took from the same risk another line only postponed.
-    pub exposed_bottom_deck_chop_cards: u64,
+    /// Those chop cards, so a comparison can tell a risk one line took from
+    /// the same risk another line only postponed.
+    pub exposed_bottom_deck_chop_cards: ExposedChopCards,
     pub blocked_clued_cards: u8,
     pub secured_future_plays: u8,
     /// Distinct future points established by owner knowledge, with every
@@ -2359,7 +2385,9 @@ fn chosen_and_only_postponed(
         .symbolic_line
         .position_value
         .filter(|value| value.clues == 0)
-        .map_or(0, |value| value.exposed_bottom_deck_chop_cards);
+        .map_or_else(ExposedChopCards::default, |value| {
+            value.exposed_bottom_deck_chop_cards
+        });
     let Some(end_tokens) = risky.symbolic_line.position_value.map(|value| value.clues) else {
         return 0;
     };
@@ -2377,7 +2405,7 @@ fn chosen_and_only_postponed(
                     - i32::from(later.consequences.clues_spent)
             });
             step.consequences.bottom_deck_risk.is_some()
-                && pending & (1_u64 << card.index()) != 0
+                && pending.contains(card)
                 && i32::from(end_tokens) - later >= 1
         })
         .count()
@@ -5024,6 +5052,35 @@ mod tests {
         assert_eq!(compare_bottom_deck_risks(blue, five), Ordering::Equal);
         assert_eq!(compare_bottom_deck_risks(five, blue), Ordering::Equal);
         assert_eq!(analysis.planner.best_action, blue.action);
+    }
+
+    #[test]
+    fn which_chop_cards_are_exposed_is_not_a_difference_in_value() {
+        // The frontier value names the exposed chop cards so a postponed
+        // discard can be recognized. Two positions that expose different
+        // cards but agree on every count are equally good: neither may
+        // "dominate" the other (p4v0s2 #8 flipped from the fixture's purple
+        // to blue to Alice when the names counted as a difference).
+        let mut one = ProjectedPositionValue {
+            exposed_bottom_deck_chops: 1,
+            ..ProjectedPositionValue::default()
+        };
+        let mut other = one;
+        one.exposed_bottom_deck_chop_cards
+            .insert(hanabi_core::CardId::new(2));
+        other
+            .exposed_bottom_deck_chop_cards
+            .insert(hanabi_core::CardId::new(7));
+        assert_eq!(one, other);
+        assert!(!one.dominates(other) && !other.dominates(one));
+        assert!(
+            one.exposed_bottom_deck_chop_cards
+                .contains(hanabi_core::CardId::new(2))
+        );
+        assert!(
+            !one.exposed_bottom_deck_chop_cards
+                .contains(hanabi_core::CardId::new(7))
+        );
     }
 
     #[test]

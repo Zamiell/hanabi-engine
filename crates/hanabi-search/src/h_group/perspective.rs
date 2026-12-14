@@ -232,8 +232,8 @@ impl<'a> PerspectiveProjector<'a> {
             .own_finesses
             .iter()
             .filter(|own| {
-                first.replay.pending_connections.iter().any(|connection| {
-                    connection.actor == observer
+                !first.replay.pending_connections.iter().any(|connection| {
+                    connection.actor == self.source.observer
                         && connection.focus == own.focus
                         && connection.expected == own.assumed.identity
                 })
