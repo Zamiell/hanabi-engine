@@ -303,15 +303,13 @@ pub(in crate::h_group) fn apply_special_finesse_discard_effects(
     if sarcastic && !effects.discard_now.contains(&meaning.focus) {
         effects.discard_now.push(meaning.focus);
     }
-    if certain {
-        if let Some(card) = connection
+    if certain
+        && let Some(card) = connection
             .and_then(|connection| connection.cards.first())
             .copied()
-        {
-            if !effects.discard_now.contains(&card) {
-                effects.discard_now.push(card);
-            }
-        }
+        && !effects.discard_now.contains(&card)
+    {
+        effects.discard_now.push(card);
     }
     for (recognized, kind, cards) in [
         (

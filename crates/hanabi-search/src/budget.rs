@@ -19,7 +19,7 @@ pub(crate) const MAX_MOVE_TIME: Duration = Duration::from_secs(120);
 /// reaching it as a failure; see [`assert_explicit_test_limit`]. Live speed is
 /// measured separately, outside pass/fail correctness tests.
 #[cfg(test)]
-pub(crate) const MAX_MOVE_TIME: Duration = Duration::from_secs(30 * 60);
+pub(crate) const MAX_MOVE_TIME: Duration = Duration::from_mins(30);
 
 /// Reject a deadline fallback in unit tests unless the test asked for a short
 /// limit on purpose (to exercise the fallback itself).

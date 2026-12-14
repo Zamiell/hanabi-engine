@@ -354,37 +354,36 @@ pub(in crate::h_group) fn apply_five_tech_effects(
     if repeated_five
         && same_turn_signal(signals, entry.turn, HGroupMoveKind::FiveStall)
         && same_turn_signal(signals, entry.turn, HGroupMoveKind::Stall)
+        && let (Some(chop), Some(identities)) = (target_chop, visible_saved_two)
     {
-        if let (Some(chop), Some(identities)) = (target_chop, visible_saved_two) {
-            // Interaction Between 2 Saves & 5 Stalls: the receiver excludes
-            // their chop (the giver could have saved it directly) and writes
-            // elimination notes on every otherwise-unclued off-chop card.
-            // Source: https://hanabi.github.io/level-19/#interaction-between-2-saves--5-stalls
-            let candidates = view.hands[target.index()]
-                .iter()
-                .filter(|card| {
-                    card.id != chop
-                        && !touched.contains(&card.id)
-                        && !explicitly_clued.contains(&card.id)
-                        && identities
-                            .iter()
-                            .any(|identity| card.clues.allows(identity))
-                })
-                .map(|card| card.id)
-                .collect::<Vec<_>>();
-            if !candidates.is_empty() {
-                implicit_saves.extend(candidates.iter().copied().map(|card| (card, identities)));
-                push_signal(
-                    signals,
-                    entry,
-                    *giver,
-                    Some(*target),
-                    HGroupMoveKind::FiveStall,
-                    touched.clone(),
-                    None,
-                );
-                return;
-            }
+        // Interaction Between 2 Saves & 5 Stalls: the receiver excludes
+        // their chop (the giver could have saved it directly) and writes
+        // elimination notes on every otherwise-unclued off-chop card.
+        // Source: https://hanabi.github.io/level-19/#interaction-between-2-saves--5-stalls
+        let candidates = view.hands[target.index()]
+            .iter()
+            .filter(|card| {
+                card.id != chop
+                    && !touched.contains(&card.id)
+                    && !explicitly_clued.contains(&card.id)
+                    && identities
+                        .iter()
+                        .any(|identity| card.clues.allows(identity))
+            })
+            .map(|card| card.id)
+            .collect::<Vec<_>>();
+        if !candidates.is_empty() {
+            implicit_saves.extend(candidates.iter().copied().map(|card| (card, identities)));
+            push_signal(
+                signals,
+                entry,
+                *giver,
+                Some(*target),
+                HGroupMoveKind::FiveStall,
+                touched.clone(),
+                None,
+            );
+            return;
         }
     }
     if signals

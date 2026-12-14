@@ -133,10 +133,10 @@ fn prove_continuation(
                 .project(actor, PerspectiveDepth::NestedRecipients)?;
             let inferred = infer_h_group_from_replay(&d, replay, profile);
             let action = select_h_group_action(&d, profile)?;
-            if let Action::Clue { .. } = action {
-                if public.clue_tokens == 0 {
-                    return None;
-                }
+            if let Action::Clue { .. } = action
+                && public.clue_tokens == 0
+            {
+                return None;
             }
             if let Action::Play(card) | Action::Discard(card) = action {
                 // Future draws stay blank even if a convention hypothesizes
@@ -306,10 +306,9 @@ mod tests {
                 for entry in &mut branch.history {
                     if let super::super::ObservedEvent::Drew { card, identity, .. } =
                         &mut entry.event
+                        && *card == CardId::new(33)
                     {
-                        if *card == CardId::new(33) {
-                            *identity = None;
-                        }
+                        *identity = None;
                     }
                 }
             } else {

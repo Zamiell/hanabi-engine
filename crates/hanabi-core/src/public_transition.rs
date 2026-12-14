@@ -33,13 +33,13 @@ pub fn finish_public_turn(
     previous_remaining: Option<u8>,
     mut remaining: Option<u8>,
 ) -> (PlayerId, GameStatus, Option<u8>) {
-    if status == GameStatus::InProgress {
-        if let Some(previous) = previous_remaining {
-            let next = previous.saturating_sub(1);
-            remaining = Some(next);
-            if next == 0 {
-                status = GameStatus::Finished(EndReason::FinalRoundComplete);
-            }
+    if status == GameStatus::InProgress
+        && let Some(previous) = previous_remaining
+    {
+        let next = previous.saturating_sub(1);
+        remaining = Some(next);
+        if next == 0 {
+            status = GameStatus::Finished(EndReason::FinalRoundComplete);
         }
     }
     let next = if status == GameStatus::InProgress {

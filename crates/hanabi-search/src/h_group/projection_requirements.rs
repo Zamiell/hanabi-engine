@@ -60,41 +60,38 @@ pub(super) fn compile(view: &PlayerView, notes: &HGroupInferences) -> Vec<Projec
         // https://hanabi.github.io/level-25/#the-load-clue
         if notes.cards.iter().any(|note| {
             note.card == card.id && note.play_obligation == Some(HGroupPlayObligation::Forced)
-        }) {
-            if let Some(signal) = notes.signals.iter().rev().find(|signal| {
-                signal.kind == HGroupMoveKind::Priority
-                    && signal.target == Some(actor)
-                    && signal.cards.contains(&card.id)
-            }) {
-                if let Some(identity) = signal.identity {
-                    // Later literal information can independently establish
-                    // the play. An old Priority signal must not keep a
-                    // superseded absence requirement alive after clarification.
-                    let heights = std::array::from_fn(|suit| {
-                        u8::try_from(view.play_stacks[suit].len())
-                            .expect("a Hanabi stack has at most five cards")
-                    });
-                    let useful_literal = crate::IdentitySet::from_mask(card.clues.identity_mask())
-                        .iter()
-                        .filter(|possible| !super::is_trash_at(heights, *possible))
-                        .collect::<Vec<_>>();
-                    if was_clued_before(view, view.turn, card.id)
-                        && useful_literal == [identity]
-                        && super::is_playable_at(heights, identity)
-                    {
-                        continue;
-                    }
-                    requirements.push(ProjectionRequirement {
-                        actor,
-                        action: Action::Play(card.id),
-                        evidence_turn: signal.turn,
-                        kind: ProjectionRequirementKind::NoUnobservedConnector {
-                            identity,
-                            signal_turn: signal.turn,
-                        },
-                    });
-                }
+        }) && let Some(signal) = notes.signals.iter().rev().find(|signal| {
+            signal.kind == HGroupMoveKind::Priority
+                && signal.target == Some(actor)
+                && signal.cards.contains(&card.id)
+        }) && let Some(identity) = signal.identity
+        {
+            // Later literal information can independently establish
+            // the play. An old Priority signal must not keep a
+            // superseded absence requirement alive after clarification.
+            let heights = std::array::from_fn(|suit| {
+                u8::try_from(view.play_stacks[suit].len())
+                    .expect("a Hanabi stack has at most five cards")
+            });
+            let useful_literal = crate::IdentitySet::from_mask(card.clues.identity_mask())
+                .iter()
+                .filter(|possible| !super::is_trash_at(heights, *possible))
+                .collect::<Vec<_>>();
+            if was_clued_before(view, view.turn, card.id)
+                && useful_literal == [identity]
+                && super::is_playable_at(heights, identity)
+            {
+                continue;
             }
+            requirements.push(ProjectionRequirement {
+                actor,
+                action: Action::Play(card.id),
+                evidence_turn: signal.turn,
+                kind: ProjectionRequirementKind::NoUnobservedConnector {
+                    identity,
+                    signal_turn: signal.turn,
+                },
+            });
         }
         // https://hanabi.github.io/level-23/#the-4-charm
         if let Some(signal) = notes.signals.iter().rev().find(|signal| {
@@ -102,21 +99,20 @@ pub(super) fn compile(view: &PlayerView, notes: &HGroupInferences) -> Vec<Projec
                 && signal.kind == HGroupMoveKind::Charm
                 && signal.target == Some(actor)
                 && signal.cards.contains(&card.id)
-        }) {
-            if let Some(clue) = notes.clues.iter().find(|clue| clue.turn == signal.turn) {
-                requirements.push(ProjectionRequirement {
-                    actor,
-                    action: Action::Play(card.id),
-                    evidence_turn: signal.turn,
-                    kind: ProjectionRequirementKind::BlindPlayThreshold {
-                        giver: clue.giver,
-                        focus: clue.focus,
-                        minimum: 3,
-                        clue_turn: signal.turn,
-                        heights: clue.stack_heights,
-                    },
-                });
-            }
+        }) && let Some(clue) = notes.clues.iter().find(|clue| clue.turn == signal.turn)
+        {
+            requirements.push(ProjectionRequirement {
+                actor,
+                action: Action::Play(card.id),
+                evidence_turn: signal.turn,
+                kind: ProjectionRequirementKind::BlindPlayThreshold {
+                    giver: clue.giver,
+                    focus: clue.focus,
+                    minimum: 3,
+                    clue_turn: signal.turn,
+                    heights: clue.stack_heights,
+                },
+            });
         }
     }
     requirements

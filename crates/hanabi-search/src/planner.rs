@@ -1240,8 +1240,8 @@ pub(crate) fn choose_projected_follow_up_from(
     }
     let (mut best, mut comparisons) =
         compare_symbolic_candidates_in_view(&evaluations, analysis.preferred_action, Some(source));
-    if let Some(index) = best {
-        if let Some(majority) = majority::choose(
+    if let Some(index) = best
+        && let Some(majority) = majority::choose(
             source,
             deductions.view(),
             profile,
@@ -1249,9 +1249,9 @@ pub(crate) fn choose_projected_follow_up_from(
             index,
             &mut comparisons,
             control,
-        )? {
-            best = Some(majority);
-        }
+        )?
+    {
+        best = Some(majority);
     }
     let selected = best.map(|index| evaluations[index].action);
     crate::diagnostics::record(
@@ -1500,22 +1500,18 @@ fn compare_symbolic_candidates_in_view(
                     | EndpointComparison::Incomparable
                     | EndpointComparison::PreferLeft(ComparisonReason::FundedProgress)
                     | EndpointComparison::PreferRight(ComparisonReason::FundedProgress)
-            ) {
-                if let Some(source) = source {
-                    if let Some(preference) = majority::known_coverage(source, a, b, &mut basis) {
-                        endpoint = preference;
-                    }
-                }
+            ) && let Some(source) = source
+                && let Some(preference) = majority::known_coverage(source, a, b, &mut basis)
+            {
+                endpoint = preference;
             }
             if matches!(
                 endpoint,
                 EndpointComparison::Equivalent | EndpointComparison::Incomparable
-            ) {
-                if let Some(preference) =
-                    source.and_then(|source| discard_assignment::compare(source, a, b, &mut basis))
-                {
-                    endpoint = preference;
-                }
+            ) && let Some(preference) =
+                source.and_then(|source| discard_assignment::compare(source, a, b, &mut basis))
+            {
+                endpoint = preference;
             }
             match endpoint {
                 EndpointComparison::PreferLeft(reason) if is_line_evidence(reason) => {
@@ -2085,34 +2081,34 @@ fn compare_endpoint_evidence(
         .symbolic_line
         .first_rotation
         .zip(right.symbolic_line.first_rotation)
+        && schedules_play_and_clue
+        && a.actions == b.actions
     {
-        if schedules_play_and_clue && a.actions == b.actions {
-            let prefer_left = a
-                .value
-                .development_preference(b.value, a.discards, b.discards);
-            let prefer_right = b
-                .value
-                .development_preference(a.value, b.discards, a.discards);
-            if prefer_left && !prefer_right {
-                retain_comparison_basis(
-                    basis,
-                    "firstRotation",
-                    usize::from(a.actions),
-                    || vec![a],
-                    || vec![b],
-                );
-                return EndpointComparison::PreferLeft(ComparisonReason::RotationDevelopment);
-            }
-            if prefer_right && !prefer_left {
-                retain_comparison_basis(
-                    basis,
-                    "firstRotation",
-                    usize::from(a.actions),
-                    || vec![a],
-                    || vec![b],
-                );
-                return EndpointComparison::PreferRight(ComparisonReason::RotationDevelopment);
-            }
+        let prefer_left = a
+            .value
+            .development_preference(b.value, a.discards, b.discards);
+        let prefer_right = b
+            .value
+            .development_preference(a.value, b.discards, a.discards);
+        if prefer_left && !prefer_right {
+            retain_comparison_basis(
+                basis,
+                "firstRotation",
+                usize::from(a.actions),
+                || vec![a],
+                || vec![b],
+            );
+            return EndpointComparison::PreferLeft(ComparisonReason::RotationDevelopment);
+        }
+        if prefer_right && !prefer_left {
+            retain_comparison_basis(
+                basis,
+                "firstRotation",
+                usize::from(a.actions),
+                || vec![a],
+                || vec![b],
+            );
+            return EndpointComparison::PreferRight(ComparisonReason::RotationDevelopment);
         }
     }
     if left.symbolic_line.actions != right.symbolic_line.actions
@@ -2178,18 +2174,16 @@ fn compare_endpoint_evidence(
         .symbolic_line
         .first_rotation
         .zip(right.symbolic_line.first_rotation)
+        && left_rotation.actions == right_rotation.actions
+        && a.score == b.score
+        && let Some((left_reserve, right_reserve)) = a
+            .funded_completion_reserve(left_rotation.actions)
+            .zip(b.funded_completion_reserve(right_rotation.actions))
     {
-        if left_rotation.actions == right_rotation.actions && a.score == b.score {
-            if let Some((left_reserve, right_reserve)) = a
-                .funded_completion_reserve(left_rotation.actions)
-                .zip(b.funded_completion_reserve(right_rotation.actions))
-            {
-                let reserve = left_reserve.max(right_reserve);
-                if a.clues >= reserve && b.clues >= reserve {
-                    a.clues = reserve;
-                    b.clues = reserve;
-                }
-            }
+        let reserve = left_reserve.max(right_reserve);
+        if a.clues >= reserve && b.clues >= reserve {
+            a.clues = reserve;
+            b.clues = reserve;
         }
     }
     retain_comparison_basis(

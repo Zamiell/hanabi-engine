@@ -566,36 +566,35 @@ fn apply_finesse_extras(
     let hands = context.after.hands;
     let (giver, target, clue) = (&giver, &target, &clue);
     let repaired_lie = apply_lie_component_fix(context, effects, *giver, *target, *clue, touched);
-    if !repaired_lie {
-        if let Some(plan) =
+    if !repaired_lie
+        && let Some(plan) =
             extended_finesse_plan(context, view, effects, *giver, *target, *clue, touched)
-        {
-            if let Some(required) = plan.required_fix {
-                effects.required_fixes.insert_unconditional(required);
-            }
-            for connection in plan.connections {
-                let cards = connection.cards.clone();
-                let promise = effects.pending.start(entry.turn, connection);
-                if promise != PromiseId::UNASSIGNED {
-                    effects
-                        .invisibly_clued
-                        .extend_from(EffectSource::Promise(promise), cards.iter().copied());
-                }
-            }
-            push_signal(
-                effects.signals,
-                entry,
-                *giver,
-                Some(*target),
-                if plan.needs_fix {
-                    HGroupMoveKind::LieComponentFinesse
-                } else {
-                    HGroupMoveKind::PlayClue
-                },
-                vec![plan.focus],
-                Some(plan.focus_identity),
-            );
+    {
+        if let Some(required) = plan.required_fix {
+            effects.required_fixes.insert_unconditional(required);
         }
+        for connection in plan.connections {
+            let cards = connection.cards.clone();
+            let promise = effects.pending.start(entry.turn, connection);
+            if promise != PromiseId::UNASSIGNED {
+                effects
+                    .invisibly_clued
+                    .extend_from(EffectSource::Promise(promise), cards.iter().copied());
+            }
+        }
+        push_signal(
+            effects.signals,
+            entry,
+            *giver,
+            Some(*target),
+            if plan.needs_fix {
+                HGroupMoveKind::LieComponentFinesse
+            } else {
+                HGroupMoveKind::PlayClue
+            },
+            vec![plan.focus],
+            Some(plan.focus_identity),
+        );
     }
     let pending_cards = effects
         .pending
@@ -993,15 +992,13 @@ fn apply_bluff_and_charm_extras(
             context.historical.identity(blind),
         );
     }
-    let non_focus = current_interpretation
-        .map(|meaning| {
-            touched
-                .iter()
-                .copied()
-                .filter(|card| *card != meaning.focus)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+    let non_focus = current_interpretation.map_or_default(|meaning| {
+        touched
+            .iter()
+            .copied()
+            .filter(|card| *card != meaning.focus)
+            .collect::<Vec<_>>()
+    });
     let non_focus_all_trash = !non_focus.is_empty()
         && non_focus.iter().all(|card| {
             context
@@ -1319,25 +1316,24 @@ fn apply_ejection_extensions(
                 effects.chop_moved,
             );
             let actor = next_player(*giver, hands.len());
-            if let Some(ejected) = finesse_position_id(&hands[actor.index()], &gotten, position) {
-                if context
+            if let Some(ejected) = finesse_position_id(&hands[actor.index()], &gotten, position)
+                && context
                     .historical
                     .identity(ejected)
                     .is_none_or(|known| is_playable_at(context.before.stack_heights, known))
-                {
-                    effects.forced_playable.insert(ejected);
-                    let mut affected = vec![ejected];
-                    affected.extend(touched.iter().copied());
-                    push_signal(
-                        effects.signals,
-                        entry,
-                        *giver,
-                        Some(actor),
-                        kind,
-                        affected,
-                        context.historical.identity(ejected),
-                    );
-                }
+            {
+                effects.forced_playable.insert(ejected);
+                let mut affected = vec![ejected];
+                affected.extend(touched.iter().copied());
+                push_signal(
+                    effects.signals,
+                    entry,
+                    *giver,
+                    Some(actor),
+                    kind,
+                    affected,
+                    context.historical.identity(ejected),
+                );
             }
         }
     }
@@ -1423,20 +1419,18 @@ fn apply_extra_play_effects(
                         )
                     })
                 });
-            if declined_free_finesse {
-                if let Some(blind) = next_blind {
-                    // https://hanabi.github.io/extras/special-finesses/#inverted-priority-finesse
-                    effects.forced_playable.insert(blind);
-                    push_signal(
-                        effects.signals,
-                        entry,
-                        *player,
-                        Some(next),
-                        HGroupMoveKind::InvertedPriorityFinesse,
-                        vec![blind],
-                        context.historical.identity(blind),
-                    );
-                }
+            if declined_free_finesse && let Some(blind) = next_blind {
+                // https://hanabi.github.io/extras/special-finesses/#inverted-priority-finesse
+                effects.forced_playable.insert(blind);
+                push_signal(
+                    effects.signals,
+                    entry,
+                    *player,
+                    Some(next),
+                    HGroupMoveKind::InvertedPriorityFinesse,
+                    vec![blind],
+                    context.historical.identity(blind),
+                );
             }
         }
     }
@@ -1481,19 +1475,19 @@ fn apply_extra_play_effects(
                         &gotten,
                     ) == Some(*card)
                 });
-            if direct_was_available {
-                if let Some(second) = finesse_position_id(&hands[target.index()], &gotten, 1) {
-                    effects.forced_playable.insert(second);
-                    push_signal(
-                        effects.signals,
-                        entry,
-                        *player,
-                        Some(target),
-                        HGroupMoveKind::DoubleEjection,
-                        vec![second],
-                        context.historical.identity(second),
-                    );
-                }
+            if direct_was_available
+                && let Some(second) = finesse_position_id(&hands[target.index()], &gotten, 1)
+            {
+                effects.forced_playable.insert(second);
+                push_signal(
+                    effects.signals,
+                    entry,
+                    *player,
+                    Some(target),
+                    HGroupMoveKind::DoubleEjection,
+                    vec![second],
+                    context.historical.identity(second),
+                );
             }
         }
     } else if !successful {

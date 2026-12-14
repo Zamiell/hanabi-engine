@@ -271,25 +271,24 @@ pub(super) fn reconcile_connection_fact_lifecycles(
 ) {
     for transition in &pending.transitions()[transition_start..] {
         let source = EffectSource::Promise(transition.promise);
-        if transition.reason == ConnectionTransitionReason::Scheduled {
-            if let Some(connection) = pending
+        if transition.reason == ConnectionTransitionReason::Scheduled
+            && let Some(connection) = pending
                 .iter()
                 .find(|connection| connection.promise == transition.promise)
-            {
-                if connection.kind == HGroupConnectionKind::Finesse {
-                    for card in &connection.cards {
-                        if invisibly_clued.contains(card) {
-                            invisibly_clued.insert_from(source, *card);
-                        }
-                    }
-                }
-                if already_playing.contains(&connection.focus) {
-                    already_playing.insert_from(source, connection.focus);
-                }
+        {
+            if connection.kind == HGroupConnectionKind::Finesse {
                 for card in &connection.cards {
-                    if forced_playable.contains(card) {
-                        forced_playable.insert_from(source, *card);
+                    if invisibly_clued.contains(card) {
+                        invisibly_clued.insert_from(source, *card);
                     }
+                }
+            }
+            if already_playing.contains(&connection.focus) {
+                already_playing.insert_from(source, connection.focus);
+            }
+            for card in &connection.cards {
+                if forced_playable.contains(card) {
+                    forced_playable.insert_from(source, *card);
                 }
             }
         }

@@ -539,10 +539,10 @@ impl HanabiLiveReplay {
     }
 
     fn initial_state(&self) -> Result<FullState, ReplayError> {
-        if let Some(options) = &self.options {
-            if options.variant != NO_VARIANT {
-                return Err(ReplayError::UnsupportedVariant(options.variant.clone()));
-            }
+        if let Some(options) = &self.options
+            && options.variant != NO_VARIANT
+        {
+            return Err(ReplayError::UnsupportedVariant(options.variant.clone()));
         }
 
         let player_count = u8::try_from(self.players.len())

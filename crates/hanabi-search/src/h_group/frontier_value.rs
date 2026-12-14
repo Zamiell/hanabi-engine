@@ -146,11 +146,11 @@ fn evaluate_observed(
             let before = infer_h_group_from_replay(&before_d, before_r, profile);
             let old = before.chops.get(player).copied().flatten();
             let new = inferred.chops.get(player).copied().flatten();
-            if old != new && old.is_some_and(|card| inferred.chop_moved.contains(&card)) {
-                if let Some(identity) = worsened_chop_exposure(source, frontier, profile, old, new)
-                {
-                    exposed_chops = exposed_chops.union(IdentitySet::singleton(identity));
-                }
+            if old != new
+                && old.is_some_and(|card| inferred.chop_moved.contains(&card))
+                && let Some(identity) = worsened_chop_exposure(source, frontier, profile, old, new)
+            {
+                exposed_chops = exposed_chops.union(IdentitySet::singleton(identity));
             }
         }
         if let Some(identity) =
@@ -163,17 +163,15 @@ fn evaluate_observed(
         if inferred.must_clue.contains(&actor) {
             mandatory_clues = mandatory_clues.saturating_add(1);
         }
-        if inferred.playable_now.is_empty() {
-            if let Some(chop) = inferred.chops.get(player).copied().flatten() {
-                if frontier.hands[player]
-                    .iter()
-                    .find(|card| card.id == chop)
-                    .and_then(|card| card.identity)
-                    .is_some_and(|identity| critical(frontier, identity))
-                {
-                    value.exposed_critical_chops = value.exposed_critical_chops.saturating_add(1);
-                }
-            }
+        if inferred.playable_now.is_empty()
+            && let Some(chop) = inferred.chops.get(player).copied().flatten()
+            && frontier.hands[player]
+                .iter()
+                .find(|card| card.id == chop)
+                .and_then(|card| card.identity)
+                .is_some_and(|identity| critical(frontier, identity))
+        {
+            value.exposed_critical_chops = value.exposed_critical_chops.saturating_add(1);
         }
         let exposed_chop = inferred
             .chops
@@ -837,10 +835,10 @@ mod tests {
                 }
             }
             for entry in &mut view.history {
-                if let hanabi_core::ObservedEvent::Drew { card, identity, .. } = &mut entry.event {
-                    if card.index() >= 29 {
-                        *identity = None;
-                    }
+                if let hanabi_core::ObservedEvent::Drew { card, identity, .. } = &mut entry.event
+                    && card.index() >= 29
+                {
+                    *identity = None;
                 }
             }
             let target = PlayerId::new(2);
@@ -913,10 +911,10 @@ mod tests {
             }
         }
         for entry in &mut frontier.history {
-            if let hanabi_core::ObservedEvent::Drew { card, identity, .. } = &mut entry.event {
-                if card.index() >= 26 {
-                    *identity = None;
-                }
+            if let hanabi_core::ObservedEvent::Drew { card, identity, .. } = &mut entry.event
+                && card.index() >= 26
+            {
+                *identity = None;
             }
         }
         let (d, r) = PerspectiveProjector::new(&frontier, HGroupProfile::Max)

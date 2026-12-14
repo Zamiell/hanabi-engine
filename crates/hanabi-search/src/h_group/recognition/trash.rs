@@ -113,24 +113,21 @@ pub(in crate::h_group) fn apply_trash_effects(
                     vec![focus],
                     identity_of(view, focus),
                 );
-                if let Some(position) = last_touch {
-                    if let Some(pushed) = hand[position + 1..]
+                if let Some(position) = last_touch
+                    && let Some(pushed) = hand[position + 1..]
                         .iter()
                         .copied()
                         .find(|card| !gotten_before.contains(card))
-                    {
-                        effects.chop_moved.insert(pushed);
-                        if touched.iter().all(|card| {
-                            IdentitySet::from_mask(
-                                context.after.facts[card.index()].identity_mask(),
-                            )
+                {
+                    effects.chop_moved.insert(pushed);
+                    if touched.iter().all(|card| {
+                        IdentitySet::from_mask(context.after.facts[card.index()].identity_mask())
                             .iter()
                             .all(|identity| is_trash_at(stack_heights, identity))
-                        }) && crate::h_group::sight_of(view, pushed)
-                            .may_be(|identity| is_playable_at(stack_heights, identity))
-                        {
-                            effects.forced_playable.insert(pushed);
-                        }
+                    }) && crate::h_group::sight_of(view, pushed)
+                        .may_be(|identity| is_playable_at(stack_heights, identity))
+                    {
+                        effects.forced_playable.insert(pushed);
                     }
                 }
             }
@@ -328,47 +325,47 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
             // The third-position response proves unknown trash to the clue
             // recipient, who could not see the focus when the clue was given.
             // https://hanabi.github.io/level-16/#the-unknown-trash-discharge-1-for-1-form-utd
-            if finesse_position_id(&hands_before[player.index()], &gotten, 2) == Some(*card) {
-                if let Some(origin) = prior_interpretation {
-                    let possibilities =
-                        IdentitySet::from_mask(facts[origin.focus.index()].identity_mask());
-                    if crate::h_group::sight_of(view, origin.focus)
-                        .may_be(|known| is_trash_at(origin.stack_heights, known))
-                        && possibilities
-                            .iter()
-                            .any(|candidate| is_trash_at(origin.stack_heights, candidate))
-                        && possibilities.iter().any(|candidate| {
-                            !is_trash_at(origin.stack_heights, candidate)
-                                && !is_playable_at(origin.stack_heights, candidate)
-                        })
-                    {
-                        let connections = pending
-                            .iter()
-                            .filter(|connection| connection.focus == origin.focus)
-                            .cloned()
-                            .collect::<Vec<_>>();
-                        retract_connections(
-                            entry,
-                            giver,
-                            connections,
-                            pending,
-                            invisibly_clued,
-                            signals,
-                        );
-                        forced_playable.remove(&origin.focus);
-                        if !discard_now.contains(&origin.focus) {
-                            discard_now.push(origin.focus);
-                        }
-                        push_signal(
-                            signals,
-                            entry,
-                            giver,
-                            Some(*player),
-                            HGroupMoveKind::UnknownTrashDischarge,
-                            vec![*card, origin.focus],
-                            None,
-                        );
+            if finesse_position_id(&hands_before[player.index()], &gotten, 2) == Some(*card)
+                && let Some(origin) = prior_interpretation
+            {
+                let possibilities =
+                    IdentitySet::from_mask(facts[origin.focus.index()].identity_mask());
+                if crate::h_group::sight_of(view, origin.focus)
+                    .may_be(|known| is_trash_at(origin.stack_heights, known))
+                    && possibilities
+                        .iter()
+                        .any(|candidate| is_trash_at(origin.stack_heights, candidate))
+                    && possibilities.iter().any(|candidate| {
+                        !is_trash_at(origin.stack_heights, candidate)
+                            && !is_playable_at(origin.stack_heights, candidate)
+                    })
+                {
+                    let connections = pending
+                        .iter()
+                        .filter(|connection| connection.focus == origin.focus)
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    retract_connections(
+                        entry,
+                        giver,
+                        connections,
+                        pending,
+                        invisibly_clued,
+                        signals,
+                    );
+                    forced_playable.remove(&origin.focus);
+                    if !discard_now.contains(&origin.focus) {
+                        discard_now.push(origin.focus);
                     }
+                    push_signal(
+                        signals,
+                        entry,
+                        giver,
+                        Some(*player),
+                        HGroupMoveKind::UnknownTrashDischarge,
+                        vec![*card, origin.focus],
+                        None,
+                    );
                 }
             }
             let Clue::Suit(suit) = clue else {
@@ -635,32 +632,31 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
         if matches!(
             kind,
             HGroupMoveKind::UnknownTrashDischarge | HGroupMoveKind::UnknownDupeDischarge
-        ) {
-            if let Some(focus) = interpretation.map(|interpretation| interpretation.focus) {
-                if !discard_now.contains(&focus) {
-                    discard_now.push(focus);
-                }
-            }
+        ) && let Some(focus) = interpretation.map(|interpretation| interpretation.focus)
+            && !discard_now.contains(&focus)
+        {
+            discard_now.push(focus);
         }
-        if kind == HGroupMoveKind::FiveColorEjection && focus_identity.is_some() {
-            if let (Some(focus), Clue::Suit(suit)) = (
+        if kind == HGroupMoveKind::FiveColorEjection
+            && focus_identity.is_some()
+            && let (Some(focus), Clue::Suit(suit)) = (
                 interpretation.map(|interpretation| interpretation.focus),
                 clue,
-            ) {
-                // The Ejection meaning proves that the color-clued focus is
-                // the 5, replacing its apparent ordinary Play interpretation.
-                // Keep this identity claim focus-only; the ejected card is an
-                // unrelated successful blind play, not another copy of the 5.
-                push_signal(
-                    signals,
-                    entry,
-                    *giver,
-                    Some(*target),
-                    HGroupMoveKind::FiveColorEjection,
-                    vec![focus],
-                    Some(Card::new(*suit, Rank::Five)),
-                );
-            }
+            )
+        {
+            // The Ejection meaning proves that the color-clued focus is
+            // the 5, replacing its apparent ordinary Play interpretation.
+            // Keep this identity claim focus-only; the ejected card is an
+            // unrelated successful blind play, not another copy of the 5.
+            push_signal(
+                signals,
+                entry,
+                *giver,
+                Some(*target),
+                HGroupMoveKind::FiveColorEjection,
+                vec![focus],
+                Some(Card::new(*suit, Rank::Five)),
+            );
         }
         let mut affected = vec![card];
         affected.extend(touched.iter().copied());

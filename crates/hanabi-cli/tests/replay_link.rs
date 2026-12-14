@@ -83,7 +83,11 @@ fn link_round_trips_every_expert_replay_deck_and_action() {
         let range = parts[1][1..2].parse::<usize>().unwrap() - min + 1;
         // Each action is a type/value character and a two-character target,
         // both stored as "absent = 0, otherwise value + 1".
-        let actions = parts[1].as_bytes()[2..].chunks_exact(3).collect::<Vec<_>>();
+        let actions = parts[1].as_bytes()[2..]
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .collect::<Vec<_>>();
         assert_eq!(actions.len(), replay.actions.len());
         for (encoded, action) in actions.iter().zip(&replay.actions) {
             let code = BASE62.find(char::from(encoded[0])).unwrap();

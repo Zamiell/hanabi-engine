@@ -322,7 +322,7 @@ fn good_touch(
         let owner_trash = compiled
             .as_ref()
             .and_then(|c| c.projection(target))
-            .map(|after| {
+            .map_or_default(|after| {
                 newly_touched
                     .iter()
                     .copied()
@@ -344,8 +344,7 @@ fn good_touch(
                                     .is_some_and(|value| value.demonstrated_trash.contains(card)))
                     })
                     .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+            });
         let remaining = newly_touched
             .iter()
             .copied()
@@ -531,28 +530,27 @@ fn response_safety(
     if let Some(line) = compiled
         .as_ref()
         .and_then(|c| c.line_evidence(source, proposal.move_kind()))
-    {
-        if let Some(blind) = line
+        && let Some(blind) = line
             .named
             .as_ref()
             .and_then(|line| line.blind_play_cards.first())
-        {
-            match compiled.as_ref().and_then(|c| c.projection(reactor)) {
-                Some(owner)
-                    if !owner.inferred.playable_now.contains(blind)
-                        && owner
-                            .inferred
-                            .connection
-                            .is_none_or(|connection| connection.card != *blind) =>
-                {
-                    response.verdict = PrincipleVerdict::Fail;
-                    response.evidence = "The proposed blind response is not an obligation in the reactor's own view.";
-                }
-                None => {
-                    response.verdict = PrincipleVerdict::Unresolved;
-                }
-                _ => {}
+    {
+        match compiled.as_ref().and_then(|c| c.projection(reactor)) {
+            Some(owner)
+                if !owner.inferred.playable_now.contains(blind)
+                    && owner
+                        .inferred
+                        .connection
+                        .is_none_or(|connection| connection.card != *blind) =>
+            {
+                response.verdict = PrincipleVerdict::Fail;
+                response.evidence =
+                    "The proposed blind response is not an obligation in the reactor's own view.";
             }
+            None => {
+                response.verdict = PrincipleVerdict::Unresolved;
+            }
+            _ => {}
         }
     }
     response

@@ -612,10 +612,10 @@ pub(super) fn compiled_prospective_clue(
     });
     PROSPECTIVE_ANALYSIS_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if let Some(cache) = cache.as_mut() {
-            if cache.matches(source, profile) {
-                cache.clue_snapshots.push((key, computed.clone()));
-            }
+        if let Some(cache) = cache.as_mut()
+            && cache.matches(source, profile)
+        {
+            cache.clue_snapshots.push((key, computed.clone()));
         }
     });
     computed
@@ -727,10 +727,10 @@ fn cache_save_validation(
 ) {
     PROSPECTIVE_ANALYSIS_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if let Some(cache) = cache.as_mut() {
-            if cache.matches(source, profile) {
-                cache.save_validations.push((key, safe));
-            }
+        if let Some(cache) = cache.as_mut()
+            && cache.matches(source, profile)
+        {
+            cache.save_validations.push((key, safe));
         }
     });
 }
@@ -1114,16 +1114,16 @@ pub(super) fn project_recipient_arrival(
             .project(actor, PerspectiveDepth::NestedRecipients)?;
         let inferred = infer_h_group_from_replay(&deductions, replay, profile);
         let action = super::select_h_group_action(&deductions, profile)?;
-        if let Action::Play(card) = action {
-            if super::sight_of(&position, card).is_seen_as(|identity| {
+        if let Action::Play(card) = action
+            && super::sight_of(&position, card).is_seen_as(|identity| {
                 touched.iter().any(|touched| {
                     *touched != card && identity_of(&position, *touched) == Some(identity)
                 })
-            }) {
-                // Resolving a branch cannot erase the duplicate blind play
-                // it actually executed while the other copy was touched.
-                return None;
-            }
+            })
+        {
+            // Resolving a branch cannot erase the duplicate blind play
+            // it actually executed while the other copy was touched.
+            return None;
         }
         let (after, consequence) = super::symbolic_line::apply_symbolic_action(
             &position,

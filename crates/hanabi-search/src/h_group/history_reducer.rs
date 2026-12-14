@@ -610,44 +610,41 @@ impl ReplayReducer {
             context.before.stack_heights,
             self.stack_heights,
         );
-        if action_is_settled {
-            if let Some(actor) = declined_with_clue {
-                let recognized_deferral =
-                    clue_permits_direct_play_deferral(&self.signals, entry.turn);
-                if !required_clue_deferral && !recognized_deferral {
-                    // A direct Play interpretation is falsified when its owner
-                    // voluntarily clues instead. Connections are excluded because
-                    // their focus can wait for an intervening Prompt/Finesse. A
-                    // recognized or required Fix is a convention-mandated
-                    // deferral rather than evidence against the prior promise.
-                    record_declined_direct_plays(
-                        actor,
-                        None,
-                        &self.hands,
-                        &self.clues,
-                        &self.already_playing,
-                        &self.pending_connections,
-                        &mut DirectPlayDeclines {
-                            cards: &mut self.declined_direct_plays,
-                            turns: &mut self.declined_direct_play_turns,
-                            // Choosing a clue does not falsify an already
-                            // exact, playable identity. Preserve the known
-                            // play instead of requiring a redundant re-clue.
-                            known_playable: self.hands[actor.index()]
-                                .iter()
-                                .copied()
-                                .filter(|card| {
-                                    self.signals
-                                        .facts()
-                                        .known_identity_before(*card, entry.turn)
-                                        .is_some_and(|identity| {
-                                            super::is_playable_at(self.stack_heights, identity)
-                                        })
-                                })
-                                .collect(),
-                        },
-                    );
-                }
+        if action_is_settled && let Some(actor) = declined_with_clue {
+            let recognized_deferral = clue_permits_direct_play_deferral(&self.signals, entry.turn);
+            if !required_clue_deferral && !recognized_deferral {
+                // A direct Play interpretation is falsified when its owner
+                // voluntarily clues instead. Connections are excluded because
+                // their focus can wait for an intervening Prompt/Finesse. A
+                // recognized or required Fix is a convention-mandated
+                // deferral rather than evidence against the prior promise.
+                record_declined_direct_plays(
+                    actor,
+                    None,
+                    &self.hands,
+                    &self.clues,
+                    &self.already_playing,
+                    &self.pending_connections,
+                    &mut DirectPlayDeclines {
+                        cards: &mut self.declined_direct_plays,
+                        turns: &mut self.declined_direct_play_turns,
+                        // Choosing a clue does not falsify an already
+                        // exact, playable identity. Preserve the known
+                        // play instead of requiring a redundant re-clue.
+                        known_playable: self.hands[actor.index()]
+                            .iter()
+                            .copied()
+                            .filter(|card| {
+                                self.signals
+                                    .facts()
+                                    .known_identity_before(*card, entry.turn)
+                                    .is_some_and(|identity| {
+                                        super::is_playable_at(self.stack_heights, identity)
+                                    })
+                            })
+                            .collect(),
+                    },
+                );
             }
         }
         reconcile_connection_fact_lifecycles(
@@ -2136,8 +2133,8 @@ impl ReplayReducer {
         // Anyone who cannot see the focus (the receiver, or a
         // modeled player who shares that blindness) waits for the
         // optional last blind play before settling the reading.
-        if focus_identity.is_none() {
-            if let Some(extension) = double_finesse_extension(
+        if focus_identity.is_none()
+            && let Some(extension) = double_finesse_extension(
                 connection_identity,
                 *clue,
                 focus,
@@ -2147,16 +2144,16 @@ impl ReplayReducer {
                 &self.already_playing,
                 &historical,
                 self.facts[focus.index()],
+            )
+        {
+            // The optional step's card is reserved like any
+            // other blind connector until its actor declines it.
+            if let Some(card) = self.pending_connections.start_double_finesse_extension(
+                entry.turn,
+                extension,
+                connection_identity.expect("an extension extends a reading"),
             ) {
-                // The optional step's card is reserved like any
-                // other blind connector until its actor declines it.
-                if let Some(card) = self.pending_connections.start_double_finesse_extension(
-                    entry.turn,
-                    extension,
-                    connection_identity.expect("an extension extends a reading"),
-                ) {
-                    self.invisibly_clued.insert(card);
-                }
+                self.invisibly_clued.insert(card);
             }
         }
         // The hypothesis is the canonical speculative result.
@@ -2522,11 +2519,12 @@ impl ReplayReducer {
                         && self_contained))
             {
                 play_identities = play_identities.union(IdentitySet::singleton(identity));
-                if receiver_sees_every_blind_connector && focus_identity != Some(identity) {
-                    if let Some(shorter) = shorter {
-                        impossible_shorter_readings =
-                            impossible_shorter_readings.union(IdentitySet::singleton(shorter));
-                    }
+                if receiver_sees_every_blind_connector
+                    && focus_identity != Some(identity)
+                    && let Some(shorter) = shorter
+                {
+                    impossible_shorter_readings =
+                        impossible_shorter_readings.union(IdentitySet::singleton(shorter));
                 }
             }
         }
@@ -3181,8 +3179,8 @@ impl ReplayReducer {
             unreachable!("event dispatcher selects its handler")
         };
 
-        if rule_enabled(profile, HGroupRuleId::SpecialFinesses) {
-            if let Some(proof) = public_layers::demonstrated_hidden_layer(
+        if rule_enabled(profile, HGroupRuleId::SpecialFinesses)
+            && let Some(proof) = public_layers::demonstrated_hidden_layer(
                 view,
                 entry,
                 &self.hands,
@@ -3192,82 +3190,82 @@ impl ReplayReducer {
                 &self.forced_playable,
                 &self.pending_connections,
                 self.stack_heights,
-            ) {
-                let clue = &mut self.clues[proof.clue_index];
-                self.pending_connections.cancel_where(
-                    entry.turn,
-                    ConnectionTransitionReason::Superseded,
-                    |connection| connection.focus == clue.focus,
-                );
-                for old in clue
-                    .focus_identities
-                    .iter()
-                    .filter(|identity| *identity != proof.focus_identity)
-                {
-                    push_signal(
-                        &mut self.signals,
-                        entry,
-                        clue.giver,
-                        Some(clue.target),
-                        HGroupMoveKind::Retraction,
-                        vec![clue.focus],
-                        Some(old),
-                    );
-                }
-                clue.kind = HGroupClueKind::Play;
-                clue.focus_identities = IdentitySet::singleton(proof.focus_identity);
-                clue.play_identities = clue.focus_identities;
-                clue.hypotheses = vec![ClueInterpretationHypothesis {
-                    focus_identity: proof.focus_identity,
-                    connection_steps: vec![ClueConnectionStep {
-                        actor: proof.actor,
-                        cards: proof.cards.clone(),
-                        expected: proof.expected,
-                        kind: HGroupConnectionKind::Finesse,
-                    }],
-                    required_fix: None,
-                    loaded: false,
-                }];
-                let promise = self.pending_connections.start(
-                    clue.turn,
-                    ConnectionObligation {
-                        promise: PromiseId::UNASSIGNED,
-                        actor: proof.actor,
-                        cards: proof.cards.clone(),
-                        expected: proof.expected,
-                        focus_identity: proof.focus_identity,
-                        kind: HGroupConnectionKind::Finesse,
-                        focus: clue.focus,
-                        step: 0,
-                    },
-                );
-                self.invisibly_clued.extend_from(
-                    EffectSource::Promise(promise),
-                    proof
-                        .cards
-                        .iter()
-                        .copied()
-                        .filter(|candidate| candidate != card),
-                );
+            )
+        {
+            let clue = &mut self.clues[proof.clue_index];
+            self.pending_connections.cancel_where(
+                entry.turn,
+                ConnectionTransitionReason::Superseded,
+                |connection| connection.focus == clue.focus,
+            );
+            for old in clue
+                .focus_identities
+                .iter()
+                .filter(|identity| *identity != proof.focus_identity)
+            {
                 push_signal(
                     &mut self.signals,
                     entry,
                     clue.giver,
                     Some(clue.target),
-                    HGroupMoveKind::Context,
+                    HGroupMoveKind::Retraction,
                     vec![clue.focus],
-                    Some(proof.focus_identity),
-                );
-                push_signal(
-                    &mut self.signals,
-                    entry,
-                    clue.giver,
-                    Some(proof.actor),
-                    HGroupMoveKind::LayeredFinesse,
-                    proof.cards,
-                    Some(proof.expected),
+                    Some(old),
                 );
             }
+            clue.kind = HGroupClueKind::Play;
+            clue.focus_identities = IdentitySet::singleton(proof.focus_identity);
+            clue.play_identities = clue.focus_identities;
+            clue.hypotheses = vec![ClueInterpretationHypothesis {
+                focus_identity: proof.focus_identity,
+                connection_steps: vec![ClueConnectionStep {
+                    actor: proof.actor,
+                    cards: proof.cards.clone(),
+                    expected: proof.expected,
+                    kind: HGroupConnectionKind::Finesse,
+                }],
+                required_fix: None,
+                loaded: false,
+            }];
+            let promise = self.pending_connections.start(
+                clue.turn,
+                ConnectionObligation {
+                    promise: PromiseId::UNASSIGNED,
+                    actor: proof.actor,
+                    cards: proof.cards.clone(),
+                    expected: proof.expected,
+                    focus_identity: proof.focus_identity,
+                    kind: HGroupConnectionKind::Finesse,
+                    focus: clue.focus,
+                    step: 0,
+                },
+            );
+            self.invisibly_clued.extend_from(
+                EffectSource::Promise(promise),
+                proof
+                    .cards
+                    .iter()
+                    .copied()
+                    .filter(|candidate| candidate != card),
+            );
+            push_signal(
+                &mut self.signals,
+                entry,
+                clue.giver,
+                Some(clue.target),
+                HGroupMoveKind::Context,
+                vec![clue.focus],
+                Some(proof.focus_identity),
+            );
+            push_signal(
+                &mut self.signals,
+                entry,
+                clue.giver,
+                Some(proof.actor),
+                HGroupMoveKind::LayeredFinesse,
+                proof.cards,
+                Some(proof.expected),
+            );
         }
         // A successful off-suit blind play can demonstrate that a
         // visible, later Finesse connector was only one branch of an
@@ -3518,13 +3516,13 @@ impl ReplayReducer {
                 && *player != view.observer
                 && subjective.and_then(|context| context.chop) == Some(*card));
         if chop(&self.hands[player.index()], &gotten) == Some(*card) {
-            if self.early_game && frame.clue_tokens_before > 0 {
-                if let Some(two) = self
+            if self.early_game
+                && frame.clue_tokens_before > 0
+                && let Some(two) = self
                     .declined_two_save(frame, *player, &gotten)
                     .filter(|two| !self.unneeded_two_saves.contains(two))
-                {
-                    self.unneeded_two_saves.push(two);
-                }
+            {
+                self.unneeded_two_saves.push(two);
             }
             self.early_game = false;
         }

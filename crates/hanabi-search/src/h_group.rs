@@ -1649,8 +1649,7 @@ impl ConnectionPlanningContext<'_> {
                 } else {
                     if rule_enabled(profile, HGroupRuleId::SpecialFinesses)
                         && !clue.matches(expected)
-                    {
-                        if let Some(connection) = extend_queued_finesse_with_playable_layers(
+                        && let Some(connection) = extend_queued_finesse_with_playable_layers(
                             view,
                             giver,
                             target,
@@ -1661,9 +1660,9 @@ impl ConnectionPlanningContext<'_> {
                             stack_heights,
                             pending,
                             turn,
-                        ) {
-                            scheduled_connections.push(connection);
-                        }
+                        )
+                    {
+                        scheduled_connections.push(connection);
                     }
                     continue;
                 }
@@ -1981,11 +1980,12 @@ impl ConnectionPlanningContext<'_> {
                     break;
                 }
             }
-            if found.is_none() && deferred_prompt.is_some() {
-                if let Some((actor, card)) = visible_prompt_alternative {
-                    found = Some((actor, vec![card], HGroupConnectionKind::Finesse));
-                    actor_index = actor.index();
-                }
+            if found.is_none()
+                && deferred_prompt.is_some()
+                && let Some((actor, card)) = visible_prompt_alternative
+            {
+                found = Some((actor, vec![card], HGroupConnectionKind::Finesse));
+                actor_index = actor.index();
             }
             if found.is_none() {
                 for distance in 0..search_len {
@@ -2052,8 +2052,9 @@ impl ConnectionPlanningContext<'_> {
                     actor_index = actor.index();
                 }
             }
-            if found.is_none() && rule_enabled(profile, HGroupRuleId::Elimination) {
-                if let Some((actor, card, elimination_identity)) = elimination_finesse_connection(
+            if found.is_none()
+                && rule_enabled(profile, HGroupRuleId::Elimination)
+                && let Some((actor, card, elimination_identity)) = elimination_finesse_connection(
                     view,
                     hands,
                     Some(facts),
@@ -2062,15 +2063,13 @@ impl ConnectionPlanningContext<'_> {
                     chop_moved,
                     focus,
                     expected,
-                ) {
-                    if actor == target
-                        && elimination_identity == expected
-                        && !scheduled_cards.contains(&card)
-                    {
-                        actor_index = actor.index();
-                        found = Some((actor, vec![card], HGroupConnectionKind::Finesse));
-                    }
-                }
+                )
+                && actor == target
+                && elimination_identity == expected
+                && !scheduled_cards.contains(&card)
+            {
+                actor_index = actor.index();
+                found = Some((actor, vec![card], HGroupConnectionKind::Finesse));
             }
             let Some((actor, cards, kind)) = found else {
                 break;
@@ -2092,22 +2091,21 @@ impl ConnectionPlanningContext<'_> {
             );
             if kind == HGroupConnectionKind::Finesse
                 && visible_prompt_alternative.is_some_and(|(visible, _)| visible == actor)
+                && let Some((actor, cards)) = deferred_prompt
             {
-                if let Some((actor, cards)) = deferred_prompt {
-                    pending.defer_connection(
-                        promise,
-                        ConnectionObligation {
-                            promise: PromiseId::UNASSIGNED,
-                            actor,
-                            cards,
-                            expected,
-                            focus_identity,
-                            kind: HGroupConnectionKind::Prompt,
-                            focus,
-                            step: offset,
-                        },
-                    );
-                }
+                pending.defer_connection(
+                    promise,
+                    ConnectionObligation {
+                        promise: PromiseId::UNASSIGNED,
+                        actor,
+                        cards,
+                        expected,
+                        focus_identity,
+                        kind: HGroupConnectionKind::Prompt,
+                        focus,
+                        step: offset,
+                    },
+                );
             }
             if kind == HGroupConnectionKind::Finesse
                 && target == view.observer
@@ -2152,14 +2150,13 @@ impl ConnectionPlanningContext<'_> {
             if kind == HGroupConnectionKind::Finesse && promise != PromiseId::UNASSIGNED {
                 invisibly_clued.extend_from(EffectSource::Promise(promise), connection_cards);
             }
-            if promise != PromiseId::UNASSIGNED {
-                if let Some(connection) = pending
+            if promise != PromiseId::UNASSIGNED
+                && let Some(connection) = pending
                     .iter()
                     .find(|connection| connection.promise == promise)
                     .cloned()
-                {
-                    scheduled_connections.push(connection);
-                }
+            {
+                scheduled_connections.push(connection);
             }
             actor_index = (actor_index + 1) % hands.len();
         }
@@ -2385,10 +2382,10 @@ impl ConnectionPlanningContext<'_> {
                 break;
             }
         }
-        if found.is_none() {
-            if let Some((actor, cards, kind)) = unknown_observer_fallback {
-                found = Some((actor, cards, kind));
-            }
+        if found.is_none()
+            && let Some((actor, cards, kind)) = unknown_observer_fallback
+        {
+            found = Some((actor, cards, kind));
         }
         found
     }

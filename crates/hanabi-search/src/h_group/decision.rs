@@ -523,10 +523,10 @@ fn ordered_h_group_actions_from_analysis(
             .into_iter()
             .map(Action::Play),
     );
-    if let Some((card, _)) = scored_discard_candidate(view, inferred, profile) {
-        if !early_game_has_extinguishing_clue || fresh_trash_chop_move_focus == Some(card) {
-            actions.push(Action::Discard(card));
-        }
+    if let Some((card, _)) = scored_discard_candidate(view, inferred, profile)
+        && (!early_game_has_extinguishing_clue || fresh_trash_chop_move_focus == Some(card))
+    {
+        actions.push(Action::Discard(card));
     }
     actions.extend(clue_candidates.iter().map(|candidate| candidate.action));
     // https://hanabi.github.io/level-1/#the-early-game
@@ -575,57 +575,55 @@ fn ordered_h_group_actions_from_analysis(
 
     let gotten = inferred.gotten();
     let own_hand = &view.hands[view.observer.index()];
-    if view.clue_tokens < MAX_CLUE_TOKENS {
-        if let Some(trash) =
+    if view.clue_tokens < MAX_CLUE_TOKENS
+        && let Some(trash) =
             convention_known_trash_discard(view, inferred).filter(|card| gotten.contains(card))
-        {
-            return vec![Action::Discard(trash)];
-        }
+    {
+        return vec![Action::Discard(trash)];
     }
-    if view.clue_tokens < MAX_CLUE_TOKENS {
-        if let Some(chop) = inferred.chops[view.observer.index()] {
-            if !inferred.is_saved(chop) {
-                return vec![Action::Discard(chop)];
-            }
-        }
+    if view.clue_tokens < MAX_CLUE_TOKENS
+        && let Some(chop) = inferred.chops[view.observer.index()]
+        && !inferred.is_saved(chop)
+    {
+        return vec![Action::Discard(chop)];
     }
-    if view.clue_tokens < MAX_CLUE_TOKENS && view.deck_size <= view.hands.len() {
-        if let Some(forced) = own_hand.iter().find(|card| {
+    if view.clue_tokens < MAX_CLUE_TOKENS
+        && view.deck_size <= view.hands.len()
+        && let Some(forced) = own_hand.iter().find(|card| {
             !gotten.contains(&card.id)
                 && !inferred.is_saved(card.id)
                 && positional_discard_is_valid(view, card.id)
-        }) {
-            return vec![Action::Discard(forced.id)];
-        }
+        })
+    {
+        return vec![Action::Discard(forced.id)];
     }
-    if view.clue_tokens < MAX_CLUE_TOKENS {
-        if let Some(chop) = inferred.chops[view.observer.index()] {
-            if !inferred.is_saved(chop) {
-                return vec![Action::Discard(chop)];
-            }
-        }
+    if view.clue_tokens < MAX_CLUE_TOKENS
+        && let Some(chop) = inferred.chops[view.observer.index()]
+        && !inferred.is_saved(chop)
+    {
+        return vec![Action::Discard(chop)];
     }
     // https://hanabi.github.io/extras/miscellaneous/#no-valid-first-turn-clues
     // At Max, a first player with no convention-valid clue chooses the least
     // damaging lie instead of falling through to the convention-agnostic
     // blind-play fallback.
-    if profile == HGroupProfile::Max && view.turn == 0 {
-        if let Some(clue) = legal_actions
+    if profile == HGroupProfile::Max
+        && view.turn == 0
+        && let Some(clue) = legal_actions
             .iter()
             .copied()
             .filter(|action| matches!(action, Action::Clue { .. }))
             .min_by_key(|action| no_valid_first_turn_damage(view, profile, *action))
-        {
-            return vec![clue];
-        }
+    {
+        return vec![clue];
     }
     // Convention-inconsistent arbitrary inputs still need a total policy.
     // Retain the convention-agnostic emergency behavior selected for this
     // engine: oldest discard, or newest blind play when discarding is illegal.
-    if view.clue_tokens < MAX_CLUE_TOKENS {
-        if let Some(oldest) = own_hand.first() {
-            return vec![Action::Discard(oldest.id)];
-        }
+    if view.clue_tokens < MAX_CLUE_TOKENS
+        && let Some(oldest) = own_hand.first()
+    {
+        return vec![Action::Discard(oldest.id)];
     }
     own_hand
         .last()
@@ -2260,13 +2258,13 @@ fn connection_response_allowed(
     clues: &[CompiledClueAction],
     action: Action,
 ) -> bool {
-    if let Action::Play(card) = action {
-        if inferred.cards.iter().any(|inference| {
+    if let Action::Play(card) = action
+        && inferred.cards.iter().any(|inference| {
             inference.card == card
                 && inference.play_obligation == Some(HGroupPlayObligation::Forced)
-        }) {
-            return true;
-        }
+        })
+    {
+        return true;
     }
     inferred.connection.is_some_and(|connection| {
         paused_priority_play(view, inferred, profile, connection)
@@ -2319,13 +2317,13 @@ fn raw_h_group_action_priority(
     action: Action,
 ) -> i32 {
     let inferred = &analysis.inferences;
-    if let Action::Play(card) = action {
-        if inferred.cards.iter().any(|inference| {
+    if let Action::Play(card) = action
+        && inferred.cards.iter().any(|inference| {
             inference.card == card
                 && inference.play_obligation == Some(HGroupPlayObligation::Forced)
-        }) {
-            return 900;
-        }
+        })
+    {
+        return 900;
     }
     if inferred
         .connection
@@ -2374,10 +2372,10 @@ fn raw_h_group_action_priority(
         // an emergency save for the very next player (450+) still preempts it.
         return KNOWN_PLAY_PRIORITY;
     }
-    if let Action::Discard(card) = action {
-        if let Some(priority) = selected_discard_priority(deductions, profile, analysis, card) {
-            return priority;
-        }
+    if let Action::Discard(card) = action
+        && let Some(priority) = selected_discard_priority(deductions, profile, analysis, card)
+    {
+        return priority;
     }
     let clue_candidate = analysis_clue_candidates(deductions, profile, analysis)
         .iter()

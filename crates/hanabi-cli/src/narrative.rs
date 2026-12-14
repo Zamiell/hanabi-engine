@@ -392,14 +392,13 @@ impl Table {
         }
         // The admitted Bluff names its target directly: the next player's
         // finesse-position card, which they blind-play.
-        if record.kind == Some(HGroupMoveKind::Bluff) {
-            if let Some(card) = record
+        if record.kind == Some(HGroupMoveKind::Bluff)
+            && let Some(card) = record
                 .response
                 .and_then(|(_, card)| self.owned_card(card, players))
-            {
-                groups.retain(|(kind, _)| *kind != HGroupMoveKind::Bluff);
-                groups.insert(0, (HGroupMoveKind::Bluff, vec![card]));
-            }
+        {
+            groups.retain(|(kind, _)| *kind != HGroupMoveKind::Bluff);
+            groups.insert(0, (HGroupMoveKind::Bluff, vec![card]));
         }
         // One reading can carry several labels for the same cards (Bluff,
         // Self Bluff, 3 Bluff). Name it once, by its first specific label.

@@ -803,8 +803,7 @@ fn stop_text(
     let before = projection
         .steps
         .last()
-        .map(|step| format!(" before #{}", step.turn + 3))
-        .unwrap_or_default();
+        .map_or_default(|step| format!(" before #{}", step.turn + 3));
     let mut stop = format!(
         "{indent}The forecast stops{before}, at score {score} with {} clue tokens.",
         projection.resources.tokens

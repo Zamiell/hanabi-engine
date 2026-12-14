@@ -109,17 +109,17 @@ pub(super) fn compile_uncached(
         let conflicts_with_giver = evidence.conflicting_observers.contains(&observer);
         let after = projected_line_state(after_clue, &projection);
         for belief in after.epistemic.own_beliefs() {
-            if let Some(old) = baseline.epistemic.belief(belief.card) {
-                if old.identities != belief.identities {
-                    value
-                        .knowledge_changes
-                        .push(super::outcome::KnowledgeChange {
-                            owner: observer,
-                            card: belief.card,
-                            before: old.identities,
-                            after: belief.identities,
-                        });
-                }
+            if let Some(old) = baseline.epistemic.belief(belief.card)
+                && old.identities != belief.identities
+            {
+                value
+                    .knowledge_changes
+                    .push(super::outcome::KnowledgeChange {
+                        owner: observer,
+                        card: belief.card,
+                        before: old.identities,
+                        after: belief.identities,
+                    });
             }
         }
         value.newly_playable.extend(
@@ -129,25 +129,23 @@ pub(super) fn compile_uncached(
                 .filter(|card| !baseline.playable_now.contains(card))
                 .map(|card| (observer, *card)),
         );
-        if let Some(card) = baseline.chop {
-            if after.owner_promises.iter().any(|(known, _)| *known == card)
-                || after.chop_moved.contains(&card)
-            {
-                let distance = (observer.index() + source.hands.len()
-                    - source.current_player.index())
-                    % source.hands.len();
-                value.protection.push(super::outcome::ProtectionEffect {
-                    owner: observer,
-                    card,
-                    deadline: source.turn
-                        + u32::try_from(if distance == 0 {
-                            source.hands.len()
-                        } else {
-                            distance
-                        })
-                        .ok()?,
-                });
-            }
+        if let Some(card) = baseline.chop
+            && (after.owner_promises.iter().any(|(known, _)| *known == card)
+                || after.chop_moved.contains(&card))
+        {
+            let distance = (observer.index() + source.hands.len() - source.current_player.index())
+                % source.hands.len();
+            value.protection.push(super::outcome::ProtectionEffect {
+                owner: observer,
+                card,
+                deadline: source.turn
+                    + u32::try_from(if distance == 0 {
+                        source.hands.len()
+                    } else {
+                        distance
+                    })
+                    .ok()?,
+            });
         }
 
         if baseline.chop != after.chop {
@@ -487,16 +485,15 @@ pub(super) fn compile_uncached(
     // responds. Count that owner's newly established safe response, without
     // pooling every observer's provisional alternative connection.
     let reactor = super::next_player(source.current_player, source.hands.len());
-    if let Some(response) = compiled.projection(reactor) {
-        if let Some(card) =
+    if let Some(response) = compiled.projection(reactor)
+        && let Some(card) =
             super::preferred_due_play_card(response.deductions.view(), &response.inferred, profile)
                 .filter(|card| value.newly_playable.contains(&(reactor, *card)))
                 .filter(|card| {
                     super::sight_of(source, *card).is_seen_as(|id| is_playable_now(source, id))
                 })
-        {
-            directly_secured.push(card);
-        }
+    {
+        directly_secured.push(card);
     }
     let already_secured = |card: CardId| {
         super::was_clued_before(source, source.turn, card)

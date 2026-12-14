@@ -206,7 +206,7 @@ Infrastructure contracts additionally cover cancellation without partial
 decisions, lazy constraint traversal, shared snapshot identity, versioned CLI
 handshakes, and atomic stale-result rejection in the live bridge. These are
 algorithm/protocol assertions, not new invented convention examples. CI includes
-a Rust 1.85 workspace build, independently of stable-toolchain linting.
+a Rust 1.100 workspace build, independently of stable-toolchain linting.
 
 ## Pending continuation review: p4v0s415
 

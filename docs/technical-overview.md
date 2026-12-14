@@ -411,8 +411,8 @@ script runs `npm run format:check` across all Prettier-supported files in the
 repository, using `prettier.config.mjs` and respecting `.gitignore`. Use
 `npm run format` to apply formatting. Rust remains covered by `cargo fmt`.
 
-The workspace uses Rust 2024 and supports Rust 1.85 or newer. The checks used by
-GitHub Actions are:
+The workspace uses Rust 2024 and supports Rust 1.100 or newer. The checks used
+by GitHub Actions are:
 
 ```sh
 cargo fmt --all -- --check

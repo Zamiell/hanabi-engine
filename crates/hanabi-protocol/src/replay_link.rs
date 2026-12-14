@@ -166,7 +166,9 @@ fn payload_matches_replay(payload: &str, replay: &HanabiLiveReplay) -> bool {
     let min = usize::try_from(min).expect("digit fits usize");
     let range = usize::try_from(max).expect("digit fits usize") - min + 1;
     bytes[2..]
-        .chunks_exact(1 + TARGET_LENGTH)
+        .as_chunks::<{ 1 + TARGET_LENGTH }>()
+        .0
+        .iter()
         .zip(&replay.actions)
         .all(|(chunk, action)| {
             let Some(code) = base62_index(chunk[0]) else {

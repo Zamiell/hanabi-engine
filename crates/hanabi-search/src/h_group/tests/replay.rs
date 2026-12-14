@@ -5963,10 +5963,10 @@ fn reviewed_green_bluff_requires_minimum_clue_value() {
                 }
             }
             for entry in &mut view.history {
-                if let ObservedEvent::Drew { card, identity, .. } = &mut entry.event {
-                    if card.index() >= 32 {
-                        *identity = None;
-                    }
+                if let ObservedEvent::Drew { card, identity, .. } = &mut entry.event
+                    && card.index() >= 32
+                {
+                    *identity = None;
                 }
             }
         }
@@ -6024,10 +6024,10 @@ fn reviewed_turn_thirty_known_trash_prevents_false_anxiety() {
                 }
             }
             for entry in &mut view.history {
-                if let ObservedEvent::Drew { card, identity, .. } = &mut entry.event {
-                    if card.index() >= 30 {
-                        *identity = None;
-                    }
+                if let ObservedEvent::Drew { card, identity, .. } = &mut entry.event
+                    && card.index() >= 30
+                {
+                    *identity = None;
                 }
             }
         }
@@ -7257,10 +7257,10 @@ fn reviewed_fours_bluff_requires_known_yellow_three_for_collateral() {
         held.identity = None;
     }
     for entry in &mut bob.history {
-        if let ObservedEvent::Drew { card, identity, .. } = &mut entry.event {
-            if card.index() >= 27 {
-                *identity = None;
-            }
+        if let ObservedEvent::Drew { card, identity, .. } = &mut entry.event
+            && card.index() >= 27
+        {
+            *identity = None;
         }
     }
     let bob = LogicalDeductions::new(bob).unwrap();
@@ -7302,10 +7302,9 @@ fn reviewed_ejection_can_be_disrupted_by_donalds_draw() {
                 identity: face,
                 ..
             } = &mut entry.event
+                && *card == draw
             {
-                if *card == draw {
-                    *face = identity;
-                }
+                *face = identity;
             }
         }
         let (d, _) = PerspectiveProjector::new(&branch, HGroupProfile::Max)

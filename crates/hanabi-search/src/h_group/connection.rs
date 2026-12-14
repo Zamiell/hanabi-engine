@@ -588,10 +588,10 @@ impl ConnectionManager {
             }
             let before = connection.cards.len();
             connection.cards.retain(|card| !should_remove(*card));
-            if connection.cards.is_empty() {
-                if let Some(next) = replacement(connection) {
-                    connection.cards.push(next);
-                }
+            if connection.cards.is_empty()
+                && let Some(next) = replacement(connection)
+            {
+                connection.cards.push(next);
             }
             if connection.cards.len() != before && !connection.cards.is_empty() {
                 repaired.push(connection.clone());

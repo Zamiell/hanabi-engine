@@ -136,8 +136,7 @@ pub(super) fn apply_strategic_clue_values(
     };
     let occupied_by_connection = baseline_team
         .projection(source.observer)
-        .map(|projection| occupied_by_visible_connection(source, &projection.replay))
-        .unwrap_or_default();
+        .map_or_default(|projection| occupied_by_visible_connection(source, &projection.replay));
     let critical_chop_deadline_values = values
         .iter()
         .map(|value| {
@@ -714,13 +713,12 @@ fn occupies_next_turn(
             break;
         }
         let state = &baselines[seat];
-        if let [card] = state.playable_now.as_slice() {
-            if let Some(identity) = identity_of(source, *card)
+        if let [card] = state.playable_now.as_slice()
+            && let Some(identity) = identity_of(source, *card)
                 .or_else(|| state.epistemic.belief(*card)?.known_identity())
                 .filter(|identity| is_playable_at(heights, *identity))
-            {
-                heights[identity.suit.index()] = identity.rank.number();
-            }
+        {
+            heights[identity.suit.index()] = identity.rank.number();
         }
     }
     value.play_consequences().any(|consequence| {

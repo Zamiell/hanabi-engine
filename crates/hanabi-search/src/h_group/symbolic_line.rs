@@ -458,18 +458,14 @@ fn continue_plan<const REUSE_SELECTED: bool>(
                 consequences.bottom_deck_risk,
             ) = important_discard(&public, profile, card);
         }
-        if consequences.score_gain > 0 {
-            if let Action::Play(card) = current {
-                if let Some(played) =
-                    symbolic_identity(&public, &actor_deductions, &actor_inferences, card)
-                {
-                    if let Some(alternative) = super::frontier_value::conditional_successor(
-                        source, &after, profile, played,
-                    ) {
-                        plan.add_alternative(alternative);
-                    }
-                }
-            }
+        if consequences.score_gain > 0
+            && let Action::Play(card) = current
+            && let Some(played) =
+                symbolic_identity(&public, &actor_deductions, &actor_inferences, card)
+            && let Some(alternative) =
+                super::frontier_value::conditional_successor(source, &after, profile, played)
+        {
+            plan.add_alternative(alternative);
         }
         if matches!(current, Action::Clue { .. }) && crate::diagnostics::enabled() {
             record_clue_meaning(
@@ -617,14 +613,13 @@ fn record_clue_meaning(
 ) {
     let signals = PerspectiveProjector::new(after, profile)
         .project_with_evidence(giver, PerspectiveDepth::NestedRecipients)
-        .map(|projected| {
+        .map_or_default(|projected| {
             infer_h_group_from_replay(&projected.deductions, projected.replay, profile)
                 .signals
                 .into_iter()
                 .filter(|signal| signal.turn == before.turn)
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     crate::diagnostics::record_clue_meaning(source, before, giver, action, kind, response, signals);
 }
 

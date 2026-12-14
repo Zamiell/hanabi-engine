@@ -17,7 +17,7 @@ Only Hanabi Live `No Variant` games are currently supported.
 
 ## Build and test
 
-Rust 1.85 or newer is required. From WSL or another Linux environment:
+Rust 1.100 or newer is required. From WSL or another Linux environment:
 
 ```sh
 cargo build --release --locked

@@ -675,10 +675,9 @@ fn swap_hidden_card(
             identity,
             ..
         } = &mut entry.event
+            && *drawn == card.id
         {
-            if *drawn == card.id {
-                *identity = Some(replacement);
-            }
+            *identity = Some(replacement);
         }
     }
     Some(swapped)

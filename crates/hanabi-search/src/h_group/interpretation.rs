@@ -662,25 +662,25 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
                 ClueSchedule::new(false, false),
                 0,
             ));
-        } else if let Some(score) = save_score {
-            if !prospective_clue_has_unsafe_connection(
+        } else if let Some(score) = save_score
+            && !prospective_clue_has_unsafe_connection(
                 view, profile, target, focus, clue, &touched, false,
-            ) && prospective_clue_marks_focus_saved(view, profile, target, focus, clue, &touched)
-            {
-                candidates.push(ClueProposal::new(
-                    action,
-                    Some(HGroupMoveKind::SaveClue),
-                    ClueValue::new(score),
-                    CluePurpose::Save,
-                    ClueSchedule::new(
-                        !occupied_on_arrival.contains(&target)
-                            && (focus_identity.rank == Rank::Five
-                                || is_critical_save_identity(view, focus_identity)),
-                        false,
-                    ),
-                    0,
-                ));
-            }
+            )
+            && prospective_clue_marks_focus_saved(view, profile, target, focus, clue, &touched)
+        {
+            candidates.push(ClueProposal::new(
+                action,
+                Some(HGroupMoveKind::SaveClue),
+                ClueValue::new(score),
+                CluePurpose::Save,
+                ClueSchedule::new(
+                    !occupied_on_arrival.contains(&target)
+                        && (focus_identity.rank == Rank::Five
+                            || is_critical_save_identity(view, focus_identity)),
+                    false,
+                ),
+                0,
+            ));
         }
     }
 
@@ -3242,8 +3242,8 @@ pub(super) fn delayed_connection_score(
         let actor = PlayerId::from_index(player);
         let hand = &view.hands[player];
         let layout = hand.iter().map(|card| card.id).collect::<Vec<_>>();
-        if rule_enabled(profile, HGroupRuleId::Elimination) {
-            if let Some(card) = elimination_finesse_card(
+        if rule_enabled(profile, HGroupRuleId::Elimination)
+            && let Some(card) = elimination_finesse_card(
                 actor,
                 &layout,
                 focus,
@@ -3254,9 +3254,9 @@ pub(super) fn delayed_connection_score(
                     hand.iter()
                         .any(|card| card.id == id && card.clues.allows(needed))
                 },
-            ) {
-                return !already_playing.contains(&card) && identity_of(view, card) == Some(needed);
-            }
+            )
+        {
+            return !already_playing.contains(&card) && identity_of(view, card) == Some(needed);
         }
         visible_finesse_connects(
             view,
@@ -3553,12 +3553,10 @@ pub(super) fn loaded_connection_plan(
                 break;
             }
         }
-        if !found {
-            if let Some(card) = observer_fallback {
-                scheduled.insert(*card);
-                stack_heights[expected.suit.index()] = expected.rank.number();
-                found = true;
-            }
+        if !found && let Some(card) = observer_fallback {
+            scheduled.insert(*card);
+            stack_heights[expected.suit.index()] = expected.rank.number();
+            found = true;
         }
         if !found {
             return None;
@@ -3745,13 +3743,12 @@ pub(super) fn has_out_of_order_prompt(view: &PlayerView, gotten: &CardSet) -> bo
         if let Some(correct) = prompt_candidates
             .iter()
             .position(|card| card.identity == Some(expected))
-        {
-            if prompt_candidates[..correct].iter().any(|card| {
+            && prompt_candidates[..correct].iter().any(|card| {
                 card.identity
                     .is_some_and(|identity| !is_playable_now(view, identity))
-            }) {
-                return true;
-            }
+            })
+        {
+            return true;
         }
     }
     false
@@ -3976,8 +3973,9 @@ pub(super) fn infer_clue_to_self(
         && !inferred.playable_now.contains(&clue.focus)
     {
         inferred.playable_now.push(clue.focus);
-    } else if allow_direct_play && live_direct.is_empty() {
-        if let Some(connection) = find_prompt(
+    } else if allow_direct_play
+        && live_direct.is_empty()
+        && let Some(connection) = find_prompt(
             deductions,
             explicitly_clued,
             &inferred.cards,
@@ -3985,8 +3983,8 @@ pub(super) fn infer_clue_to_self(
             clue.focus,
             prompt_identities,
             clue.focus,
-        ) {
-            inferred.connection = Some(connection);
-        }
+        )
+    {
+        inferred.connection = Some(connection);
     }
 }

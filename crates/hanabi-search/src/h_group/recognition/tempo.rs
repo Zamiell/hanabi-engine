@@ -370,23 +370,25 @@ pub(in crate::h_group) fn apply_emergency_discard_effects(
     );
     let player_after =
         |distance: usize| PlayerId::from_index((player.index() + distance) % hands_after.len());
-    if trash_order_enabled && discarded_known_trash && !known_playable {
-        if let Some(skip) = trash_skip {
-            let target = player_after(skip);
-            if let Some(target_chop) = chop(&hands_after[target.index()], &gotten) {
-                effects.chop_moved.insert(target_chop);
-                push_signal(
-                    effects.signals,
-                    entry,
-                    *player,
-                    Some(target),
-                    HGroupMoveKind::TrashOrderChopMove,
-                    vec![target_chop],
-                    context.historical.identity(target_chop),
-                );
-            }
-            return;
+    if trash_order_enabled
+        && discarded_known_trash
+        && !known_playable
+        && let Some(skip) = trash_skip
+    {
+        let target = player_after(skip);
+        if let Some(target_chop) = chop(&hands_after[target.index()], &gotten) {
+            effects.chop_moved.insert(target_chop);
+            push_signal(
+                effects.signals,
+                entry,
+                *player,
+                Some(target),
+                HGroupMoveKind::TrashOrderChopMove,
+                vec![target_chop],
+                context.historical.identity(target_chop),
+            );
         }
+        return;
     }
 
     let shout = discarded_known_trash && known_playable;
@@ -711,19 +713,20 @@ pub(in crate::h_group) fn apply_stall_effects(
         .iter()
         .all(|card| prior_gotten.contains(card));
 
-    if let ObservedEvent::Played { card, .. } = entry.event {
-        if context.before.clue_tokens == 0 && actor_locked {
-            push_signal(
-                effects.signals,
-                entry,
-                actor,
-                Some(actor),
-                HGroupMoveKind::AnxietyPlay,
-                vec![card],
-                None,
-            );
-            return;
-        }
+    if let ObservedEvent::Played { card, .. } = entry.event
+        && context.before.clue_tokens == 0
+        && actor_locked
+    {
+        push_signal(
+            effects.signals,
+            entry,
+            actor,
+            Some(actor),
+            HGroupMoveKind::AnxietyPlay,
+            vec![card],
+            None,
+        );
+        return;
     }
 
     let ObservedEvent::Clued {

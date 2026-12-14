@@ -323,18 +323,18 @@ impl HistoricalChoice {
         let mut facts = vec![ClueFacts::default(); 50];
         let mut deck_size = 50 - source.hands.len() * hand_size;
         for (index, entry) in source.history.iter().enumerate() {
-            if entry.turn == turn {
-                if let ObservedEvent::Clued { giver, .. } = entry.event {
-                    return (deck_size > 0).then_some(Self {
-                        turn,
-                        chosen,
-                        giver,
-                        history_len: index,
-                        hands,
-                        facts,
-                        deck_size,
-                    });
-                }
+            if entry.turn == turn
+                && let ObservedEvent::Clued { giver, .. } = entry.event
+            {
+                return (deck_size > 0).then_some(Self {
+                    turn,
+                    chosen,
+                    giver,
+                    history_len: index,
+                    hands,
+                    facts,
+                    deck_size,
+                });
             }
             match &entry.event {
                 ObservedEvent::Clued {

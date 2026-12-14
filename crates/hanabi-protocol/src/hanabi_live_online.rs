@@ -634,14 +634,14 @@ impl LiveViewBuilder {
             .iter()
             .position(|candidate| candidate.id == card)
             .ok_or(LiveSnapshotError::CardNotInHand { card, player_index })?;
-        if let Some(visible) = hand[position].identity {
-            if visible != revealed {
-                return Err(LiveSnapshotError::IdentityChanged {
-                    card,
-                    visible,
-                    revealed,
-                });
-            }
+        if let Some(visible) = hand[position].identity
+            && visible != revealed
+        {
+            return Err(LiveSnapshotError::IdentityChanged {
+                card,
+                visible,
+                revealed,
+            });
         }
         hand.remove(position);
         Ok(())

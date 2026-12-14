@@ -1069,12 +1069,12 @@ pub(in crate::h_group) fn apply_charm_effects(
                         .rev()
                         .filter(|held| !gotten.contains(held))
                         .position(|held| *held == candidate);
-                    if let Some(position) = position.filter(|position| *position > 0) {
-                        if matching.is_none_or(|(best_owner, _, best_position)| {
+                    if let Some(position) = position.filter(|position| *position > 0)
+                        && matching.is_none_or(|(best_owner, _, best_position)| {
                             (position, owner) < (best_position, best_owner)
-                        }) {
-                            matching = Some((owner, candidate, position));
-                        }
+                        })
+                    {
+                        matching = Some((owner, candidate, position));
                     }
                 }
             }
