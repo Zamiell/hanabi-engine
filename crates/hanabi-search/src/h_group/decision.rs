@@ -1366,7 +1366,7 @@ pub(super) fn emergency_discard_is_required(
     // https://hanabi.github.io/level-7/#the-generation-discard
     // User-reviewed p4v0s1 turn-20 projections: Alice generates for Bob to
     // clue Cathy instead of playing r1 and leaving Cathy to discard a 2.
-    !target_is_occupied(view, replay, target)
+    !replay.has_visible_due_play(view, target)
         && projected_h_group_replay(view, profile, target).is_some_and(|(d, r)| {
             super::infer_h_group_from_replay(&d, r, profile)
                 .playable_now
@@ -1413,7 +1413,7 @@ fn emergency_chop_needs_protection(
     profile: HGroupProfile,
     target: PlayerId,
 ) -> bool {
-    if target_is_occupied(view, replay, target) {
+    if replay.has_visible_due_play(view, target) {
         return false;
     }
     if projected_h_group_replay(view, profile, target).is_some_and(|(d, r)| {
@@ -2959,18 +2959,7 @@ fn clue_preempts_play_obligation(
         || (candidate.target() == next_player(view.current_player, view.hands.len())
             && candidate.is_urgent_for_next_player()
             && (!candidate.is_urgent_save()
-                || !target_is_occupied(view, replay, candidate.target())))
-}
-
-fn target_is_occupied(view: &PlayerView, replay: &HGroupState, target: PlayerId) -> bool {
-    replay.pending_connections.iter().any(|connection| {
-        connection.actor == target
-            && replay.pending_connections.is_active(connection)
-            && is_playable_now(view, connection.expected)
-    }) || replay.hands[target.index()].iter().any(|card| {
-        (replay.cards.owes_play(*card))
-            && super::sight_of(view, *card).is_seen_as(|identity| is_playable_now(view, identity))
-    })
+                || !replay.has_visible_due_play(view, candidate.target())))
 }
 
 /// Hard clue obligations are distinct from clues that are merely permitted
@@ -2986,7 +2975,7 @@ fn hard_clue_obligation(
         return true;
     }
     let player_count = view.hands.len();
-    if target_is_occupied(view, replay, candidate.target()) {
+    if replay.has_visible_due_play(view, candidate.target()) {
         // An urgent Save preempts only a discard that can actually happen on
         // the target's next turn. A player already bound to play cannot
         // discard their chop, leaving another full turn cycle to save it.
