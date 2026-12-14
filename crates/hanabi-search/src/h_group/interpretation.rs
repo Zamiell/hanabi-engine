@@ -1454,7 +1454,10 @@ pub(super) fn advanced_clue_candidates(
                 .iter()
                 .all(|card| replay.cards.explicitly_clued.contains(card))
             && ((fills_in && (duplicate_touch || stops_bad_existing_play))
-                || no_information_one_fix);
+                || no_information_one_fix)
+            // Recognition names a Fix; the shape above only says one is
+            // worth looking for.
+            && reading.anyone_reads(view, HGroupMoveKind::FixClue);
         // The reactor, not the giver, counts their own assigned blind steps.
         // Use the same owner projection as execution rather than counting
         // missing ranks across the team a second time here.
