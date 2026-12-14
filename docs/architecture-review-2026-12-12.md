@@ -179,44 +179,65 @@ a reviewed reason.
   `apply_*` passes, and the planner's common-horizon comparison is
   `compare_at_common_horizon`.
 
+## Done on December 13
+
+Each step left the engine's choice identical on every turn of the five replays
+(p4v0s1 0 disagreements, p4v0s2 9, p4v0s3 0, p4v0s415 1, p4v0s9 2).
+
+- **8 Clue Save, Fix Clue and 4 Charm come from recognition.** The generator's
+  own 8 Clue Save test, Fix shape test (`stops_bad_existing_play`, duplicate
+  touch) and `four_charm_shape` are deleted. An 8 Clue Save or Fix is proposed
+  when a player reads one; a 4 Charm when the Charmed player reads one and the
+  giver sees their Fourth Finesse Position card play. The earlier Charm conflict
+  is gone because p4v0s3 #1 was re-reviewed.
+- **One "due to play" query.** `HGroupState::has_due_play`, `is_due_play_card`
+  and `has_visible_due_play` replace the generator's two copies and the decision
+  code's `target_is_occupied`, which tested a connection's promised identity
+  where the others tested the card the observer sees.
+- **The basic clue generator judges one clue at a time.** The 530-line loop body
+  is `BasicClueContext::proposal`; the per-position values are an explicit
+  immutable context and each early return is one reason a clue has no basic
+  meaning.
+- **The connection search names two more stages.** `schedule` went from 655 to
+  456 lines: `reverse_connection_available` and `commit_step`.
+- **Branched forecasts are compared world by world at the shared horizon.**
+  `ProjectionEvidence::world_checkpoints_at` keeps each checkpoint with the
+  hidden identities its branch assumed, and `worlds_agree` drops pairs that give
+  one card two identities.
+- **Minimum Rust is 1.100**, so `let` chains no longer break the MSRV job.
+
 ## Measured and not landed
 
-- **4 Charm from recognition.** Replacing the generator's Charm test with the
-  reactor's reading passes every test but changes two openings: p4v0s1 #1
-  (reviewed 3 to Donald becomes purple to Donald) and p4v0s3 #1 (the
-  disagreement disappears: yellow to Donald is chosen). Generation and
-  recognition disagree about a 4 Charm on the first turn, and the reviewed
-  positions point in opposite directions, so the generator's test stays until
-  that is reviewed.
+- **Bluff from recognition.** Three versions were tried. Any player reading a
+  Bluff: 3 default-tier tests fail, because the Bluffed player cannot see that
+  their own card does not play. The giver's own reading: the reviewed 3 Bluff at
+  p4v0s2 #2 is lost, because the giver reads 3 to Alice as a Layered Finesse
+  while only Cathy reads the Bluff. The Bluffed player's reading plus the
+  giver's check that the blind card plays: 9 tests fail in both directions.
+  Generation and recognition disagree about Bluffs, and the reviewed positions
+  side with the generator in most cases, so its test stays. The
+  giver-reads-a-Finesse case at p4v0s2 #2 looks like a recognition gap worth its
+  own investigation.
+- **Forecast branches for the forecaster's own chop, again.** Rebuilt on top of
+  the world-by-world comparison: 8 default-tier tests fail (11 before), among
+  them the reviewed p4v0s3 #7 and p4v0s1 #14, and the suite runs 1.3 times
+  slower. Limited to chops with at most four possible identities, every test
+  passes, but the split then never fires on any reviewed position, so it was not
+  kept. The remaining cause: the other branch summaries
+  (`forecast_discard_risk`, `clue_cost_at`, `risk_horizon`,
+  `play_refunds_after`) still take the worst branch of each line separately.
 - **Elimination from recognition.** No test or replay turn proposes an
   Elimination candidate, so the swap could not be verified and was not made.
-- **Forecast branches for the forecaster's own chop.** Implemented as an
-  exhaustive split over the chop's possible identities, offered to the last free
-  teammate before the owner, and only when that teammate's move depends on the
-  card. Result: 11 default-tier tests fail, among them reviewed decisions
-  (p4v0s3 #10 changes from the reviewed play to a clue; the #14 and #29 planner
-  tests change), and the suite runs 1.6 times slower. The cause is not the split
-  itself: a forecast that ends in private branches is compared by its worst
-  branch, so adding branches changes comparisons that used to be made on one
-  unbranched line. This needs the planner to compare branched forecasts world by
-  world first; it is not a refactor.
 
 ## Still proposed
 
-What is left changes engine behavior, so each item needs its differences checked
-against the reviewed positions. None is a mechanical refactor.
+What is left changes engine behavior. None is a mechanical refactor.
 
-1. Candidates recognition reads but the generator never proposes. Every kind the
-   generator names is now one some player reads. The reverse is not true: the
-   generator's own Bluff, Fix and 8 Clue Save tests decide whether a clue is
-   proposed at all, and they differ from the reducer's reading on many calls
-   (the Fix flag on over a thousand in the survey).
-2. World-by-world comparison of branched forecasts, then the own-chop split.
-3. "Is this player already due to play" is still written several ways (with and
-   without pending connections, with and without checking the card is seen to be
-   playable). The variants may be intended; unifying them needs a ruling per
-   site.
-4. The inner loops of the basic clue generator (about 430 lines of ordered
-   rejections) and of the connection search (about 650 lines). Both are ordered
-   rule ladders whose stages share mutable search state; `find_finesse` shows
-   the shape further stages would take.
+1. Bluff candidates from recognition (see above): first find why the giver's own
+   reading of a 3 Bluff is a Layered Finesse.
+2. World-by-world versions of the remaining branch summaries, then the own-chop
+   split.
+3. Elimination from recognition, once a reviewed position proposes one.
+4. The remaining 456 lines of `schedule` and the 530 lines of
+   `BasicClueContext::proposal` are ordered rule ladders; further stages need
+   the loop's mutable search state made explicit first.
