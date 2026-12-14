@@ -1600,3 +1600,48 @@ fn a_modelled_teammate_leaves_the_forecasters_own_finesse_on_the_forecaster() {
         .and_then(|held| held.identity);
     assert_eq!(shown, Some(red_three));
 }
+
+/// p4v0s1 #11: Bob has just played his Prompted blue 2. That play makes the
+/// card's identity public, and the basic clue label read it back into Cathy's
+/// earlier blue clue as a "Reverse Finesse" on that card. The Prompt that
+/// Donald's 4 to Cathy put on it then vanished from the replayed history, blue
+/// 2 was no longer claimed, and Bob read his blue 5 as blue 2. A later reveal
+/// must not change what an earlier clue meant.
+#[test]
+fn a_later_play_does_not_relabel_the_clue_that_touched_the_played_card() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
+    ))
+    .expect("p4v0s1 fixture is valid");
+    let bob = PlayerId::new(1);
+    let blue = |rank| Card::new(Suit::Blue, rank);
+    for turn in [9, 10] {
+        let state = replay.state_at_turn(turn).expect("p4v0s1 #11 exists");
+        let reading = replay_h_group(
+            &LogicalDeductions::new(state.view_for(bob).unwrap()).unwrap(),
+            HGroupProfile::Max,
+        );
+        let clue = reading
+            .clues
+            .iter()
+            .find(|clue| clue.focus == CardId::new(17))
+            .expect("Donald's blue clue focuses Bob's new blue card");
+        assert_eq!(
+            clue.play_identities.iter().collect::<Vec<_>>(),
+            vec![blue(Rank::Five)],
+            "after {turn} actions"
+        );
+        // The Prompt on the blue 2 is read the same before and after it plays.
+        assert!(
+            reading.signals.iter().any(|signal| signal.turn == 3
+                && signal.kind == HGroupMoveKind::Prompt
+                && signal.cards == vec![CardId::new(6)]),
+            "after {turn} actions"
+        );
+        assert!(
+            !reading.signals.iter().any(|signal| signal.turn == 2
+                && signal.kind == HGroupMoveKind::ReverseFinesse),
+            "after {turn} actions"
+        );
+    }
+}

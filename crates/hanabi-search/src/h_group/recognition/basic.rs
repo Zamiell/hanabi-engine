@@ -1,9 +1,9 @@
 use super::{
     CardSet, Clue, ConnectionTransitionReason, ConventionJournal, HGroupConnectionKind,
     HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent,
-    ObservedHistoryEntry, PlayerView, Rank, chop, five_chop_moved_card, focus, identity_of,
-    identity_set, is_playable_at, is_playable_now, next_player, protected_cards, push_signal,
-    same_turn_signal, was_clued_before,
+    ObservedHistoryEntry, PlayerView, Rank, chop, five_chop_moved_card, focus, identity_set,
+    is_playable_at, is_playable_now, next_player, protected_cards, push_signal, same_turn_signal,
+    was_clued_before,
 };
 
 pub(in crate::h_group) fn apply_level_two_effects(
@@ -68,7 +68,11 @@ pub(in crate::h_group) fn apply_level_two_effects(
     // form. Multi-card Prompts/Finesses are represented by repeated primitive
     // connection signals in resolution order.
     let delayed_focus = touched.last().copied().and_then(|focus| {
-        identity_of(view, focus)
+        // What was visible at the clue, not what a later play revealed: a
+        // reader's own card that has since been played must not relabel the
+        // clue that touched it (p4v0s1 #11).
+        crate::h_group::HistoricalView::new(view, entry.turn)
+            .identity(focus)
             .filter(|identity| !is_playable_now(view, *identity))
             .map(|identity| (focus, identity))
     });
