@@ -47,7 +47,14 @@ fn base64url_decode(text: &str) -> Option<Vec<u8>> {
             let sextet = BASE64URL.iter().position(|digit| digit == byte)?;
             value |= u32::try_from(sextet).expect("six bits") << (18 - 6 * index);
         }
-        for index in 0..chunk.len() - 1 {
+        let bytes = chunk.len() - 1;
+        // A short final group carries spare low bits. The encoder leaves them
+        // zero; anything else is a mistyped last character that would
+        // otherwise decode to the same bytes.
+        if bytes < 3 && value & ((1 << (24 - 8 * bytes)) - 1) != 0 {
+            return None;
+        }
+        for index in 0..bytes {
             out.push(u8::try_from((value >> (16 - 8 * index)) & 0xff).expect("eight bits"));
         }
     }
