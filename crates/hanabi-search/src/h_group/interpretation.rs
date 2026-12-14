@@ -135,8 +135,6 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
             baseline_playing.extend(cards);
         }
     }
-    let mut candidates = Vec::new();
-
     // Save urgency is measured at the recipient's next turn, not at the
     // giver's current stack heights. An already-promised predecessor may
     // give the recipient a play before their chop is endangered.
@@ -152,9 +150,142 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
         }
     }
 
-    for action in view.legal_actions() {
+    let context = BasicClueContext {
+        view,
+        profile,
+        replay,
+        promptable,
+        fixed_cards,
+        gotten,
+        next_player,
+        convention_cards,
+        giver_inferred,
+        baseline_playing,
+        promised_play_cards,
+        conditional_connection_cards,
+        occupied_on_arrival,
+    };
+    let mut candidates = view
+        .legal_actions()
+        .into_iter()
+        .filter_map(|action| context.proposal(action))
+        .collect::<Vec<_>>();
+    let BasicClueContext {
+        gotten,
+        convention_cards,
+        occupied_on_arrival,
+        ..
+    } = context;
+
+    let immediately_endangered_targets = candidates
+        .iter()
+        .filter(|candidate| {
+            candidate.is_save()
+                && candidate.target() == next_player
+                && !occupied_on_arrival.contains(&next_player)
+        })
+        .map(|candidate| candidate.target())
+        .collect::<PlayerSet>();
+    for candidate in &mut candidates {
+        if immediately_endangered_targets.contains(&candidate.target()) {
+            // Only an unoccupied next player's chop is time-sensitive.
+            // A player with a current play can retain their chop; an available
+            // Save is not itself evidence of an imminent discard deadline.
+            // https://hanabi.github.io/beginner/other-general-strategy/#give-play-clues-over-save-clues
+            // This raises the clue's value when the actor is free, but
+            // `urgent_save` separately controls whether it may preempt an
+            // already-promised play.
+            let color_tie_break = u16::from(matches!(
+                candidate.action,
+                Action::Clue {
+                    clue: Clue::Suit(_),
+                    ..
+                }
+            ));
+            candidate
+                .value
+                .set_base(if candidate.immediate_play() { 550 } else { 540 } + color_tie_break);
+        }
+    }
+
+    if rule_enabled(profile, HGroupRuleId::BasicMoves) {
+        for candidate in advanced_clue_candidates(
+            view,
+            replay,
+            &gotten,
+            giver_has_playable_now,
+            &convention_cards,
+            profile,
+        ) {
+            candidates.push(candidate);
+        }
+    }
+    if rule_enabled(profile, HGroupRuleId::FiveTech)
+        && view.play_stacks.iter().map(Vec::len).sum::<usize>() < 5
+    {
+        candidates.retain(|candidate| {
+            !matches!(
+                candidate.action,
+                Action::Clue {
+                    clue: Clue::Rank(Rank::Five),
+                    ..
+                }
+            ) || candidate.is_save()
+                || !candidate.immediate_play()
+        });
+    }
+
+    candidates.retain(|candidate| {
+        candidate.purpose() == CluePurpose::Fix
+            || !stomps_unresolved_visible_prefix(view, replay, candidate.action)
+    });
+
+    candidates
+}
+
+/// What the basic clue generator works out once per position; each legal
+/// clue is then judged against it.
+struct BasicClueContext<'a> {
+    view: &'a PlayerView,
+    profile: HGroupProfile,
+    replay: &'a HGroupState,
+    promptable: CardSet,
+    fixed_cards: &'a CardSet,
+    gotten: CardSet,
+    next_player: PlayerId,
+    convention_cards: Vec<HGroupCardInference>,
+    giver_inferred: HGroupInferences,
+    baseline_playing: super::ledger::ProvenancedCardSet,
+    promised_play_cards: CardSet,
+    conditional_connection_cards: CardSet,
+    occupied_on_arrival: PlayerSet,
+}
+
+impl BasicClueContext<'_> {
+    /// The Fix, Play Clue, Anxiety Play or Save Clue this legal clue is, if
+    /// any. Each early return is one reason the clue has no basic meaning.
+    #[allow(clippy::too_many_lines)]
+    fn proposal(&self, action: Action) -> Option<ClueProposal> {
+        let Self {
+            promptable,
+            gotten,
+            convention_cards,
+            giver_inferred,
+            baseline_playing,
+            promised_play_cards,
+            conditional_connection_cards,
+            occupied_on_arrival,
+            ..
+        } = self;
+        let (view, profile, replay, fixed_cards, next_player) = (
+            self.view,
+            self.profile,
+            self.replay,
+            self.fixed_cards,
+            self.next_player,
+        );
         let Action::Clue { target, clue } = action else {
-            continue;
+            return None;
         };
         let hand = &view.hands[target.index()];
         let layout = &replay.hands[target.index()];
@@ -175,12 +306,10 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
             .iter()
             .any(|card| touched.contains(&card.id) && !card.clues.has_positive_clue(clue));
         if !adds_objective_information {
-            continue;
+            return None;
         }
-        let old_chop = chop(layout, &gotten);
-        let Some(focus) = focus(layout, &touched, old_chop, &gotten) else {
-            continue;
-        };
+        let old_chop = chop(layout, gotten);
+        let focus = focus(layout, &touched, old_chop, gotten)?;
         let focus_identity = hand
             .iter()
             .find(|card| card.id == focus)
@@ -188,11 +317,11 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
             .expect("another player's cards are visible");
         let five_chop_move = rule_enabled(profile, HGroupRuleId::ChopMoves)
             && clue == Clue::Rank(Rank::Five)
-            && five_chop_moved_card(layout, &touched, &gotten).is_some();
+            && five_chop_moved_card(layout, &touched, gotten).is_some();
         let repairs_required_fix = super::prospective::repairs_recipient_connection(
             view,
             profile,
-            &giver_inferred,
+            giver_inferred,
             target,
             clue,
             &touched,
@@ -258,7 +387,7 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
             // Value. A genuine Fix remains allowed when their note differs,
             // as does a fill-in that turns a merely saved exact card into a
             // newly scheduled Play connection.
-            continue;
+            return None;
         }
         if repairs_required_fix || repairs_focus_inversion {
             // A requested repair is not proof that this particular clue
@@ -268,14 +397,14 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
             if prospective_clue_has_unsafe_connection(
                 view, profile, target, focus, clue, &touched, false,
             ) {
-                continue;
+                return None;
             }
             // A Fix repairs an existing false or ambiguous promise. Once the
             // repair has been identified, it must not flow through filters
             // for creating a brand-new Play Clue: successor fill-in,
             // self-prompt, and anxiety checks answer different questions and
             // can incorrectly erase the mandatory repair.
-            candidates.push(ClueProposal::new(
+            return Some(ClueProposal::new(
                 action,
                 Some(HGroupMoveKind::FixClue),
                 ClueValue::new(650),
@@ -283,7 +412,6 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
                 ClueSchedule::new(false, is_playable_now(view, focus_identity)),
                 0,
             ));
-            continue;
         }
         let redundant_delayed_successor_fill_in = gotten.contains(&focus)
             && !is_playable_now(view, focus_identity)
@@ -307,7 +435,7 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
             // new action. The currently-playable case is deliberately kept so
             // it can be classified as valuable Tempo, Tempo Stall, or TCCM.
             // Source: https://hanabi.github.io/level-6/#the-tempo-clue
-            continue;
+            return None;
         }
         // The Visible Rule, by inference: a teammate's discard showed they
         // see the other copy of this 2, so it gets no 2 Save.
@@ -322,7 +450,7 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
                 clue,
                 target == next_player && !occupied_on_arrival.contains(&target),
                 &replay.hands,
-                &gotten,
+                gotten,
             )
         } else {
             None
@@ -393,19 +521,19 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
             // Sources:
             // - https://hanabi.github.io/level-1/#good-touch-principle
             // - https://hanabi.github.io/level-17/#the-duplicitous-value-clue
-            continue;
+            return None;
         }
         let mut play_score = play_clue_score(
             &ConnectionScoreContext {
                 view,
                 profile,
                 fixed_cards,
-                explicitly_clued: &promptable,
-                already_playing: &baseline_playing,
+                explicitly_clued: promptable,
+                already_playing: baseline_playing,
                 pending_connections: &replay.pending_connections,
                 convention_facts: &replay.cards.facts,
                 chop_moved: &replay.cards.chop_moved,
-                convention_cards: &convention_cards,
+                convention_cards,
             },
             target,
             focus,
@@ -522,8 +650,8 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
                 target,
                 focus,
                 focus_identity,
-                &promptable,
-                &baseline_playing,
+                promptable,
+                baseline_playing,
                 &replay.pending_connections,
                 std::array::from_fn(|suit| {
                     u8::try_from(view.play_stacks[suit].len())
@@ -561,7 +689,7 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
             // fresh focus. Let recipient interpretation and connection safety
             // below evaluate mixed old/new touches instead of rejecting them
             // solely because there is a gap between the two ranks.
-            continue;
+            return None;
         }
         let is_continuation_clue = rule_enabled(profile, HGroupRuleId::Extras)
             // A continuation can delay this recipient's new play behind their
@@ -581,7 +709,7 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
                 is_playable_now(view, focus_identity) && !is_continuation_clue,
             )
         {
-            continue;
+            return None;
         }
         if let Some(mut score) = play_score {
             let target_has_known_trash = target != next_player
@@ -620,7 +748,7 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
                 // Level-25 "leads another play" priority rule.
                 score += 85;
             }
-            candidates.push(ClueProposal::new(
+            Some(ClueProposal::new(
                 action,
                 Some(HGroupMoveKind::PlayClue),
                 ClueValue::new(score),
@@ -639,7 +767,7 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
                         .saturating_sub(view.play_stacks[focus_identity.suit.index()].len() + 1),
                 )
                 .expect("a standard connection has at most four steps"),
-            ));
+            ))
         } else if save_score.is_none()
             && view.clue_tokens == 1
             && hand.iter().any(|card| !gotten.contains(&card.id))
@@ -652,7 +780,7 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
             // The play comes from the locked hand, not necessarily a touched
             // card. Do not manufacture a focus identity or a Finesse promise.
             // https://hanabi.github.io/level-9/#the-anxiety-play-forcing-a-locked-player-to-play
-            candidates.push(ClueProposal::new(
+            Some(ClueProposal::new(
                 action,
                 Some(HGroupMoveKind::AnxietyPlay),
                 // Same base as one directly established play; let projected
@@ -661,14 +789,14 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
                 CluePurpose::Advanced,
                 ClueSchedule::new(false, false),
                 0,
-            ));
+            ))
         } else if let Some(score) = save_score
             && !prospective_clue_has_unsafe_connection(
                 view, profile, target, focus, clue, &touched, false,
             )
             && prospective_clue_marks_focus_saved(view, profile, target, focus, clue, &touched)
         {
-            candidates.push(ClueProposal::new(
+            Some(ClueProposal::new(
                 action,
                 Some(HGroupMoveKind::SaveClue),
                 ClueValue::new(score),
@@ -680,74 +808,11 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
                     false,
                 ),
                 0,
-            ));
+            ))
+        } else {
+            None
         }
     }
-
-    let immediately_endangered_targets = candidates
-        .iter()
-        .filter(|candidate| {
-            candidate.is_save()
-                && candidate.target() == next_player
-                && !occupied_on_arrival.contains(&next_player)
-        })
-        .map(|candidate| candidate.target())
-        .collect::<PlayerSet>();
-    for candidate in &mut candidates {
-        if immediately_endangered_targets.contains(&candidate.target()) {
-            // Only an unoccupied next player's chop is time-sensitive.
-            // A player with a current play can retain their chop; an available
-            // Save is not itself evidence of an imminent discard deadline.
-            // https://hanabi.github.io/beginner/other-general-strategy/#give-play-clues-over-save-clues
-            // This raises the clue's value when the actor is free, but
-            // `urgent_save` separately controls whether it may preempt an
-            // already-promised play.
-            let color_tie_break = u16::from(matches!(
-                candidate.action,
-                Action::Clue {
-                    clue: Clue::Suit(_),
-                    ..
-                }
-            ));
-            candidate
-                .value
-                .set_base(if candidate.immediate_play() { 550 } else { 540 } + color_tie_break);
-        }
-    }
-
-    if rule_enabled(profile, HGroupRuleId::BasicMoves) {
-        for candidate in advanced_clue_candidates(
-            view,
-            replay,
-            &gotten,
-            giver_has_playable_now,
-            &convention_cards,
-            profile,
-        ) {
-            candidates.push(candidate);
-        }
-    }
-    if rule_enabled(profile, HGroupRuleId::FiveTech)
-        && view.play_stacks.iter().map(Vec::len).sum::<usize>() < 5
-    {
-        candidates.retain(|candidate| {
-            !matches!(
-                candidate.action,
-                Action::Clue {
-                    clue: Clue::Rank(Rank::Five),
-                    ..
-                }
-            ) || candidate.is_save()
-                || !candidate.immediate_play()
-        });
-    }
-
-    candidates.retain(|candidate| {
-        candidate.purpose() == CluePurpose::Fix
-            || !stomps_unresolved_visible_prefix(view, replay, candidate.action)
-    });
-
-    candidates
 }
 
 pub(super) fn fallback_clue_proposals(
