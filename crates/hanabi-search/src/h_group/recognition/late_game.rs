@@ -371,6 +371,18 @@ fn apply_chop_move_ignition_response(
     {
         return;
     }
+    // An Ignition is answered from Finesse Position. A blind-play from the
+    // Second Finesse Position is an Ejection, which promises nothing about
+    // the Chop Moved card (p4v0s2 #35: a Trash Ejection on Bob).
+    // https://hanabi.github.io/level-16/#ejections
+    if finesse_position_id(
+        &context.before.hands[player.index()],
+        effects.explicitly_clued,
+        0,
+    ) != Some(card)
+    {
+        return;
+    }
     // In a modelled perspective, a clued card the real observer would see
     // may be unknown here, hiding the promise the blind-play completes.
     let hidden_clued_card = context.after.hands.iter().enumerate().any(|(owner, hand)| {

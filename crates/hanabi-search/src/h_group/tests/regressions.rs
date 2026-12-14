@@ -1729,3 +1729,51 @@ fn a_save_is_not_a_bluff_and_a_bluffed_play_demonstrates_no_older_layer() {
             .any(|signal| signal.turn == 13 && signal.kind == HGroupMoveKind::Bluff)
     );
 }
+
+/// p4v0s2 #35, the fixture's line in Cathy's forecast: Alice's blue to Donald
+/// touches two globally known trash cards, a Trash Ejection on Bob, who
+/// blind-plays yellow 4 from his Second Finesse Position. Donald read his
+/// own Trash Chop Move plus that blind-play as a Chop Move Ignition and
+/// misplayed his Chop Moved card. An Ignition is answered from Finesse
+/// Position; an Ejection promises nothing about the Chop Moved card.
+#[test]
+fn an_ejection_is_not_read_as_a_chop_move_ignition() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
+    ))
+    .expect("p4v0s2 fixture is valid");
+    let (bob, donald) = (PlayerId::new(1), PlayerId::new(3));
+    let mut state = replay.state_at_turn(34).expect("p4v0s2 #35 exists");
+    for action in [
+        Action::Play(CardId::new(29)),
+        Action::Clue {
+            target: bob,
+            clue: Clue::Suit(Suit::Red),
+        },
+        Action::Clue {
+            target: donald,
+            clue: Clue::Suit(Suit::Blue),
+        },
+        Action::Play(CardId::new(28)),
+    ] {
+        state.apply(action).expect("the branch is legal");
+    }
+    let reading = replay_h_group(
+        &LogicalDeductions::new(state.view_for(donald).unwrap()).unwrap(),
+        HGroupProfile::Max,
+    );
+    assert!(
+        !reading
+            .signals
+            .iter()
+            .any(|signal| signal.kind == HGroupMoveKind::ChopMoveIgnition),
+        "{:?}",
+        reading
+            .signals
+            .iter()
+            .filter(|signal| signal.turn >= 36)
+            .map(|signal| signal.kind)
+            .collect::<Vec<_>>()
+    );
+    assert!(reading.cards.forced_playable.is_empty());
+}
