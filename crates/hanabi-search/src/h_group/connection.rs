@@ -789,7 +789,42 @@ impl ConnectionManager {
 
     /// Removes a discarded candidate even when its obligation is blocked by
     /// an earlier step, then invalidates every exhausted or discarded focus.
-    pub(super) fn discard(&mut self, turn: u32, player: PlayerId, card: CardId) {
+    ///
+    /// `surviving_copy` is another card of the same hand that the focus's
+    /// clue also touched and that can be the same identity. It inherits the
+    /// focus, so the clue's connections stay live.
+    pub(super) fn discard(
+        &mut self,
+        turn: u32,
+        player: PlayerId,
+        card: CardId,
+        surviving_copy: Option<CardId>,
+    ) {
+        if let Some(copy) = surviving_copy {
+            for (_, fallback) in &mut self.deferred_connections {
+                if fallback.focus == card {
+                    fallback.focus = copy;
+                }
+            }
+            let mut moved = Vec::new();
+            for connection in &mut self.active {
+                if connection.focus == card {
+                    connection.focus = copy;
+                    moved.push(connection.clone());
+                }
+            }
+            // The ledger keys an obligation by its focus: schedule the same
+            // promise again under the copy that now carries it.
+            for connection in &moved {
+                self.record(
+                    turn,
+                    connection,
+                    ConnectionStatus::Pending,
+                    ConnectionStatus::Pending,
+                    ConnectionTransitionReason::Scheduled,
+                );
+            }
+        }
         // A deferred fallback names the actor's cards as they were when the
         // clue was given. A discarded Finesse Position cannot be revived by
         // a later decline (level-12 self-play: Bob discarded his deferred

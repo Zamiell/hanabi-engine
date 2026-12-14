@@ -1777,3 +1777,34 @@ fn an_ejection_is_not_read_as_a_chop_move_ignition() {
     );
     assert!(reading.cards.forced_playable.is_empty());
 }
+
+/// p4v0s2 #41: Cathy's 4 touched both of Alice's green 4s as a Finesse on
+/// Bob's green 3. When Alice discards the focused copy, the other copy
+/// inherits the focus and Bob still owes the blind-play; discarding the
+/// focus used to cancel the Finesse, so Bob discarded his green 5 instead.
+#[test]
+fn a_discarded_duplicate_focus_keeps_the_finesse_it_promised() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
+    ))
+    .expect("p4v0s2 fixture is valid");
+    let bob = PlayerId::new(1);
+    for (discarded, kept) in [(39, 36), (36, 39)] {
+        let mut state = replay.state_at_turn(40).expect("p4v0s2 #41 exists");
+        state
+            .apply(Action::Discard(CardId::new(discarded)))
+            .expect("Alice may discard either green 4");
+        let reading = replay_h_group(
+            &LogicalDeductions::new(state.view_for(bob).unwrap()).unwrap(),
+            HGroupProfile::Max,
+        );
+        let finesse = reading
+            .pending_connections
+            .active()
+            .find(|connection| connection.actor == bob)
+            .unwrap_or_else(|| panic!("Bob keeps the Finesse after {discarded} is discarded"));
+        assert_eq!(finesse.expected, Card::new(Suit::Green, Rank::Three));
+        assert_eq!(finesse.cards.first(), Some(&CardId::new(40)));
+        assert_eq!(finesse.focus, CardId::new(kept));
+    }
+}

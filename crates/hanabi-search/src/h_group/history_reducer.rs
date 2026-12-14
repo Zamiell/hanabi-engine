@@ -3536,7 +3536,28 @@ impl ReplayReducer {
             }
             self.early_game = false;
         }
-        self.pending_connections.discard(entry.turn, *player, *card);
+        // A clue that touched two copies of its focus still promises the
+        // connectors after one copy is discarded: the other copy takes over
+        // as the focus (p4v0s2 #41: Cathy's 4 touched both of Alice's green
+        // 4s as a Finesse on Bob's green 3, and Alice discards one of them).
+        let historical = HistoricalView::new(view, entry.turn);
+        let surviving_copy = self
+            .clues
+            .iter()
+            .rev()
+            .find(|clue| clue.focus == *card)
+            .and_then(|clue| {
+                self.hands[player.index()].iter().copied().find(|other| {
+                    other != card
+                        && clue.touched.contains(other)
+                        && self.facts[other.index()].allows(*identity)
+                        && historical
+                            .identity(*other)
+                            .is_none_or(|seen| seen == *identity)
+                })
+            });
+        self.pending_connections
+            .discard(entry.turn, *player, *card, surviving_copy);
         remove_card(&mut self.hands[player.index()], *card);
         // A card that left the hand cannot still require a repair, nor
         // sustain a conditional repair of another card.
