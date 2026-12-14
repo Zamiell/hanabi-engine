@@ -1611,15 +1611,10 @@ pub(super) fn advanced_clue_candidates(
             &newly_touched,
             safe_generic_play,
         );
-        let eight_clue_save = eight_clue_save(
-            view,
-            replay,
-            gotten,
-            convention_cards,
-            profile,
-            target,
-            clue_focus,
-        );
+        // Recognition decides whether this is an 8 Clue Save; the generator
+        // keeps no test of its own.
+        // <https://hanabi.github.io/level-9/#the-8-clue-save-8cs>
+        let eight_clue_save = reading.anyone_reads(view, HGroupMoveKind::EightClueSave);
         let trash_chop_move = rule_enabled(profile, HGroupRuleId::ChopMoves)
             && reading.reads(target, HGroupMoveKind::TrashChopMove);
         let max_signal = named_extra_signal(view, profile, &reading, target);
@@ -1822,7 +1817,7 @@ pub(super) fn advanced_clue_candidates(
             // Source: https://hanabi.github.io/level-23/#the-4-charm
             Some((HGroupMoveKind::Charm, 400))
         } else if eight_clue_save {
-            Some((HGroupMoveKind::SaveClue, 50))
+            Some((HGroupMoveKind::EightClueSave, 50))
         } else if rule_enabled(profile, HGroupRuleId::Stalling)
             && newly_touched.is_empty()
             && (actor_locked
@@ -2046,40 +2041,6 @@ fn generator_bluff_kind(
             }
             Some(kind)
         })
-}
-
-/// At 8 clues, a clue on an unprotected card off chop saves it when it is
-/// still useful and not already gotten elsewhere.
-/// <https://hanabi.github.io/level-9/#the-8-clue-save-8cs>
-fn eight_clue_save(
-    view: &PlayerView,
-    replay: &HGroupState,
-    gotten: &CardSet,
-    convention_cards: &[HGroupCardInference],
-    profile: HGroupProfile,
-    target: PlayerId,
-    clue_focus: Option<CardId>,
-) -> bool {
-    let layout = &replay.hands[target.index()];
-    rule_enabled(profile, HGroupRuleId::Stalling)
-        && !replay.early_game
-        && view.clue_tokens == MAX_CLUE_TOKENS
-        && clue_focus.is_some_and(|focus| !gotten.contains(&focus))
-        && clue_focus.is_some_and(|focus| layout.last() != Some(&focus))
-        && clue_focus
-            .and_then(|focus| identity_of(view, focus))
-            .is_some_and(|identity| {
-                is_eventually_useful(view, identity)
-                    && !view.hands.iter().flatten().any(|other| {
-                        gotten.contains(&other.id)
-                            && Some(other.id) != clue_focus
-                            && (other.identity == Some(identity)
-                                || convention_cards.iter().any(|note| {
-                                    note.card == other.id
-                                        && note.identities == IdentitySet::singleton(identity)
-                                }))
-                    })
-            })
 }
 
 /// The clue has the shape of an Out-of-Order Play Clue: a delayed focus
