@@ -31,6 +31,20 @@ pub(super) fn literal_identity_through(view: &PlayerView, card: CardId, turn: u3
         .flatten()
 }
 
+/// What a reader knew, before `turn`, about a clued card that might be a
+/// connector: its visible face, an earlier convention claim, or (for their
+/// own card) the one identity its clues and Good Touch leave.
+pub(super) fn connector_identity_before(
+    view: &PlayerView,
+    facts: &super::ConventionFacts,
+    card: CardId,
+    turn: u32,
+) -> Option<Card> {
+    super::identity_of(view, card)
+        .or_else(|| facts.known_identity_before(card, turn))
+        .or_else(|| super::identity::settled_own_identity_before(view, card, turn))
+}
+
 /// A connector that is already due makes the clue a truthful continuation,
 /// not a reason for the next player to invent another blind connector.
 /// <https://hanabi.github.io/level-11/#bobs-truth-principle-part-1>

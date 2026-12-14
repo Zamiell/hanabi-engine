@@ -1500,3 +1500,49 @@ fn a_bluff_is_judged_on_the_chop_focus_not_the_leftmost_touched_card() {
         "Cathy is promised nothing"
     );
 }
+
+/// p4v0s1 (the line before the #11 revision), #35: Cathy clues green to Bob's
+/// green 5 with green at 2. Her own 4 has only a rank clue, but Good Touch and
+/// the 4s she can see leave it green 4, so the clue is a Bluff on Donald
+/// through that already-clued card. Her own reading used to miss the card (a
+/// view hides its reader's hand) and recorded a 5 Color Ejection instead.
+/// <https://hanabi.github.io/level-11/#bluffs-through-already-clued-cards>
+#[test]
+fn the_giver_bluffs_through_a_clued_card_they_have_settled_for_themselves() {
+    let mut state = historical_replay_p4v0s1_before_turn11()
+        .state_at_turn(34)
+        .expect("the old p4v0s1 line reaches #35");
+    let (bob, cathy) = (PlayerId::new(1), PlayerId::new(2));
+    assert_eq!(state.current_player(), cathy);
+    let before = state.view_for(cathy).unwrap();
+    let settled = |card: usize| {
+        super::identity::settled_own_identity_before(&before, CardId::new(card), 34)
+    };
+    assert_eq!(settled(10), Some(Card::new(Suit::Green, Rank::Four)));
+    // Negative controls: her other cards keep several candidates, and
+    // nothing is assumed about another player's card.
+    for card in [23, 32, 35, 19] {
+        assert_eq!(settled(card), None, "card {card}");
+    }
+    state
+        .apply(Action::Clue {
+            target: bob,
+            clue: Clue::Suit(Suit::Green),
+        })
+        .expect("Cathy's green to Bob is legal");
+    let reading = replay_h_group(
+        &LogicalDeductions::new(state.view_for(cathy).unwrap()).unwrap(),
+        HGroupProfile::Max,
+    );
+    let kinds = reading
+        .signals
+        .iter()
+        .filter(|signal| signal.turn == 34)
+        .map(|signal| signal.kind)
+        .collect::<Vec<_>>();
+    assert!(kinds.contains(&HGroupMoveKind::Bluff), "{kinds:?}");
+    assert!(
+        !kinds.contains(&HGroupMoveKind::FiveColorEjection),
+        "{kinds:?}"
+    );
+}

@@ -455,12 +455,12 @@ pub(in crate::h_group) fn apply_double_bluff_effects(
             |needed| {
                 hands.iter().flatten().any(|card| {
                     effects.explicitly_clued.contains(card)
-                        && identity_of(view, *card).or_else(|| {
-                            effects
-                                .signals
-                                .facts()
-                                .known_identity_before(*card, entry.turn)
-                        }) == Some(needed)
+                        && super::super::bluff::connector_identity_before(
+                            view,
+                            effects.signals.facts(),
+                            *card,
+                            entry.turn,
+                        ) == Some(needed)
                 })
             },
         )
@@ -585,9 +585,9 @@ fn apply_demonstrated_double_bluff(
                 |needed| {
                     context.before.hands.iter().flatten().any(|candidate| {
                         was_clued_before(view, clue.turn, *candidate)
-                            && identity_of(view, *candidate)
-                                .or_else(|| facts.known_identity_before(*candidate, clue.turn))
-                                == Some(needed)
+                            && super::super::bluff::connector_identity_before(
+                                view, facts, *candidate, clue.turn,
+                            ) == Some(needed)
                     })
                 },
             )

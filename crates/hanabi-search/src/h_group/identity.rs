@@ -105,6 +105,61 @@ pub(super) fn is_playable_at(stack_heights: [u8; 5], identity: Card) -> bool {
     identity.rank.number() == stack_heights[identity.suit.index()] + 1
 }
 
+/// The identity of one of the reader's own clued cards, when the evidence
+/// they held before `turn` leaves exactly one: the literal clues on the card,
+/// Good Touch (a clued card is neither trash nor a copy of a clued card they
+/// can see), and identities whose every copy they can see elsewhere.
+///
+/// A view hides its reader's own hand by design, so recognizers that ask
+/// "does a clued connector exist?" would otherwise never find one the giver
+/// is holding and knows about.
+/// <https://hanabi.github.io/level-11/#bluffs-through-already-clued-cards>
+pub(super) fn settled_own_identity_before(
+    view: &PlayerView,
+    card: CardId,
+    turn: u32,
+) -> Option<Card> {
+    let historical;
+    let view = if turn < view.turn {
+        historical = super::chop_safety::before_historical_turn(view, turn);
+        &historical
+    } else {
+        view
+    };
+    let own = view.hands[view.observer.index()]
+        .iter()
+        .find(|held| held.id == card)?;
+    if own.identity.is_some() || own.clues.is_untouched() {
+        return None;
+    }
+    let mut candidates = crate::IdentitySet::from_mask(own.clues.identity_mask())
+        .iter()
+        .filter(|identity| {
+            let seen_elsewhere = view
+                .hands
+                .iter()
+                .flatten()
+                .filter(|held| held.identity == Some(*identity))
+                .count()
+                + view
+                    .play_stacks
+                    .iter()
+                    .flatten()
+                    .chain(view.discard_pile.iter())
+                    .filter(|(_, seen)| seen == identity)
+                    .count();
+            !card_is_trash(view, *identity)
+                && seen_elsewhere < usize::from(identity.rank.copies())
+                && !view
+                    .hands
+                    .iter()
+                    .flatten()
+                    .any(|held| held.identity == Some(*identity) && !held.clues.is_untouched())
+        });
+    let only = candidates.next()?;
+    candidates.next().is_none().then_some(only)
+}
+
 pub(super) fn is_trash_at(stack_heights: [u8; 5], identity: Card) -> bool {
     identity.rank.number() <= stack_heights[identity.suit.index()]
 }

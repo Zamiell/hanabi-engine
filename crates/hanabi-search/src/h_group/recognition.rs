@@ -97,8 +97,18 @@ pub(super) fn unassigned_finesse_ranks(
                 // The giver cannot build the clue's connection through
                 // identities hidden in their own hand. Another observer's
                 // ability to see those cards does not change this.
-                if player == actor.index() || player == giver.index() {
+                if player == actor.index() {
                     return false;
+                }
+                if player == giver.index() {
+                    // The exception is a clued card the giver has settled
+                    // for themselves; only the giver's own reading knows it.
+                    return view.observer == giver
+                        && hand.iter().any(|card| {
+                            was_clued_before(view, turn, card.id)
+                                && super::identity::settled_own_identity_before(view, card.id, turn)
+                                    == Some(needed)
+                        });
                 }
                 // A visible face alone is not a connector: it must be a
                 // Prompt, or reachable through successful finesse layers.

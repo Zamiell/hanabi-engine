@@ -16,16 +16,15 @@ use super::{
     HGroupRuleId, HGroupState, HistoricalView, IdentityClaims, IdentitySet,
     KNOWN_TRASH_COLLATERAL_BONUS, LogicalDeductions, MAX_CLUE_TOKENS, MaterializedCardFact,
     ObservedCard, ObservedEvent, PlayerId, PlayerSet, PlayerView, Rank, RejectedConventionAction,
-    RequiredFix, StackTimeline, bluff_play_connects, bluff_target_order_is_legal, card_is_trash,
-    chop, convention_information_value, finesse_position, five_chop_moved_card, five_pulled_card,
-    focus, identity_of, identity_set, infer_h_group_from_replay, is_convention_trash,
-    is_critical_save_identity, is_eventually_useful, is_playable_at, is_playable_now, next_player,
-    ordered_playable_cards, pending_card_allows_identity, preferred_due_play_card,
-    projected_h_group_replay, prospective_clue_has_unsafe_connection,
-    prospective_clue_marks_focus_saved, prospective_clue_primary_interpretation,
-    prospective_clue_signal_kinds, prospective_clue_view, prospective_play_view,
-    prospective_team_clue_signal_kinds, replay_identity_is_queued, rule_enabled,
-    subjective_convention_cards, subjective_playable_cards, was_clued_before,
+    RequiredFix, StackTimeline, card_is_trash, chop, convention_information_value,
+    finesse_position, five_chop_moved_card, five_pulled_card, focus, identity_of, identity_set,
+    infer_h_group_from_replay, is_convention_trash, is_critical_save_identity,
+    is_eventually_useful, is_playable_at, is_playable_now, next_player, ordered_playable_cards,
+    pending_card_allows_identity, preferred_due_play_card, projected_h_group_replay,
+    prospective_clue_has_unsafe_connection, prospective_clue_marks_focus_saved,
+    prospective_clue_primary_interpretation, prospective_clue_signal_kinds, prospective_clue_view,
+    prospective_play_view, prospective_team_clue_signal_kinds, replay_identity_is_queued,
+    rule_enabled, subjective_convention_cards, subjective_playable_cards, was_clued_before,
     with_prospective_analysis_cache,
 };
 
@@ -1643,15 +1642,18 @@ pub(super) fn advanced_clue_candidates(
             clue_focus,
             safe_generic_play && respects_good_touch,
         );
-        let bluff_kind = generator_bluff_kind(
-            view,
-            replay,
-            gotten,
-            convention_cards,
-            target,
-            clue,
-            clue_focus,
-        );
+        // The giver sees the card the next player would blind-play, so the
+        // giver's own reading says whether the clue is a Bluff and which.
+        let bluff_kind = {
+            let giver = view.current_player;
+            if reading.reads(giver, HGroupMoveKind::ThreeBluff) {
+                Some(BluffTargetKind::Three)
+            } else if reading.reads(giver, HGroupMoveKind::Bluff) {
+                Some(BluffTargetKind::Ordinary)
+            } else {
+                None
+            }
+        };
         let distinct_touched_identities = identity_set(identities.iter().copied());
         let every_touched_card_is_playable = identities.len() == touched.len()
             && playable == identities.len()
@@ -1992,62 +1994,6 @@ fn false_two_save_on_five(
             saved_twos.is_some_and(|twos| {
                 super::sight_of(view, target_chop).may_be(|actual| !twos.contains(actual))
             })
-        })
-}
-
-/// Which Bluff a clue on this focus would be for the next player, judged
-/// from the cards the giver sees.
-fn generator_bluff_kind(
-    view: &PlayerView,
-    replay: &HGroupState,
-    gotten: &CardSet,
-    convention_cards: &[HGroupCardInference],
-    target: PlayerId,
-    clue: Clue,
-    clue_focus: Option<CardId>,
-) -> Option<BluffTargetKind> {
-    clue_focus
-        .and_then(|focus| identity_of(view, focus))
-        .and_then(|focus| {
-            let actor = next_player(view.current_player, view.hands.len());
-            if !bluff_target_order_is_legal(clue, actor, target) {
-                return None;
-            }
-            if super::bluff::bluff_is_queued(&replay.pending_connections, actor, None) {
-                return None;
-            }
-            let height = view.play_stacks[focus.suit.index()].len();
-            let connector = Card::new(focus.suit, *Rank::ALL.get(height)?);
-            if super::bluff::bluff_connector_is_promised(
-                view,
-                &replay.hands,
-                &replay.cards.already_playing,
-                &replay.pending_connections,
-                connector,
-                None,
-            ) {
-                return None;
-            }
-            let kind = if bluff_focus_is_one_away(view, focus, gotten, convention_cards) {
-                BluffTargetKind::Ordinary
-            } else if clue == Clue::Rank(Rank::Three)
-                && focus.rank == Rank::Three
-                && is_eventually_useful(view, focus)
-                && !is_playable_now(view, focus)
-            {
-                BluffTargetKind::Three
-            } else {
-                return None;
-            };
-            let blind = view.hands[actor.index()]
-                .iter()
-                .rev()
-                .find(|candidate| !gotten.contains(&candidate.id))?;
-            let actual = blind.identity?;
-            if !is_playable_now(view, actual) || bluff_play_connects(clue, actual) {
-                return None;
-            }
-            Some(kind)
         })
 }
 

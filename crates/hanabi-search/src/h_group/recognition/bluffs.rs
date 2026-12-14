@@ -56,9 +56,12 @@ pub(in crate::h_group) fn apply_bluff_effects(
         |needed| {
             hands.iter().flatten().any(|card| {
                 explicitly_clued.contains(card)
-                    && identity_of(view, *card)
-                        .or_else(|| signals.facts().known_identity_before(*card, entry.turn))
-                        == Some(needed)
+                    && super::super::bluff::connector_identity_before(
+                        view,
+                        signals.facts(),
+                        *card,
+                        entry.turn,
+                    ) == Some(needed)
             })
         },
     );
@@ -235,30 +238,29 @@ pub(in crate::h_group) fn apply_resolved_bluff_effects(
                     |needed| {
                         before.hands.iter().flatten().any(|prior| {
                             was_clued_before(view, clue.turn, *prior)
-                                && identity_of(view, *prior)
-                                    .or_else(|| {
-                                        signals.facts().known_identity_before(*prior, clue.turn)
-                                    })
-                                    .or_else(|| {
-                                        super::super::bluff::literal_identity_through(
-                                            view, *prior, clue.turn,
-                                        )
-                                    })
-                                    .or_else(|| {
-                                        // Public Good Touch exclusions can
-                                        // identify a clued connector in the
-                                        // observer's own hidden hand too.
-                                        let mut useful = IdentitySet::from_mask(
-                                            facts[prior.index()].identity_mask(),
-                                        )
-                                        .iter()
-                                        .filter(|id| {
-                                            !super::super::is_trash_at(stack_heights, *id)
-                                        });
-                                        let only = useful.next()?;
-                                        useful.next().is_none().then_some(only)
-                                    })
-                                    == Some(needed)
+                                && super::super::bluff::connector_identity_before(
+                                    view,
+                                    signals.facts(),
+                                    *prior,
+                                    clue.turn,
+                                )
+                                .or_else(|| {
+                                    super::super::bluff::literal_identity_through(
+                                        view, *prior, clue.turn,
+                                    )
+                                })
+                                .or_else(|| {
+                                    // Public Good Touch exclusions can
+                                    // identify a clued connector in the
+                                    // observer's own hidden hand too.
+                                    let mut useful = IdentitySet::from_mask(
+                                        facts[prior.index()].identity_mask(),
+                                    )
+                                    .iter()
+                                    .filter(|id| !super::super::is_trash_at(stack_heights, *id));
+                                    let only = useful.next()?;
+                                    useful.next().is_none().then_some(only)
+                                }) == Some(needed)
                         })
                     },
                 ))

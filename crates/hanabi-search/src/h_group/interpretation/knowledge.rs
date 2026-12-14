@@ -171,39 +171,37 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
             knowledge.update(clue.focus, source, |card| {
                 card.identity_status = HGroupIdentityStatus::Settled;
                 if resolved_bluff {
-                    let targets = card
-                        .identities
-                        .iter()
-                        .filter(|identity| {
-                            crate::h_group::bluff::bluff_target_kind_at(
-                                clue.stack_heights,
-                                clue.clue,
-                                *identity,
-                            )
-                            .is_some()
-                                || crate::h_group::bluff::bluff_through_clued_cards(
-                                    usize::from(clue.stack_heights[identity.suit.index()]),
+                    let targets =
+                        card.identities
+                            .iter()
+                            .filter(|identity| {
+                                crate::h_group::bluff::bluff_target_kind_at(
+                                    clue.stack_heights,
+                                    clue.clue,
                                     *identity,
-                                    |needed| {
-                                        clue.previously_gotten.iter().any(|prior| {
-                                            identity_of(view, *prior)
-                                                .or_else(|| {
-                                                    replay
-                                                        .cards
-                                                        .facts
-                                                        .known_identity_before(*prior, clue.turn)
-                                                })
+                                )
+                                .is_some()
+                                    || crate::h_group::bluff::bluff_through_clued_cards(
+                                        usize::from(clue.stack_heights[identity.suit.index()]),
+                                        *identity,
+                                        |needed| {
+                                            clue.previously_gotten.iter().any(|prior| {
+                                                crate::h_group::bluff::connector_identity_before(
+                                                    view,
+                                                    &replay.cards.facts,
+                                                    *prior,
+                                                    clue.turn,
+                                                )
                                                 .or_else(|| {
                                                     crate::h_group::bluff::literal_identity_through(
                                                         view, *prior, clue.turn,
                                                     )
-                                                })
-                                                == Some(needed)
-                                        })
-                                    },
-                                )
-                        })
-                        .collect::<IdentitySet>();
+                                                }) == Some(needed)
+                                            })
+                                        },
+                                    )
+                            })
+                            .collect::<IdentitySet>();
                     if !targets.is_empty() {
                         card.identities = targets;
                     }
