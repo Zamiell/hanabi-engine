@@ -22,6 +22,7 @@ not (
   test(=h_group::tests::architecture::every_expert_replay_prefix_satisfies_state_and_knowledge_invariants) |
   test(=h_group::tests::architecture::every_legal_replay_clue_is_either_admitted_or_explained) |
   test(=h_group::tests::level_one_policy_can_roll_a_game_to_completion) |
+  test(=h_group::tests::a_blank_forecast_draw_keeps_what_the_observer_already_proved) |
   test(=h_group::tests::move_35_uses_the_oldest_matching_elimination_note) |
   test(=h_group::tests::replay::fifth_replay_bluff_interrupts_an_ordinary_clued_play) |
   test(=h_group::tests::replay::fifth_replay_bluffs_through_the_givers_known_green_four) |
@@ -84,6 +85,7 @@ default-filter = """
   test(=h_group::tests::architecture::every_expert_replay_prefix_satisfies_state_and_knowledge_invariants) |
   test(=h_group::tests::architecture::every_legal_replay_clue_is_either_admitted_or_explained) |
   test(=h_group::tests::level_one_policy_can_roll_a_game_to_completion) |
+  test(=h_group::tests::a_blank_forecast_draw_keeps_what_the_observer_already_proved) |
   test(=h_group::tests::move_35_uses_the_oldest_matching_elimination_note) |
   test(=h_group::tests::replay::fifth_replay_bluff_interrupts_an_ordinary_clued_play) |
   test(=h_group::tests::replay::fifth_replay_bluffs_through_the_givers_known_green_four) |

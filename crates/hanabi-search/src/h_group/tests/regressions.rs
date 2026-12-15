@@ -1808,3 +1808,63 @@ fn a_discarded_duplicate_focus_keeps_the_finesse_it_promised() {
         assert_eq!(finesse.focus, CardId::new(kept));
     }
 }
+
+/// p4v0s2 #37: Alice has proven that her clued 4 is yellow 4. A forecast's
+/// unknown draw must not make her forget it: forgetting let her model of
+/// Cathy clue Bob's yellow 4, a duplicate of her own. Her other cards stay
+/// unresolved.
+#[test]
+fn a_blank_forecast_draw_keeps_what_the_observer_already_proved() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
+    ))
+    .expect("p4v0s2 fixture is valid");
+    let alice = PlayerId::new(0);
+    let bob = PlayerId::new(1);
+    let yellow_four = Card::new(Suit::Yellow, Rank::Four);
+    let reading_of = |view: PlayerView| {
+        let deductions = LogicalDeductions::new(view).unwrap();
+        let reading = replay_h_group(&deductions, HGroupProfile::Max);
+        convention_card_inferences(&deductions, &reading)
+    };
+    let mut state = replay.state_at_turn(36).expect("p4v0s2 #37 exists");
+    let before = reading_of(state.view_for(alice).unwrap());
+    let proven = |notes: &[HGroupCardInference], card: usize| {
+        notes
+            .iter()
+            .find(|note| note.card == CardId::new(card))
+            .map(|note| note.identities.iter().collect::<Vec<_>>())
+    };
+    assert_eq!(proven(&before, 2), Some(vec![yellow_four]));
+
+    state
+        .apply(Action::Clue {
+            target: bob,
+            clue: Clue::Rank(Rank::Five),
+        })
+        .expect("Alice may clue 5 to Bob");
+    state
+        .apply(Action::Play(CardId::new(34)))
+        .expect("Bob may play red 5");
+    let mut view = state.view_for(alice).unwrap();
+    let drawn = view.hands[bob.index()]
+        .iter()
+        .map(|card| card.id)
+        .max()
+        .expect("Bob holds cards");
+    for card in &mut view.hands[bob.index()] {
+        if card.id == drawn {
+            card.identity = None;
+        }
+    }
+    for entry in &mut view.history {
+        if let ObservedEvent::Drew { card, identity, .. } = &mut entry.event
+            && *card == drawn
+        {
+            *identity = None;
+        }
+    }
+    let after = reading_of(view);
+    assert_eq!(proven(&after, 2), Some(vec![yellow_four]));
+    assert!(proven(&after, 25).is_some_and(|identities| identities.len() > 1));
+}

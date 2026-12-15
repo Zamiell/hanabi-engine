@@ -50,6 +50,8 @@ thread_local! {
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
     static CACHE: RefCell<Vec<CacheEntry>> = const { RefCell::new(Vec::new()) };
     static WITNESS_CACHE: RefCell<Vec<WitnessCacheEntry>> = const { RefCell::new(Vec::new()) };
+    /// Deductions proven at a real position, reused by every forecast of it.
+    static CARRIED_CACHE: RefCell<Vec<ProvenAt>> = const { RefCell::new(Vec::new()) };
     #[cfg(test)]
     static BYPASS_PROJECTION_CACHE: Cell<bool> = const { Cell::new(false) };
 }
@@ -62,6 +64,7 @@ pub(super) fn is_active() -> bool {
 pub(super) fn clear_test_caches() {
     CACHE.with_borrow_mut(Vec::clear);
     WITNESS_CACHE.with_borrow_mut(Vec::clear);
+    CARRIED_CACHE.with_borrow_mut(Vec::clear);
 }
 
 struct Guard(bool);
@@ -94,13 +97,26 @@ pub(super) fn enrich(
     // A teammate may not have followed the rational-choice assumption (most
     // notably in bug reproductions). Do not publish an impossible belief or
     // arbitrarily choose which strategic claim to retain.
-    let consistent = baseline(|| {
-        let inferred = super::infer_h_group_from_replay(deductions, replay.clone(), profile);
-        let belief = super::ConventionConstraintGraph::from_replay(deductions, replay, &inferred)
-            .into_belief_constraints();
-        crate::InformationSet::new(deductions.view()).is_ok_and(|information| {
+    let consistent = baseline(|| match crate::InformationSet::new(deductions.view()) {
+        // A forecast's blank draws cannot be enumerated. Deductions carried
+        // into it were checked at the position that proved them; here they
+        // only must not empty a card's reading.
+        Err(_) => {
+            let notes = convention_card_inferences(deductions, replay);
+            replay.strategic_deductions.iter().all(|deduction| {
+                notes
+                    .iter()
+                    .find(|note| note.card == deduction.card)
+                    .is_some_and(|note| !note.identities.is_empty())
+            })
+        }
+        Ok(information) => {
+            let inferred = super::infer_h_group_from_replay(deductions, replay.clone(), profile);
+            let belief =
+                super::ConventionConstraintGraph::from_replay(deductions, replay, &inferred)
+                    .into_belief_constraints();
             information.world_count_up_to(&belief, 1) != crate::WorldCount::Exact(0)
-        })
+        }
     });
     if !consistent {
         replay.strategic_deductions.clear();
@@ -114,6 +130,14 @@ pub(super) fn enrich(
         .knowledge
         .attach_to_transitions(&mut replay.transitions);
     debug_assert!(replay.validate().is_ok());
+}
+
+/// A non-empty proof and the history it was made at.
+struct ProvenAt {
+    observer: hanabi_core::PlayerId,
+    profile: HGroupProfile,
+    history: Vec<hanabi_core::ObservedHistoryEntry>,
+    deductions: Vec<StrategicDeduction>,
 }
 
 #[derive(Clone)]
@@ -182,6 +206,35 @@ impl StrategicDeduction {
     }
 }
 
+/// What this observer had already proven at a real position this forecast
+/// continues. A card's identity never changes, so a deduction proven there
+/// still holds in every projected continuation (p4v0s2 #37: Alice's clued 4
+/// is yellow 4; her forecast forgot it after Bob's blank draw, so her model
+/// of Cathy clued Bob's duplicate yellow 4). Nothing is proven anew here:
+/// only proofs already made for a prefix of this history are reused.
+fn proven_before_blank_draws(view: &PlayerView, profile: HGroupProfile) -> Vec<StrategicDeduction> {
+    let held = &view.hands[view.observer.index()];
+    CARRIED_CACHE.with_borrow(|cache| {
+        cache
+            .iter()
+            .filter(|proven| {
+                proven.observer == view.observer
+                    && proven.profile == profile
+                    && proven.history.len() < view.history.len()
+                    && view.history[..proven.history.len()] == proven.history[..]
+            })
+            .max_by_key(|proven| proven.history.len())
+            .map_or_else(Vec::new, |proven| {
+                proven
+                    .deductions
+                    .iter()
+                    .filter(|deduction| held.iter().any(|card| card.id == deduction.card))
+                    .cloned()
+                    .collect()
+            })
+    })
+}
+
 #[allow(clippy::too_many_lines)]
 pub(super) fn deduce(
     deductions: &LogicalDeductions,
@@ -195,14 +248,16 @@ pub(super) fn deduce(
         || !rule_enabled(profile, HGroupRuleId::BasicStrategy)
         || view.deck_size == 0
         || view.turn == 0
-        // We quantify this observer's hidden hand, not unresolved cards in
-        // other hands. A nested/blank-draw projection with additional hidden
-        // cards does not supply enough information for this proof contract.
-        || view.hands.iter().enumerate().any(|(player, hand)| {
-            player != view.observer.index() && hand.iter().any(|card| card.identity.is_none())
-        })
     {
         return Vec::new();
+    }
+    // We quantify this observer's hidden hand, not unresolved cards in
+    // other hands. A nested/blank-draw projection with additional hidden
+    // cards does not supply enough information for this proof contract.
+    if view.hands.iter().enumerate().any(|(player, hand)| {
+        player != view.observer.index() && hand.iter().any(|card| card.identity.is_none())
+    }) {
+        return proven_before_blank_draws(view, profile);
     }
     let notes = convention_card_inferences(deductions, replay);
     let eligible = notes
@@ -284,6 +339,19 @@ pub(super) fn deduce(
                 }
             }
         }
+    }
+    if !result.is_empty() {
+        CARRIED_CACHE.with_borrow_mut(|cache| {
+            if cache.len() == CACHE_LIMIT {
+                cache.remove(0);
+            }
+            cache.push(ProvenAt {
+                observer: view.observer,
+                profile,
+                history: view.history.clone(),
+                deductions: result.clone(),
+            });
+        });
     }
     CACHE.with_borrow_mut(|cache| {
         if cache.len() == CACHE_LIMIT {
