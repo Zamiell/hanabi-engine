@@ -860,8 +860,9 @@ fn stop_text(
     } else if let Some(clue) = pending_conditional_clue(projection, players) {
         let _ = write!(
             stop,
-            " The next move would be {clue}, whose response depends on a card this forecast \
-             does not know; it is not necessarily forced."
+            " The next move is not settled: the forecast's best guess is {clue}, but whether \
+             that clue is sound depends on a card this forecast does not know, so the real player \
+             may see that it fails and do something else."
         );
     } else if projection.frontier == hanabi_search::PlanFrontier::IdentityBranch
         && !projection.discard_branches.is_empty()
