@@ -255,6 +255,15 @@ clickable Hanab Live replay link, the seed, the one-based turn, and the
 competing actions. This applies in status reports and recaps too, even if the
 link was given earlier.
 
+When asking a strategy or convention question that compares projected lines,
+give one replay link per line as well: a temporary replay that keeps the
+fixture's moves up to the position and continues with that line's projected
+moves, opened at the position in question. Replay links cannot carry a
+hypothetical, so the line's moves become the replay's own continuation. Build
+these in the scratchpad, never in the fixtures; generate each link with the same
+generator; label each link with its line ("The fixture's line", "The engine's
+line"); and say where each replay ends.
+
 Do not link positions that need no decision from the user, such as a fixed bug,
 a regression test's position, or an example. Name those by seed and turn only.
 
