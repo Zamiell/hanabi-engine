@@ -188,6 +188,15 @@ positions, testing the inference and its downstream evaluation rather than only
 the final move. Include negative controls so the fix does not assume hidden
 identities or apply without its evidentiary conditions.
 
+A user's objection is a claim to check, not an instruction to implement. When
+the user says a move is not allowed or is a bug for a stated reason ("Bob can't
+play, because purple 2 would be discarded"), first test that reason against the
+position: the hands, the clue marks on each card, and what the acting player can
+see. Enumerate the cases from that player's perspective. If the reason does not
+hold, or no case loses anything, say so with the evidence and ask, before
+changing the engine or a fixture. Do not look for a different justification for
+the same conclusion and implement that instead.
+
 After fixture edits, inspect affected review anchors. Do not silently refresh
 hashes or apply stale notes as current authority. Preserve historical reasoning,
 mark superseded decisions, and re-anchor only after verifying that the same
