@@ -212,6 +212,34 @@ fn continue_plan<const REUSE_SELECTED: bool>(
         plan.record_assumptions(&projected.assumptions);
         let actor_deductions = projected.deductions;
         let actor_replay = projected.replay;
+        // A teammate sees the forecaster's clued cards; the forecaster does
+        // not. Whether they would newly touch a card that one of those may
+        // duplicate depends on a face the forecast cannot know, so the clue
+        // is not credited (p4v0s2 #33: Cathy's 4 to Bob's yellow 4 while
+        // Alice's clued 4 is yellow 4 or green 4). A private branch that
+        // assigns the forecaster's card has settled the question.
+        if let Action::Clue { target, clue } = current
+            && actor != public.observer
+            && target != public.observer
+            && public.hands[target.index()].iter().any(|card| {
+                !public.history.iter().any(|entry| {
+                    matches!(&entry.event, hanabi_core::ObservedEvent::Clued { touched, .. } if touched.contains(&card.id))
+                })
+                    && card.identity.is_some_and(|identity| {
+                        clue.matches(identity)
+                            && super::identity::is_eventually_useful(&public, identity)
+                            && projected.source_ambiguous.iter().any(|(own, identities)| {
+                                identities.contains(identity)
+                                    && public.hands[public.observer.index()]
+                                        .iter()
+                                        .any(|held| held.id == *own && held.identity.is_none())
+                            })
+                    })
+            })
+        {
+            plan.stop_at(PlanFrontier::InterpretationBranch);
+            break;
+        }
         let mut clue_kind = None;
         let mut clue_response = None;
         if matches!(current, Action::Clue { .. }) {

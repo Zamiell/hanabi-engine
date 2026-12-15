@@ -29,6 +29,9 @@ struct SourceKnowledge {
     known: HashMap<CardId, AssumedIdentity>,
     /// Unclued cards the source holds for a Finesse it reads on itself.
     own_finesses: Vec<OwnFinesse>,
+    /// Clued cards whose reading still has several identities. Teammates
+    /// see the face; the source cannot say which they see.
+    ambiguous: Vec<(CardId, crate::IdentitySet)>,
 }
 
 /// A Finesse the source reads on its own unclued card. The face is a
@@ -56,6 +59,9 @@ pub(super) struct ConditionalObserverProjection {
     pub(super) deductions: LogicalDeductions,
     pub(super) replay: HGroupState,
     pub(super) assumptions: Vec<super::PerspectiveAssumption>,
+    /// The source's own clued cards this observer sees but the source
+    /// cannot identify, with the identities the source still allows.
+    pub(super) source_ambiguous: Vec<(CardId, crate::IdentitySet)>,
 }
 
 impl<'a> PerspectiveProjector<'a> {
@@ -76,6 +82,7 @@ impl<'a> PerspectiveProjector<'a> {
         Some((projected.deductions, projected.replay))
     }
 
+    #[allow(clippy::too_many_lines)]
     fn inferred_source_cards(&self) -> SourceKnowledge {
         // Hypothesize what another player sees if our convention
         // promises are right. This map must not become observed truth.
@@ -87,6 +94,7 @@ impl<'a> PerspectiveProjector<'a> {
             return SourceKnowledge {
                 known: HashMap::new(),
                 own_finesses: Vec::new(),
+                ambiguous: Vec::new(),
             };
         };
         let source_replay = replay_h_group_inner(
@@ -95,7 +103,18 @@ impl<'a> PerspectiveProjector<'a> {
             PerspectiveDepth::ObserverOnly,
             false,
         );
-        let mut known = convention_card_inferences(&source_deductions, &source_replay)
+        let notes = convention_card_inferences(&source_deductions, &source_replay);
+        let ambiguous: Vec<(CardId, crate::IdentitySet)> = notes
+            .iter()
+            .filter(|note| {
+                note.identities.len() > 1
+                    && self.source.history.iter().any(|entry| {
+                        matches!(&entry.event, ObservedEvent::Clued { touched, .. } if touched.contains(&note.card))
+                    })
+            })
+            .map(|note| (note.card, note.identities))
+            .collect();
+        let mut known = notes
             .into_iter()
             .filter_map(|note| {
                 if note.identities.len() != 1 {
@@ -178,9 +197,14 @@ impl<'a> PerspectiveProjector<'a> {
                 });
             }
         }
+        let ambiguous = ambiguous
+            .into_iter()
+            .filter(|(card, _)| !known.contains_key(card))
+            .collect();
         SourceKnowledge {
             known,
             own_finesses,
+            ambiguous,
         }
     }
 
@@ -256,10 +280,18 @@ impl<'a> PerspectiveProjector<'a> {
         let source_hand_is_resolved = self.source.hands[self.source.observer.index()]
             .iter()
             .all(|card| card.identity.is_some());
-        let source_known_cards = if depth.models_other_players()
+        let models_source = depth.models_other_players()
             && observer != self.source.observer
-            && !source_hand_is_resolved
-        {
+            && !source_hand_is_resolved;
+        let source_ambiguous = if models_source {
+            self.source_known_cards
+                .get_or_init(|| self.inferred_source_cards())
+                .ambiguous
+                .clone()
+        } else {
+            Vec::new()
+        };
+        let source_known_cards = if models_source {
             &self
                 .source_known_cards
                 .get_or_init(|| self.inferred_source_cards())
@@ -345,6 +377,7 @@ impl<'a> PerspectiveProjector<'a> {
             deductions,
             replay,
             assumptions,
+            source_ambiguous,
         })
     }
 

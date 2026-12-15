@@ -1868,3 +1868,63 @@ fn a_blank_forecast_draw_keeps_what_the_observer_already_proved() {
     assert_eq!(proven(&after, 2), Some(vec![yellow_four]));
     assert!(proven(&after, 25).is_some_and(|identities| identities.len() > 1));
 }
+
+/// p4v0s2 #33: Alice's clued 4 is yellow 4 or green 4. Cathy sees which;
+/// Alice does not. Alice's forecast therefore cannot credit Cathy with a
+/// clue on Bob's yellow 4, which Cathy gives only if Alice's 4 is green. The
+/// forecast keeps the moves before that clue and stops there.
+#[test]
+fn a_forecast_does_not_credit_a_clue_that_may_duplicate_the_forecasters_card() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
+    ))
+    .expect("p4v0s2 fixture is valid");
+    let alice = PlayerId::new(0);
+    let bob = PlayerId::new(1);
+    let cathy = PlayerId::new(2);
+    let view = replay
+        .state_at_turn(32)
+        .expect("p4v0s2 #33 exists")
+        .view_for(alice)
+        .unwrap();
+    let deductions = LogicalDeductions::new(view.clone()).unwrap();
+    let reading = replay_h_group(&deductions, HGroupProfile::Max);
+    let own_four = convention_card_inferences(&deductions, &reading)
+        .into_iter()
+        .find(|note| note.card == CardId::new(2))
+        .expect("Alice has a note on her clued 4");
+    assert_eq!(
+        own_four.identities.iter().collect::<Vec<_>>(),
+        vec![
+            Card::new(Suit::Yellow, Rank::Four),
+            Card::new(Suit::Green, Rank::Four)
+        ]
+    );
+    let (outcome, projection) = super::symbolic_line::project_leaf_projection(
+        &view,
+        HGroupProfile::Max,
+        Action::Clue {
+            target: bob,
+            clue: Clue::Suit(Suit::Red),
+        },
+        &crate::AnalysisControl::default(),
+    )
+    .unwrap();
+    assert!(
+        projection
+            .steps
+            .iter()
+            .any(|step| step.projected.actor == bob
+                && step.projected.action == Action::Play(CardId::new(34))),
+        "Bob still plays red 5"
+    );
+    assert!(
+        !projection.steps.iter().any(|step| step.projected.actor == cathy
+            && matches!(step.projected.action, Action::Clue { target, .. } if target == bob)),
+        "Cathy's clue on Bob's yellow 4 depends on Alice's hidden 4"
+    );
+    assert_eq!(
+        outcome.stop_reason,
+        crate::SymbolicStopReason::UnknownInterpretation
+    );
+}
