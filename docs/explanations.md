@@ -100,10 +100,10 @@ The report contains:
   observer sees: "#9: Donald discards slot 4, an unknown card (actually purple
   2)." A belief of up to three identities is listed ("known to be yellow 1 or
   yellow 2"). The line ends with "The forecast stops before #N, at score S with
-  T clue tokens." and names what stopped it: a pending discard, a next clue that
-  is only a guess because its soundness depends on a card the forecast does not
-  know, a branch on a revealed discard, or the depth limit. The raw frontier
-  follows in parentheses.
+  T clue tokens." and names what stopped it: a pending discard, a next move that
+  cannot be forecast because it depends on a card the forecast does not know, a
+  branch on a revealed discard, or the depth limit. The raw frontier follows in
+  parentheses.
 - Each projected clue states the giver's reading, captured from the giver's own
   inference after the clue: "purple to Bob … as a Reverse Finesse on Alice's
   purple 2". Connections name the cards that must blind-play or be prompted; a

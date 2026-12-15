@@ -784,16 +784,17 @@ struct LineEvidence<'a> {
     horizons: &'a [usize],
 }
 
-/// "Alice cluing yellow to Donald": the clue the forecast would take next but
-/// could not apply, because a principle check on it is still conditional.
-fn pending_conditional_clue(
+/// The player whose next clue the forecast could not apply, because a principle
+/// check on it is still conditional. The clue itself is not named: it is chosen
+/// without cards the forecaster cannot see, so the real player may not give it.
+fn pending_conditional_clue_actor(
     projection: &hanabi_search::ProjectionEvidence,
     players: &[String],
 ) -> Option<String> {
     let after = projection.steps.last().map_or(0, |step| step.turn);
     projection.dependencies.iter().rev().find_map(|dependency| {
         let requirement = &dependency.requirement;
-        let hanabi_core::Action::Clue { target, clue } = requirement.action else {
+        let hanabi_core::Action::Clue { .. } = requirement.action else {
             return None;
         };
         (requirement.evidence_turn > after
@@ -805,17 +806,7 @@ fn pending_conditional_clue(
                 requirement.kind,
                 hanabi_search::ProjectionRequirementKind::ClueAdmission { .. }
             ))
-        .then(|| {
-            format!(
-                "{} cluing {} to {}",
-                players[requirement.actor.index()],
-                match clue {
-                    hanabi_core::Clue::Suit(suit) => suit.to_string(),
-                    hanabi_core::Clue::Rank(rank) => rank.to_string(),
-                },
-                players[target.index()]
-            )
-        })
+        .then(|| players[requirement.actor.index()].clone())
     })
 }
 
@@ -857,12 +848,11 @@ fn stop_text(
                 ""
             }
         );
-    } else if let Some(clue) = pending_conditional_clue(projection, players) {
+    } else if let Some(actor) = pending_conditional_clue_actor(projection, players) {
         let _ = write!(
             stop,
-            " The next move is not settled: the forecast's best guess is {clue}, but whether \
-             that clue is sound depends on a card this forecast does not know, so the real player \
-             may see that it fails and do something else."
+            " {actor}'s next move cannot be forecast: it depends on a card this forecast does \
+             not know."
         );
     } else if projection.frontier == hanabi_search::PlanFrontier::IdentityBranch
         && !projection.discard_branches.is_empty()
@@ -1127,7 +1117,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_names_the_clue_whose_response_is_still_conditional() {
+    fn a_stop_names_the_player_whose_clue_is_still_conditional() {
         use hanabi_core::{Action, Clue, Suit};
         use hanabi_search::{
             CluePrincipleCheck, DependencyAssessment, DependencyStatus, PrincipleVerdict,
@@ -1158,14 +1148,14 @@ mod tests {
             ..ProjectionEvidence::default()
         };
         assert_eq!(
-            pending_conditional_clue(&conditional, &players).as_deref(),
-            Some("Alice cluing yellow to Donald")
+            pending_conditional_clue_actor(&conditional, &players).as_deref(),
+            Some("Alice")
         );
         // A supported clue was applied; it is not why the forecast stopped.
         let supported = ProjectionEvidence {
             dependencies: vec![dependency(DependencyStatus::Supported)],
             ..ProjectionEvidence::default()
         };
-        assert_eq!(pending_conditional_clue(&supported, &players), None);
+        assert_eq!(pending_conditional_clue_actor(&supported, &players), None);
     }
 }
