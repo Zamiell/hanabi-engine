@@ -784,6 +784,41 @@ struct LineEvidence<'a> {
     horizons: &'a [usize],
 }
 
+/// "Alice cluing yellow to Donald": the clue the forecast would take next but
+/// could not apply, because a principle check on it is still conditional.
+fn pending_conditional_clue(
+    projection: &hanabi_search::ProjectionEvidence,
+    players: &[String],
+) -> Option<String> {
+    let after = projection.steps.last().map_or(0, |step| step.turn);
+    projection.dependencies.iter().rev().find_map(|dependency| {
+        let requirement = &dependency.requirement;
+        let hanabi_core::Action::Clue { target, clue } = requirement.action else {
+            return None;
+        };
+        (requirement.evidence_turn > after
+            && matches!(
+                dependency.status,
+                hanabi_search::DependencyStatus::Conditional { .. }
+            )
+            && matches!(
+                requirement.kind,
+                hanabi_search::ProjectionRequirementKind::ClueAdmission { .. }
+            ))
+        .then(|| {
+            format!(
+                "{} cluing {} to {}",
+                players[requirement.actor.index()],
+                match clue {
+                    hanabi_core::Clue::Suit(suit) => suit.to_string(),
+                    hanabi_core::Clue::Rank(rank) => rank.to_string(),
+                },
+                players[target.index()]
+            )
+        })
+    })
+}
+
 /// The end of a forecast as a sentence to paste, then the raw frontier for
 /// diagnosis.
 fn stop_text(
@@ -822,6 +857,18 @@ fn stop_text(
                 ""
             }
         );
+    } else if let Some(clue) = pending_conditional_clue(projection, players) {
+        let _ = write!(
+            stop,
+            " The next move would be {clue}, whose response depends on a card this forecast \
+             does not know; it is not necessarily forced."
+        );
+    } else if projection.frontier == hanabi_search::PlanFrontier::IdentityBranch
+        && !projection.discard_branches.is_empty()
+    {
+        stop.push_str(" The line then branches on the card that discard reveals.");
+    } else if projection.frontier == hanabi_search::PlanFrontier::Limit {
+        stop.push_str(" It reached the projection depth limit.");
     }
     out.push(stop);
     out.push(format!(
@@ -1076,5 +1123,48 @@ mod tests {
             3
         );
         assert_eq!(evidence["steps"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn a_stop_names_the_clue_whose_response_is_still_conditional() {
+        use hanabi_core::{Action, Clue, Suit};
+        use hanabi_search::{
+            CluePrincipleCheck, DependencyAssessment, DependencyStatus, PrincipleVerdict,
+            ProjectionRequirement, ProjectionRequirementKind,
+        };
+        let players = ["Alice", "Bob", "Cathy", "Donald"].map(String::from);
+        let check = CluePrincipleCheck {
+            principle: "responseSafety",
+            verdict: PrincipleVerdict::Unresolved,
+            evidence: "",
+            exception: None,
+            new_cards: 0,
+        };
+        let dependency = |status| DependencyAssessment {
+            requirement: ProjectionRequirement {
+                actor: PlayerId::new(0),
+                action: Action::Clue {
+                    target: PlayerId::new(3),
+                    clue: Clue::Suit(Suit::Yellow),
+                },
+                evidence_turn: 25,
+                kind: ProjectionRequirementKind::ClueAdmission { checks: [check; 3] },
+            },
+            status,
+        };
+        let conditional = ProjectionEvidence {
+            dependencies: vec![dependency(DependencyStatus::Conditional { witness: None })],
+            ..ProjectionEvidence::default()
+        };
+        assert_eq!(
+            pending_conditional_clue(&conditional, &players).as_deref(),
+            Some("Alice cluing yellow to Donald")
+        );
+        // A supported clue was applied; it is not why the forecast stopped.
+        let supported = ProjectionEvidence {
+            dependencies: vec![dependency(DependencyStatus::Supported)],
+            ..ProjectionEvidence::default()
+        };
+        assert_eq!(pending_conditional_clue(&supported, &players), None);
     }
 }
