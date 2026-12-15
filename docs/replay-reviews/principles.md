@@ -33,6 +33,12 @@ evidence-ablation and urgent-policy controls. Historical
 `reviewed_turn_thirty_compares_equal_elapsed_time` retains a reviewed case where
 endpoint evidence favors a clue over b5.
 
+`p4v0s2`, live turn 8, record
+`t8-play-known-card-when-cluing-first-gains-nothing`: a clue-first line that is
+only earlier (the same plays scored or lined up, and no more clue tokens) is not
+evidence of a better outcome; the player plays the known card. Regression:
+`a_clue_that_leads_a_play_only_in_timing_gains_nothing`.
+
 Implementation audit, 2026-09-27: the same scheduling preference applies when
 playability is established by a settled convention interpretation rather than
 literal clues alone. In `p4v0s415` turn 12, Donald's b3 permits Alice's funded

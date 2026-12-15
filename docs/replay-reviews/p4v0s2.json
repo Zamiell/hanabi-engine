@@ -105,5 +105,26 @@
       "planner::tests::a_sooner_certain_perfect_finish_beats_a_later_one"
     ],
     "coverage": "The first tests the one-turn policy's choice and that the fixture line reaches 25 at #46; the second (slow tier) projects both lines and checks the certain finish lengths (7 and 8 actions). Neither runs the full planner's root selection."
+  },
+  {
+    "id": "t8-play-known-card-when-cluing-first-gains-nothing",
+    "turn": 8,
+    "positionKey": "8ff8cabc32887c43711b097547801b7e59443adee69701bed769a80e05e57e7d",
+    "status": "user-explained",
+    "perspective": "Donald at #8 of the current game-p4v0s2.json, forecasting a hypothetical blue to Alice (a Play Clue on her blue 1). The ruling is about Alice's projected move at #10 in that hypothetical line, not a recorded move.",
+    "source": {
+      "conversation": "2026-12-14 current task",
+      "quote": "User, on the projected '#10: Alice clues blue to Cathy ... as a Play Clue on Cathy's blue 2': \"why doesn't alice play b1\". Assistant asked: \"When cluing first gains nothing overall (same plays, one fewer clue token), should Alice play blue 1 first: yes (play first), or no (the clue is fine)?\" User: \"Yes, play first\"."
+    },
+    "explanation": {
+      "ruling": "When giving a clue first gains nothing overall compared with playing a known card first (the same plays scored or lined up, and one fewer clue token), the player plays first.",
+      "evidence": "Alice's forecast had clue-first at score 11 with 2 clue tokens and no further known plays after eleven moves, and play-first at score 10 with 3 clue tokens and one known play still in hand. The planner ranked the realized point above the committed play and the token.",
+      "engineFix": "In the common-horizon comparison, a clue no longer beats a play by FundedProgress when the play's line has at least as many plays scored or committed, at least as many clue tokens, and nothing more exposed (ProjectedPositionValue::leads_only_in_timing).",
+      "assistantNotes": "The exact conditions in leads_only_in_timing (exposed chops and save pressure no worse) are implementation guards chosen by the assistant, not part of the user's ruling. Alice's projected red Discharge at #14 lines up one more play than playing blue 1 and is unaffected. This extends the p4v0s1 #18 principle 'Play and leave a productive clue to a teammate'."
+    },
+    "regressions": [
+      "planner::tests::a_clue_that_leads_a_play_only_in_timing_gains_nothing"
+    ],
+    "coverage": "Unit test of the value rule with the #10 and #14 operands as controls. No position-level regression test; the p4v0s2 replay scan covers the root choice at #8 (now purple to Alice, matching the fixture)."
   }
 ]

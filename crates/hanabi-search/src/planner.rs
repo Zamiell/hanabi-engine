@@ -319,6 +319,20 @@ impl ProjectedPositionValue {
                     && self.foregone_touch_opportunities <= other.foregone_touch_opportunities))
     }
 
+    /// A clue given instead of a play leads only in timing when the play's
+    /// line has the same plays scored or committed, at least as many clue
+    /// tokens, and nothing more exposed. User ruling, p4v0s2 #8: Alice plays
+    /// her known blue 1 rather than clue blue to Cathy first, because cluing
+    /// first gains nothing overall.
+    fn leads_only_in_timing(self, play: Self) -> bool {
+        self.score.saturating_add(self.committed_future_plays)
+            <= play.score.saturating_add(play.committed_future_plays)
+            && self.clues <= play.clues
+            && self.exposed_critical_chops >= play.exposed_critical_chops
+            && self.exposed_bottom_deck_chops >= play.exposed_bottom_deck_chops
+            && self.save_pressure >= play.save_pressure
+    }
+
     /// A deferred but committed point equals a realized one when it keeps a
     /// teammate busy before they must discard a Bottom Deck Risk chop. In
     /// p4v0s2 #13 (user ruling), Alice's Gentleman's Discard gives Bob a known
@@ -1856,13 +1870,15 @@ fn compare_at_common_horizon(
         let wins = |a: &[RotationCheckpoint],
                     b: &[RotationCheckpoint],
                     refunds: (u8, u8),
-                    draws_before_clue: bool| {
+                    draws_before_clue: bool,
+                    clue_over_play: bool| {
             a.iter().all(|a| {
                 b.iter().all(|b| {
                     let a = funded(a.value, refunds.0);
                     let b = funded(b.value, refunds.1);
                     a.productive_preference(b)
                         && (!draws_before_clue || a.preserves_clarification_funding(b))
+                        && !(clue_over_play && a.leads_only_in_timing(b))
                 })
             })
         };
@@ -1871,6 +1887,7 @@ fn compare_at_common_horizon(
             &right_values,
             refunds,
             left.draws_card && matches!(right.action, Action::Clue { .. }),
+            matches!(left.action, Action::Clue { .. }) && matches!(right.action, Action::Play(_)),
         ) {
             Some(EndpointComparison::PreferLeft(
                 ComparisonReason::FundedProgress,
@@ -1880,6 +1897,7 @@ fn compare_at_common_horizon(
             &left_values,
             (refunds.1, refunds.0),
             right.draws_card && matches!(left.action, Action::Clue { .. }),
+            matches!(right.action, Action::Clue { .. }) && matches!(left.action, Action::Play(_)),
         ) {
             Some(EndpointComparison::PreferRight(
                 ComparisonReason::FundedProgress,
@@ -4920,6 +4938,48 @@ mod tests {
             assert!(control.productive_preference(finesse));
             assert!(control.preserves_clarification_funding(finesse));
         }
+    }
+
+    /// User ruling, p4v0s2 #8: Alice's forecast had cluing blue to Cathy a
+    /// point ahead of playing her known blue 1 after eleven moves (11 with 2
+    /// tokens against 10 with 3 tokens and one committed play). That lead is
+    /// only timing. Her red Discharge at #14 lines up one more play than the
+    /// blue 1 does, so it is a real gain and stays comparable.
+    #[test]
+    fn a_clue_that_leads_a_play_only_in_timing_gains_nothing() {
+        let clue_first = ProjectedPositionValue {
+            score: 11,
+            clues: 2,
+            ..ProjectedPositionValue::default()
+        };
+        let play_first = ProjectedPositionValue {
+            score: 10,
+            clues: 3,
+            committed_future_plays: 1,
+            ..ProjectedPositionValue::default()
+        };
+        assert!(clue_first.productive_preference(play_first));
+        assert!(clue_first.leads_only_in_timing(play_first));
+
+        let discharge = ProjectedPositionValue {
+            score: 7,
+            clues: 1,
+            committed_future_plays: 3,
+            ..ProjectedPositionValue::default()
+        };
+        let play = ProjectedPositionValue {
+            score: 7,
+            clues: 3,
+            committed_future_plays: 2,
+            ..ProjectedPositionValue::default()
+        };
+        assert!(!discharge.leads_only_in_timing(play));
+        // A clue that leaves fewer needed single-copy cards on chops is not
+        // merely early.
+        assert!(!clue_first.leads_only_in_timing(ProjectedPositionValue {
+            exposed_bottom_deck_chops: 1,
+            ..play_first
+        }));
     }
 
     #[test]
