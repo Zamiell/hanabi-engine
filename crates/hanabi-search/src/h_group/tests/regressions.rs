@@ -1928,3 +1928,29 @@ fn a_forecast_does_not_credit_a_clue_that_may_duplicate_the_forecasters_card() {
         crate::SymbolicStopReason::UnknownInterpretation
     );
 }
+
+/// p4v0s3 #20 (the user's line plays purple 3 at #22): Cathy clues 3 to
+/// Alice while holding green 2 under a bare 2 clue, which to Cathy is red 2,
+/// green 2 or blue 2. A giver cannot promise a delayed play through a card
+/// they do not know they hold, so Alice's focus is purple 3 and not
+/// "green 3 or purple 3". Her other 3 is not the focus and stays unresolved.
+#[test]
+fn a_giver_cannot_promise_a_delayed_play_through_their_own_unknown_card() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+    ))
+    .expect("p4v0s3 fixture is valid");
+    let state = replay.state_at_turn(20).expect("p4v0s3 #21 exists");
+    let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
+    let reading = replay_h_group(&deductions, HGroupProfile::Max);
+    let notes = convention_card_inferences(&deductions, &reading);
+    let note = |card: usize| {
+        notes
+            .iter()
+            .find(|note| note.card == CardId::new(card))
+            .map(|note| note.identities.iter().collect::<Vec<_>>())
+            .expect("Alice has a note on the card")
+    };
+    assert_eq!(note(0), vec![Card::new(Suit::Purple, Rank::Three)]);
+    assert!(note(1).len() > 1, "Alice's other 3 is not settled: {:?}", note(1));
+}

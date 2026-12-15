@@ -178,7 +178,9 @@
       "validation": "All 27 actions replay legally: score 11, 1 clue token. The fixture ends there.",
       "assistantNotes": "The assistant's reading of the withdrawal (Cathy knows her own 2s are not purple 2, so she is free to give the 2 Save) is an inference, not the user's words."
     },
-    "regressions": [],
-    "coverage": "No focused regression; the p4v0s3 replay scan covers the root choice at #10."
+    "regressions": [
+      "h_group::tests::a_giver_cannot_promise_a_delayed_play_through_their_own_unknown_card"
+    ],
+    "coverage": "The regression covers Alice's reading of Cathy's 3 clue at #20 (purple 3, not 'green 3 or purple 3'), an engine bug the new line exposed. No test pins the root choices; the replay scan still disagrees at #12, #18, #22, #23 and #24 (2026-12-15)."
   }
 ]

@@ -2718,8 +2718,13 @@ fn compare_exposed_bottom_deck_chops(
             .find(|checkpoint| checkpoint.actions == 1)
             .map(|checkpoint| checkpoint.value.exposed_critical_chops)
     };
+    // The ruling compared two clues. A known play still comes first and
+    // leaves the Chop Move to a later turn (user rulings, p4v0s1 #18 and
+    // p4v0s2 #8; p4v0s3 #18: Bob plays purple 2 and gives the green Tempo
+    // Clue Chop Move to Cathy a round later).
     let safe = |winner: &PlannerActionEvaluation, loser: &PlannerActionEvaluation| {
         winner.chop_moves_bottom_deck_risk
+            && !matches!(loser.action, Action::Play(_))
             && critical_after(winner)
                 .zip(critical_after(loser))
                 .is_some_and(|(winner, loser)| winner <= loser)

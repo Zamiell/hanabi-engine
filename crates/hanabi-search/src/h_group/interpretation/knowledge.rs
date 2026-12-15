@@ -1569,9 +1569,9 @@ pub(in crate::h_group) fn snapshot_playable(
     let missing = ((height + 1)..rank)
         .filter_map(|needed_rank| {
             let needed = Card::new(identity.suit, Rank::ALL[needed_rank - 1]);
-            (!pending_connections.identity_is_queued(needed)
-                && !snapshot_accounted(needed, focus, view, hands, facts, gotten))
-            .then_some(needed)
+            let accounted = snapshot_accounted(needed, focus, view, hands, facts, gotten)
+                && giver_can_rely_on_connector(cx, needed);
+            (!pending_connections.identity_is_queued(needed) && !accounted).then_some(needed)
         })
         .collect::<Vec<_>>();
     if missing.is_empty() {
@@ -1580,7 +1580,9 @@ pub(in crate::h_group) fn snapshot_playable(
     let [connector] = missing.as_slice() else {
         return false;
     };
-    if snapshot_accounted(*connector, focus, view, hands, facts, gotten) {
+    if snapshot_accounted(*connector, focus, view, hands, facts, gotten)
+        && giver_can_rely_on_connector(cx, *connector)
+    {
         return true;
     }
 
@@ -1597,6 +1599,75 @@ pub(in crate::h_group) fn snapshot_playable(
                 *connector,
             )
             .is_some())
+}
+
+/// A giver can only promise a delayed play through a clued card they know
+/// about. Every other player's clued connector is visible to them. One in
+/// their own hand counts only when they know what it is: it is already
+/// promised to play, a convention fixed its identity, or its clues leave one
+/// useful identity they cannot see elsewhere.
+///
+/// p4v0s3 #20 (user's line): Cathy clues 3 to Alice while holding green 2
+/// under a bare 2 clue (red 2, green 2 or blue 2 to her). She cannot be
+/// promising green 3 through it, so Alice reads purple 3 and plays it.
+fn giver_can_rely_on_connector(cx: &SnapshotContext<'_>, identity: Card) -> bool {
+    let SnapshotContext {
+        giver,
+        focus,
+        view,
+        hands,
+        facts,
+        gotten,
+        already_playing,
+        convention_facts,
+        stack_heights,
+        ..
+    } = *cx;
+    if giver == view.observer {
+        return true;
+    }
+    let holders = hands
+        .iter()
+        .enumerate()
+        .flat_map(|(player, hand)| hand.iter().map(move |card| (player, *card)))
+        .filter(|(_, card)| {
+            *card != focus && gotten.contains(card) && identity_of(view, *card) == Some(identity)
+        })
+        .collect::<Vec<_>>();
+    if holders.is_empty() || holders.iter().any(|(player, _)| *player != giver.index()) {
+        return true;
+    }
+    holders.iter().any(|(_, card)| {
+        if already_playing.contains(card)
+            || convention_facts.known_identity(*card) == Some(identity)
+            // A colour clue on the card came with a play or a delayed play,
+            // so its holder tracks it by suit. Only a bare rank clue (a
+            // 2 Save, a 5 Save) leaves the suit open.
+            || facts[card.index()].has_positive_clue(Clue::Suit(identity.suit))
+        {
+            return true;
+        }
+        let mut candidates = IdentitySet::from_mask(facts[card.index()].identity_mask())
+            .iter()
+            .filter(|candidate| {
+                let seen = view
+                    .hands
+                    .iter()
+                    .enumerate()
+                    .filter(|(player, _)| *player != giver.index())
+                    .flat_map(|(_, hand)| hand.iter())
+                    .filter(|held| held.identity == Some(*candidate))
+                    .count()
+                    + view
+                        .discard_pile
+                        .iter()
+                        .filter(|(_, seen)| seen == candidate)
+                        .count();
+                candidate.rank.number() > stack_heights[candidate.suit.index()]
+                    && seen < usize::from(candidate.rank.copies())
+            });
+        candidates.next() == Some(identity) && candidates.next().is_none()
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
