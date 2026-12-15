@@ -4,6 +4,9 @@
 //! third field. Links in the older format now open the lobby instead of a replay.
 //! Since 2026-12-10, an optional fifth field holds the players' notes as
 //! base64url-encoded JSON (Hanab Live commit 70f75ef1c).
+//! Since 2026-12-15, an optional sixth field holds the number of actions before
+//! a hypothetical, in decimal; the actions after them open as a hypothetical
+//! (Hanab Live commit 80096c923). Without notes the fifth field is then empty.
 
 use crate::HanabiLiveReplay;
 
@@ -67,6 +70,35 @@ fn base64url_decode(text: &str) -> Option<Vec<u8>> {
 /// Returns an explanation if the replay is invalid, the turn is out of range,
 /// or an action cannot be represented by Hanab Live's URL codec.
 pub fn replay_link(replay: &HanabiLiveReplay, turn: usize) -> Result<String, String> {
+    link(replay, turn, None)
+}
+
+/// Generates a validated replay URL whose actions from the one-based Hanab Live
+/// position `hypothetical_turn` onward open as a hypothetical. The link opens
+/// at `turn`.
+///
+/// # Errors
+/// As [`replay_link`], and if `hypothetical_turn` is out of range.
+pub fn hypothetical_replay_link(
+    replay: &HanabiLiveReplay,
+    turn: usize,
+    hypothetical_turn: usize,
+) -> Result<String, String> {
+    if hypothetical_turn == 0 || hypothetical_turn > replay.actions.len() + 1 {
+        return Err(format!(
+            "replay-link --hypothetical-turn must be between 1 and {} (Hanab Live numbering)",
+            replay.actions.len() + 1
+        ));
+    }
+    link(replay, turn, Some(hypothetical_turn - 1))
+}
+
+/// `hypothetical_start` is the number of actions before the hypothetical.
+fn link(
+    replay: &HanabiLiveReplay,
+    turn: usize,
+    hypothetical_start: Option<usize>,
+) -> Result<String, String> {
     replay.replay().map_err(|error| error.to_string())?;
     if turn == 0 || turn > replay.actions.len() + 1 {
         return Err(format!(
@@ -74,8 +106,8 @@ pub fn replay_link(replay: &HanabiLiveReplay, turn: usize) -> Result<String, Str
             replay.actions.len() + 1
         ));
     }
-    let payload = compress(replay)?;
-    if !payload_matches_replay(&payload, replay) {
+    let payload = compress(replay, hypothetical_start)?;
+    if !payload_matches_replay(&payload, replay, hypothetical_start) {
         return Err("replay-link encoding failed its round-trip verification".to_owned());
     }
     Ok(format!("https://hanab.live/replay-json/{payload}#{turn}"))
@@ -107,16 +139,50 @@ fn base62_index(byte: u8) -> Option<usize> {
     BASE62.iter().position(|digit| *digit == byte)
 }
 
+/// Reads the optional sixth field as Hanab Live's `decodeHypotheticalStart`
+/// does: decimal digits, at most the number of actions.
+fn decode_hypothetical_start(field: Option<&str>, actions: usize) -> Result<Option<usize>, ()> {
+    let Some(field) = field else {
+        return Ok(None);
+    };
+    if field.is_empty() || !field.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(());
+    }
+    match field.parse::<usize>() {
+        Ok(start) if start <= actions => Ok(Some(start)),
+        _ => Err(()),
+    }
+}
+
 /// Independently decode the payload the way Hanab Live's `expand` does and
 /// compare the game data and notes. Player names and other metadata are not encoded.
 /// Keep this check in production so the script fails before printing a bad URL.
-fn payload_matches_replay(payload: &str, replay: &HanabiLiveReplay) -> bool {
+fn payload_matches_replay(
+    payload: &str,
+    replay: &HanabiLiveReplay,
+    hypothetical_start: Option<usize>,
+) -> bool {
     let fields = payload.split(',').collect::<Vec<_>>();
-    let (deck, actions, recipe, seed, notes) = match fields.as_slice() {
-        [deck, actions, recipe, seed] => (deck, actions, recipe, seed, None),
-        [deck, actions, recipe, seed, notes] => (deck, actions, recipe, seed, Some(*notes)),
+    let (deck, actions, recipe, seed, notes, start) = match fields.as_slice() {
+        [deck, actions, recipe, seed] => (deck, actions, recipe, seed, None, None),
+        [deck, actions, recipe, seed, notes] => (deck, actions, recipe, seed, Some(*notes), None),
+        // Only a link with a hypothetical has an empty notes field.
+        [deck, actions, recipe, seed, notes, start] => (
+            deck,
+            actions,
+            recipe,
+            seed,
+            (!notes.is_empty()).then_some(*notes),
+            Some(*start),
+        ),
         _ => return false,
     };
+    let Ok(decoded_start) = decode_hypothetical_start(start, replay.actions.len()) else {
+        return false;
+    };
+    if decoded_start != hypothetical_start {
+        return false;
+    }
     let decoded_notes = match notes {
         None => Vec::new(),
         Some(notes) => {
@@ -203,7 +269,10 @@ fn digit(index: usize) -> Result<char, String> {
         .ok_or_else(|| format!("replay value {index} cannot fit Hanab Live's URL format"))
 }
 
-fn compress(replay: &HanabiLiveReplay) -> Result<String, String> {
+fn compress(
+    replay: &HanabiLiveReplay,
+    hypothetical_start: Option<usize>,
+) -> Result<String, String> {
     let seed = replay.seed.as_deref().unwrap_or_default();
     if !seed
         .bytes()
@@ -265,17 +334,20 @@ fn compress(replay: &HanabiLiveReplay) -> Result<String, String> {
         .map(|chunk| std::str::from_utf8(chunk).expect("the codec emits ASCII"))
         .collect::<Vec<_>>()
         .join("-");
-    if replay.notes.is_empty() {
-        return Ok(format!("{wrapped},{STANDARD_RECIPE},{seed}"));
-    }
-    if replay.notes.len() != replay.players.len() {
-        return Err("replay-link notes need one row for each player".to_owned());
-    }
-    let notes = serde_json::to_vec(&replay.notes).expect("strings serialize");
-    Ok(format!(
-        "{wrapped},{STANDARD_RECIPE},{seed},{}",
-        base64url_encode(&notes)
-    ))
+    let notes = if replay.notes.is_empty() {
+        String::new()
+    } else {
+        if replay.notes.len() != replay.players.len() {
+            return Err("replay-link notes need one row for each player".to_owned());
+        }
+        base64url_encode(&serde_json::to_vec(&replay.notes).expect("strings serialize"))
+    };
+    let optional = match hypothetical_start {
+        Some(start) => format!(",{notes},{start}"),
+        None if notes.is_empty() => String::new(),
+        None => format!(",{notes}"),
+    };
+    Ok(format!("{wrapped},{STANDARD_RECIPE},{seed}{optional}"))
 }
 
 #[cfg(test)]
@@ -287,13 +359,13 @@ mod tests {
         let replay =
             HanabiLiveReplay::from_json(include_str!("../tests/fixtures/game-p4v0s1.json"))
                 .unwrap();
-        let payload = compress(&replay).unwrap();
-        assert!(payload_matches_replay(&payload, &replay));
+        let payload = compress(&replay, None).unwrap();
+        assert!(payload_matches_replay(&payload, &replay, None));
         // The reported missing-character mistake must fail even if the
         // remaining characters still belong to the codec alphabet.
         let mut missing_character = payload.clone();
         missing_character.remove(payload.find(',').unwrap() + 3);
-        assert!(!payload_matches_replay(&missing_character, &replay));
+        assert!(!payload_matches_replay(&missing_character, &replay, None));
         for index in [0, 3, payload.find(',').unwrap() + 3, payload.len() - 1] {
             let mut damaged = payload.clone();
             let replacement = if &damaged[index..=index] == "a" {
@@ -302,9 +374,9 @@ mod tests {
                 "a"
             };
             damaged.replace_range(index..=index, replacement);
-            assert!(!payload_matches_replay(&damaged, &replay));
+            assert!(!payload_matches_replay(&damaged, &replay, None));
         }
-        assert!(!payload_matches_replay("", &replay));
+        assert!(!payload_matches_replay("", &replay, None));
     }
 
     #[test]
@@ -314,9 +386,17 @@ mod tests {
                 .unwrap();
         replay.seed = Some("custom-seed-1".to_owned());
         replay.actions.clear();
-        assert!(payload_matches_replay(&compress(&replay).unwrap(), &replay));
+        assert!(payload_matches_replay(
+            &compress(&replay, None).unwrap(),
+            &replay,
+            None
+        ));
         replay.seed = None;
-        assert!(payload_matches_replay(&compress(&replay).unwrap(), &replay));
+        assert!(payload_matches_replay(
+            &compress(&replay, None).unwrap(),
+            &replay,
+            None
+        ));
     }
 
     #[test]
@@ -325,22 +405,65 @@ mod tests {
             HanabiLiveReplay::from_json(include_str!("../tests/fixtures/game-p4v0s2.json"))
                 .unwrap();
         assert_eq!(replay.notes[0][34], "#37 r5");
-        let payload = compress(&replay).unwrap();
+        let payload = compress(&replay, None).unwrap();
         let notes = payload.rsplit(',').next().unwrap();
         assert!(notes.bytes().all(|byte| BASE64URL.contains(&byte)));
-        assert!(payload_matches_replay(&payload, &replay));
+        assert!(payload_matches_replay(&payload, &replay, None));
         // The notes are verified like the game data.
         let mut changed = replay.clone();
         changed.notes[0][34] = "#37 r4".to_owned();
-        assert!(!payload_matches_replay(&payload, &changed));
+        assert!(!payload_matches_replay(&payload, &changed, None));
         // Without notes, links keep the four-field format.
         changed.notes.clear();
-        assert_eq!(compress(&changed).unwrap().split(',').count(), 4);
+        assert_eq!(compress(&changed, None).unwrap().split(',').count(), 4);
         for length in 0..=7 {
             let bytes = (0..length)
                 .map(|byte: u8| byte.wrapping_mul(37).wrapping_add(200))
                 .collect::<Vec<u8>>();
             assert_eq!(base64url_decode(&base64url_encode(&bytes)), Some(bytes));
         }
+    }
+
+    #[test]
+    fn hypothetical_start_is_a_sixth_field_after_possibly_empty_notes() {
+        let mut replay =
+            HanabiLiveReplay::from_json(include_str!("../tests/fixtures/game-p4v0s1.json"))
+                .unwrap();
+        // With notes: the same payload plus the count of real actions.
+        let plain = compress(&replay, None).unwrap();
+        let with_notes = compress(&replay, Some(17)).unwrap();
+        assert_eq!(with_notes, format!("{plain},17"));
+        assert!(payload_matches_replay(&with_notes, &replay, Some(17)));
+        // The count is part of what the check protects.
+        assert!(!payload_matches_replay(&with_notes, &replay, Some(16)));
+        assert!(!payload_matches_replay(&with_notes, &replay, None));
+        assert!(!payload_matches_replay(&plain, &replay, Some(17)));
+        // Without notes the notes field stays, empty.
+        replay.notes.clear();
+        let plain = compress(&replay, None).unwrap();
+        let without_notes = compress(&replay, Some(0)).unwrap();
+        assert_eq!(without_notes, format!("{plain},,0"));
+        assert!(payload_matches_replay(&without_notes, &replay, Some(0)));
+        // Hanab Live rejects a count that is not decimal or exceeds the actions.
+        let actions = replay.actions.len();
+        for bad in [
+            String::new(),
+            "1a".to_owned(),
+            "+1".to_owned(),
+            (actions + 1).to_string(),
+        ] {
+            assert!(!payload_matches_replay(
+                &format!("{plain},,{bad}"),
+                &replay,
+                None
+            ));
+        }
+        assert!(hypothetical_replay_link(&replay, 1, 0).is_err());
+        assert!(hypothetical_replay_link(&replay, 1, actions + 2).is_err());
+        assert!(
+            hypothetical_replay_link(&replay, 18, 18)
+                .unwrap()
+                .ends_with(",p4v0s1,,17#18")
+        );
     }
 }

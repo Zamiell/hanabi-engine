@@ -632,12 +632,13 @@ fn print_usage_to_stderr() {
 fn usage() -> &'static str {
     "Usage:\n  hanabi-engine analyze <replay.json> --turn <N> [options]\n  \
      hanabi-engine inspect <replay.json> --live-turn <N> --reader <PLAYER> [--modelled-by <PLAYER>]\n  \
-     hanabi-engine replay-link <replay.json> [--turn <N>] [--markdown]\n  \
+     hanabi-engine replay-link <replay.json> [--turn <N>] [--hypothetical-turn <N>] [--markdown]\n  \
      hanabi-engine protocol-info\n  \
      hanabi-engine live-action [options] < live-snapshot.json\n\n\
      hanabi-engine live-session [options] < session-requests.ndjson\n\n\
      Turn N is the position after N completed game actions; turn 0 is the initial deal.\n\n\
-     Exception: replay-link uses Hanab Live turns (1 = initial deal; default: 1).\n\n\
+     Exception: replay-link uses Hanab Live turns (1 = initial deal; default: 1).\n\
+     --hypothetical-turn N makes the actions from position N onward a hypothetical.\n\n\
      Inspect prints one player's H-Group (max) reading: clues, signals, connections, card notes.\n\n\
      Analyze options:\n  --exact-world-limit <N>  Worlds allowed in exact endgame (default: 4096)\n  \
      --explain              Show candidates, comparisons, and projected lines\n  \

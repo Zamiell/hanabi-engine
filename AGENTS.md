@@ -258,11 +258,12 @@ link was given earlier.
 When asking a strategy or convention question that compares projected lines,
 give one replay link per line as well: a temporary replay that keeps the
 fixture's moves up to the position and continues with that line's projected
-moves, opened at the position in question. Replay links cannot carry a
-hypothetical, so the line's moves become the replay's own continuation. Build
-these in the scratchpad, never in the fixtures; generate each link with the same
-generator; label each link with its line ("The fixture's line", "The engine's
-line"); and say where each replay ends.
+moves as a hypothetical. Generate it with `--hypothetical-turn N` (the position
+in question) instead of `--turn N`: the link opens at that position, the later
+moves open as a hypothetical, and the hand of the player to move shows only what
+they know. Build these replays in the scratchpad, never in the fixtures; label
+each link with its line ("The fixture's line", "The engine's line"); and say
+where each hypothetical ends.
 
 Do not link positions that need no decision from the user, such as a fixed bug,
 a regression test's position, or an example. Name those by seed and turn only.

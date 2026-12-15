@@ -4,13 +4,15 @@
 
 use std::path::PathBuf;
 
-use hanabi_protocol::replay_link;
+use hanabi_protocol::{hypothetical_replay_link, replay_link};
 
 use crate::{CliError, next_value, parse_value, read_replay};
 
 pub(super) struct Arguments {
     replay: PathBuf,
     turn: usize,
+    /// The one-based Hanab Live position from which the actions are a hypothetical.
+    hypothetical_turn: Option<usize>,
     markdown: bool,
 }
 
@@ -21,11 +23,15 @@ pub(super) fn parse(
     if path == "--help" || path == "-h" {
         return Ok(None);
     }
-    let mut turn = 1;
+    let mut turn = None;
+    let mut hypothetical_turn = None;
     let mut markdown = false;
     while let Some(flag) = arguments.next() {
         match flag.as_str() {
-            "--turn" => turn = parse_value(&flag, &next_value(arguments, &flag)?)?,
+            "--turn" => turn = Some(parse_value(&flag, &next_value(arguments, &flag)?)?),
+            "--hypothetical-turn" => {
+                hypothetical_turn = Some(parse_value(&flag, &next_value(arguments, &flag)?)?);
+            }
             "--markdown" => markdown = true,
             "--help" | "-h" => return Ok(None),
             _ => return Err(CliError::Usage(format!("unknown option {flag:?}"))),
@@ -33,14 +39,22 @@ pub(super) fn parse(
     }
     Ok(Some(Arguments {
         replay: path.into(),
-        turn,
+        // A hypothetical link opens where the hypothetical starts.
+        turn: turn.or(hypothetical_turn).unwrap_or(1),
+        hypothetical_turn,
         markdown,
     }))
 }
 
 pub(super) fn run(arguments: &Arguments) -> Result<(), CliError> {
     let replay = read_replay(&arguments.replay)?;
-    let url = replay_link(&replay, arguments.turn).map_err(CliError::Usage)?;
+    let url = match arguments.hypothetical_turn {
+        Some(hypothetical_turn) => {
+            hypothetical_replay_link(&replay, arguments.turn, hypothetical_turn)
+        }
+        None => replay_link(&replay, arguments.turn),
+    }
+    .map_err(CliError::Usage)?;
     if arguments.markdown {
         let label = replay
             .seed

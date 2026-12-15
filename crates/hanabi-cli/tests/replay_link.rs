@@ -187,3 +187,34 @@ fn supports_empty_and_single_action_prefixes_but_rejects_illegal_actions() {
     }
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn hypothetical_turn_appends_the_real_action_count_and_opens_there() {
+    let plain = String::from_utf8(run("5").stdout).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_hanabi-engine"))
+        .arg("replay-link")
+        .arg(fixture())
+        .args(["--hypothetical-turn", "5"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    // The fixture has no notes, so the notes field is empty.
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        plain.trim().replace("#5", ",,4#5")
+    );
+    for turn in ["0", "25"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_hanabi-engine"))
+            .arg("replay-link")
+            .arg(fixture())
+            .args(["--hypothetical-turn", turn])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert_eq!(output.stdout, b"");
+    }
+}
