@@ -65,7 +65,7 @@
     "id": "t10-user-has-bob-save-donalds-two-first",
     "turn": 10,
     "positionKey": null,
-    "status": "user-explained",
+    "status": "superseded",
     "perspective": "User-supplied continuation from Bob's decision at #10.",
     "source": {
       "conversation": "2026-12-13 current task",
@@ -79,7 +79,8 @@
     "regressions": [
       "h_group::tests::learning_rules::locked_hand_fill_in_is_a_stall_not_a_finesse"
     ],
-    "coverage": "Replay legality, plus Cathy's #12 green to Bob as a Locked Hand Fill-In Clue (documented at level 9, not a user ruling). No negative control yet for a Locked giver with a visibly better clue."
+    "coverage": "Replay legality, plus Cathy's #12 green to Bob as a Locked Hand Fill-In Clue (documented at level 9, not a user ruling). No negative control yet for a Locked giver with a visibly better clue.",
+    "supersededBy": "t10-user-has-bob-play-yellow-three-and-replaces-continuation"
   },
   {
     "id": "t13-green-to-cathy-in-double-discard-is-a-stall",
@@ -160,5 +161,24 @@
       "planner::tests::chop_move_of_a_bottom_deck_risk_wins_among_incomparable_lines"
     ],
     "coverage": "The choice, the Chop Move flag for both clues, the comparison in both orders, and a control where the same forecast without the Chop Move is not preferred. No second reviewed position exercises the rule."
+  },
+  {
+    "id": "t10-user-has-bob-play-yellow-three-and-replaces-continuation",
+    "turn": 10,
+    "positionKey": null,
+    "status": "user-explained",
+    "perspective": "Bob at #10 of game-p4v0s3.json. Supersedes t10-user-has-bob-save-donalds-two-first; the earlier line is kept as crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s3-before-turn10-play-revision.json.",
+    "source": {
+      "conversation": "2026-12-15 current task",
+      "quote": "bob isn't allowed to play y3 because from his perspective, p2 would be discarded right? which would violate save principle in the beginners guide ... actually nevermind, cathy has neg purple on her 2s ... change the fixture to play y3, then: green to bob, yellow to cathy, y4 play, g1 play, y5 play, 2s to bob, p1 play, p2 play, 3s to alice, p2 discard, p3 play, p4 discard, p4 play, red to alice, 5s to bob, y1 discard, r1 play. does the engine agree with all of that"
+    },
+    "explanation": {
+      "ruling": "Bob plays yellow 3 at #10 instead of giving the 2 Save on Donald's purple 2. The user first objected that the purple 2 would be discarded from Bob's perspective (a Save Principle violation), then withdrew the objection because Cathy's clued 2s have negative purple.",
+      "continuation": "#11 Bob plays yellow 3; #12 Cathy clues green to Bob; #13 Donald clues yellow to Cathy; #14 Alice plays yellow 4; #15 Bob plays green 1; #16 Cathy plays yellow 5; #17 Donald clues 2 to Bob; #18 Alice plays purple 1; #19 Bob plays purple 2; #20 Cathy clues 3 to Alice; #21 Donald discards purple 2; #22 Alice plays purple 3; #23 Bob discards purple 4; #24 Cathy plays purple 4; #25 Donald clues red to Alice; #26 Alice clues 5 to Bob; #27 Bob discards yellow 1; #28 Cathy plays red 1.",
+      "validation": "All 27 actions replay legally: score 11, 1 clue token. The fixture ends there.",
+      "assistantNotes": "The assistant's reading of the withdrawal (Cathy knows her own 2s are not purple 2, so she is free to give the 2 Save) is an inference, not the user's words."
+    },
+    "regressions": [],
+    "coverage": "No focused regression; the p4v0s3 replay scan covers the root choice at #10."
   }
 ]

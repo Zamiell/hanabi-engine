@@ -1367,7 +1367,8 @@ fn turn_fifty_burn_re_clues_a_known_playable_card() {
 
 #[test]
 fn locked_hand_fill_in_is_a_stall_not_a_finesse() {
-    // p4v0s3 #11 (Cathy): every card in her hand is clued, so she is Locked
+    // p4v0s3 #11 of the line before the #10 play revision (Cathy): every
+    // card in her hand is clued, so she is Locked
     // (Severity 3). Nobody shows a playable card, a chop needing a Save or an
     // unclued 5, so her green to Bob, which only touches his Chop Moved
     // green 4, is a Fill-In Clue. "Players in stalling situations are not
@@ -1376,7 +1377,7 @@ fn locked_hand_fill_in_is_a_stall_not_a_finesse() {
     // - https://hanabi.github.io/level-9/#stalling-situations
     // - https://hanabi.github.io/level-9/#the-fill-in-clue
     let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+        "fixtures/game-p4v0s3-before-turn10-play-revision.json"
     ))
     .unwrap();
     let after_clue = replay.state_at_turn(11).unwrap();
@@ -1425,7 +1426,8 @@ fn locked_hand_fill_in_is_a_stall_not_a_finesse() {
 
 #[test]
 fn double_discard_fill_in_is_a_stall_to_the_player_who_sees_no_better_clue() {
-    // p4v0s3 #13 (Alice): Donald just discarded a purple 3 and Alice's chop
+    // p4v0s3 #13 of the line before the #10 play revision (Alice): Donald
+    // just discarded a purple 3 and Alice's chop
     // could be the other one, so she is in a Double Discard situation. The
     // user asked whether her green to Cathy, which only touches Cathy's clued
     // green 2, would be a stall (2026-12-13). This branches from the fixture
@@ -1434,7 +1436,7 @@ fn double_discard_fill_in_is_a_stall_to_the_player_who_sees_no_better_clue() {
     // green 1, a Play Clue Alice could have given, so they read a Finesse.
     // <https://hanabi.github.io/level-9/#double-discard-avoidance-dda>
     let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+        "fixtures/game-p4v0s3-before-turn10-play-revision.json"
     ))
     .unwrap();
     let mut state = replay.state_at_turn(12).unwrap();
