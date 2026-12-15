@@ -171,6 +171,11 @@ pub struct ProjectionEvidence {
     /// The next selected discard has an unknown identity and has not executed.
     /// A false BDR assessment excludes bottom-deck risk, not last-copy risk.
     pub unresolved_discard: Option<UnresolvedDiscard>,
+    /// Explanation only. The forecast stopped at a teammate's clue that would
+    /// make the forecaster play a card they cannot see; this is that
+    /// teammate's choice without the clue. It is not executed or scored: the
+    /// teammate sees the forecaster's hand and may have a clue after all.
+    pub choice_without_unassessable_clue: Option<Action>,
     pub resources: ResourceSchedule,
     pub windows: Vec<super::ActionWindow>,
     /// Equal elapsed-turn evaluations; the full continuation is retained.
@@ -723,6 +728,10 @@ impl ConditionalPlan {
 
     pub(super) const fn stop_at(&mut self, frontier: PlanFrontier) {
         self.evidence.frontier = frontier;
+    }
+
+    pub(super) const fn record_choice_without_unassessable_clue(&mut self, action: Action) {
+        self.evidence.choice_without_unassessable_clue = Some(action);
     }
 
     pub(super) fn record_unresolved_discard(

@@ -182,5 +182,24 @@
       "h_group::tests::a_giver_cannot_promise_a_delayed_play_through_their_own_unknown_card"
     ],
     "coverage": "The regression covers Alice's reading of Cathy's 3 clue at #20 (purple 3, not 'green 3 or purple 3'), an engine bug the new line exposed. No test pins the root choices; the replay scan still disagrees at #12, #18, #22, #23 and #24 (2026-12-15)."
+  },
+  {
+    "id": "t17-forecast-teammate-clue-through-forecasters-unseen-cards",
+    "turn": 17,
+    "positionKey": "0bd8a6e7fb63373b50ffdf8e0f4124687b9e43da902425fc0351d639b62cf5c8",
+    "status": "user-explained",
+    "perspective": "Bob at #18 of game-p4v0s3.json, forecasting the fixture move (play purple 2). The question is Alice's projected move before #26 in that forecast, not Bob's move at #18, which is still an open question.",
+    "source": {
+      "conversation": "2026-12-15 current task",
+      "quote": "that is nonsensical, yellow to donald would be a trash push on blue 3 right? ... that doesn't make any sense because Bob's hand isn't revealed in the hypothetical ... wouldn't it just be a discard of r4 if the cards are unknown? ... hold on, that doesn't make any sense, why are clues being evaluated at all in the first place based on cards that the forecaster can't see?"
+    },
+    "explanation": {
+      "ruling": "In Bob's forecast his own unclued cards are unknown. A clue by Alice whose response runs through those cards (yellow to Donald: a Trash Push on blue 3, two away from playable, so Bob would have to Eject) must not be chosen for her or named as her next move. With those cards unknown her move is her chop discard (red 4).",
+      "assistantNotes": "The forecast still stops before Alice's move and only reports her chop discard as the move without that clue. The assistant first executed the discard in the forecast, which flipped the reviewed p4v0s3 #10 (back to the 2 Save) and p4v0s2 #36, because Alice sees Bob's hand and may have a clue; keeping the stop is the assistant's decision, not the user's words. The recording is limited to a clue that makes the forecaster, as the next player, respond from a card they cannot see."
+    },
+    "regressions": [
+      "h_group::tests::a_forecast_reports_the_discard_behind_a_clue_through_the_forecasters_unseen_cards"
+    ],
+    "coverage": "The regression covers the fixture move's forecast at #18: it stops before Alice's move, does not execute her discard, and records the chop discard as her choice without the clue. Bob's move at #18 itself is not covered."
   }
 ]

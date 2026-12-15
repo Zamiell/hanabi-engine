@@ -854,6 +854,15 @@ fn stop_text(
             " {actor}'s next move cannot be forecast: it depends on a card this forecast does \
              not know."
         );
+        if let Some(hanabi_core::Action::Discard(card)) =
+            projection.choice_without_unassessable_clue
+            && let Some(discard) = table.pending_discard(card, players)
+        {
+            let _ = write!(
+                stop,
+                " Without a clue that uses that card, the move would be {discard}."
+            );
+        }
     } else if projection.frontier == hanabi_search::PlanFrontier::IdentityBranch
         && !projection.discard_branches.is_empty()
     {

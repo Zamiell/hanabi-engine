@@ -190,7 +190,6 @@ fn continue_plan<const REUSE_SELECTED: bool>(
     // perspective to select their action. Keep that exact immutable result for
     // execution; the public state does not change between selection and use.
     let mut selected_perspective = None;
-
     while let Some(current) = action {
         control.checkpoint()?;
         if public.status != hanabi_core::GameStatus::InProgress {
@@ -282,10 +281,34 @@ fn continue_plan<const REUSE_SELECTED: bool>(
                     evidence_turn: public.turn,
                     kind: super::ProjectionRequirementKind::ClueAdmission { checks },
                 };
-                if !plan.assess_dependencies(vec![super::projection_requirements::assess(
-                    &public,
-                    &requirement,
-                )]) {
+                let assessment = super::projection_requirements::assess(&public, &requirement);
+                // A teammate's clue that makes the forecaster themself, as the
+                // next player, play a card they cannot see can be neither
+                // played out nor ruled out: the forecast stops. For the
+                // explanation, record what the teammate would do without it
+                // (p4v0s3 #18: before #26 Alice's yellow to Donald would Eject
+                // Bob through his own unseen hand; otherwise she discards).
+                // Executing that choice instead is wrong: the teammate sees
+                // the forecaster's hand and may have a clue, and crediting
+                // the discard flipped p4v0s3 #10 and p4v0s2 #36.
+                if strategic
+                    && plan.len() > 0
+                    && super::next_player(actor, public.hands.len()) == source.observer
+                    && checks.iter().all(|check| {
+                        (check.verdict == crate::PrincipleVerdict::Unresolved)
+                            == (check.principle == "responseSafety")
+                    })
+                    && let Some(choice) = crate::planner::choose_projected_follow_up_excluding(
+                        &public,
+                        &actor_deductions,
+                        profile,
+                        control,
+                        &[current],
+                    )?
+                {
+                    plan.record_choice_without_unassessable_clue(choice);
+                }
+                if !plan.assess_dependencies(vec![assessment]) {
                     plan.stop_at(PlanFrontier::InterpretationBranch);
                     break;
                 }

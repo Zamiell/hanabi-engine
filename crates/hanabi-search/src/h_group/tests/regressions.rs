@@ -1954,3 +1954,51 @@ fn a_giver_cannot_promise_a_delayed_play_through_their_own_unknown_card() {
     assert_eq!(note(0), vec![Card::new(Suit::Purple, Rank::Three)]);
     assert!(note(1).len() > 1, "Alice's other 3 is not settled: {:?}", note(1));
 }
+
+/// p4v0s3 #18, Bob's forecast of playing purple 2. Before #26 Alice's top
+/// candidate is yellow to Donald: a Trash Push on blue 3, which is two away
+/// from playable, so Bob himself would have to Eject through his own unclued
+/// cards. Bob cannot see them, so his forecast can neither play that clue out
+/// nor rule it out, and it stops. Reviewed 2026-12-15: with those cards
+/// unknown the move to report is Alice's chop discard (red 4), not the clue.
+/// The discard is recorded for the explanation only; Alice sees Bob's hand
+/// and may have a clue, so it is not executed.
+#[test]
+fn a_forecast_reports_the_discard_behind_a_clue_through_the_forecasters_unseen_cards() {
+    let replay = HanabiLiveReplay::from_json(include_str!(
+        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
+    ))
+    .expect("p4v0s3 fixture is valid");
+    let (alice, bob) = (PlayerId::new(0), PlayerId::new(1));
+    let view = replay
+        .state_at_turn(17)
+        .expect("p4v0s3 #18 exists")
+        .view_for(bob)
+        .unwrap();
+    let (_, projection) = super::symbolic_line::project_h_group_projection(
+        &view,
+        HGroupProfile::Max,
+        Action::Play(CardId::new(18)),
+        32,
+        &crate::AnalysisControl::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        projection.frontier,
+        crate::h_group::PlanFrontier::InterpretationBranch
+    );
+    assert_eq!(projection.steps.len(), 7, "the line stops before Alice's move");
+    assert!(
+        !projection
+            .steps
+            .iter()
+            .any(|step| step.projected.actor == alice
+                && step.projected.action == Action::Discard(CardId::new(3))),
+        "Alice's discard is not executed"
+    );
+    assert_eq!(
+        projection.choice_without_unassessable_clue,
+        Some(Action::Discard(CardId::new(3))),
+        "without the clue, Alice discards her chop"
+    );
+}

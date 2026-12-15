@@ -1250,9 +1250,26 @@ pub(crate) fn choose_projected_follow_up_from(
     profile: crate::HGroupProfile,
     control: &crate::AnalysisControl,
 ) -> Result<Option<Action>, crate::AnalysisStopped> {
+    choose_projected_follow_up_excluding(source, deductions, profile, control, &[])
+}
+
+/// As [`choose_projected_follow_up_from`], without the `excluded` actions: a
+/// forecast drops a teammate's clue it cannot evaluate, because the response
+/// runs through cards the forecaster cannot see, and takes their next choice.
+pub(crate) fn choose_projected_follow_up_excluding(
+    source: &PlayerView,
+    deductions: &LogicalDeductions,
+    profile: crate::HGroupProfile,
+    control: &crate::AnalysisControl,
+    excluded: &[Action],
+) -> Result<Option<Action>, crate::AnalysisStopped> {
     let convention = SupportedConvention::HGroup(profile);
     let analysis = convention.analyze(deductions);
     let mut candidates = planning_candidates(&analysis).into_owned();
+    candidates.retain(|candidate| !excluded.contains(&candidate.action));
+    if candidates.is_empty() {
+        return Ok(None);
+    }
     // Try the ordinary preferred move first. A certified perfect finish
     // below reaches the score ceiling without branching or assumptions.
     candidates.sort_by_key(|candidate| Some(candidate.action) != analysis.preferred_action);
