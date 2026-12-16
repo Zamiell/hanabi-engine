@@ -1959,17 +1959,15 @@ fn a_giver_cannot_promise_a_delayed_play_through_their_own_unknown_card() {
 /// candidate is yellow to Donald: a Trash Push on blue 3, which is two away
 /// from playable, so Bob himself would have to Eject through his own unclued
 /// cards. Bob cannot see them, so his forecast can neither play that clue out
-/// nor rule it out, and it stops. Reviewed 2026-12-15: with those cards
-/// unknown the move to report is Alice's chop discard (red 4), not the clue.
-/// The discard is recorded for the explanation only; Alice sees Bob's hand
-/// and may have a clue, so it is not executed.
+/// nor rule it out. Reviewed 2026-12-15: with those cards unknown Alice's
+/// move is her chop discard (red 4); the forecast must not stop on the clue.
 #[test]
-fn a_forecast_reports_the_discard_behind_a_clue_through_the_forecasters_unseen_cards() {
+fn a_forecast_discards_instead_of_a_clue_through_the_forecasters_unseen_cards() {
     let replay = HanabiLiveReplay::from_json(include_str!(
         "../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
     ))
     .expect("p4v0s3 fixture is valid");
-    let (alice, bob) = (PlayerId::new(0), PlayerId::new(1));
+    let (alice, bob, donald) = (PlayerId::new(0), PlayerId::new(1), PlayerId::new(3));
     let view = replay
         .state_at_turn(17)
         .expect("p4v0s3 #18 exists")
@@ -1983,22 +1981,34 @@ fn a_forecast_reports_the_discard_behind_a_clue_through_the_forecasters_unseen_c
         &crate::AnalysisControl::default(),
     )
     .unwrap();
-    assert_eq!(
-        projection.frontier,
-        crate::h_group::PlanFrontier::InterpretationBranch
-    );
-    assert_eq!(projection.steps.len(), 7, "the line stops before Alice's move");
     assert!(
-        !projection
-            .steps
-            .iter()
-            .any(|step| step.projected.actor == alice
-                && step.projected.action == Action::Discard(CardId::new(3))),
-        "Alice's discard is not executed"
+        !projection.steps.iter().any(|step| step.projected.actor == alice
+            && matches!(step.projected.action, Action::Clue { target, .. } if target == donald)),
+        "Alice's clue to Donald needs Bob's unseen cards"
     );
+    let discard = projection
+        .steps
+        .get(7)
+        .expect("the line continues past Alice's move");
     assert_eq!(
-        projection.choice_without_unassessable_clue,
-        Some(Action::Discard(CardId::new(3))),
-        "without the clue, Alice discards her chop"
+        (discard.projected.actor, discard.projected.action),
+        (alice, Action::Discard(CardId::new(3)))
     );
+    // Alice sees Bob's hand and may have that clue: the red 4 is a possible
+    // loss, neither charged to the line nor proof that it avoids one.
+    assert!(discard.consequences.assumed);
+    assert_eq!(discard.consequences.bottom_deck_risk, None);
+    assert_eq!(
+        discard.consequences.possible_bottom_deck_risk,
+        Some(Card::new(Suit::Red, Rank::Four))
+    );
+    assert_eq!(projection.forecast_discard_risk(), None);
+    // The dropped clue leaves no conditional requirement on the line.
+    assert!(!projection.dependencies.iter().any(|dependency| {
+        dependency.requirement.actor == alice
+            && matches!(
+                dependency.status,
+                crate::h_group::DependencyStatus::Conditional { .. }
+            )
+    }));
 }

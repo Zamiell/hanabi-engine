@@ -144,6 +144,7 @@ pub(super) fn known_coverage(
         };
         if play.projection.maximum_save_violations() != 0
             || play.projection.maximum_bottom_deck_risks() != 0
+            || play.projection.may_lose_a_card()
             || play.projection.critical_losses_at(usize::MAX) != 0
             || !eligible(source, play, clue, target)
         {
@@ -346,6 +347,7 @@ fn covered_policy_case(
                 }
                 conditional.projection.maximum_save_violations() == 0
                     && conditional.projection.maximum_bottom_deck_risks() == 0
+                    && !conditional.projection.may_lose_a_card()
                     && eligible(&visible, &conditional, clue, target)
             });
         if all_covered {

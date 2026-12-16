@@ -388,6 +388,10 @@ fn projected_step_json(table_id: u64, step: &hanabi_search::PlanStep) -> Value {
         "bottomDeckRisk": step.consequences.bottom_deck_risk.map(|card| json!({
             "suitIndex": card.suit.index(), "rank": card.rank.number(),
         })),
+        "assumed": step.consequences.assumed,
+        "possibleBottomDeckRisk": step.consequences.possible_bottom_deck_risk.map(|card| json!({
+            "suitIndex": card.suit.index(), "rank": card.rank.number(),
+        })),
     })
 }
 

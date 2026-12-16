@@ -179,6 +179,16 @@ impl Table {
         if let Some(risk) = consequences.bottom_deck_risk {
             let _ = write!(text, " This loses the last visible {}.", card_name(risk));
         }
+        if consequences.assumed {
+            let _ = write!(
+                text,
+                " This is the likely move: a clue that needs a card this forecast cannot see may \
+                 replace it."
+            );
+        }
+        if let Some(risk) = consequences.possible_bottom_deck_risk {
+            let _ = write!(text, " It may lose the last visible {}.", card_name(risk));
+        }
         if let Some(violation) = consequences.save_principle_violation {
             let _ = write!(text, " This breaks the Save Principle ({violation:?}).");
         }

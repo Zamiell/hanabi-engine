@@ -27,6 +27,8 @@ pub(super) fn compare(
             || candidate.projection.maximum_strikes() != 0
             || candidate.projection.maximum_save_violations() != 0
             || candidate.projection.maximum_bottom_deck_risks() != 0
+            // An assumed move does not establish who discards.
+            || candidate.projection.assumes_a_move()
             || candidate.projection.critical_losses_at(usize::MAX) != 0
     }) {
         return None;

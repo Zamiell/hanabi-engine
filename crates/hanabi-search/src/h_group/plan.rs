@@ -23,6 +23,13 @@ pub struct ProjectedConsequences {
     /// A still-needed identity discarded without a known replacement. This
     /// records bottom-deck risk, not a guaranteed loss or an illegal action.
     pub bottom_deck_risk: Option<Card>,
+    /// The actor discards only because the forecast cannot read the clue they
+    /// would prefer: its response is a card the forecaster cannot see. The
+    /// actor sees that card and may give that clue instead, so the discard is
+    /// their likely move but not an established one.
+    pub assumed: bool,
+    /// The bottom-deck risk of an assumed discard: possible, not recorded.
+    pub possible_bottom_deck_risk: Option<Card>,
 }
 
 /// Important-card loss established in the projection's source perspective.
@@ -171,11 +178,6 @@ pub struct ProjectionEvidence {
     /// The next selected discard has an unknown identity and has not executed.
     /// A false BDR assessment excludes bottom-deck risk, not last-copy risk.
     pub unresolved_discard: Option<UnresolvedDiscard>,
-    /// Explanation only. The forecast stopped at a teammate's clue that would
-    /// make the forecaster play a card they cannot see; this is that
-    /// teammate's choice without the clue. It is not executed or scored: the
-    /// teammate sees the forecaster's hand and may have a clue after all.
-    pub choice_without_unassessable_clue: Option<Action>,
     pub resources: ResourceSchedule,
     pub windows: Vec<super::ActionWindow>,
     /// Equal elapsed-turn evaluations; the full continuation is retained.
@@ -249,11 +251,31 @@ impl ProjectionEvidence {
             || !self.discard_branches.is_empty()
             || !self.private_branches.is_empty()
     }
+    /// Whether a move on this line is only assumed (see
+    /// `ProjectedConsequences::assumed`).
+    pub(crate) fn assumes_a_move(&self) -> bool {
+        self.steps.iter().any(|step| step.consequences.assumed)
+            || self.branches().any(Self::assumes_a_move)
+    }
+
+    /// Whether an assumed discard may lose a card: the line neither has that
+    /// loss nor avoids it.
+    pub(crate) fn may_lose_a_card(&self) -> bool {
+        self.steps
+            .iter()
+            .any(|step| step.consequences.possible_bottom_deck_risk.is_some())
+            || self.branches().any(Self::may_lose_a_card)
+    }
+
     /// Unbranched risk up to an assessed discard frontier. If a forecast stops
     /// on an unresolved clue/play, absence of a recorded loss is not evidence
     /// of safety. A zero-risk unknown discard is a usable local alternative,
     /// but does not certify anything after that discard or its unknown draw.
     pub(crate) fn forecast_discard_risk(&self) -> Option<usize> {
+        // A possible loss is no assessed risk total in either direction.
+        if self.may_lose_a_card() {
+            return None;
+        }
         if self.has_branches() {
             return self
                 .branches()
@@ -728,10 +750,6 @@ impl ConditionalPlan {
 
     pub(super) const fn stop_at(&mut self, frontier: PlanFrontier) {
         self.evidence.frontier = frontier;
-    }
-
-    pub(super) const fn record_choice_without_unassessable_clue(&mut self, action: Action) {
-        self.evidence.choice_without_unassessable_clue = Some(action);
     }
 
     pub(super) fn record_unresolved_discard(

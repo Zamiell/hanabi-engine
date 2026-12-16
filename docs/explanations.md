@@ -104,6 +104,12 @@ The report contains:
   cannot be forecast because it depends on a card the forecast does not know, a
   branch on a revealed discard, or the depth limit. The raw frontier follows in
   parentheses.
+- A teammate's preferred clue can need a response from the observer's own unseen
+  cards. If that teammate would otherwise discard, the line plays the discard
+  and says "This is the likely move: a clue that needs a card this forecast
+  cannot see may replace it." A loss from that discard reads "It may lose the
+  last visible red 4." and does not count for or against the line. If the
+  teammate has another clue, the forecast stops instead.
 - Each projected clue states the giver's reading, captured from the giver's own
   inference after the clue: "purple to Bob … as a Reverse Finesse on Alice's
   purple 2". Connections name the cards that must blind-play or be prompted; a

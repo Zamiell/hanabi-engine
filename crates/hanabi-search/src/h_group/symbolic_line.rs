@@ -190,6 +190,9 @@ fn continue_plan<const REUSE_SELECTED: bool>(
     // perspective to select their action. Keep that exact immutable result for
     // execution; the public state does not change between selection and use.
     let mut selected_perspective = None;
+    // The current actor discards only because the forecast cannot read the
+    // clue they would prefer.
+    let mut assumed = false;
     while let Some(current) = action {
         control.checkpoint()?;
         if public.status != hanabi_core::GameStatus::InProgress {
@@ -284,15 +287,21 @@ fn continue_plan<const REUSE_SELECTED: bool>(
                 let assessment = super::projection_requirements::assess(&public, &requirement);
                 // A teammate's clue that makes the forecaster themself, as the
                 // next player, play a card they cannot see can be neither
-                // played out nor ruled out: the forecast stops. For the
-                // explanation, record what the teammate would do without it
+                // played out nor ruled out, so it is not that teammate's
+                // projected move. If they would otherwise discard, they do
                 // (p4v0s3 #18: before #26 Alice's yellow to Donald would Eject
-                // Bob through his own unseen hand; otherwise she discards).
-                // Executing that choice instead is wrong: the teammate sees
-                // the forecaster's hand and may have a clue, and crediting
-                // the discard flipped p4v0s3 #10 and p4v0s2 #36.
+                // Bob through his own unseen hand; she discards instead). If
+                // they have another clue, which one they give is unknown and
+                // the forecast stops: crediting the second choice overturned
+                // the reviewed play at p4v0s1 #18.
                 if strategic
                     && plan.len() > 0
+                    && matches!(
+                        assessment.status,
+                        super::DependencyStatus::Conditional { .. }
+                    )
+                    // Only the check the forecaster's own hidden card leaves
+                    // open; other open checks still stop the forecast.
                     && super::next_player(actor, public.hands.len()) == source.observer
                     && checks.iter().all(|check| {
                         (check.verdict == crate::PrincipleVerdict::Unresolved)
@@ -305,8 +314,11 @@ fn continue_plan<const REUSE_SELECTED: bool>(
                         control,
                         &[current],
                     )?
+                    && matches!(choice, Action::Discard(_))
                 {
-                    plan.record_choice_without_unassessable_clue(choice);
+                    assumed = true;
+                    action = Some(choice);
+                    continue;
                 }
                 if !plan.assess_dependencies(vec![assessment]) {
                     plan.stop_at(PlanFrontier::InterpretationBranch);
@@ -503,11 +515,18 @@ fn continue_plan<const REUSE_SELECTED: bool>(
             plan.stop_at(frontier);
             break;
         };
+        consequences.assumed = assumed;
         if let Action::Discard(card) = current {
             (
                 consequences.save_principle_violation,
                 consequences.bottom_deck_risk,
             ) = important_discard(&public, profile, card);
+            // The actor may have the clue this forecast could not read, so the
+            // line must not be charged with a loss that only this forecast's
+            // missing card implies, nor credited with avoiding it.
+            if consequences.assumed {
+                consequences.possible_bottom_deck_risk = consequences.bottom_deck_risk.take();
+            }
         }
         if consequences.score_gain > 0
             && let Action::Play(card) = current
@@ -626,6 +645,7 @@ fn continue_plan<const REUSE_SELECTED: bool>(
             break;
         };
         plan.record_assumptions(&projected.assumptions);
+        assumed = false;
         action = if strategic {
             crate::planner::choose_projected_follow_up_from(
                 &public,

@@ -188,18 +188,19 @@
     "turn": 17,
     "positionKey": "0bd8a6e7fb63373b50ffdf8e0f4124687b9e43da902425fc0351d639b62cf5c8",
     "status": "user-explained",
-    "perspective": "Bob at #18 of game-p4v0s3.json, forecasting the fixture move (play purple 2). The question is Alice's projected move before #26 in that forecast, not Bob's move at #18, which is still an open question.",
+    "perspective": "Bob at #18 of game-p4v0s3.json, forecasting the fixture move (play purple 2). The question is Alice's projected move before #26 in that forecast.",
     "source": {
       "conversation": "2026-12-15 current task",
-      "quote": "that is nonsensical, yellow to donald would be a trash push on blue 3 right? ... that doesn't make any sense because Bob's hand isn't revealed in the hypothetical ... wouldn't it just be a discard of r4 if the cards are unknown? ... hold on, that doesn't make any sense, why are clues being evaluated at all in the first place based on cards that the forecaster can't see?"
+      "quote": "that is nonsensical, yellow to donald would be a trash push on blue 3 right? ... that doesn't make any sense because Bob's hand isn't revealed in the hypothetical ... wouldn't it just be a discard of r4 if the cards are unknown? ... hold on, that doesn't make any sense, why are clues being evaluated at all in the first place based on cards that the forecaster can't see? ... the engine should be evaluating each line holistically based on the cards that are visible, not borrowing interpretations from cards that don't exist"
     },
     "explanation": {
       "ruling": "In Bob's forecast his own unclued cards are unknown. A clue by Alice whose response runs through those cards (yellow to Donald: a Trash Push on blue 3, two away from playable, so Bob would have to Eject) must not be chosen for her or named as her next move. With those cards unknown her move is her chop discard (red 4).",
-      "assistantNotes": "The forecast still stops before Alice's move and only reports her chop discard as the move without that clue. The assistant first executed the discard in the forecast, which flipped the reviewed p4v0s3 #10 (back to the 2 Save) and p4v0s2 #36, because Alice sees Bob's hand and may have a clue; keeping the stop is the assistant's decision, not the user's words. The recording is limited to a clue that makes the forecaster, as the next player, respond from a card they cannot see."
+      "assistantNotes": "The forecast now plays her discard and continues. These limits are the assistant's decisions, not the user's words: (1) the discard is marked as assumed and its red 4 loss as possible, neither charged to the line nor proof of avoiding a loss, because Alice sees Bob's hand and may have the clue (charging it flipped the reviewed p4v0s3 #10); (2) the forecast still stops when the teammate has another clue, because which one they give is unknown (crediting the second clue flipped the reviewed p4v0s1 #18 of game-p4v0s1-before-turn8-revision.json, and p4v0s2 #36); (3) only a clue that makes the forecaster, as the next player, respond from a card they cannot see is dropped.",
+      "result": "With the fixture line no longer cut off before #26, the engine agrees with the fixture at #18 (Bob plays purple 2). The user was asked about that move but has not ruled on it; the agreement is the engine's, by its preference for a known play between lines that are otherwise incomparable."
     },
     "regressions": [
-      "h_group::tests::a_forecast_reports_the_discard_behind_a_clue_through_the_forecasters_unseen_cards"
+      "h_group::tests::a_forecast_discards_instead_of_a_clue_through_the_forecasters_unseen_cards"
     ],
-    "coverage": "The regression covers the fixture move's forecast at #18: it stops before Alice's move, does not execute her discard, and records the chop discard as her choice without the clue. Bob's move at #18 itself is not covered."
+    "coverage": "The regression covers the fixture move's forecast at #18: Alice discards red 4, marked as assumed with a possible loss, and the line continues. Bob's selected move at #18 is covered by the replay scan only."
   }
 ]
