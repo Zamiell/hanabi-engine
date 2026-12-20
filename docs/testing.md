@@ -223,7 +223,9 @@ prefix.
 `crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s415-reviewed-branch.json`
 preserves the previous rank-3 branch for existing position-specific convention
 tests and its reviewed superposition snapshot. These historical interpretations
-remain useful even though rank 3 is no longer the preferred move at turn 35. The
+remain useful. On that branch the user ruled (2026-12-20) that 3 to Donald is
+better than 4 to Alice at turn 35: future efficiency is low, so tempo matters
+more than the extra Elimination Finesse. The
 `reviewed_rank_three_branch_p4v0s415` test helper explicitly loads that
 historical branch; the active action-parity test explicitly loads the protocol
 fixture.

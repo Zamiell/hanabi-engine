@@ -863,5 +863,24 @@
       "h_group::tests::rejects_no_value_five_fill_in_before_move_32"
     ],
     "coverageNote": "Controls on the same position: a lone playable purple 2 and a lone green 5 are rejected; a one-away purple 3 is admitted. The multiple-critical-cards reason has no legal control in this position and is uncovered."
+  },
+  {
+    "id": "t35-branch-low-future-efficiency-prefers-tempo",
+    "turn": 35,
+    "positionKey": "0d40d3b7c9159b1b28cb231a29b2e6e1b694d0fa58cf72132b88f28e03c4de9e",
+    "status": "user-explained",
+    "perspective": "Cathy on the reviewed rank-3 branch (game-p4v0s415-reviewed-branch.json) with 4 clue tokens; stacks red 5, yellow 5, green 3, blue 5, purple 1. Alice holds red 1, purple 4, purple 5 and green 4; Bob purple 3, yellow 3, yellow 2 and purple 2; Donald yellow 4, purple 3, green 2 and purple 1. Cathy's own cards are unknown. In the branch: 3 to Donald.",
+    "source": {
+      "conversation": "2026-12-20 p4v0s415 branch #35 ruling",
+      "quote": "in this hypo, future eff is 0.31. thus, the elim finesse is not needed, and the tempo is more important. thus, the engine should consider 3 to donald to be better."
+    },
+    "explanation": {
+      "reasoning": "Future efficiency in this position is 0.31, so clue tokens are not scarce. The extra Elimination Finesse that 4 to Alice sets up is not needed; the tempo of 3 to Donald matters more.",
+      "candidates": "3 to Donald: Elimination Finesse on Bob's purple 2, after which Donald clues purple to Alice and Donald's purple 3 plays. 4 to Alice: Elimination Finesse on Bob's purple 2 and Reverse Finesse on Bob's purple 2 and purple 3.",
+      "supersedes": "The 4 to Alice best-move expectation added on 2026-09-07 (aac19b5) with no recorded reasoning.",
+      "implementation": "No engine change. The engine already chose 3 to Donald: after eight forecast moves its line is a point ahead (23 to 22), while 4 to Alice keeps more clue tokens (7 to 4). The engine does not compute future efficiency; that figure is the user's, not checked here."
+    },
+    "regressions": ["h_group::tests::move_35_prefers_rank_three_to_donald"],
+    "coverageNote": "Move-parity only: no test checks the efficiency reasoning itself."
   }
 ]

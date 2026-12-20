@@ -222,10 +222,11 @@ fn move_33_does_not_treat_an_ungotten_card_as_a_green_five() {
 }
 
 #[test]
-#[ignore = "awaiting a user ruling: the engine now prefers the recorded 3 to Donald"]
-fn move_35_prefers_rank_four_to_alice() {
-    // Expected since 2026-09-07 without recorded reasoning. Both forecasts now
-    // have Bob blind-play purple 2; 3 to Donald is also ahead in points.
+fn move_35_prefers_rank_three_to_donald() {
+    // User ruling (docs/replay-reviews/p4v0s415.json,
+    // t35-branch-low-future-efficiency-prefers-tempo): future efficiency is
+    // 0.31, so the extra Elimination Finesse of 4 to Alice is not needed and
+    // the tempo of 3 to Donald matters more.
     let state = reviewed_rank_three_branch_p4v0s415()
         .state_at_turn(34)
         .expect("fixture prefix is legal");
@@ -244,8 +245,8 @@ fn move_35_prefers_rank_four_to_alice() {
     assert_eq!(
         analysis.planner.best_action,
         Action::Clue {
-            target: PlayerId::new(0),
-            clue: Clue::Rank(Rank::Four),
+            target: PlayerId::new(3),
+            clue: Clue::Rank(Rank::Three),
         },
         "roots={:#?}",
         analysis.planner.root_actions
