@@ -56,8 +56,9 @@ lines; use `--lines 3 --format json` for structured output. See
 The [analysis page](https://zamiell.github.io/hanabi-engine/) (`web/`) runs the
 engine in the browser, compiled to WebAssembly. It takes a Hanab Live game ID or
 replay link and a turn, then shows the engine's move and its projected lines.
-Hanab Live opens it from the "Ask the Engine" button of a replay, with the game
-in the link. The page has no time limit: a hard position can take minutes.
+Hanab Live opens it from the robot button in the New UI's replay controls, with
+the game in the link. The page has no time limit: a hard position can take
+minutes.
 
 ```bash
 scripts/build-web.sh
