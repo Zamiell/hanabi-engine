@@ -21,6 +21,14 @@ mod replay_link;
 
 const DEFAULT_EXACT_WORLD_LIMIT: u64 = 4_096;
 const DEFAULT_EXACT_NODE_LIMIT: u64 = 50_000;
+/// The engine's per-move ceiling, also the default. The browser build cannot
+/// stop at a deadline (see `MAX_MOVE_TIME` in `hanabi-search`), so there an
+/// analysis may run to completion.
+const MAX_MOVE_TIME_MS: u64 = if cfg!(target_family = "wasm") {
+    1_800_000
+} else {
+    120_000
+};
 
 fn main() -> ExitCode {
     match run() {
@@ -202,8 +210,15 @@ fn analyze_planner(
     Ok(())
 }
 
+/// Reads a replay file, or standard input when the path is `-` (as the
+/// browser build does, which has no file system).
 fn read_replay(path: &Path) -> Result<HanabiLiveReplay, CliError> {
-    let json = fs::read_to_string(path).map_err(|source| CliError::ReadReplay {
+    let read = if path == Path::new("-") {
+        io::read_to_string(io::stdin())
+    } else {
+        fs::read_to_string(path)
+    };
+    let json = read.map_err(|source| CliError::ReadReplay {
         path: path.to_path_buf(),
         source,
     })?;
@@ -424,7 +439,7 @@ fn parse_analyze_arguments(
     let mut turn = None;
     let mut exact_world_limit = DEFAULT_EXACT_WORLD_LIMIT;
     let mut exact_node_limit = DEFAULT_EXACT_NODE_LIMIT;
-    let mut move_time_ms = 120_000;
+    let mut move_time_ms = MAX_MOVE_TIME_MS;
     let mut convention = Some(ConventionChoice::default());
     let mut h_group_profile = None;
     let mut objective = PlanningObjective::ExpectedScore;
@@ -512,7 +527,7 @@ fn parse_live_action_arguments(
 ) -> Result<Option<LiveActionArguments>, CliError> {
     let mut exact_world_limit = DEFAULT_EXACT_WORLD_LIMIT;
     let mut exact_node_limit = DEFAULT_EXACT_NODE_LIMIT;
-    let mut move_time_ms = 120_000;
+    let mut move_time_ms = MAX_MOVE_TIME_MS;
     let mut convention = Some(ConventionChoice::HGroup);
     let mut h_group_profile = None;
     let mut include_planning_details = false;
@@ -576,10 +591,10 @@ fn parse_planning_option(
     match flag {
         "--move-time-ms" => {
             *move_time_ms = parse_value(flag, &next_value(arguments, flag)?)?;
-            if !(1..=120_000).contains(move_time_ms) {
-                return Err(CliError::Usage(
-                    "--move-time-ms must be between 1 and 120000".to_owned(),
-                ));
+            if !(1..=MAX_MOVE_TIME_MS).contains(move_time_ms) {
+                return Err(CliError::Usage(format!(
+                    "--move-time-ms must be between 1 and {MAX_MOVE_TIME_MS}"
+                )));
             }
         }
         "--exact-world-limit" => {

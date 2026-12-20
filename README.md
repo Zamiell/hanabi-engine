@@ -51,6 +51,21 @@ Add `--explain` for candidates, decision comparisons, and the leading projected
 lines; use `--lines 3 --format json` for structured output. See
 [decision explanations](docs/explanations.md).
 
+## Analyze in a browser
+
+The [analysis page](https://zamiell.github.io/hanabi-engine/) (`web/`) runs the
+engine in the browser, compiled to WebAssembly. It takes a Hanab Live game ID or
+replay link and a turn, then shows the engine's move and its projected lines.
+Hanab Live opens it from the "Ask the Engine" button of a replay, with the game
+in the link. The page has no time limit: a hard position can take minutes.
+
+```bash
+scripts/build-web.sh
+python3 -m http.server --directory target/web
+```
+
+The "Web page" workflow publishes it to GitHub Pages on each push to `main`.
+
 ## Try the bot on Hanabi Live
 
 Use a dedicated bot account. Build the engine, create a Python environment, and

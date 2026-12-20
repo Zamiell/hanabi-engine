@@ -11,8 +11,14 @@ use std::{
 };
 
 /// Live per-move ceiling. Every requested move-time limit is capped here.
-#[cfg(not(test))]
+#[cfg(all(not(test), not(target_family = "wasm")))]
 pub(crate) const MAX_MOVE_TIME: Duration = Duration::from_secs(120);
+/// The browser build cannot stop at a deadline: WebAssembly panics abort, so
+/// the unwind that returns a best-so-far result would kill the engine. There
+/// an analysis runs to completion, and the page stops a run by ending its
+/// worker. The ceiling only guards against a runaway search.
+#[cfg(all(not(test), target_family = "wasm"))]
+pub(crate) const MAX_MOVE_TIME: Duration = Duration::from_mins(30);
 /// Unit tests check analysis results, not speed. A wall-clock ceiling made
 /// their outcome depend on machine load (a best-so-far fallback replaced the
 /// completed decision), so unit tests use a much higher ceiling and treat

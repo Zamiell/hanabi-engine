@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hanabi Engine</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Hanabi Engine <span class="badge">Experimental</span></h1>
+        <p>
+          Ask the engine for its move at any turn of a Hanab Live game. It plays
+          H-Group conventions at every level, in No Variant only. It runs in
+          your browser, and a hard position can take a few minutes.
+        </p>
+        <p class="warning">
+          The engine is still in development. It still disagrees with some moves
+          that experienced players have reviewed. Treat its moves as
+          suggestions, not as the right answer.
+        </p>
+      </header>
+
+      <form id="form">
+        <label>
+          Game
+          <input
+            id="game"
+            name="game"
+            placeholder="Game ID or replay link, such as 1234567"
+            autocomplete="off"
+          />
+        </label>
+        <details id="json-input">
+          <summary>Or use a game's JSON</summary>
+          <label>
+            JSON file
+            <input id="file" type="file" accept=".json,application/json" />
+          </label>
+          <label>
+            Or paste the JSON
+            <textarea id="json" rows="4" spellcheck="false"></textarea>
+          </label>
+        </details>
+        <label class="turn">
+          Turn
+          <input id="turn" name="turn" type="number" min="1" required />
+        </label>
+        <div class="buttons">
+          <button id="analyze" type="submit">Analyze</button>
+          <button id="stop" type="button" hidden>Stop</button>
+        </div>
+      </form>
+
+      <p id="status" role="status"></p>
+
+      <section id="result" hidden>
+        <dl class="summary">
+          <dt>Engine</dt>
+          <dd id="best"></dd>
+          <dt>In the game</dt>
+          <dd id="played"></dd>
+        </dl>
+        <p id="position"></p>
+        <div id="lines"></div>
+        <details>
+          <summary>Full explanation</summary>
+          <pre id="explanation"></pre>
+        </details>
+      </section>
+    </main>
+  </body>
+</html>
