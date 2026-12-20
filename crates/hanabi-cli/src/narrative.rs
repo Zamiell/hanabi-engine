@@ -396,7 +396,15 @@ impl Table {
                 signal.kind
             };
             match groups.iter_mut().find(|(existing, _)| *existing == kind) {
-                Some((_, existing)) => existing.extend(cards),
+                // Two later cards can wait on the same connector (purple 4
+                // and purple 5 on purple 3). Name it once.
+                Some((_, existing)) => {
+                    for card in cards {
+                        if !existing.contains(&card) {
+                            existing.push(card);
+                        }
+                    }
+                }
                 None => groups.push((kind, cards)),
             }
         }
@@ -657,6 +665,14 @@ mod tests {
             table.clue_meaning(&record, &players),
             " as a Reverse Finesse on Alice's purple 2 (until ruled out, it could also read as \
              a Bluff on Donald's red 1)"
+        );
+        // The same connector recorded for two later cards is named once.
+        let mut repeated = record.clone();
+        let finesse = repeated.signals[1].clone();
+        repeated.signals.push(finesse);
+        assert_eq!(
+            table.clue_meaning(&repeated, &players),
+            table.clue_meaning(&record, &players)
         );
         assert_eq!(move_name(HGroupMoveKind::ReverseFinesse), "Reverse Finesse");
 

@@ -1859,7 +1859,7 @@
       "conditionalDraw": "If y3 is drawn, putting it in Donald's hand lets Alice play her y4 sooner than if Alice has both cards. Do not assume y3 is actually drawn.",
       "workload": "Donald has zero known useful cards and Alice has one. With the same Save available to either player and the discard already established safe, prefer drawing into Donald's unloaded hand.",
       "transcription": "The sentence saying Alice should discard contradicts both surrounding explanations; interpreted as Donald discards, Alice clues, as announced to the user.",
-      "implementation": "Allow a semantically equivalent Save handoff in useful-workload scheduling. Compare the longest common funded visible chain prefix when a later successor requires an unavailable additional clue. Do not credit an unfunded tail."
+      "implementation": "Allow a semantically equivalent Save handoff in useful-workload scheduling. Compare the longest common funded visible chain prefix when a later successor requires an unavailable additional clue. Do not credit an unfunded tail. Assistant note, 2026-12-20: the position value also counted Alice's clued 4 as a card blocking her hand, although every identity it could still have was either played or secured by Cathy's green 4. Such a duplicate no longer counts as blocked."
     },
     "regressions": [
       "h_group::tests::replay::first_seed_unloaded_donald_draws_and_hands_save_to_alice"

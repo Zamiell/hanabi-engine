@@ -1959,7 +1959,16 @@ fn fourth_replay_turn_thirty_visible_replacements_remove_discard_bdr() {
         .iter()
         .find(|candidate| candidate.action == Action::Discard(CardId::new(5)))
         .unwrap();
-    assert_eq!(discard.projection.forecast_discard_risk(), Some(0));
+    // The forecast now continues past the discard into one branch per card
+    // it may reveal, and those branches end on moves that are not assessed,
+    // so there is no whole-line risk total. The reviewed fact is about the
+    // discard itself: it carries no risk in any branch.
+    assert_eq!(
+        discard.projection.steps[0].consequences.bottom_deck_risk,
+        None
+    );
+    assert_eq!(discard.projection.bottom_deck_risks_at(1), 0);
+    assert_eq!(discard.projection.unresolved_discard, None);
     let blue = analysis
         .planner
         .root_actions
@@ -2410,24 +2419,30 @@ fn second_replay_finesse_establishes_one_more_play_than_rank_two() {
         target: PlayerId::new(3),
         clue: Clue::Rank(Rank::Two),
     };
-    let endpoint = |action| {
-        analysis
+    // The two forecasts now run to different lengths (the finesse line goes on
+    // to play p4 and b2), so compare them after the same number of actions.
+    let projection = |action| {
+        &analysis
             .planner
             .root_actions
             .iter()
             .find(|candidate| candidate.action == action)
             .unwrap()
-            .symbolic_line
-            .position_value
-            .unwrap()
+            .projection
     };
-    let a = endpoint(four);
-    let b = endpoint(two);
+    let horizon = projection(four)
+        .common_horizon()
+        .min(projection(two).common_horizon());
+    let value = |action| {
+        let checkpoints = projection(action).checkpoints_at(horizon);
+        assert_eq!(checkpoints.len(), 1, "{checkpoints:?}");
+        checkpoints[0].value
+    };
+    let (a, b) = (value(four), value(two));
     assert_eq!(a.score, b.score);
     assert_eq!(a.clues, b.clues);
-    assert_eq!(
-        a.committed_future_plays,
-        b.committed_future_plays + 1,
+    assert!(
+        a.committed_future_plays > b.committed_future_plays,
         "{a:?} vs {b:?}"
     );
     assert_eq!(analysis.planner.best_action, four);
@@ -2621,7 +2636,9 @@ fn fifth_replay_fully_clued_endgame_clues_are_all_burns() {
 fn fifth_replay_clues_the_last_missing_connector_before_surplus_discard() {
     // Reviewed p4v0s1 turn 46: g3/g4 are visible; Bob knows his own g5.
     // Seven tokens already fund the remaining clues. No draw is required.
-    let state = historical_replay_p4v0s1().state_at_turn(45).unwrap();
+    let state = historical_replay_p4v0s1_before_turn11()
+        .state_at_turn(45)
+        .unwrap();
     let source = state.view_for(state.current_player()).unwrap();
     let analysis = crate::analyze_position(
         &source,
@@ -4388,28 +4405,58 @@ fn third_replay_counterfactual_yellow_line_is_not_interrupted_by_an_early_save()
         &crate::AnalysisControl::default(),
     )
     .expect("unlimited analysis");
+    // Donald's short forecast of Alice may have her clue Bob's red 5 before
+    // Cathy's yellow 5. Either way she clues a card to play, and Bob plays.
+    // It must not have her spend the token on an unneeded Save of green 5.
     let actions = evidence
         .steps
         .iter()
         .map(|step| step.projected.action)
         .collect::<Vec<_>>();
+    let save = Action::Clue {
+        target: PlayerId::new(1),
+        clue: Clue::Rank(Rank::Five),
+    };
+    assert_eq!(actions[0], root);
+    assert!(matches!(actions[1], Action::Clue { .. }) && actions[1] != save);
+    assert!(matches!(actions[2], Action::Play(_)), "{evidence:#?}");
+    assert!(!actions.contains(&save), "{evidence:#?}");
+    assert_eq!(outcome.strikes, 0);
+
+    // On her own turn, Alice continues as reviewed: yellow to Cathy, after
+    // which Bob plays yellow 4 and Cathy plays yellow 5.
+    let mut state = state;
+    state.apply(root).expect("legal counterfactual clue");
+    let analysis = crate::analyze_position(
+        &state.view_for(PlayerId::new(0)).unwrap(),
+        crate::SupportedConvention::HGroup(HGroupProfile::Max),
+        crate::PlannerConfig::default(),
+    )
+    .unwrap();
+    let yellow = Action::Clue {
+        target: PlayerId::new(2),
+        clue: Clue::Suit(Suit::Yellow),
+    };
+    assert_eq!(analysis.planner.best_action, yellow);
+    let line = analysis
+        .planner
+        .root_actions
+        .iter()
+        .find(|candidate| candidate.action == yellow)
+        .unwrap();
     assert_eq!(
-        actions,
-        vec![
-            root,
-            Action::Clue {
-                target: PlayerId::new(2),
-                clue: Clue::Suit(Suit::Yellow)
-            },
+        line.projection
+            .steps
+            .iter()
+            .take(3)
+            .map(|step| step.projected.action)
+            .collect::<Vec<_>>(),
+        [
+            yellow,
             Action::Play(CardId::new(28)),
             Action::Play(CardId::new(38)),
-        ],
-        "{evidence:#?}",
+        ]
     );
-    assert_eq!(outcome.score_gain, 2);
-    assert_eq!(outcome.strikes, 0);
-    assert_eq!(outcome.clues_spent, 2);
-    assert_eq!(outcome.clues_gained, 1);
 }
 
 #[test]

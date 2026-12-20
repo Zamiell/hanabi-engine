@@ -1214,7 +1214,7 @@ fn derive_convention_constraints(
         .then(|| {
             clues
                 .iter()
-                .find(|candidate| hard_clue_obligation(view, replay, candidate))
+                .find(|candidate| hard_clue_obligation(view, replay, inferred, profile, candidate))
         })
         .flatten()
     {
@@ -1293,7 +1293,7 @@ fn satisfies_hard_protection(
     candidate.action == urgent.action
         || (candidate.target() == urgent.target()
             && (candidate.immediate_play()
-                || hard_clue_obligation(view, replay, candidate)
+                || hard_clue_obligation(view, replay, inferred, profile, candidate)
                 || clue_protects_chop(view, profile, inferred, candidate)))
 }
 
@@ -1381,8 +1381,8 @@ pub(super) fn emergency_discard_is_required(
         )
 }
 
-/// A Scream is unnecessary when playing the known predecessor gives the
-/// endangered next player their own promised play. Evaluate the actual public
+/// A Scream, or a Save, is not required when playing the known or promised
+/// predecessor gives the endangered next player their own promised play. Evaluate the actual public
 /// transition, including knowledge updates, without filling an unknown draw.
 fn known_play_occupies_next_player(
     view: &PlayerView,
@@ -1391,10 +1391,20 @@ fn known_play_occupies_next_player(
     target: PlayerId,
 ) -> bool {
     inferred.cards.iter().any(|note| {
-        if !inferred.playable_now.contains(&note.card) || note.identities.len() != 1 {
+        // A card due as a connection is played as the identity promised.
+        let promised = inferred
+            .connection
+            .filter(|connection| connection.card == note.card)
+            .map(|connection| connection.identity);
+        let exact = (note.identities.len() == 1)
+            .then(|| note.identities.iter().next())
+            .flatten();
+        let Some(identity) = promised.or(exact) else {
+            return false;
+        };
+        if promised.is_none() && !inferred.playable_now.contains(&note.card) {
             return false;
         }
-        let identity = note.identities.iter().next().expect("singleton");
         if !is_playable_now(view, identity) {
             return false;
         }
@@ -1549,7 +1559,8 @@ fn derive_predictable_action(
     } else if gentlemans_discard_candidate(view, inferred, profile, &inferred.gotten())
         .is_none_or(|(_, identity)| identity.rank == Rank::One)
         && !clues.iter().any(|candidate| {
-            (candidate.is_urgent_save() && hard_clue_obligation(view, replay, candidate))
+            (candidate.is_urgent_save()
+                && hard_clue_obligation(view, replay, inferred, profile, candidate))
                 || (!has_forced_play
                     && candidate_can_preempt_current_play(candidate, inferred, replay)
                     && (!completed_connection_focus_is_due(inferred)
@@ -2415,7 +2426,13 @@ fn adjust_clue_priority(
     });
     if has_forced_play
         && clue_candidate.is_some_and(|candidate| {
-            !hard_clue_obligation(deductions.view(), &analysis.replay, candidate)
+            !hard_clue_obligation(
+                deductions.view(),
+                &analysis.replay,
+                inferred,
+                profile,
+                candidate,
+            )
         })
     {
         // A Bluff/Ejection play is a demonstrated convention obligation, not
@@ -2471,11 +2488,11 @@ fn adjust_clue_priority(
             // not only the first Save that raised it.
             let protects = analysis_clue_candidates(deductions, profile, analysis)
                 .iter()
-                .find(|urgent| hard_clue_obligation(view, replay, urgent))
+                .find(|urgent| hard_clue_obligation(view, replay, inferred, profile, urgent))
                 .is_some_and(|urgent| {
                     satisfies_hard_protection(view, replay, profile, inferred, urgent, candidate)
                 });
-            !protects && !clue_preempts_play_obligation(view, replay, candidate)
+            !protects && !clue_preempts_play_obligation(view, replay, inferred, profile, candidate)
         })
     {
         // An Occupied player normally takes their promised play. This applies
@@ -2503,7 +2520,13 @@ fn play_preserves_clue_for_free_teammate(
     let next = next_player(source.observer, source.hands.len());
     if candidate.purpose() != CluePurpose::Play
         || candidate.target() == next
-        || hard_clue_obligation(source, &analysis.replay, candidate)
+        || hard_clue_obligation(
+            source,
+            &analysis.replay,
+            &analysis.inferences,
+            profile,
+            candidate,
+        )
     {
         return false;
     }
@@ -2547,8 +2570,13 @@ fn play_preserves_clue_for_free_teammate(
             return false;
         };
         if future.iter().any(|other| {
-            hard_clue_obligation(future_deductions.view(), &future_replay, other)
-                || other.action_coverage() > same.action_coverage()
+            hard_clue_obligation(
+                future_deductions.view(),
+                &future_replay,
+                &future_inferred,
+                profile,
+                other,
+            ) || other.action_coverage() > same.action_coverage()
         }) {
             return false;
         }
@@ -2922,7 +2950,7 @@ fn legal_connection_actions(
     if !forced_plays.is_empty() {
         let mut actions = clue_candidates
             .iter()
-            .filter(|candidate| hard_clue_obligation(view, replay, candidate))
+            .filter(|candidate| hard_clue_obligation(view, replay, inferred, profile, candidate))
             .map(|candidate| candidate.action)
             .chain(forced_plays)
             .collect::<Vec<_>>();
@@ -2931,11 +2959,11 @@ fn legal_connection_actions(
     }
     let urgent = clue_candidates
         .iter()
-        .find(|candidate| hard_clue_obligation(view, replay, candidate));
+        .find(|candidate| hard_clue_obligation(view, replay, inferred, profile, candidate));
     let mut actions = clue_candidates
         .iter()
         .filter(|candidate| {
-            clue_preempts_play_obligation(view, replay, candidate)
+            clue_preempts_play_obligation(view, replay, inferred, profile, candidate)
                 || urgent.is_some_and(|urgent| {
                     satisfies_hard_protection(view, replay, profile, inferred, urgent, candidate)
                 })
@@ -2953,9 +2981,11 @@ fn legal_connection_actions(
 fn clue_preempts_play_obligation(
     view: &PlayerView,
     replay: &HGroupState,
+    inferred: &HGroupInferences,
+    profile: HGroupProfile,
     candidate: &CompiledClueAction,
 ) -> bool {
-    hard_clue_obligation(view, replay, candidate)
+    hard_clue_obligation(view, replay, inferred, profile, candidate)
         || (candidate.target() == next_player(view.current_player, view.hands.len())
             && candidate.is_urgent_for_next_player()
             && (!candidate.is_urgent_save()
@@ -2969,6 +2999,8 @@ fn clue_preempts_play_obligation(
 fn hard_clue_obligation(
     view: &PlayerView,
     replay: &HGroupState,
+    inferred: &HGroupInferences,
+    profile: HGroupProfile,
     candidate: &CompiledClueAction,
 ) -> bool {
     if candidate.purpose() == CluePurpose::Fix {
@@ -2992,7 +3024,13 @@ fn hard_clue_obligation(
                 && is_playable_now(view, connection.expected)
         })
     });
-    candidate.is_urgent_save() && every_intervening_player_is_occupied
+    // The actor's own due play can be what gives the next player their play.
+    // p4v0s2 #2, forecast of 2 to Donald: once Cathy blind-plays red 1, Donald
+    // plays red 2 and does not discard blue 5, so the Save is only an option.
+    candidate.is_urgent_save()
+        && every_intervening_player_is_occupied
+        && !(target_distance == 1
+            && known_play_occupies_next_player(view, inferred, profile, candidate.target()))
 }
 
 #[allow(clippy::too_many_lines)]

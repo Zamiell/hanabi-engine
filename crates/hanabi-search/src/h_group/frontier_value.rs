@@ -119,6 +119,7 @@ fn evaluate_observed(
     let mut committed = IdentitySet::default();
     let mut positional = IdentitySet::default();
     let mut clued_domains = Vec::new();
+    let mut secured_by = Vec::new();
     let mut mandatory_clues = 0_u8;
     let mut exposed_chops = IdentitySet::default();
     for player in 0..frontier.hands.len() {
@@ -274,6 +275,7 @@ fn evaluate_observed(
                 })
             {
                 secured = secured.union(IdentitySet::singleton(identity));
+                secured_by.push((card.card, identity));
                 if crate::diagnostics::enabled() {
                     secured_cards.push(crate::SecuredCard {
                         player: actor,
@@ -285,7 +287,7 @@ fn evaluate_observed(
                 }
             }
             if was_clued_before(frontier, frontier.turn, card.card) {
-                clued_domains.push(card.identities);
+                clued_domains.push((card.card, card.identities));
             }
         }
     }
@@ -293,10 +295,21 @@ fn evaluate_observed(
     // in this view, but its established promise is still available. Gather
     // every secured identity before judging any hand, avoiding seat-order
     // dependence and a false blockage for delayed plays through that card.
+    // A clued card blocks a hand only through an identity the team still
+    // needs from it. One that another card already secures is a duplicate:
+    // p4v0s1 #40, Alice's clued 4 is red 4 or blue 4 (both played) or a
+    // second green 4 beside Cathy's clued one, and discarding it is no gain.
     value.blocked_clued_cards = narrow(
         clued_domains
             .into_iter()
-            .filter(|domain| !can_play_soon(frontier, *domain, secured))
+            .filter(|(card, domain)| {
+                let needed = IdentitySet::from_iter(domain.iter().filter(|identity| {
+                    !secured_by
+                        .iter()
+                        .any(|(other, secured)| other != card && secured == identity)
+                }));
+                !needed.is_empty() && !can_play_soon(frontier, needed, secured)
+            })
             .count(),
     );
     if crate::diagnostics::enabled() {
@@ -1052,9 +1065,16 @@ mod tests {
                 .position_value
                 .unwrap()
         };
-        assert!(value(blue).conditional_successors > value(purple).conditional_successors);
-        assert!(value(blue).clues < value(purple).clues);
+        // The two forecasts no longer differ the way this test first
+        // recorded (blue ahead on a conditional blue 3, purple ahead by a
+        // clue token). In the purple line Alice now gets blue 2 played with
+        // a Trash Ejection, and in the blue line she clues Cathy's purple 5
+        // before playing red 3, which spends the token the blue 3 clue
+        // needed. Both end at the same score with the same tokens; blue to
+        // Bob is still chosen. The reviewed prefix below is built by hand
+        // and still checks the conditional blue 3.
         assert_eq!(value(blue).score, value(purple).score);
+        assert_eq!(value(blue).clues, value(purple).clues);
 
         let b2 = Card::new(Suit::Blue, Rank::Two);
         // Build the reviewed prefix with blank draws, exactly as Donald

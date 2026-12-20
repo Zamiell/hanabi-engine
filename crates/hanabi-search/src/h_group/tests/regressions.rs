@@ -1562,7 +1562,7 @@ fn a_modelled_teammate_leaves_the_forecasters_own_finesse_on_the_forecaster() {
     let (bob, donald) = (PlayerId::new(1), PlayerId::new(3));
     assert_eq!(state.current_player(), donald);
     let view = state.view_for(donald).unwrap();
-    let (deductions, model) = super::perspective::PerspectiveProjector::new(&view, HGroupProfile::Max)
+    let (deductions, model) = PerspectiveProjector::new(&view, HGroupProfile::Max)
         .project(bob, super::PerspectiveDepth::NestedRecipients)
         .expect("Donald can model Bob");
     let red_three = Card::new(Suit::Red, Rank::Three);
@@ -1591,7 +1591,7 @@ fn a_modelled_teammate_leaves_the_forecasters_own_finesse_on_the_forecaster() {
     // own red card for the red 3 and misplay it once red 2 is played.
     let cathy = PlayerId::new(2);
     let (deductions, _) =
-        super::perspective::PerspectiveProjector::new(&view, HGroupProfile::Max)
+        PerspectiveProjector::new(&view, HGroupProfile::Max)
             .project(cathy, super::PerspectiveDepth::NestedRecipients)
             .expect("Donald can model Cathy");
     let shown = deductions.view().hands[donald.index()]
@@ -2011,4 +2011,73 @@ fn a_forecast_discards_instead_of_a_clue_through_the_forecasters_unseen_cards() 
                 crate::h_group::DependencyStatus::Conditional { .. }
             )
     }));
+}
+
+/// p4v0s415 rank-3 branch #35, Cathy's forecast of 4 to Alice instead (a
+/// Finesse on Bob's purple 2 and purple 3). Cathy cannot see her own hand, so
+/// her model of Bob cannot either, but she gave the clue: neither connector
+/// can be hers. Bob therefore plays purple 2. The forecast used to treat his
+/// Finesse as a guess, assume Alice would misread it, and have him discard.
+#[test]
+fn a_forecast_finesse_is_settled_when_only_the_givers_hand_is_hidden() {
+    let mut state = reviewed_rank_three_branch_p4v0s415()
+        .state_at_turn(34)
+        .expect("p4v0s415 branch #35 exists");
+    let (alice, bob, cathy) = (PlayerId::new(0), PlayerId::new(1), PlayerId::new(2));
+    for action in [
+        Action::Clue {
+            target: alice,
+            clue: Clue::Rank(Rank::Four),
+        },
+        Action::Discard(CardId::new(26)),
+        Action::Play(CardId::new(3)),
+    ] {
+        state.apply(action).expect("legal projected move");
+    }
+    let view = state.view_for(cathy).unwrap();
+    let projected = PerspectiveProjector::new(&view, HGroupProfile::Max)
+        .project_with_evidence(bob, PerspectiveDepth::NestedRecipients)
+        .unwrap();
+    assert_eq!(
+        select_h_group_action(&projected.deductions, HGroupProfile::Max),
+        Some(Action::Play(CardId::new(6)))
+    );
+}
+
+/// p4v0s2 #2, the fixture's own 2 to Donald, followed as projected until Bob
+/// has played green 2. Cathy's red 1 is due and Donald's red 2 waits for it.
+/// Donald's blue 5 is on chop, but once Cathy plays he plays too and does not
+/// discard, so the 5 Save must not replace her promised blind-play.
+/// <https://hanabi.github.io/level-1/#save-principle>
+#[test]
+fn a_due_play_that_gives_the_next_player_a_play_is_not_displaced_by_a_save() {
+    let mut state = expert_replay_p4v0s2().state_at_turn(1).unwrap();
+    let (cathy, donald) = (PlayerId::new(2), PlayerId::new(3));
+    for action in [
+        Action::Clue {
+            target: donald,
+            clue: Clue::Rank(Rank::Two),
+        },
+        Action::Play(CardId::new(11)),
+        Action::Play(CardId::new(15)),
+        Action::Clue {
+            target: cathy,
+            clue: Clue::Suit(Suit::Purple),
+        },
+        Action::Play(CardId::new(7)),
+    ] {
+        state.apply(action).expect("legal projected move");
+    }
+    let view = state.view_for(cathy).unwrap();
+    // Donald sees red 1 in Cathy's hand and waits for it.
+    let (donald_deductions, donald_replay) = PerspectiveProjector::new(&view, HGroupProfile::Max)
+        .project(donald, PerspectiveDepth::NestedRecipients)
+        .unwrap();
+    let donald_inferences =
+        infer_h_group_from_replay(&donald_deductions, donald_replay, HGroupProfile::Max);
+    assert_eq!(donald_inferences.playable_now, []);
+    assert_eq!(
+        select_h_group_action(&LogicalDeductions::new(view).unwrap(), HGroupProfile::Max),
+        Some(Action::Play(CardId::new(10)))
+    );
 }

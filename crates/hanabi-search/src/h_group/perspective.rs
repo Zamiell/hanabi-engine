@@ -212,13 +212,26 @@ impl<'a> PerspectiveProjector<'a> {
     /// a hand when the clue of `turn` was given. A source that is itself a
     /// model of a player has hidden cards in other hands; its reading that
     /// a Finesse is "on me" is then only a guess. Later blank draws cannot
-    /// be that clue's connector and do not matter.
+    /// be that clue's connector and do not matter. Neither can the clue
+    /// giver's own unseen cards: they do not know them, so a Finesse on
+    /// them was never given (p4v0s415 branch #35: in Cathy's forecast of 4
+    /// to Alice, Bob cannot see Cathy's hand, yet both connectors are his).
     fn source_saw_every_other_hand_at(&self, turn: u32) -> bool {
+        let giver = self
+            .source
+            .history
+            .iter()
+            .find_map(|entry| match &entry.event {
+                ObservedEvent::Clued { giver, .. } if entry.turn == turn => Some(giver.index()),
+                _ => None,
+            });
         self.source
             .hands
             .iter()
             .enumerate()
-            .filter(|(player, _)| *player != self.source.observer.index())
+            .filter(|(player, _)| {
+                *player != self.source.observer.index() && Some(*player) != giver
+            })
             .flat_map(|(_, hand)| hand)
             .filter(|card| card.identity.is_none())
             .all(|card| {

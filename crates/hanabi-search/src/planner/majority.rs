@@ -807,7 +807,10 @@ mod tests {
             );
             assert_eq!(source, before);
             assert!(source.hands[1].iter().all(|c| c.identity.is_none()));
-            if wants_play {
+            // Once Cathy is known to see the replacement, playing wins on the
+            // ordinary line comparison. Only the uncertain case needs the
+            // majority rule, so only it records one.
+            if wants_play && !known {
                 let decision = decisions
                     .iter()
                     .find(|d| {
@@ -828,9 +831,7 @@ mod tests {
                     .coverage_probability
                     .unwrap();
                 assert_eq!(covered * denominator, total * numerator);
-                if !known {
-                    assert_safety_controls(&source, &d, decision);
-                }
+                assert_safety_controls(&source, &d, decision);
             }
         }
     }
