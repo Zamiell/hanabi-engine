@@ -1,11 +1,63 @@
 use super::*;
 use crate::SupportedConvention;
+use hanabi_core::PlayerView;
 use hanabi_core::{PlayerId, Rank, Suit, standard_deck};
+
+fn plan_move_with_control(
+    information_set: &InformationSet,
+    convention: SupportedConvention,
+    analysis: &ConventionAnalysis,
+    config: PlannerConfig,
+    control: &crate::AnalysisControl,
+) -> Result<PlannerResult, PlannerError> {
+    let _budget = crate::budget::Scope::enter(config.move_time_limit, control);
+    let _memo = crate::h_group::begin_analysis_replay_memo();
+    plan_move_in_scope(information_set, convention, analysis, config, control)
+}
+
+fn plan_move_with_analysis(
+    information_set: &InformationSet,
+    convention: SupportedConvention,
+    analysis: &ConventionAnalysis,
+    config: PlannerConfig,
+) -> Result<PlannerResult, PlannerError> {
+    plan_move_with_control(
+        information_set,
+        convention,
+        analysis,
+        config,
+        &crate::AnalysisControl::default(),
+    )
+}
+
+/// Compares candidates by their forecasts alone, without an observer's
+/// coverage or discard-assignment evidence.
+fn compare_symbolic_candidates(
+    evaluations: &[PlannerActionEvaluation],
+    preferred: Option<Action>,
+) -> (Option<usize>, Vec<CandidateComparison>) {
+    compare_symbolic_candidates_with(evaluations, preferred, |_, _, endpoint, _| endpoint)
+}
+
+fn best_symbolic_index(
+    evaluations: &[PlannerActionEvaluation],
+    preferred: Option<Action>,
+) -> Option<usize> {
+    compare_symbolic_candidates(evaluations, preferred).0
+}
+
+fn compare_endpoints(
+    left: &PlannerActionEvaluation,
+    right: &PlannerActionEvaluation,
+) -> EndpointComparison {
+    compare_endpoints_with_basis(left, right).0
+}
 
 /// The values at the 7-action checkpoint of the p4v0s1 #24 Chop Move
 /// Ignition branch. The 5 line is a point ahead with a token for its
 /// pending yellow 5 Save; the red line owes a clue with no token. The
 /// other line's shortfall must not block the comparison.
+
 #[test]
 fn a_funded_line_preserves_progress_over_an_unfunded_one() {
     let red = ProjectedPositionValue {
@@ -473,7 +525,7 @@ fn reviewed_turn50_move_budget_returns_an_admitted_incomplete_result() {
         exact_nodes: 7,
         exact_status: ExactSearchStatus::TimeLimit,
     }
-    .fallback(Some(unsearched), None)
+    .fallback(Some(unsearched), &view)
     .unwrap();
     assert_eq!(fallback.best_action, completed);
     assert_eq!(fallback.exact_nodes, 7);
@@ -485,7 +537,7 @@ fn reviewed_turn50_move_budget_returns_an_admitted_incomplete_result() {
             exact_nodes: 0,
             exact_status: ExactSearchStatus::TimeLimit,
         }
-        .fallback(Some(unsearched), None),
+        .fallback(Some(unsearched), &view),
         Err(PlannerError::Stopped(crate::AnalysisStopped::Deadline))
     );
     // Expired private scopes must not contaminate the next request.

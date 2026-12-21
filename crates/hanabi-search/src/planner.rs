@@ -788,12 +788,12 @@ pub struct CandidateComparison {
 
 fn exact_skip_status(
     count: WorldCount,
-    analysis: &ConventionAnalysis,
+    conditional_clues: bool,
     candidates: usize,
 ) -> ExactSearchStatus {
     if !count.is_exact() {
         ExactSearchStatus::WorldLimit
-    } else if has_conditional_clues(analysis) {
+    } else if conditional_clues {
         ExactSearchStatus::ConditionalAdmission
     } else if candidates == 1 {
         ExactSearchStatus::SingleCandidate
@@ -895,41 +895,25 @@ pub fn plan_move(
 ) -> Result<PlannerResult, PlannerError> {
     let control = crate::AnalysisControl::default();
     let _budget = crate::budget::Scope::enter(config.move_time_limit, &control);
+    let _memo = crate::h_group::begin_analysis_replay_memo();
     crate::budget::run(|| {
-        let deductions = information_set.deductions();
-        let _memo = crate::h_group::begin_analysis_replay_memo();
         crate::budget::checkpoint();
-        let analysis = convention.analyze(deductions);
-        plan_move_with_control(information_set, convention, &analysis, config, &control)
+        let analysis = convention.analyze(information_set.deductions());
+        plan_move_in_scope(information_set, convention, &analysis, config, &control)
     })
     .map_err(|stop| PlannerError::Stopped(stop.reason()))?
 }
 
-#[cfg(test)]
-pub(crate) fn plan_move_with_analysis(
-    information_set: &InformationSet,
-    convention: SupportedConvention,
-    analysis: &ConventionAnalysis,
-    config: PlannerConfig,
-) -> Result<PlannerResult, PlannerError> {
-    plan_move_with_control(
-        information_set,
-        convention,
-        analysis,
-        config,
-        &crate::AnalysisControl::default(),
-    )
-}
-
-pub(crate) fn plan_move_with_control(
+/// Plans from an already compiled convention analysis. The caller has
+/// entered the request's move budget ([`crate::budget::Scope`]) and replay
+/// memo, which also cover the inference that produced `analysis`.
+pub(crate) fn plan_move_in_scope(
     information_set: &InformationSet,
     convention: SupportedConvention,
     analysis: &ConventionAnalysis,
     config: PlannerConfig,
     control: &crate::AnalysisControl,
 ) -> Result<PlannerResult, PlannerError> {
-    let _budget = crate::budget::Scope::enter(config.move_time_limit, control);
-    let _memo = crate::h_group::begin_analysis_replay_memo();
     #[cfg(test)]
     let _profile = crate::test_profile::span("planner");
     let candidates = planning_candidates(analysis);
@@ -951,24 +935,37 @@ pub(crate) fn plan_move_with_control(
         exact_nodes: 0,
         exact_status: ExactSearchStatus::TimeLimit,
     };
-    match crate::budget::run(|| {
-        plan_move_inner(
-            information_set,
-            convention,
-            analysis,
-            config,
-            control,
-            &mut progress,
-        )
-    }) {
+    let request = PlanningRequest {
+        information_set,
+        convention,
+        analysis,
+        config,
+        control,
+        candidates: candidates.len(),
+        conditional_clues: has_conditional_clues(analysis),
+    };
+    match crate::budget::run(|| plan_move_inner(&request, &mut progress)) {
         Ok(result) => result,
         Err(crate::budget::Stop::MoveDeadline) => {
             #[cfg(test)]
             crate::budget::assert_explicit_test_limit(config.move_time_limit);
-            progress.fallback(analysis.preferred_action, Some(information_set.view()))
+            progress.fallback(analysis.preferred_action, information_set.view())
         }
         Err(stop) => Err(PlannerError::Stopped(stop.reason())),
     }
+}
+
+/// One root planning request, with the facts every phase shares.
+struct PlanningRequest<'a> {
+    information_set: &'a InformationSet,
+    convention: SupportedConvention,
+    analysis: &'a ConventionAnalysis,
+    config: PlannerConfig,
+    control: &'a crate::AnalysisControl,
+    /// The number of [`planning_candidates`].
+    candidates: usize,
+    /// See [`has_conditional_clues`].
+    conditional_clues: bool,
 }
 
 struct PlanningProgress {
@@ -978,10 +975,30 @@ struct PlanningProgress {
     exact_status: ExactSearchStatus,
 }
 impl PlanningProgress {
+    /// A completed exact decision for the root candidate at `best`.
+    fn exact_result(
+        &mut self,
+        best: usize,
+        world_count: WorldCount,
+        exact_nodes: u64,
+        exact_status: ExactSearchStatus,
+    ) -> PlannerResult {
+        PlannerResult {
+            budget_exhausted: false,
+            best_action: self.evaluations[best].action,
+            phase: PlannerPhase::Exact,
+            world_count,
+            exact_nodes,
+            exact_status,
+            root_actions: std::mem::take(&mut self.evaluations),
+            comparisons: Vec::new(),
+        }
+    }
+
     fn fallback(
         mut self,
         preferred: Option<Action>,
-        source: Option<&PlayerView>,
+        source: &PlayerView,
     ) -> Result<PlannerResult, PlannerError> {
         // A contradictory belief must never become an admitted fallback merely
         // because its enumeration timed out before finding any world.
@@ -1028,39 +1045,30 @@ impl PlanningProgress {
     }
 }
 
-#[allow(clippy::too_many_lines)]
 fn plan_move_inner(
-    information_set: &InformationSet,
-    convention: SupportedConvention,
-    analysis: &ConventionAnalysis,
-    config: PlannerConfig,
-    control: &crate::AnalysisControl,
+    request: &PlanningRequest<'_>,
     progress: &mut PlanningProgress,
 ) -> Result<PlannerResult, PlannerError> {
+    let PlanningRequest {
+        information_set,
+        convention,
+        analysis,
+        config,
+        control,
+        candidates,
+        conditional_clues,
+    } = *request;
     control.checkpoint().map_err(PlannerError::Stopped)?;
     let objective = config.objective;
     let deductions = information_set.deductions();
-    let candidates = planning_candidates(analysis);
     let preferred = analysis.preferred_action;
-    let belief = &analysis.belief_constraints;
-    let exists = information_set
-        .world_count_with_control(belief, 0, control)
-        .map_err(PlannerError::Stopped)?;
-    if exists == WorldCount::Exact(0) {
-        return Err(PlannerError::ConventionBeliefConflict);
-    }
-    progress.count = Some(exists);
-    let count = information_set
-        .world_count_with_control(belief, config.exact_world_limit, control)
-        .map_err(PlannerError::Stopped)?;
-    progress.count = Some(count);
+    let count = request.count_worlds(progress)?;
     let counted_worlds = count.worlds();
-    if count == WorldCount::Exact(0) {
-        return Err(PlannerError::ConventionBeliefConflict);
-    }
+    // Enumerated at most once, by whichever exact phase needs them first.
+    let mut worlds = None;
 
     if count.is_exact()
-        && !has_conditional_clues(analysis)
+        && !conditional_clues
         && counted_worlds > 0
         && objective == PlanningObjective::PerfectScore
         && information_set
@@ -1071,52 +1079,45 @@ fn plan_move_inner(
             .sum::<usize>()
             == usize::from(MAX_SCORE) - 1
     {
-        let proof = try_terminal_perfect_proof(
-            information_set,
-            analysis,
-            counted_worlds,
+        let proof = prove_unanimous_terminal_perfect(
+            request.worlds(&mut worlds, counted_worlds)?,
             &mut progress.evaluations,
             preferred,
-            control,
-        )?;
+        )
+        .map_err(PlannerError::Rule)?;
         control.checkpoint().map_err(PlannerError::Stopped)?;
         if let Some((best_index, tested_actions)) = proof {
-            return Ok(PlannerResult {
-                budget_exhausted: false,
-                best_action: progress.evaluations[best_index].action,
-                phase: PlannerPhase::Exact,
-                world_count: count,
-                exact_nodes: tested_actions,
-                exact_status: ExactSearchStatus::TerminalProof,
-                root_actions: std::mem::take(&mut progress.evaluations),
-                comparisons: Vec::new(),
-            });
+            return Ok(progress.exact_result(
+                best_index,
+                count,
+                tested_actions,
+                ExactSearchStatus::TerminalProof,
+            ));
         }
     }
     // With one admissible action, searching its continuations cannot change
     // the choice. Still validate current beliefs and retain terminal proofs
     // above; only omit the otherwise unnecessary exhaustive continuation.
-    let full_exact_search = candidates.len() > 1
-        && !has_conditional_clues(analysis)
+    let full_exact_search = candidates > 1
+        && !conditional_clues
         && count.is_exact()
         && counted_worlds > 0
         && exact_preflight(
             information_set.view(),
             counted_worlds,
-            candidates.len(),
+            candidates,
             config.exact_node_limit,
         );
     let mut exact_nodes = 0;
-    let mut exact_status = exact_skip_status(count, analysis, candidates.len());
+    let mut exact_status = exact_skip_status(count, conditional_clues, candidates);
     progress.exact_status = exact_status;
     if full_exact_search {
         progress.exact_status = ExactSearchStatus::TimeLimit;
         let (best, nodes, status) = run_exact_search(
-            information_set,
+            request.worlds(&mut worlds, counted_worlds)?,
             convention,
             config,
-            analysis,
-            counted_worlds,
+            preferred,
             &mut progress.evaluations,
             control,
         )?;
@@ -1125,16 +1126,7 @@ fn plan_move_inner(
         progress.exact_status = status;
         progress.exact_nodes = nodes;
         if let Some(index) = best {
-            return Ok(PlannerResult {
-                budget_exhausted: false,
-                best_action: progress.evaluations[index].action,
-                phase: PlannerPhase::Exact,
-                world_count: count,
-                exact_nodes,
-                exact_status,
-                root_actions: std::mem::take(&mut progress.evaluations),
-                comparisons: Vec::new(),
-            });
+            return Ok(progress.exact_result(index, count, exact_nodes, exact_status));
         }
     }
 
@@ -1156,24 +1148,63 @@ fn plan_move_inner(
     )
 }
 
+impl PlanningRequest<'_> {
+    /// Checks that the belief admits a world, then counts its worlds up to
+    /// the exact-search limit. `progress` records each count as it is
+    /// established, for a deadline fallback.
+    fn count_worlds(&self, progress: &mut PlanningProgress) -> Result<WorldCount, PlannerError> {
+        let belief = &self.analysis.belief_constraints;
+        let exists = self
+            .information_set
+            .world_count_with_control(belief, 0, self.control)
+            .map_err(PlannerError::Stopped)?;
+        if exists == WorldCount::Exact(0) {
+            return Err(PlannerError::ConventionBeliefConflict);
+        }
+        progress.count = Some(exists);
+        let count = self
+            .information_set
+            .world_count_with_control(belief, self.config.exact_world_limit, self.control)
+            .map_err(PlannerError::Stopped)?;
+        progress.count = Some(count);
+        if count == WorldCount::Exact(0) {
+            return Err(PlannerError::ConventionBeliefConflict);
+        }
+        Ok(count)
+    }
+
+    /// The belief's complete worlds, enumerated on first use after the
+    /// bounded count found `counted_worlds` of them.
+    fn worlds<'w>(
+        &self,
+        worlds: &'w mut Option<Vec<FullState>>,
+        counted_worlds: u64,
+    ) -> Result<&'w [FullState], PlannerError> {
+        if worlds.is_none() {
+            *worlds = Some(
+                self.information_set
+                    .collect_worlds_after_count(
+                        &self.analysis.belief_constraints,
+                        usize::try_from(counted_worlds).unwrap_or(usize::MAX),
+                        self.control,
+                    )
+                    .map_err(PlannerError::EnumerateWorlds)?,
+            );
+        }
+        Ok(worlds.as_deref().unwrap_or_default())
+    }
+}
+
 fn run_exact_search(
-    information: &InformationSet,
+    worlds: &[FullState],
     convention: SupportedConvention,
     config: PlannerConfig,
-    analysis: &ConventionAnalysis,
-    counted_worlds: u64,
+    preferred: Option<Action>,
     evaluations: &mut [PlannerActionEvaluation],
     control: &crate::AnalysisControl,
 ) -> Result<(Option<usize>, u64, ExactSearchStatus), PlannerError> {
     #[cfg(test)]
     let _profile = crate::test_profile::span("exact_search");
-    let worlds = information
-        .collect_worlds_after_count(
-            &analysis.belief_constraints,
-            usize::try_from(counted_worlds).unwrap_or(usize::MAX),
-            control,
-        )
-        .map_err(PlannerError::EnumerateWorlds)?;
     let mut budget = ExactBudget {
         used: 0,
         limit: config.exact_node_limit,
@@ -1181,11 +1212,11 @@ fn run_exact_search(
     };
     let searched = crate::budget::run(|| {
         evaluate_exact_root(
-            &worlds,
+            worlds,
             convention,
             config.objective,
             evaluations,
-            analysis.preferred_action,
+            preferred,
             &mut budget,
         )
     });
@@ -1202,9 +1233,7 @@ fn run_exact_search(
                 evaluation.exact = value;
             }
             let best = proven
-                .or_else(|| {
-                    best_exact_index(evaluations, config.objective, analysis.preferred_action)
-                })
+                .or_else(|| best_exact_index(evaluations, config.objective, preferred))
                 .ok_or(PlannerError::NoCandidateActions)?;
             return Ok((Some(best), budget.used, ExactSearchStatus::Completed));
         }
@@ -1251,24 +1280,6 @@ fn project_symbolic_roots(
     control.checkpoint().map_err(PlannerError::Stopped)
 }
 
-fn try_terminal_perfect_proof(
-    information_set: &InformationSet,
-    analysis: &ConventionAnalysis,
-    world_count: u64,
-    evaluations: &mut [PlannerActionEvaluation],
-    preferred: Option<Action>,
-    control: &crate::AnalysisControl,
-) -> Result<Option<(usize, u64)>, PlannerError> {
-    let worlds = information_set
-        .collect_worlds_after_count(
-            &analysis.belief_constraints,
-            usize::try_from(world_count).unwrap_or(usize::MAX),
-            control,
-        )
-        .map_err(PlannerError::EnumerateWorlds)?;
-    prove_unanimous_terminal_perfect(&worlds, evaluations, preferred).map_err(PlannerError::Rule)
-}
-
 fn symbolic_result(
     source: &PlayerView,
     evaluations: Vec<PlannerActionEvaluation>,
@@ -1278,7 +1289,7 @@ fn symbolic_result(
     exact_status: ExactSearchStatus,
 ) -> Result<PlannerResult, PlannerError> {
     let (best_index, comparisons) =
-        compare_symbolic_candidates_in_view(&evaluations, preferred, Some(source));
+        compare_symbolic_candidates_in_view(&evaluations, preferred, source);
     let best_index = best_index.ok_or(PlannerError::NoCandidateActions)?;
     Ok(PlannerResult {
         budget_exhausted: false,
@@ -1376,7 +1387,7 @@ pub(crate) fn choose_projected_follow_up_excluding(
         }
     }
     let (mut best, mut comparisons) =
-        compare_symbolic_candidates_in_view(&evaluations, analysis.preferred_action, Some(source));
+        compare_symbolic_candidates_in_view(&evaluations, analysis.preferred_action, source);
     if let Some(index) = best
         && let Some(majority) = majority::choose(
             source,
@@ -1589,26 +1600,58 @@ fn is_publicly_critical(view: &PlayerView, identity: hanabi_core::Card) -> bool 
     view.is_last_copy(identity)
 }
 
-#[cfg(test)]
-fn best_symbolic_index(
-    evaluations: &[PlannerActionEvaluation],
-    preferred: Option<Action>,
-) -> Option<usize> {
-    compare_symbolic_candidates(evaluations, preferred).0
-}
-
-#[cfg(test)]
-fn compare_symbolic_candidates(
-    evaluations: &[PlannerActionEvaluation],
-    preferred: Option<Action>,
-) -> (Option<usize>, Vec<CandidateComparison>) {
-    compare_symbolic_candidates_in_view(evaluations, preferred, None)
-}
-
+/// Compares every pair of candidates from `source`'s perspective and selects
+/// the best, falling back to observer-dependent evidence (known coverage and
+/// discard assignment) where the forecasts alone do not decide.
 fn compare_symbolic_candidates_in_view(
     evaluations: &[PlannerActionEvaluation],
     preferred: Option<Action>,
-    source: Option<&PlayerView>,
+    source: &PlayerView,
+) -> (Option<usize>, Vec<CandidateComparison>) {
+    compare_symbolic_candidates_with(evaluations, preferred, |a, b, endpoint, basis| {
+        observer_comparison(source, a, b, endpoint, basis)
+    })
+}
+
+/// Lets `source`'s view decide a pair the forecasts left open.
+fn observer_comparison(
+    source: &PlayerView,
+    a: &PlannerActionEvaluation,
+    b: &PlannerActionEvaluation,
+    mut endpoint: EndpointComparison,
+    basis: &mut Option<ComparisonBasis>,
+) -> EndpointComparison {
+    if matches!(
+        endpoint,
+        EndpointComparison::Equivalent
+            | EndpointComparison::Incomparable
+            | EndpointComparison::PreferLeft(ComparisonReason::FundedProgress)
+            | EndpointComparison::PreferRight(ComparisonReason::FundedProgress)
+    ) && let Some(preference) = majority::known_coverage(source, a, b, basis)
+    {
+        endpoint = preference;
+    }
+    if matches!(
+        endpoint,
+        EndpointComparison::Equivalent | EndpointComparison::Incomparable
+    ) && let Some(preference) = discard_assignment::compare(source, a, b, basis)
+    {
+        endpoint = preference;
+    }
+    endpoint
+}
+
+/// The pairwise comparison and cycle-safe selection, with `observer`
+/// adjusting each pair's endpoint comparison.
+fn compare_symbolic_candidates_with(
+    evaluations: &[PlannerActionEvaluation],
+    preferred: Option<Action>,
+    observer: impl Fn(
+        &PlannerActionEvaluation,
+        &PlannerActionEvaluation,
+        EndpointComparison,
+        &mut Option<ComparisonBasis>,
+    ) -> EndpointComparison,
 ) -> (Option<usize>, Vec<CandidateComparison>) {
     let count = evaluations.len();
     let mut reaches = vec![vec![false; count]; count];
@@ -1620,27 +1663,9 @@ fn compare_symbolic_candidates_in_view(
         for right in left + 1..count {
             let a = &evaluations[left];
             let b = &evaluations[right];
-            let (mut endpoint, mut basis) = same_move_comparison(a, b)
+            let (endpoint, mut basis) = same_move_comparison(a, b)
                 .map_or_else(|| compare_endpoints_with_basis(a, b), |e| (e, None));
-            if matches!(
-                endpoint,
-                EndpointComparison::Equivalent
-                    | EndpointComparison::Incomparable
-                    | EndpointComparison::PreferLeft(ComparisonReason::FundedProgress)
-                    | EndpointComparison::PreferRight(ComparisonReason::FundedProgress)
-            ) && let Some(source) = source
-                && let Some(preference) = majority::known_coverage(source, a, b, &mut basis)
-            {
-                endpoint = preference;
-            }
-            if matches!(
-                endpoint,
-                EndpointComparison::Equivalent | EndpointComparison::Incomparable
-            ) && let Some(preference) =
-                source.and_then(|source| discard_assignment::compare(source, a, b, &mut basis))
-            {
-                endpoint = preference;
-            }
+            let endpoint = observer(a, b, endpoint, &mut basis);
             match endpoint {
                 EndpointComparison::PreferLeft(reason) if is_line_evidence(reason) => {
                     evidence_reaches[left][right] = true;
@@ -1736,14 +1761,6 @@ fn same_move_comparison(
         || left.outranks_same_move.contains(&right.action),
         || right.outranks_same_move.contains(&left.action),
     )
-}
-
-#[cfg(test)]
-fn compare_endpoints(
-    left: &PlannerActionEvaluation,
-    right: &PlannerActionEvaluation,
-) -> EndpointComparison {
-    compare_endpoints_with_basis(left, right).0
 }
 
 fn compare_endpoints_with_basis(

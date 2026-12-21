@@ -4,8 +4,7 @@ use hanabi_core::PlayerView;
 
 use crate::{
     AnalysisControl, AnalysisStopped, ConventionAnalysis, InformationSet, InformationSetError,
-    PlannerConfig, PlannerError, PlannerResult, SupportedConvention,
-    planner::plan_move_with_control,
+    PlannerConfig, PlannerError, PlannerResult, SupportedConvention, planner::plan_move_in_scope,
 };
 
 /// Complete, internally consistent analysis of one player observation.
@@ -74,7 +73,7 @@ pub fn analyze_position_with_control(
         Ok((information, convention_analysis))
     })
     .map_err(|stop| AnalyzePositionError::Stopped(stop.reason()))??;
-    let planner = plan_move_with_control(
+    let planner = plan_move_in_scope(
         &information,
         convention,
         &convention_analysis,
