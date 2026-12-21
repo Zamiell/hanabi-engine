@@ -2,8 +2,6 @@ use core::ops::Deref;
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
 
-use hanabi_core::CardId;
-
 use super::{CompactIdHasher, ConventionFacts, HGroupMoveKind, HGroupSignal};
 
 /// Indexed, append-only explanation history.
@@ -40,12 +38,7 @@ impl SignalHistory {
         turn: u32,
         kind: HGroupMoveKind,
     ) -> impl Iterator<Item = &HGroupSignal> {
-        self.by_kind
-            .get(&kind)
-            .into_iter()
-            .flatten()
-            .filter_map(|index| self.signals.get(*index))
-            .filter(move |signal| signal.turn == turn)
+        self.of_kind(kind).filter(move |signal| signal.turn == turn)
     }
 
     pub(super) fn latest(&self, kind: HGroupMoveKind) -> Option<&HGroupSignal> {
@@ -72,71 +65,17 @@ impl Deref for SignalHistory {
     }
 }
 
-/// Typed output from convention recognition. Reducers own mutation and
-/// idempotence; rule recognizers only describe what they observed.
+/// A recognized signal on its way into a [`ConventionJournal`]. Kept as the
+/// entry point of [`ConventionReducer::apply`]; [`ConventionJournal::record`]
+/// applies the signal's effects directly.
 #[derive(Clone, Debug)]
-pub(super) enum ConventionEffect {
-    /// Preserve the human-readable explanation/provenance log.
-    RecordSignal(HGroupSignal),
-    SetFixed {
-        cards: Vec<CardId>,
-        fixed: bool,
-    },
-    SetPriority {
-        cards: Vec<CardId>,
-        active: bool,
-    },
-    ClaimIdentity(HGroupSignal),
-    SupersedeProvisionalFocus {
-        card: CardId,
-        turn: u32,
-    },
-}
-
-#[derive(Clone, Debug, Default)]
 pub(super) struct EffectBatch {
-    effects: Vec<ConventionEffect>,
+    signal: HGroupSignal,
 }
 
 impl EffectBatch {
-    pub(super) fn recognized(signal: HGroupSignal) -> Self {
-        let mut effects = Vec::with_capacity(3);
-        match signal.kind {
-            HGroupMoveKind::FixClue => effects.push(ConventionEffect::SetFixed {
-                cards: signal.cards.clone(),
-                fixed: true,
-            }),
-            HGroupMoveKind::PlayClue => effects.push(ConventionEffect::SetFixed {
-                cards: signal.cards.clone(),
-                fixed: false,
-            }),
-            HGroupMoveKind::Priority => effects.push(ConventionEffect::SetPriority {
-                cards: signal.cards.clone(),
-                active: true,
-            }),
-            HGroupMoveKind::Retraction => effects.push(ConventionEffect::SetPriority {
-                cards: signal.cards.clone(),
-                active: false,
-            }),
-            _ => {}
-        }
-        // Double Bluff card lists describe actions, not cards sharing one
-        // identity. Explicitly retract the provisional focus even though
-        // this behavioral signal intentionally has no identity claim.
-        if signal.kind == HGroupMoveKind::DoubleBluff && signal.cards.len() == 3 {
-            effects.push(ConventionEffect::SupersedeProvisionalFocus {
-                card: signal.cards[2],
-                turn: signal.turn,
-            });
-        } else if signal.identity.is_some()
-            || (signal.kind == HGroupMoveKind::Bluff && signal.cards.len() >= 2)
-        {
-            // A Bluff supersedes the provisional Play claim on its focus even
-            // when the observer cannot see the blind-played identity.
-            effects.push(ConventionEffect::ClaimIdentity(signal.clone()));
-        }
-        effects.push(ConventionEffect::RecordSignal(signal));
-        Self { effects }
+    pub(super) const fn recognized(signal: HGroupSignal) -> Self {
+        Self { signal }
     }
 }
 
@@ -188,47 +127,54 @@ impl ConventionJournal {
     pub(super) fn has_at_turn(&self, turn: u32, kind: HGroupMoveKind) -> bool {
         self.signals.has_at_turn(turn, kind)
     }
+
+    /// Applies a recognized signal: first its fixed/priority change, then its
+    /// identity effect, then the explanation itself unless the same signal
+    /// is already recorded. Reducers own mutation and idempotence; rule
+    /// recognizers only describe what they observed.
+    pub(super) fn record(&mut self, signal: HGroupSignal) {
+        match signal.kind {
+            HGroupMoveKind::FixClue => self.facts.set_fixed(&signal.cards, true),
+            HGroupMoveKind::PlayClue => self.facts.set_fixed(&signal.cards, false),
+            HGroupMoveKind::Priority => self.facts.set_priority(&signal.cards, true),
+            HGroupMoveKind::Retraction => self.facts.set_priority(&signal.cards, false),
+            _ => {}
+        }
+        // Double Bluff card lists describe actions, not cards sharing one
+        // identity. Explicitly retract the provisional focus even though
+        // this behavioral signal intentionally has no identity claim.
+        if signal.kind == HGroupMoveKind::DoubleBluff && signal.cards.len() == 3 {
+            self.facts
+                .supersede_provisional_focus(signal.cards[2], signal.turn);
+        } else if signal.identity.is_some()
+            || (signal.kind == HGroupMoveKind::Bluff && signal.cards.len() >= 2)
+        {
+            // A Bluff supersedes the provisional Play claim on its focus even
+            // when the observer cannot see the blind-played identity.
+            self.facts.apply_identity_effect(&signal);
+        }
+        let duplicate = self
+            .signals
+            .at_turn(signal.turn, signal.kind)
+            .any(|existing| {
+                existing.actor == signal.actor
+                    && existing.cards == signal.cards
+                    // Each Permission to Discard signal excludes a
+                    // different identity.
+                    && (signal.kind != HGroupMoveKind::PermissionToDiscard
+                        || existing.identity == signal.identity)
+            });
+        if !duplicate {
+            self.signals.push(signal);
+        }
+    }
 }
 
 pub(super) struct ConventionReducer;
 
 impl ConventionReducer {
     pub(super) fn apply(batch: EffectBatch, journal: &mut ConventionJournal) {
-        for effect in batch.effects {
-            match effect {
-                ConventionEffect::SetFixed { cards, fixed } => {
-                    journal.facts.set_fixed(&cards, fixed);
-                }
-                ConventionEffect::SetPriority { cards, active } => {
-                    journal.facts.set_priority(&cards, active);
-                }
-                ConventionEffect::ClaimIdentity(signal) => {
-                    journal.facts.apply_identity_effect(&signal);
-                }
-                ConventionEffect::SupersedeProvisionalFocus { card, turn } => {
-                    journal.facts.supersede_provisional_focus(card, turn);
-                }
-                ConventionEffect::RecordSignal(signal) => {
-                    let duplicate =
-                        journal
-                            .signals
-                            .at_turn(signal.turn, signal.kind)
-                            .any(|existing| {
-                                existing.turn == signal.turn
-                                    && existing.actor == signal.actor
-                                    && existing.kind == signal.kind
-                                    && existing.cards == signal.cards
-                                    // Each Permission to Discard signal
-                                    // excludes a different identity.
-                                    && (signal.kind != HGroupMoveKind::PermissionToDiscard
-                                        || existing.identity == signal.identity)
-                            });
-                    if !duplicate {
-                        journal.signals.push(signal);
-                    }
-                }
-            }
-        }
+        journal.record(batch.signal);
     }
 }
 
@@ -250,8 +196,8 @@ mod tests {
             identity: None,
         };
         let mut journal = ConventionJournal::default();
-        ConventionReducer::apply(EffectBatch::recognized(signal.clone()), &mut journal);
-        ConventionReducer::apply(EffectBatch::recognized(signal), &mut journal);
+        journal.record(signal.clone());
+        journal.record(signal);
         assert_eq!(journal.len(), 1);
         assert!(journal.facts().active_priority().contains(&CardId::new(2)));
     }
