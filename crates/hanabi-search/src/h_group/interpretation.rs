@@ -6,6 +6,7 @@
 
 use super::admission::{GoodTouchContext, clue_accounts_for_every_copy, good_touch};
 use super::decision::{analysis_clue_candidates, build_h_group_analysis};
+use super::hand::touched_cards;
 use super::interpretation_resolution::named_interpretation_replaces_ordinary;
 use super::{
     Action, BluffTargetKind, Card, CardId, CardSet, Clue, ClueFacts, ClueProposal, CluePurpose,
@@ -19,8 +20,8 @@ use super::{
     RequiredFix, StackTimeline, card_is_trash, chop, convention_information_value,
     finesse_position, five_chop_moved_card, five_pulled_card, focus, infer_h_group_from_replay,
     is_convention_trash, is_critical_save_identity, is_eventually_useful, is_playable_at,
-    is_playable_now, next_player, ordered_playable_cards, pending_card_allows_identity,
-    preferred_due_play_card, projected_h_group_replay, prospective_clue_has_unsafe_connection,
+    is_playable_now, ordered_playable_cards, pending_card_allows_identity, preferred_due_play_card,
+    projected_h_group_replay, prospective_clue_has_unsafe_connection,
     prospective_clue_marks_focus_saved, prospective_clue_primary_interpretation,
     prospective_clue_signal_kinds, prospective_clue_view, prospective_play_view,
     prospective_team_clue_signal_kinds, replay_identity_is_queued, rule_enabled,
@@ -94,7 +95,7 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
     let promptable = replay.promptable();
     let fixed_cards = replay.cards.facts.fixed_cards();
     let gotten = replay.gotten_from(&promptable);
-    let next_player = PlayerId::from_index((view.current_player.index() + 1) % view.hands.len());
+    let next_player = view.current_player.next_player(view.hands.len());
     let convention_cards = convention_card_inferences(deductions, replay);
     let giver_inferred = infer_h_group_from_replay(deductions, replay.clone(), profile);
     let mut baseline_playing = replay.cards.already_playing.clone();
@@ -110,8 +111,7 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
     promised_play_cards.extend(replay.cards.forced_playable.iter().copied());
     let active_connection_cards = replay
         .pending_connections
-        .iter()
-        .filter(|connection| replay.pending_connections.is_active(connection))
+        .active()
         .flat_map(|connection| connection.cards.iter().copied())
         .collect::<CardSet>();
     let conditional_connection_cards = replay
@@ -288,11 +288,7 @@ impl BasicClueContext<'_> {
         };
         let hand = &view.hands[target.index()];
         let layout = &replay.hands[target.index()];
-        let touched = hand
-            .iter()
-            .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-            .map(|card| card.id)
-            .collect::<Vec<_>>();
+        let touched = touched_cards(view, target, clue);
         let newly_informed = touched
             .iter()
             .copied()
@@ -416,10 +412,7 @@ impl BasicClueContext<'_> {
             && !is_playable_now(view, focus_identity)
             && focus_identity.rank != Rank::One
             && replay.clues.iter().rev().any(|prior| {
-                let predecessor = Card::new(
-                    focus_identity.suit,
-                    Rank::ALL[focus_identity.rank.index() - 1],
-                );
+                let predecessor = focus_identity.predecessor().expect("the focus is not a 1");
                 matches!(
                     prior.kind,
                     HGroupClueKind::Play | HGroupClueKind::PlayOrSave
@@ -553,10 +546,9 @@ impl BasicClueContext<'_> {
             && (recipient_focus_inversion || mixed_touch_continuation)
             && prospective_clue_primary_interpretation(view, profile, target, clue, &touched)
                 .is_some_and(|interpretation| {
-                    let height = view.play_stacks[focus_identity.suit.index()].len();
+                    let height = view.stack_heights()[focus_identity.suit.index()];
                     let predecessors_are_queued =
-                        ((height + 1)..usize::from(focus_identity.rank.number())).all(|rank| {
-                            let expected = Card::new(focus_identity.suit, Rank::ALL[rank - 1]);
+                        focus_identity.connectors(height).all(|expected| {
                             baseline_playing
                                 .iter()
                                 .any(|card| view.identity(*card) == Some(expected))
@@ -652,10 +644,7 @@ impl BasicClueContext<'_> {
                 promptable,
                 baseline_playing,
                 &replay.pending_connections,
-                std::array::from_fn(|suit| {
-                    u8::try_from(view.play_stacks[suit].len())
-                        .expect("a standard stack has at most five cards")
-                }),
+                view.stack_heights(),
             )
             .is_some_and(|fix| fix.is_some());
         let creates_false_non_focus_self_prompt = is_playable_now(view, focus_identity)
@@ -666,12 +655,14 @@ impl BasicClueContext<'_> {
                     return false;
                 }
                 super::sight_of(view, card).is_seen_as(|identity| {
-                    let height = view.play_stacks[identity.suit.index()].len();
-                    let rank = usize::from(identity.rank.number());
-                    if rank <= height + 1 || height >= Rank::ALL.len() {
+                    // The first missing connector, if the card is not
+                    // playable now.
+                    let Some(expected) = identity
+                        .connectors(view.stack_heights()[identity.suit.index()])
+                        .next()
+                    else {
                         return false;
-                    }
-                    let expected = Card::new(identity.suit, Rank::ALL[height]);
+                    };
                     hand.iter().rev().any(|candidate| {
                         candidate.id != card
                             && promptable.contains(&candidate.id)
@@ -736,10 +727,7 @@ impl BasicClueContext<'_> {
                             .rev()
                             .any(|prior| prior.focus == card && !prior.save_identities.is_empty())
                         && view.identity(card)
-                            == Some(Card::new(
-                                focus_identity.suit,
-                                Rank::ALL[focus_identity.rank.index() + 1],
-                            ))
+                            == Some(focus_identity.successor().expect("the focus is not a 5"))
                 })
             {
                 // Playing a connector that unlocks an already saved card
@@ -761,11 +749,10 @@ impl BasicClueContext<'_> {
                     false,
                     is_playable_now(view, focus_identity) && !is_continuation_clue,
                 ),
-                u8::try_from(
-                    usize::from(focus_identity.rank.number())
-                        .saturating_sub(view.play_stacks[focus_identity.suit.index()].len() + 1),
-                )
-                .expect("a standard connection has at most four steps"),
+                focus_identity
+                    .rank
+                    .number()
+                    .saturating_sub(view.stack_heights()[focus_identity.suit.index()] + 1),
             ))
         } else if save_score.is_none()
             && view.clue_tokens == 1
@@ -895,12 +882,8 @@ pub(super) fn creates_false_anxiety_after_forced_play(
     let Action::Clue { target, clue } = candidate.action else {
         return false;
     };
-    let next = next_player(view.current_player, view.hands.len());
-    let touched = view.hands[target.index()]
-        .iter()
-        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-        .map(|card| card.id)
-        .collect::<Vec<_>>();
+    let next = view.current_player.next_player(view.hands.len());
+    let touched = touched_cards(view, target, clue);
     let after_clue = prospective_clue_view(view, target, clue, &touched);
     let Some((next_deductions, next_replay)) = projected_h_group_replay(&after_clue, profile, next)
     else {
@@ -915,7 +898,7 @@ pub(super) fn creates_false_anxiety_after_forced_play(
         return false;
     };
     let after_play = prospective_play_view(&after_clue, next, forced, forced_identity);
-    let following = next_player(next, view.hands.len());
+    let following = next.next_player(view.hands.len());
     let Some((deductions, replay)) = projected_h_group_replay(&after_play, profile, following)
     else {
         return true;
@@ -925,15 +908,8 @@ pub(super) fn creates_false_anxiety_after_forced_play(
     let Some(selected) = selected else {
         return false;
     };
-    super::sight_of(view, selected).is_seen_as(|identity| {
-        !is_playable_at(
-            std::array::from_fn(|suit| {
-                u8::try_from(after_play.play_stacks[suit].len())
-                    .expect("a Hanabi stack has at most five cards")
-            }),
-            identity,
-        )
-    })
+    super::sight_of(view, selected)
+        .is_seen_as(|identity| !is_playable_at(after_play.stack_heights(), identity))
 }
 
 #[allow(clippy::too_many_lines)]
@@ -946,25 +922,17 @@ pub(super) fn creates_false_anxiety(
     let Action::Clue { target, clue } = candidate.action else {
         return false;
     };
-    let actor = next_player(view.current_player, view.hands.len());
+    let actor = view.current_player.next_player(view.hands.len());
     let mut gotten_after = gotten.clone();
     if target == actor {
-        gotten_after.extend(
-            view.hands[actor.index()]
-                .iter()
-                .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-                .map(|card| card.id),
-        );
+        gotten_after.extend(touched_cards(view, actor, clue));
     }
     let hand = &view.hands[actor.index()];
     if hand.is_empty() || hand.iter().any(|card| !gotten_after.contains(&card.id)) {
         return false;
     }
     let touched = if target == actor {
-        hand.iter()
-            .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-            .map(|card| card.id)
-            .collect::<Vec<_>>()
+        touched_cards(view, target, clue)
     } else {
         Vec::new()
     };
@@ -1002,10 +970,7 @@ fn fully_clued_endgame_burns(
     replay: &HGroupState,
 ) -> Option<Vec<ClueProposal>> {
     let view = deductions.view();
-    let stacks = view
-        .play_stacks
-        .each_ref()
-        .map(|stack| u8::try_from(stack.len()).expect("five ranks"));
+    let stacks = view.stack_heights();
     let endgame_cards = (view.deck_size <= view.hands.len())
         .then(|| super::convention_card_inferences(deductions, replay));
     if rule_enabled(profile, HGroupRuleId::Stalling)
@@ -1091,17 +1056,13 @@ fn required_fix_candidates(
                 let unambiguously_stops_play = required_focus_card.is_some_and(|card| {
                     let mut facts = card.clues;
                     facts.add_positive_clue(clue);
-                    let possibilities = IdentitySet::from_mask(facts.identity_mask());
-                    !possibilities.is_empty()
-                        && possibilities
-                            .iter()
-                            .all(|identity| !is_playable_now(view, identity))
+                    let possibilities = IdentitySet::from_facts(facts);
+                    possibilities.all_nonempty(|identity| !is_playable_now(view, identity))
                 });
                 let contradicts_promised_play =
-                    replay.pending_connections.iter().any(|connection| {
+                    replay.pending_connections.active().any(|connection| {
                         connection.actor == required.target
                             && connection.cards.contains(&required.focus)
-                            && replay.pending_connections.is_active(connection)
                             && !clue.matches(connection.expected)
                     });
                 (target == required.target
@@ -1307,11 +1268,7 @@ pub(super) fn advanced_clue_candidates(
         };
         let hand = &view.hands[target.index()];
         let layout = &replay.hands[target.index()];
-        let touched = hand
-            .iter()
-            .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-            .map(|card| card.id)
-            .collect::<Vec<_>>();
+        let touched = touched_cards(view, target, clue);
         if touched.is_empty() {
             continue;
         }
@@ -1350,7 +1307,7 @@ pub(super) fn advanced_clue_candidates(
                 .is_some_and(|card| {
                     let mut facts = card.clues;
                     facts.add_positive_clue(clue);
-                    IdentitySet::from_mask(facts.identity_mask())
+                    IdentitySet::from_facts(facts)
                         .iter()
                         .all(|identity| card_is_trash(view, identity))
                 })
@@ -1464,7 +1421,7 @@ pub(super) fn advanced_clue_candidates(
             // not use the clue as a generic stall when the promise is false.
             continue;
         }
-        let ejection_actor = next_player(view.current_player, view.hands.len());
+        let ejection_actor = view.current_player.next_player(view.hands.len());
         let unresolved_same_clue_connector = target == ejection_actor
             && clue_focus
                 .and_then(|focus| view.identity(focus).map(|identity| (focus, identity)))
@@ -1554,10 +1511,11 @@ pub(super) fn advanced_clue_candidates(
                         card_is_trash(view, identity) || is_playable_now(view, identity)
                     })
                 });
-        let double_ignition_available = (1..view.hands.len())
-            .filter_map(|distance| {
-                let player = (view.current_player.index() + distance) % view.hands.len();
-                finesse_position(&view.hands[player], gotten, 0)
+        let double_ignition_available = view
+            .current_player
+            .players_after(view.hands.len())
+            .filter_map(|player| {
+                finesse_position(&view.hands[player.index()], gotten, 0)
                     .and_then(|card| card.identity)
                     .filter(|identity| is_playable_now(view, *identity))
             })
@@ -1662,7 +1620,7 @@ pub(super) fn advanced_clue_candidates(
         // that their Fourth Finesse Position card really plays.
         // <https://hanabi.github.io/level-23/#the-4-charm>
         let charm = {
-            let actor = next_player(view.current_player, view.hands.len());
+            let actor = view.current_player.next_player(view.hands.len());
             rule_enabled(profile, HGroupRuleId::Charms)
                 && reading.reads(actor, HGroupMoveKind::Charm)
                 && finesse_position(&view.hands[actor.index()], gotten, 3)
@@ -1683,7 +1641,7 @@ pub(super) fn advanced_clue_candidates(
             // the root observer's hidden hand must stay hidden to planning;
             // a receiver's hypothetical y3 cannot supply its own evidence.
             // https://hanabi.github.io/extras/discharges/#the-trash-push-discharge-tpd
-            let actor = next_player(view.observer, view.hands.len());
+            let actor = view.observer.next_player(view.hands.len());
             let safe = reading
                 .compiled()
                 .and_then(|compiled| compiled.projection(actor))
@@ -1738,7 +1696,7 @@ pub(super) fn advanced_clue_candidates(
         // It promises that player an immediate blind-play, so (as in its
         // recognizer) it has no value when they already owe a play.
         // Source: https://hanabi.github.io/level-21/#the-chop-move-ignition-cmi-with-1-card-chop-moved
-        let ignited = next_player(view.current_player, view.hands.len());
+        let ignited = view.current_player.next_player(view.hands.len());
         let ignited_is_occupied = replay.has_due_play(ignited);
         let chop_move_ignition = !ignited_is_occupied
             && rule_enabled(profile, HGroupRuleId::Ignition)
@@ -1956,11 +1914,10 @@ fn only_confirms_existing_connections(
             })
         })
         && touched.iter().any(|card| {
-            replay.pending_connections.iter().any(|connection| {
+            replay.pending_connections.active().any(|connection| {
                 connection.actor == target
                     && connection.cards.contains(card)
                     && clue.matches(connection.expected)
-                    && replay.pending_connections.is_active(connection)
             })
         })
 }
@@ -2028,7 +1985,7 @@ fn out_of_order_shape(
                 });
             safe_and_good_touch
                 && fix_is_available
-                && target != next_player(view.current_player, view.hands.len())
+                && target != view.current_player.next_player(view.hands.len())
                 && usize::from(identity.rank.number()) > height + 1
                 && touched.iter().copied().any(|card| {
                     card != focus
@@ -2119,11 +2076,9 @@ fn double_bluff_is_safe(
             // Both immediate blind plays must work in the giver's
             // view, not merely be imaginable by the receiver.
             // https://hanabi.github.io/level-15/#the-double-bluff
-            let first = next_player(view.current_player, view.hands.len());
-            let second = next_player(first, view.hands.len());
-            let mut heights = core::array::from_fn(|index| {
-                u8::try_from(view.play_stacks[index].len()).expect("stack fits in u8")
-            });
+            let first = view.current_player.next_player(view.hands.len());
+            let second = first.next_player(view.hands.len());
+            let mut heights = view.stack_heights();
             [first, second].into_iter().all(|player| {
                 let Some(identity) = finesse_position(
                     &view.hands[player.index()],
@@ -2197,14 +2152,12 @@ fn trash_chop_move_score(
             .iter()
             .find(|note| note.card == *card)
             .is_some_and(|note| {
-                !note.identities.is_empty()
-                    && note.identities.iter().all(|identity| {
-                        is_convention_trash(view, identity, &clued_or_promised, convention_cards)
-                    })
+                note.identities.all_nonempty(|identity| {
+                    is_convention_trash(view, identity, &clued_or_promised, convention_cards)
+                })
             })
     });
-    let target_distance =
-        (target.index() + view.hands.len() - view.current_player.index()) % view.hands.len();
+    let target_distance = view.current_player.seat_distance(target, view.hands.len());
     if protects_useful_chop && !actor_has_known_trash && target_distance <= 2 {
         310
     } else {
@@ -2306,7 +2259,7 @@ fn advanced_proposal(
         five_pulled,
     } = *inputs;
     let layout = &replay.hands[target.index()];
-    let ejection_actor = next_player(view.current_player, view.hands.len());
+    let ejection_actor = view.current_player.next_player(view.hands.len());
     let replaces_ordinary_play = named_interpretation_replaces_ordinary(kind);
     if matches!(
         kind,
@@ -2444,7 +2397,7 @@ fn advanced_proposal(
         return None;
     }
     if !read_only_as_stall
-        && (!replaces_ordinary_play || target == next_player(view.current_player, view.hands.len()))
+        && (!replaces_ordinary_play || target == view.current_player.next_player(view.hands.len()))
         && clue_focus.is_some_and(|focus| {
             prospective_clue_has_unsafe_connection(
                 view, profile, target, focus, clue, touched, false,
@@ -2504,18 +2457,17 @@ fn advanced_proposal(
             clue_focus
                 .and_then(|focus| view.identity(focus))
                 .map_or(0, |identity| {
-                    u8::try_from(
-                        usize::from(identity.rank.number())
-                            .saturating_sub(view.play_stacks[identity.suit.index()].len() + 1),
-                    )
-                    .expect("a standard connection has at most four steps")
+                    identity
+                        .rank
+                        .number()
+                        .saturating_sub(view.stack_heights()[identity.suit.index()] + 1)
                 })
         } else {
             0
         },
     );
     if kind == HGroupMoveKind::Bluff {
-        let actor = next_player(view.current_player, view.hands.len());
+        let actor = view.current_player.next_player(view.hands.len());
         proposal.required_response = view.hands[actor.index()]
             .iter()
             .rev()
@@ -2533,7 +2485,7 @@ fn advanced_proposal(
             if is_playable_now(view, identity) {
                 Some((target, pulled))
             } else {
-                let actor = next_player(view.current_player, view.hands.len());
+                let actor = view.current_player.next_player(view.hands.len());
                 finesse_position(&view.hands[actor.index()], gotten, 0).map(|card| (actor, card.id))
             }
         });
@@ -2625,9 +2577,8 @@ pub(super) fn out_of_order_connections_accounted(
     gotten: &CardSet,
     already_playing: &CardSet,
 ) -> bool {
-    let height = view.play_stacks[identity.suit.index()].len();
-    ((height + 1)..usize::from(identity.rank.number())).all(|rank| {
-        let needed = Card::new(identity.suit, Rank::ALL[rank - 1]);
+    let height = view.stack_heights()[identity.suit.index()];
+    identity.connectors(height).all(|needed| {
         touched
             .iter()
             .copied()
@@ -2764,7 +2715,7 @@ pub(super) fn play_clue_score(
     if rank <= height {
         return None;
     }
-    if target == next_player(view.current_player, view.hands.len()) && rank > height + 1 {
+    if target == view.current_player.next_player(view.hands.len()) && rank > height + 1 {
         let lower_touches = newly_touched
             .iter()
             .copied()
@@ -2964,8 +2915,7 @@ fn identity_plays_before_target(
 ) -> bool {
     let player_count = view.hands.len();
     let giver = view.current_player;
-    let distance =
-        |player: PlayerId| (player.index() + player_count - giver.index()) % player_count;
+    let distance = |player: PlayerId| giver.seat_distance(player, player_count);
     let target_distance = distance(target);
     let acts_before_target = |player: PlayerId| {
         let distance = distance(player);
@@ -3005,33 +2955,24 @@ pub(super) fn delayed_connection_score(
         convention_cards,
         ..
     } = *cx;
-    let stack_height = view.play_stacks[focus_identity.suit.index()].len();
-    if usize::from(focus_identity.rank.number()) <= stack_height + 1
-        || stack_height >= Rank::ALL.len()
+    let stack_height = view.stack_heights()[focus_identity.suit.index()];
+    if focus_identity.rank.number() <= stack_height + 1
+        || usize::from(stack_height) >= Rank::ALL.len()
     {
         return None;
     }
-    let pending_wholly_queued = ((stack_height + 1)..usize::from(focus_identity.rank.number()))
-        .all(|needed_rank| {
-            pending_connections
-                .identity_is_queued(Card::new(focus_identity.suit, Rank::ALL[needed_rank - 1]))
-        });
+    let pending_wholly_queued = focus_identity
+        .connectors(stack_height)
+        .all(|needed| pending_connections.identity_is_queued(needed));
     let queued_score = || {
         // A queued predecessor that plays only after the recipient's next
         // turn still admits the delayed clue (Reverse Finesse timing), but
         // the recipient must wait a rotation: the clue then creates a single
         // later play and must not outrank an immediately playable Play Clue.
         // https://hanabi.github.io/beginner/delayed-play-clues
-        let all_before_target = ((stack_height + 1)..usize::from(focus_identity.rank.number()))
-            .all(|needed_rank| {
-                identity_plays_before_target(
-                    view,
-                    target,
-                    already_playing,
-                    pending_connections,
-                    Card::new(focus_identity.suit, Rank::ALL[needed_rank - 1]),
-                )
-            });
+        let all_before_target = focus_identity.connectors(stack_height).all(|needed| {
+            identity_plays_before_target(view, target, already_playing, pending_connections, needed)
+        });
         if all_before_target { 390 } else { 330 }
     };
     if pending_wholly_queued {
@@ -3067,12 +3008,10 @@ pub(super) fn delayed_connection_score(
                     })
             })
     };
-    let first_unqueued_rank =
-        ((stack_height + 1)..usize::from(focus_identity.rank.number())).find(|needed_rank| {
-            let needed = Card::new(focus_identity.suit, Rank::ALL[*needed_rank - 1]);
-            !already_queued(needed)
-        });
-    let Some(first_unqueued_rank) = first_unqueued_rank else {
+    let first_unqueued = focus_identity
+        .connectors(stack_height)
+        .find(|needed| !already_queued(*needed));
+    let Some(connector) = first_unqueued else {
         if explicitly_clued.contains(&focus) && !focus_was_fixed {
             // `already_playing` can account for every predecessor without a
             // pending connection record. As above, identifying an
@@ -3090,7 +3029,6 @@ pub(super) fn delayed_connection_score(
     // Already-promised plays advance the delayed line. Search for the first
     // genuinely missing connector instead of trying to create a duplicate
     // Prompt/Finesse for an identity the team is already committed to play.
-    let connector = Card::new(focus_identity.suit, Rank::ALL[first_unqueued_rank - 1]);
     if rule_enabled(profile, HGroupRuleId::Extras)
         && loaded_connection_plan(
             view,
@@ -3104,18 +3042,15 @@ pub(super) fn delayed_connection_score(
             explicitly_clued,
             already_playing,
             pending_connections,
-            std::array::from_fn(|suit| {
-                u8::try_from(view.play_stacks[suit].len())
-                    .expect("a standard stack has at most five cards")
-            }),
+            view.stack_heights(),
         )
         .is_some()
     {
         return Some(365);
     }
-    let first = (view.current_player.index() + 1) % view.hands.len();
+    let first = view.current_player.next_player(view.hands.len());
     let ordinary_search_len = if rule_enabled(profile, HGroupRuleId::BasicMoves) {
-        (target.index() + view.hands.len() - first) % view.hands.len() + 1
+        first.seat_distance(target, view.hands.len()) + 1
     } else {
         1
     };
@@ -3157,7 +3092,7 @@ pub(super) fn delayed_connection_score(
     };
     let direct_reverse_connection = rule_enabled(profile, HGroupRuleId::BasicMoves)
         && (ordinary_search_len..view.hands.len()).any(|distance| {
-            let player = (first + distance) % view.hands.len();
+            let player = first.seat_after(distance, view.hands.len()).index();
             if player == target.index() {
                 return false;
             }
@@ -3186,7 +3121,7 @@ pub(super) fn delayed_connection_score(
         ordinary_search_len
     };
     let player_order = (0..search_len)
-        .map(|distance| (first + distance) % view.hands.len())
+        .map(|distance| first.seat_after(distance, view.hands.len()).index())
         .collect::<Vec<_>>();
     let has_prompt = player_order.iter().copied().any(|player| {
         let candidates = view.hands[player]
@@ -3218,8 +3153,7 @@ pub(super) fn delayed_connection_score(
         return None;
     }
 
-    for needed_rank in (first_unqueued_rank + 1)..usize::from(focus_identity.rank.number()) {
-        let needed = Card::new(focus_identity.suit, Rank::ALL[needed_rank - 1]);
+    for needed in focus_identity.connectors(connector.rank.number()) {
         if already_queued(needed) {
             // A later connector can already be convention-bound even when an
             // earlier connector is the first missing step. Do not demand a
@@ -3322,24 +3256,18 @@ pub(super) fn loaded_connection_plan(
             .collect::<Vec<_>>();
         &current_hands
     };
-    let target_loaded = pending
-        .iter()
-        .any(|connection| connection.actor == target && pending.is_active(connection))
+    let target_loaded = pending.actor_has_active(target)
         || (gotten.contains(&focus)
-            && historical_facts.is_some_and(|facts| {
-                IdentitySet::from_mask(facts[focus.index()].identity_mask())
-                    == IdentitySet::singleton(focus_identity)
-            }));
+            && historical_facts.is_some_and(|facts| facts[focus.index()].pins(focus_identity)));
     if !target_loaded {
         return None;
     }
 
-    let fixer = next_player(giver, hands.len());
+    let fixer = giver.next_player(hands.len());
     let mut scheduled = CardSet::default();
     let mut required_fix = None;
     let height = stack_heights[focus_identity.suit.index()];
-    for rank in (height + 1)..focus_identity.rank.number() {
-        let expected = Card::new(focus_identity.suit, Rank::ALL[usize::from(rank - 1)]);
+    for expected in focus_identity.connectors(height) {
         if pending.identity_is_queued(expected)
             || already_playing
                 .iter()
@@ -3402,7 +3330,7 @@ pub(super) fn loaded_connection_plan(
                     simulated[identity.suit.index()] = identity.rank.number();
                     continue;
                 }
-                let actor_distance = (actor.index() + hands.len() - giver.index()) % hands.len();
+                let actor_distance = giver.seat_distance(actor, hands.len());
                 let clues = historical_facts.map_or_else(
                     || {
                         view.hands
@@ -3465,9 +3393,7 @@ pub(super) fn visible_finesse_connects(
     already_playing: &CardSet,
     special_finesses: bool,
 ) -> bool {
-    let stack_heights = std::array::from_fn(|suit| {
-        u8::try_from(view.play_stacks[suit].len()).expect("a Hanabi stack has at most five cards")
-    });
+    let stack_heights = view.stack_heights();
     visible_finesse_connects_at(
         hand,
         expected,
@@ -3529,11 +3455,7 @@ pub(super) fn tempo_clue_candidates(
             continue;
         };
         let hand = &view.hands[target.index()];
-        let touched = hand
-            .iter()
-            .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-            .map(|card| card.id)
-            .collect::<Vec<_>>();
+        let touched = touched_cards(view, target, clue);
         if touched.iter().all(|card| {
             hand.iter()
                 .find(|candidate| candidate.id == *card)
@@ -3600,11 +3522,7 @@ pub(super) fn has_out_of_order_prompt(view: &PlayerView, gotten: &CardSet) -> bo
             continue;
         };
         let hand = &view.hands[target.index()];
-        let touched = hand
-            .iter()
-            .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-            .map(|card| card.id)
-            .collect::<Vec<_>>();
+        let touched = touched_cards(view, target, clue);
         let Some(focus) = hand
             .iter()
             .rev()
@@ -3620,9 +3538,11 @@ pub(super) fn has_out_of_order_prompt(view: &PlayerView, gotten: &CardSet) -> bo
         if usize::from(focus_identity.rank.number()) != height + 2 {
             continue;
         }
-        let expected = Card::new(focus_identity.suit, Rank::ALL[height]);
-        let next = (view.current_player.index() + 1) % view.hands.len();
-        let prompt_candidates = view.hands[next]
+        let expected = focus_identity
+            .predecessor()
+            .expect("the focus is two ranks above its stack");
+        let next = view.current_player.next_player(view.hands.len());
+        let prompt_candidates = view.hands[next.index()]
             .iter()
             .rev()
             .filter(|card| gotten.contains(&card.id) && card.clues.allows(expected))
@@ -3702,7 +3622,7 @@ pub(super) fn infer_clue_to_self(
                         card,
                         successful: true,
                         ..
-                    } if player == next_player(clue.giver, view.hands.len())
+                    } if player == clue.giver.next_player(view.hands.len())
                         && !was_clued_before(view, entry.turn, card)
                 )
         });
@@ -3723,9 +3643,7 @@ pub(super) fn infer_clue_to_self(
         return;
     };
     let convention_possibilities = inferred
-        .cards
-        .iter()
-        .find(|card| card.card == clue.focus)
+        .card(clue.focus)
         .map_or(clue.focus_identities, |card| card.identities)
         .intersection(clue.focus_identities);
     let focus_possibilities = logical_possibilities.intersection(convention_possibilities);
@@ -3744,17 +3662,17 @@ pub(super) fn infer_clue_to_self(
         .iter()
         .filter(|identity| is_playable_now(view, *identity))
         .collect::<IdentitySet>();
-    let prompt_identities = IdentitySet::from_mask(delayed.iter().fold(0, |mask, identity| {
-        let connector = Card::new(
-            identity.suit,
-            Rank::ALL[usize::from(clue.stack_heights[identity.suit.index()])],
-        );
-        if is_playable_now(view, connector) {
-            mask | (1 << connector.index())
-        } else {
-            mask
-        }
-    }));
+    let prompt_identities = delayed
+        .iter()
+        .filter_map(|identity| {
+            let connector = Card::new(
+                identity.suit,
+                Rank::from_number(clue.stack_heights[identity.suit.index()] + 1)
+                    .expect("a delayed identity's stack is incomplete"),
+            );
+            is_playable_now(view, connector).then_some(connector)
+        })
+        .collect::<IdentitySet>();
     // Once connecting plays made after this clue have brought any promised
     // focus identity into the playable position, the focus is due. This must
     // use the current stack rather than only identities that were immediately
@@ -3766,10 +3684,9 @@ pub(super) fn infer_clue_to_self(
         .collect::<IdentitySet>();
     let all_possibilities_completed = demonstrated_focus == focus_possibilities
         && demonstrated_focus.iter().all(|identity| {
-            let Some(previous_rank) = identity.rank.index().checked_sub(1) else {
+            let Some(connector) = identity.predecessor() else {
                 return false;
             };
-            let connector = Card::new(identity.suit, Rank::ALL[previous_rank]);
             view.history.iter().any(|entry| {
                 entry.turn > clue.turn
                     && matches!(
@@ -3792,9 +3709,8 @@ pub(super) fn infer_clue_to_self(
             card != clue.focus
                 && explicitly_clued.contains(&card)
                 && inferred
-                    .cards
-                    .iter()
-                    .any(|note| note.card == card && note.identities == focus_possibilities)
+                    .card(card)
+                    .is_some_and(|note| note.identities == focus_possibilities)
         })
         && demonstrated_focus.iter().any(|identity| {
             identity.rank.index()
@@ -3803,24 +3719,19 @@ pub(super) fn infer_clue_to_self(
                     .map(|candidate| candidate.rank.index())
                     .min()
                     .expect("focus possibilities are non-empty")
-                && identity
-                    .rank
-                    .index()
-                    .checked_sub(1)
-                    .is_some_and(|previous| {
-                        let connector = Card::new(identity.suit, Rank::ALL[previous]);
-                        view.history.iter().any(|entry| {
-                            entry.turn > clue.turn
-                                && matches!(
-                                    entry.event,
-                                    ObservedEvent::Played {
-                                        identity: played,
-                                        successful: true,
-                                        ..
-                                    } if played == connector
-                                )
-                        })
+                && identity.predecessor().is_some_and(|connector| {
+                    view.history.iter().any(|entry| {
+                        entry.turn > clue.turn
+                            && matches!(
+                                entry.event,
+                                ObservedEvent::Played {
+                                    identity: played,
+                                    successful: true,
+                                    ..
+                                } if played == connector
+                            )
                     })
+                })
         });
     // https://hanabi.github.io/level-1/#good-touch-principle
     // A same-suit clue can correlate two previously gotten cards as the next
@@ -3838,18 +3749,16 @@ pub(super) fn infer_clue_to_self(
         return;
     }
 
-    let direct_identities_claimed = !live_direct.is_empty()
-        && live_direct.iter().all(|identity| {
-            view.hands.iter().flatten().any(|card| {
-                card.id != clue.focus
-                    && explicitly_clued.contains(&card.id)
-                    && (card.identity == Some(identity)
-                        || inferred
-                            .cards
-                            .iter()
-                            .any(|note| note.card == card.id && note.identities.contains(identity)))
-            })
-        });
+    let direct_identities_claimed = live_direct.all_nonempty(|identity| {
+        view.hands.iter().flatten().any(|card| {
+            card.id != clue.focus
+                && explicitly_clued.contains(&card.id)
+                && (card.identity == Some(identity)
+                    || inferred
+                        .card(card.id)
+                        .is_some_and(|note| note.identities.contains(identity)))
+        })
+    });
     // A Self-Prompt only exists when no unclaimed identity allowed for the
     // focus can be played immediately. Good Touch may eliminate the direct
     // identities when matching cards are already promised elsewhere.

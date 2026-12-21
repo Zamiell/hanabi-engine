@@ -1,8 +1,8 @@
 use super::{
     CardId, CardSet, ConnectionObligation, HGroupClueKind, HGroupConnectionKind, HGroupMoveKind,
     HGroupRuleEffects, HGroupTurnContext, IdentitySet, MAX_CLUE_TOKENS, ObservedEvent, PlayerId,
-    PlayerView, PromiseId, Rank, chop, focus, is_playable_at, is_trash_at, next_player,
-    protected_cards, push_signal, same_turn_signal, was_clued_before,
+    PlayerView, PromiseId, Rank, chop, focus, is_playable_at, is_trash_at, protected_cards,
+    push_signal, same_turn_signal, was_clued_before,
 };
 
 /// Whether the holder already knew this card was playable before the clue:
@@ -16,11 +16,8 @@ pub(in crate::h_group) fn holder_knew_playable(
     effects: &HGroupRuleEffects<'_>,
     card: CardId,
 ) -> bool {
-    let before = IdentitySet::from_mask(context.before.facts[card.index()].identity_mask());
-    (!before.is_empty()
-        && before
-            .iter()
-            .all(|identity| is_playable_at(context.before.stack_heights, identity)))
+    let before = IdentitySet::from_facts(context.before.facts[card.index()]);
+    (before.all_nonempty(|identity| is_playable_at(context.before.stack_heights, identity)))
         || effects.clues.iter().any(|interpretation| {
             interpretation.turn < context.entry.turn
                 && interpretation.focus == card
@@ -107,8 +104,7 @@ pub(in crate::h_group) fn apply_tempo_effects(
     ) else {
         return;
     };
-    let focus_possibilities =
-        IdentitySet::from_mask(context.after.facts[tempo_focus.index()].identity_mask());
+    let focus_possibilities = IdentitySet::from_facts(context.after.facts[tempo_focus.index()]);
     let recipient_already_knew_playable = holder_knew_playable(context, effects, tempo_focus);
     if recipient_already_knew_playable
         || super::super::primary::prior_play_is_ready(
@@ -122,10 +118,8 @@ pub(in crate::h_group) fn apply_tempo_effects(
         // recognizer decides whether the Burn was legal in this context.
         return;
     }
-    let gets_focus_to_play = !focus_possibilities.is_empty()
-        && focus_possibilities
-            .iter()
-            .all(|identity| is_playable_at(context.before.stack_heights, identity));
+    let gets_focus_to_play = focus_possibilities
+        .all_nonempty(|identity| is_playable_at(context.before.stack_heights, identity));
     if !gets_focus_to_play {
         return;
     }
@@ -171,11 +165,7 @@ pub(in crate::h_group) fn apply_tempo_effects(
                         })
                         .map(|connection| connection.expected);
                     let possibilities = promised.map_or_else(
-                        || {
-                            IdentitySet::from_mask(
-                                context.before.facts[card.index()].identity_mask(),
-                            )
-                        },
+                        || IdentitySet::from_facts(context.before.facts[card.index()]),
                         IdentitySet::singleton,
                     );
                     !possibilities.is_empty()
@@ -227,7 +217,7 @@ pub(in crate::h_group) fn apply_tempo_effects(
         // https://hanabi.github.io/extras/chop-moves/#spillover-chop-move
         let spillover = extras_enabled && chop(target_hand, &prior_gotten).is_none();
         let moved_player = if spillover {
-            next_player(*target, context.before.hands.len())
+            target.next_player(context.before.hands.len())
         } else {
             *target
         };
@@ -301,39 +291,36 @@ pub(in crate::h_group) fn apply_emergency_discard_effects(
     // Discard that the discarder themselves could not know they performed.
     let actor_hand = &hands_before[player.index()];
     let known_playable = actor_hand.iter().any(|candidate| {
-        pending_connections.iter().any(|connection| {
-            connection.actor == *player
-                && connection.cards.contains(candidate)
-                && pending_connections.is_active(connection)
-        }) || {
-            let identities = IdentitySet::from_mask(facts[candidate.index()].identity_mask());
-            let live_identities = identities
-                .iter()
-                .filter(|identity| !is_trash_at(stack_heights, *identity))
-                .collect::<Vec<_>>();
-            let has_useful_touch = explicitly_clued.contains(candidate)
-                && !effects.signals.iter().any(|signal| {
-                    signal.turn < entry.turn
-                        && matches!(
-                            signal.kind,
-                            HGroupMoveKind::TrashPush
-                                | HGroupMoveKind::Discharge
-                                | HGroupMoveKind::UnknownTrashDischarge
-                                | HGroupMoveKind::UnknownDupeDischarge
-                        )
-                        && signal.cards.contains(candidate)
-                });
-            (identities.len() == 1
-                && identities
+        pending_connections
+            .active()
+            .any(|connection| connection.actor == *player && connection.cards.contains(candidate))
+            || {
+                let identities = IdentitySet::from_facts(facts[candidate.index()]);
+                let live_identities = identities
                     .iter()
-                    .next()
-                    .is_some_and(|identity| is_playable_at(stack_heights, identity)))
-                || (has_useful_touch
-                    && !live_identities.is_empty()
-                    && live_identities
-                        .iter()
-                        .all(|identity| is_playable_at(stack_heights, *identity)))
-        }
+                    .filter(|identity| !is_trash_at(stack_heights, *identity))
+                    .collect::<Vec<_>>();
+                let has_useful_touch = explicitly_clued.contains(candidate)
+                    && !effects.signals.iter().any(|signal| {
+                        signal.turn < entry.turn
+                            && matches!(
+                                signal.kind,
+                                HGroupMoveKind::TrashPush
+                                    | HGroupMoveKind::Discharge
+                                    | HGroupMoveKind::UnknownTrashDischarge
+                                    | HGroupMoveKind::UnknownDupeDischarge
+                            )
+                            && signal.cards.contains(candidate)
+                    });
+                identities
+                    .single()
+                    .is_some_and(|identity| is_playable_at(stack_heights, identity))
+                    || (has_useful_touch
+                        && !live_identities.is_empty()
+                        && live_identities
+                            .iter()
+                            .all(|identity| is_playable_at(stack_heights, *identity)))
+            }
     });
     let known_trash_order = actor_hand
         .iter()
@@ -342,12 +329,9 @@ pub(in crate::h_group) fn apply_emergency_discard_effects(
         .rev()
         .copied()
         .filter(|candidate| {
-            let possibilities = IdentitySet::from_mask(facts[candidate.index()].identity_mask());
+            let possibilities = IdentitySet::from_facts(facts[candidate.index()]);
             explicitly_clued.contains(candidate)
-                && !possibilities.is_empty()
-                && possibilities
-                    .iter()
-                    .all(|identity| is_trash_at(stack_heights, identity))
+                && possibilities.all_nonempty(|identity| is_trash_at(stack_heights, identity))
         })
         .collect::<Vec<_>>();
     let known_trash_cards = known_trash_order.iter().copied().collect::<CardSet>();
@@ -368,8 +352,7 @@ pub(in crate::h_group) fn apply_emergency_discard_effects(
         effects.invisibly_clued,
         effects.chop_moved,
     );
-    let player_after =
-        |distance: usize| PlayerId::from_index((player.index() + distance) % hands_after.len());
+    let player_after = |distance: usize| player.seat_after(distance, hands_after.len());
     if trash_order_enabled
         && discarded_known_trash
         && !known_playable
@@ -399,8 +382,8 @@ pub(in crate::h_group) fn apply_emergency_discard_effects(
         return;
     }
 
-    let next = next_player(*player, hands_after.len());
-    let after_next = next_player(next, hands_after.len());
+    let next = player.next_player(hands_after.len());
+    let after_next = next.next_player(hands_after.len());
     let target_chop = |target: PlayerId| chop(&hands_after[target.index()], &gotten);
     let historically_important = |candidate: CardId| {
         context
@@ -410,23 +393,8 @@ pub(in crate::h_group) fn apply_emergency_discard_effects(
                 if is_playable_at(stack_heights, identity) {
                     return true;
                 }
-                let removed = view
-                    .history
-                    .iter()
-                    .take_while(|prior| prior.turn < entry.turn)
-                    .filter(|prior| {
-                        matches!(
-                            prior.event,
-                            ObservedEvent::Discarded { identity: removed, .. }
-                                | ObservedEvent::Played {
-                                    identity: removed,
-                                    successful: false,
-                                    ..
-                                } if removed == identity
-                        )
-                    })
-                    .count();
-                let critical = removed + 1 == usize::from(identity.rank.copies());
+                let critical =
+                    view.copies_removed_before(entry.turn, identity) + 1 == identity.rank.copies();
                 let needed_two = identity.rank == Rank::Two
                     && !hands_after.iter().flatten().copied().any(|other| {
                         other != candidate && context.historical.identity(other) == Some(identity)
@@ -440,7 +408,7 @@ pub(in crate::h_group) fn apply_emergency_discard_effects(
     // the superficially similar Scream interpretation.
     let has_safe_action = |actor: PlayerId| {
         hands_after[actor.index()].iter().any(|candidate| {
-            let possibilities = IdentitySet::from_mask(facts[candidate.index()].identity_mask());
+            let possibilities = IdentitySet::from_facts(facts[candidate.index()]);
             !possibilities.is_empty()
                 && (possibilities
                     .iter()
@@ -449,9 +417,7 @@ pub(in crate::h_group) fn apply_emergency_discard_effects(
                         && possibilities
                             .iter()
                             .all(|identity| is_trash_at(stack_heights, identity))))
-        }) || pending_connections.iter().any(|connection| {
-            connection.actor == actor && pending_connections.is_active(connection)
-        })
+        }) || pending_connections.actor_has_active(actor)
     };
     let next_has_safe_action = has_safe_action(next);
     let after_next_has_safe_action = has_safe_action(after_next);
@@ -478,8 +444,7 @@ pub(in crate::h_group) fn apply_emergency_discard_effects(
             .and_then(|endangered| context.historical.identity(endangered))
             .is_some_and(|endangered_identity| {
                 hands_after[player.index()].iter().any(|candidate| {
-                    let possibilities =
-                        IdentitySet::from_mask(facts[candidate.index()].identity_mask());
+                    let possibilities = IdentitySet::from_facts(facts[candidate.index()]);
                     explicitly_clued.contains(candidate)
                         && possibilities.len() > 1
                         && possibilities.contains(endangered_identity)
@@ -600,11 +565,10 @@ pub(in crate::h_group) fn apply_positional_effects(
         .iter()
         .filter(|candidate| candidate.index() < card.index())
         .count();
-    let visible_targets = (1..hands.len())
-        .filter_map(|distance| {
-            let index = (player.index() + distance) % hands.len();
-            let target = PlayerId::new(u8::try_from(index).ok()?);
-            let card = hands[index].get(indicated_slot).copied()?;
+    let visible_targets = player
+        .players_after(hands.len())
+        .filter_map(|target| {
+            let card = hands[target.index()].get(indicated_slot).copied()?;
             let playable = crate::h_group::sight_of(view, card)
                 .is_seen_as(|identity| is_playable_at(stack_heights, identity));
             playable.then_some((target, card))
@@ -704,10 +668,8 @@ pub(in crate::h_group) fn apply_stall_effects(
                 || effects.chop_moved.contains(card)
         })
         .collect::<CardSet>();
-    let actor = match entry.event {
-        ObservedEvent::Clued { giver, .. } => giver,
-        ObservedEvent::Played { player, .. } | ObservedEvent::Discarded { player, .. } => player,
-        ObservedEvent::Drew { .. } => return,
+    let Some(actor) = entry.event.acting_player() else {
+        return;
     };
     let actor_locked = context.before.hands[actor.index()]
         .iter()
@@ -798,38 +760,16 @@ pub(in crate::h_group) fn apply_stall_effects(
         return;
     }
 
-    let prior_action = view.history.iter().rev().find(|prior| {
-        prior.turn < entry.turn && !matches!(prior.event, ObservedEvent::Drew { .. })
-    });
-    let endangered = prior_action.and_then(|prior| match prior.event {
-        ObservedEvent::Discarded { identity, .. }
-        | ObservedEvent::Played {
-            identity,
-            successful: false,
-            ..
-        } => Some(identity),
-        _ => None,
-    });
+    let prior_action = view
+        .history
+        .iter()
+        .rev()
+        .find(|prior| prior.turn < entry.turn && prior.event.acting_player().is_some());
+    let endangered = prior_action.and_then(|prior| prior.event.lost_identity());
     let actor_chop = chop(&context.before.hands[actor.index()], &prior_gotten);
     let double_discard = endangered.is_some_and(|identity| {
-        let removed = view
-            .history
-            .iter()
-            .filter(|prior| prior.turn < entry.turn)
-            .filter(|prior| match prior.event {
-                ObservedEvent::Discarded {
-                    identity: removed, ..
-                }
-                | ObservedEvent::Played {
-                    identity: removed,
-                    successful: false,
-                    ..
-                } => removed == identity,
-                _ => false,
-            })
-            .count();
         actor_chop.is_some_and(|card| context.before.facts[card.index()].allows(identity))
-            && removed + 1 == usize::from(identity.rank.copies())
+            && view.copies_removed_before(entry.turn, identity) + 1 == identity.rank.copies()
             && !is_trash_at(context.before.stack_heights, identity)
     });
 
@@ -841,9 +781,7 @@ pub(in crate::h_group) fn apply_stall_effects(
             context.before.stack_heights,
             effects.clues.iter().filter(|prior| prior.turn < entry.turn),
         );
-        let after = before.intersection(IdentitySet::from_mask(
-            context.after.facts[card.index()].identity_mask(),
-        ));
+        let after = before.intersection(IdentitySet::from_facts(context.after.facts[card.index()]));
         super::super::primary::strictly_narrows(before, after)
     });
     let fill_in = all_previously_gotten && adds_information;

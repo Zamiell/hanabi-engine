@@ -3,7 +3,7 @@ use super::{
     ConnectionTransitionReason, ConventionJournal, HGroupClueInterpretation, HGroupConnectionKind,
     HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent,
     ObservedHistoryEntry, PlayerId, PlayerView, Rank, chop, finesse_position_id, is_playable_at,
-    is_trash_at, next_player, protected_cards, push_signal, same_turn_signal, was_clued_before,
+    is_trash_at, protected_cards, push_signal, same_turn_signal, was_clued_before,
 };
 use crate::h_group::{EffectSource, ProvenancedCardSet};
 
@@ -62,14 +62,10 @@ pub(in crate::h_group) fn apply_trash_effects(
             ..
         } if !touched.is_empty()
             && touched.iter().all(|card| {
-                let identities =
-                    IdentitySet::from_mask(context.after.facts[card.index()].identity_mask());
+                let identities = IdentitySet::from_facts(context.after.facts[card.index()]);
                 crate::h_group::sight_of(view, *card)
                     .is_seen_as(|identity| is_trash_at(stack_heights, identity))
-                    || !identities.is_empty()
-                        && identities
-                            .iter()
-                            .all(|identity| is_trash_at(stack_heights, identity))
+                    || identities.all_nonempty(|identity| is_trash_at(stack_heights, identity))
             }) =>
         {
             let hand = &hands[target.index()];
@@ -120,7 +116,7 @@ pub(in crate::h_group) fn apply_trash_effects(
                 {
                     effects.chop_moved.insert(pushed);
                     if touched.iter().all(|card| {
-                        IdentitySet::from_mask(context.after.facts[card.index()].identity_mask())
+                        IdentitySet::from_facts(context.after.facts[card.index()])
                             .iter()
                             .all(|identity| is_trash_at(stack_heights, identity))
                     }) && crate::h_group::sight_of(view, pushed)
@@ -213,8 +209,7 @@ pub(in crate::h_group) fn apply_trash_connection_refinements(
         return;
     };
     let player_count = context.after.hands.len();
-    let distance =
-        |player: PlayerId| (player.index() + player_count - giver.index()) % player_count;
+    let distance = |player: PlayerId| giver.seat_distance(player, player_count);
     let reverse = distance(connection.actor) > distance(*target);
     let bluff = same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::Bluff);
     let exact_connection = match connection.kind {
@@ -312,7 +307,7 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
                 target,
                 clue,
                 ..
-            } if next_player(*giver, hands_before.len()) == *player => {
+            } if giver.next_player(hands_before.len()) == *player => {
                 Some((prior, *giver, *target, *clue))
             }
             _ => None,
@@ -327,8 +322,7 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
             if finesse_position_id(&hands_before[player.index()], &gotten, 2) == Some(*card)
                 && let Some(origin) = prior_interpretation
             {
-                let possibilities =
-                    IdentitySet::from_mask(facts[origin.focus.index()].identity_mask());
+                let possibilities = IdentitySet::from_facts(facts[origin.focus.index()]);
                 if crate::h_group::sight_of(view, origin.focus)
                     .may_be(|known| is_trash_at(origin.stack_heights, known))
                     && possibilities
@@ -416,7 +410,7 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
     let interpretation = clues.iter().rev().find(|clue| clue.turn == entry.turn);
     let focus_identity =
         interpretation.and_then(|interpretation| view.identity(interpretation.focus));
-    let ejection_actor = next_player(*giver, hands.len());
+    let ejection_actor = giver.next_player(hands.len());
     // The reactor sees this observer's hidden hand. When the observer's own
     // complete reading supplies the connectors, count the reactor's blind
     // plays in that reading; the reactor's response settles any doubt, and a
@@ -478,13 +472,13 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
         // to disambiguate. Preserve the ordinary Trash Push/Chop Move meaning.
         // https://hanabi.github.io/level-16/#the-unknown-trash-discharge-2-for-1-form-utd
         && !touched.iter().all(|card| {
-            let possibilities = IdentitySet::from_mask(facts[card.index()].identity_mask());
-            !possibilities.is_empty() && possibilities.iter().all(|identity| is_trash_at(stack_heights, identity))
+            let possibilities = IdentitySet::from_facts(facts[card.index()]);
+            possibilities.all_nonempty(|identity| is_trash_at(stack_heights, identity))
         })
         && interpretation.is_none_or(|interpretation| interpretation.save_identities.is_empty())
         && interpretation.is_some_and(|interpretation| {
             let possibilities =
-                IdentitySet::from_mask(facts[interpretation.focus.index()].identity_mask());
+                IdentitySet::from_facts(facts[interpretation.focus.index()]);
             // The reactor sees the actual trash; the recipient still allows
             // an unplayable useful card. Requiring the literal domain to be
             // entirely trash inverted the meaning of *unknown* trash.
@@ -501,8 +495,7 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
                 && matches!(signal.kind, HGroupMoveKind::FixClue | HGroupMoveKind::Stall)
         })
         && interpretation.is_some_and(|interpretation| {
-            let possibilities =
-                IdentitySet::from_mask(facts[interpretation.focus.index()].identity_mask());
+            let possibilities = IdentitySet::from_facts(facts[interpretation.focus.index()]);
             !possibilities.is_empty()
                 && !possibilities
                     .iter()
@@ -549,11 +542,10 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
             }
         }
         let loaded_connections = pending
-            .iter()
+            .active()
             .filter(|connection| {
                 connection.actor == ejection_actor
                     && !pending.was_created_on(connection, entry.turn)
-                    && pending.is_active(connection)
             })
             .filter_map(|connection| connection.cards.first().copied())
             .collect::<CardSet>()
@@ -568,10 +560,9 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
         let requested_position = if stacked { 0 } else { position };
         let mut actor = ejection_actor;
         let loaded_connection = stacked.then(|| {
-            pending.iter().find(|connection| {
+            pending.active().find(|connection| {
                 connection.actor == ejection_actor
                     && !pending.was_created_on(connection, entry.turn)
-                    && pending.is_active(connection)
             })
         });
         let mut card = loaded_connection
@@ -594,7 +585,7 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
         let mut out_of_position = false;
         if extras_enabled && card.is_none() {
             for distance in 2..hands.len() {
-                let candidate = PlayerId::from_index((giver.index() + distance) % hands.len());
+                let candidate = giver.seat_after(distance, hands.len());
                 if let Some(candidate_card) =
                     finesse_position_id(&hands[candidate.index()], &gotten, requested_position)
                 {

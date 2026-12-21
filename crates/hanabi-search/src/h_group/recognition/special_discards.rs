@@ -1,7 +1,7 @@
 use super::{
     CardSet, ConnectionManager, ConnectionObligation, ConventionJournal, HGroupConnectionKind,
-    HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, ObservedEvent, PlayerId, PlayerView,
-    PromiseId, is_playable_at, is_trash_at, push_signal, same_turn_signal, was_clued_before,
+    HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, ObservedEvent, PlayerView, PromiseId,
+    is_playable_at, is_trash_at, push_signal, same_turn_signal, was_clued_before,
 };
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -54,23 +54,20 @@ pub(in crate::h_group) fn apply_transfer_effects(
     }
     let mut transfer = None;
     let mut kind = HGroupMoveKind::TransferDiscard;
-    for distance in 1..hands.len() {
-        let index = (player.index() + distance) % hands.len();
+    for recipient in player.players_after(hands.len()) {
+        let index = recipient.index();
         if let Some(target_card) = hands[index].iter().rev().copied().find(|candidate| {
             (explicitly_clued.contains(candidate) || invisibly_clued.contains(candidate))
                 && view
                     .identity(*candidate)
                     .or_else(|| signals.facts().known_identity(*candidate))
                     .or_else(|| {
-                        let literal = context.before.facts[candidate.index()].identity_mask();
-                        literal
-                            .is_power_of_two()
-                            .then(|| crate::IdentitySet::from_mask(literal).iter().next())
-                            .flatten()
+                        crate::IdentitySet::from_facts(context.before.facts[candidate.index()])
+                            .single()
                     })
                     == Some(*identity)
         }) {
-            transfer = Some((PlayerId::new(u8::try_from(index).unwrap_or(0)), target_card));
+            transfer = Some((recipient, target_card));
             kind = if explicitly_clued.contains(&target_card) {
                 HGroupMoveKind::SarcasticDiscard
             } else {
@@ -117,8 +114,8 @@ pub(in crate::h_group) fn apply_transfer_effects(
     }
     if transfer.is_none() {
         let mut observer_fallback = None;
-        for distance in 1..hands.len() {
-            let index = (player.index() + distance) % hands.len();
+        for recipient in player.players_after(hands.len()) {
+            let index = recipient.index();
             let ungotten = hands[index]
                 .iter()
                 .rev()
@@ -128,12 +125,8 @@ pub(in crate::h_group) fn apply_transfer_effects(
                 })
                 .collect::<Vec<_>>();
             if index == view.observer.index() {
-                observer_fallback = observer_fallback.or_else(|| {
-                    ungotten
-                        .first()
-                        .copied()
-                        .map(|card| (PlayerId::new(u8::try_from(index).unwrap_or(0)), card))
-                });
+                observer_fallback = observer_fallback
+                    .or_else(|| ungotten.first().copied().map(|card| (recipient, card)));
                 continue;
             }
             let Some((layer, target_card)) = ungotten
@@ -172,7 +165,7 @@ pub(in crate::h_group) fn apply_transfer_effects(
                 // unplayable transfer cannot safely unwrap a layer.
                 (false, _) => continue,
             };
-            transfer = Some((PlayerId::new(u8::try_from(index).unwrap_or(0)), target_card));
+            transfer = Some((recipient, target_card));
             break;
         }
         if transfer.is_none() {
@@ -285,10 +278,7 @@ pub(in crate::h_group) fn apply_special_finesse_discard_effects(
             .copied()
             .any(|card| {
                 was_clued_before(view, entry.turn, card)
-                    && context.before.facts[card.index()]
-                        .identity_mask()
-                        .count_ones()
-                        > 1
+                    && crate::IdentitySet::from_facts(context.before.facts[card.index()]).len() > 1
                     && context.historical.identity(card) == Some(focus_identity)
             });
     let certain = connection.is_some_and(|connection| {

@@ -3,7 +3,7 @@ use super::{
     HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent, PlayerView,
     Rank, bluff_play_connects, bluff_target_kind_at, bluff_target_order_is_legal, chop,
     finesse_position_id, focus, is_critical_save_identity, is_playable_at, is_trash_at,
-    next_player, protected_cards, push_signal, same_turn_signal, was_clued_before,
+    protected_cards, push_signal, same_turn_signal, was_clued_before,
 };
 
 #[allow(clippy::too_many_lines)]
@@ -59,9 +59,11 @@ pub(in crate::h_group) fn apply_context_effects(
         .rev()
         .copied()
         .find(|card| touched.contains(card));
-    let previous_action = view.history.iter().rev().find(|prior| {
-        prior.turn < entry.turn && !matches!(prior.event, ObservedEvent::Drew { .. })
-    });
+    let previous_action = view
+        .history
+        .iter()
+        .rev()
+        .find(|prior| prior.turn < entry.turn && prior.event.acting_player().is_some());
     let stale_ones = *clue == Clue::Rank(Rank::One)
         && touched.len() >= 2
         && old_focus != newest_touched
@@ -159,11 +161,13 @@ pub(in crate::h_group) fn apply_context_effects(
     let Some(identity) = view.identity(focus) else {
         return;
     };
-    let height = view.play_stacks[identity.suit.index()].len();
-    if usize::from(identity.rank.number()) <= height + 1 {
+    // The first missing connector, if the focus is delayed.
+    let Some(connector) = identity
+        .connectors(view.stack_heights()[identity.suit.index()])
+        .next()
+    else {
         return;
-    }
-    let connector = Card::new(identity.suit, Rank::ALL[height]);
+    };
     let selfish = hands[giver.index()].iter().any(|card| {
         effects.explicitly_clued.contains(card) && view.identity(*card) == Some(connector)
     });
@@ -224,7 +228,7 @@ pub(in crate::h_group) fn apply_intermediate_bluff_effects(
     else {
         return;
     };
-    let actor = next_player(*giver, hands.len());
+    let actor = giver.next_player(hands.len());
     if !bluff_target_order_is_legal(*clue, actor, *target) {
         return;
     }
@@ -265,8 +269,7 @@ pub(in crate::h_group) fn apply_intermediate_bluff_effects(
     });
     let chain_hidden_from_reactor = interpretation.hypotheses.iter().any(hidden_from_reactor);
     let special_three = !complete_double_finesse
-        && !interpretation.focus_identities.is_empty()
-        && interpretation.focus_identities.iter().all(|identity| {
+        && interpretation.focus_identities.all_nonempty(|identity| {
             bluff_target_kind_at(stack_heights, *clue, identity) == Some(BluffTargetKind::Three)
         });
     let impossible_new_connections = effects
@@ -307,9 +310,8 @@ pub(in crate::h_group) fn apply_intermediate_bluff_effects(
     } else {
         Vec::new()
     };
-    if effects.pending.iter().any(|connection| {
+    if effects.pending.active().any(|connection| {
         connection.actor == actor
-            && effects.pending.is_active(connection)
             && !impossible_new_connections.contains(&connection.promise)
             && !superseded_new_connections.contains(&connection.promise)
     }) {
@@ -344,10 +346,7 @@ pub(in crate::h_group) fn apply_intermediate_bluff_effects(
         && focus_identity.is_some_and(|identity| {
             identity.rank != Rank::Five && is_critical_save_identity(view, identity)
         });
-    let connecting_identity = bluff_identity.and_then(|identity| {
-        (identity.rank != Rank::Five)
-            .then(|| Card::new(identity.suit, Rank::ALL[identity.rank.index() + 1]))
-    });
+    let connecting_identity = bluff_identity.and_then(Card::successor);
     let hard = connecting_identity.is_some_and(|connecting| {
         connecting != focus_identity.unwrap_or(connecting)
             && clue.matches(connecting)
@@ -438,9 +437,9 @@ pub(in crate::h_group) fn apply_double_bluff_effects(
     if distance < 2 {
         return;
     }
-    let first = next_player(*giver, hands.len());
-    let second = next_player(first, hands.len());
-    if next_player(second, hands.len()) != *target {
+    let first = giver.next_player(hands.len());
+    let second = first.next_player(hands.len());
+    if second.next_player(hands.len()) != *target {
         return;
     }
     let interpretation = effects.clues.iter().rev().find(|c| c.turn == entry.turn);
@@ -551,16 +550,14 @@ fn apply_demonstrated_double_bluff(
     }
     let Some(clue) = effects.clues.iter().rev().find(|clue| {
         let offset = context.entry.turn.saturating_sub(clue.turn);
-        (offset == 1 && player == next_player(clue.giver, view.hands.len()))
-            || (offset == 2
-                && player
-                    == next_player(next_player(clue.giver, view.hands.len()), view.hands.len()))
+        (offset == 1 && player == clue.giver.next_player(view.hands.len()))
+            || (offset == 2 && player == clue.giver.seat_after(2, view.hands.len()))
     }) else {
         return;
     };
-    let first = next_player(clue.giver, view.hands.len());
-    let second = next_player(first, view.hands.len());
-    if next_player(second, view.hands.len()) != clue.target
+    let first = clue.giver.next_player(view.hands.len());
+    let second = first.next_player(view.hands.len());
+    if second.next_player(view.hands.len()) != clue.target
         || !clue.save_identities.is_empty()
         || finesse_position_id(
             &context.before.hands[player.index()],
@@ -739,14 +736,10 @@ pub(in crate::h_group) fn apply_duplication_effects(
                     && (effects.explicitly_clued.contains(&other)
                         || effects.invisibly_clued.contains(&other))
                     && (context.historical.identity(other) == Some(*identity)
-                        || IdentitySet::from_mask(
-                            context.after.facts[other.index()].identity_mask(),
-                        ) == IdentitySet::singleton(*identity)
+                        || context.after.facts[other.index()].pins(*identity)
                         || (is_trash_chop_move_focus
                             && context.after.facts[other.index()].allows(*identity)
-                            && IdentitySet::from_mask(
-                                context.after.facts[other.index()].identity_mask(),
-                            )
+                            && IdentitySet::from_facts(context.after.facts[other.index()])
                             .iter()
                             .filter(|candidate| *candidate != *identity)
                             .all(|candidate| {

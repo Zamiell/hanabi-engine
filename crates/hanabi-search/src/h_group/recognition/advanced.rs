@@ -3,8 +3,8 @@ use super::{
     ConnectionTransitionReason, ConventionJournal, HGroupClueInterpretation, HGroupClueKind,
     HGroupConnectionKind, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet,
     ObservedEvent, ObservedHistoryEntry, PlayerView, PromiseId, Rank, RequiredFix, chop,
-    finesse_position_id, five_pulled_card, is_playable_at, is_trash_at, next_player,
-    protected_cards, push_signal, same_turn_signal, unassigned_finesse_ranks, was_clued_before,
+    finesse_position_id, five_pulled_card, is_playable_at, is_trash_at, protected_cards,
+    push_signal, same_turn_signal, unassigned_finesse_ranks, was_clued_before,
 };
 use crate::h_group::model::FixObligations;
 
@@ -111,18 +111,7 @@ pub(in crate::h_group) fn apply_elimination_effects(
 }
 
 fn another_copy_survives_discard(view: &PlayerView, turn: u32, identity: Card) -> bool {
-    view.history
-        .iter()
-        .filter(|prior| prior.turn < turn)
-        .filter(|prior| {
-            matches!(prior.event,
-            ObservedEvent::Discarded { identity: removed, .. }
-            | ObservedEvent::Played { identity: removed, successful: false, .. }
-            if removed == identity)
-        })
-        .count()
-        + 1
-        < usize::from(identity.rank.copies())
+    view.copies_removed_before(turn, identity) + 1 < identity.rank.copies()
 }
 
 #[allow(clippy::too_many_lines)]
@@ -406,7 +395,7 @@ pub(in crate::h_group) fn apply_five_tech_effects(
         return;
     };
     let height = stack_heights[identity.suit.index()];
-    let actor = next_player(*giver, hands.len());
+    let actor = giver.next_player(hands.len());
     let (kind, forced) = if identity.rank.number() <= height {
         let Some(card) = finesse_position_id(&hands[actor.index()], &gotten, 2).filter(|card| {
             crate::h_group::sight_of(view, *card)
@@ -422,7 +411,9 @@ pub(in crate::h_group) fn apply_five_tech_effects(
         if actor == *target {
             return;
         }
-        let connector = Card::new(identity.suit, Rank::ALL[usize::from(height)]);
+        let connector = identity
+            .predecessor()
+            .expect("the identity is two ranks above its stack");
         let Some(card) = finesse_position_id(&hands[actor.index()], &gotten, 0)
             .filter(|card| view.identity(*card) == Some(connector))
         else {
@@ -558,7 +549,7 @@ pub(in crate::h_group) fn apply_out_of_order_effects(
         }) {
             return false;
         }
-        if *target == next_player(*giver, hands.len())
+        if *target == giver.next_player(hands.len())
             || was_clued_before(view, entry.turn, meaning.focus)
         {
             return false;
@@ -574,7 +565,7 @@ pub(in crate::h_group) fn apply_out_of_order_effects(
         {
             return false;
         }
-        let actor = next_player(*giver, hands.len());
+        let actor = giver.next_player(hands.len());
         if unassigned_finesse_ranks(
             view,
             *giver,
@@ -594,7 +585,7 @@ pub(in crate::h_group) fn apply_out_of_order_effects(
                     is_playable_at(stack_heights, identity)
                 })
         });
-        let double_bluff_actor = next_player(actor, hands.len());
+        let double_bluff_actor = actor.next_player(hands.len());
         let double_bluff_available =
             finesse_position_id(&hands[double_bluff_actor.index()], &gotten, 0)
                 .and_then(|card| view.identity(card))
@@ -626,7 +617,7 @@ pub(in crate::h_group) fn apply_out_of_order_effects(
         let focus_identity = view.identity(focus);
         if let Some(identity) = focus_identity {
             required_fixes.insert_unconditional(RequiredFix {
-                actor: next_player(*giver, view.hands.len()),
+                actor: giver.next_player(view.hands.len()),
                 target: *target,
                 focus,
                 identity,

@@ -53,35 +53,32 @@ fn card_is_accounted_trash(
                 .after
                 .facts
                 .get(card.index())
-                .map_or_else(IdentitySet::all, |facts| {
-                    IdentitySet::from_mask(facts.identity_mask())
-                })
+                .map_or_else(IdentitySet::all, |facts| IdentitySet::from_facts(*facts))
         });
-    !possibilities.is_empty()
-        && possibilities.iter().all(|identity| {
-            is_card_identity_accounted_trash(
-                view,
-                card,
-                identity,
-                context.after.stack_heights,
-                gotten,
-                effects.signals.facts(),
-            ) || gotten.iter().copied().any(|other| {
-                if other == card {
-                    return false;
-                }
-                let facts = context.before.facts[other.index()];
-                super::super::primary::protected_identity_from_clues(
-                    other,
-                    facts,
-                    context.before.stack_heights,
-                    effects
-                        .clues
-                        .iter()
-                        .filter(|clue| clue.turn < context.entry.turn),
-                ) == Some(identity)
-            })
+    possibilities.all_nonempty(|identity| {
+        is_card_identity_accounted_trash(
+            view,
+            card,
+            identity,
+            context.after.stack_heights,
+            gotten,
+            effects.signals.facts(),
+        ) || gotten.iter().copied().any(|other| {
+            if other == card {
+                return false;
+            }
+            let facts = context.before.facts[other.index()];
+            super::super::primary::protected_identity_from_clues(
+                other,
+                facts,
+                context.before.stack_heights,
+                effects
+                    .clues
+                    .iter()
+                    .filter(|clue| clue.turn < context.entry.turn),
+            ) == Some(identity)
         })
+    })
 }
 
 fn clue_domain_is_accounted(

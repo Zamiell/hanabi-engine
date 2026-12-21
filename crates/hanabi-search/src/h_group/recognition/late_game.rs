@@ -3,11 +3,12 @@ use super::{
     HGroupClueInterpretation, HGroupClueKind, HGroupConnectionKind, HGroupMoveKind,
     HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent, ObservedHistoryEntry,
     PlayerId, PlayerView, Rank, card_is_trash, chop, finesse_position_id, focus,
-    has_higher_basic_priority, is_playable_at, is_trash_at, next_player, protected_cards,
-    push_signal, same_turn_signal, unassigned_finesse_ranks, was_clued_before,
+    has_higher_basic_priority, is_playable_at, is_trash_at, protected_cards, push_signal,
+    same_turn_signal, unassigned_finesse_ranks, was_clued_before,
 };
 use crate::h_group::interpretation_resolution::supersedes;
 use crate::h_group::{FixObligations, ProvenancedCardSet};
+use hanabi_core::MAX_CLUE_TOKENS;
 
 #[allow(clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_ignition_effects(
@@ -71,11 +72,9 @@ pub(in crate::h_group) fn apply_ignition_effects(
                         })
                 });
         let requested = if clue_form_available { 3 } else { 2 };
-        let mut ignited = (1..context.after.hands.len())
-            .filter_map(|distance| {
-                let target = PlayerId::new(
-                    u8::try_from((player.index() + distance) % context.after.hands.len()).ok()?,
-                );
+        let mut ignited = player
+            .players_after(context.after.hands.len())
+            .filter_map(|target| {
                 let candidate =
                     finesse_position_id(&context.after.hands[target.index()], &gotten, 0)?;
                 context
@@ -164,7 +163,7 @@ pub(in crate::h_group) fn apply_ignition_effects(
             .all(|card| gotten.contains(card));
     let end_game = context.before.deck_size <= context.before.hands.len();
     let stalling = actor_locked
-        || context.before.clue_tokens == 8
+        || context.before.clue_tokens == MAX_CLUE_TOKENS
         || end_game
         || effects.signals.iter().any(|signal| {
             signal.turn == entry.turn
@@ -187,7 +186,7 @@ pub(in crate::h_group) fn apply_ignition_effects(
             })
         });
     if let Some(chop_moved_playable) = same_turn_chop_move {
-        let actor = next_player(*giver, context.after.hands.len());
+        let actor = giver.next_player(context.after.hands.len());
         let actor_is_occupied = effects
             .pending
             .iter()
@@ -265,17 +264,11 @@ pub(in crate::h_group) fn apply_ignition_effects(
     }
 
     let player_count = context.after.hands.len();
-    let ordered_players = (1..player_count)
-        .map(|distance| PlayerId::from_index((giver.index() + distance) % player_count))
-        .collect::<Vec<_>>();
+    let ordered_players = giver.players_after(player_count).collect::<Vec<_>>();
     let known_playable = |player: PlayerId| {
         context.after.hands[player.index()].iter().any(|card| {
-            let identities =
-                IdentitySet::from_mask(context.after.facts[card.index()].identity_mask());
-            !identities.is_empty()
-                && identities
-                    .iter()
-                    .all(|identity| is_playable_at(stack_heights, identity))
+            let identities = IdentitySet::from_facts(context.after.facts[card.index()]);
+            identities.all_nonempty(|identity| is_playable_at(stack_heights, identity))
         })
     };
     let first = ordered_players
@@ -358,7 +351,7 @@ fn apply_chop_move_ignition_response(
     else {
         return;
     };
-    if next_player(*giver, context.after.hands.len()) != player
+    if giver.next_player(context.after.hands.len()) != player
         || *target == player
         || effects.explicitly_clued.contains(&card)
         || effects.invisibly_clued.contains(&card)
@@ -465,8 +458,7 @@ pub(in crate::h_group) fn apply_phantom_effects(
     );
     let safe_action = |actor: PlayerId| {
         hands[actor.index()].iter().any(|candidate| {
-            let identities =
-                IdentitySet::from_mask(context.after.facts[candidate.index()].identity_mask());
+            let identities = IdentitySet::from_facts(context.after.facts[candidate.index()]);
             !identities.is_empty()
                 && (identities
                     .iter()
@@ -485,23 +477,8 @@ pub(in crate::h_group) fn apply_phantom_effects(
                 if is_playable_at(stack_heights, candidate) {
                     return true;
                 }
-                let removed = view
-                    .history
-                    .iter()
-                    .take_while(|prior| prior.turn < entry.turn)
-                    .filter(|prior| {
-                        matches!(
-                            prior.event,
-                            ObservedEvent::Discarded { identity: removed, .. }
-                                | ObservedEvent::Played {
-                                    identity: removed,
-                                    successful: false,
-                                    ..
-                                } if removed == candidate
-                        )
-                    })
-                    .count();
-                removed + 1 == usize::from(candidate.rank.copies()) || candidate.rank == Rank::Two
+                view.copies_removed_before(entry.turn, candidate) + 1 == candidate.rank.copies()
+                    || candidate.rank == Rank::Two
             })
     };
     let phantom = |candidate: CardId| {
@@ -513,11 +490,7 @@ pub(in crate::h_group) fn apply_phantom_effects(
             return false;
         }
         let mut has_unaccounted_connector = false;
-        for rank_number in (height + 1)..candidate_identity.rank.number() {
-            let connector = Card::new(
-                candidate_identity.suit,
-                Rank::ALL[usize::from(rank_number - 1)],
-            );
+        for connector in candidate_identity.connectors(height) {
             let Some((owner, connector_card)) =
                 hands.iter().enumerate().find_map(|(owner, hand)| {
                     hand.iter()
@@ -554,8 +527,8 @@ pub(in crate::h_group) fn apply_phantom_effects(
             );
         }
 
-        let next = next_player(*player, hands.len());
-        let after_next = next_player(next, hands.len());
+        let next = player.next_player(hands.len());
+        let after_next = next.next_player(hands.len());
         let after_next_chop = chop(&hands[after_next.index()], &gotten);
         if safe_action(next) && !safe_action(after_next) && after_next_chop.is_some_and(&important)
         {
@@ -577,7 +550,7 @@ pub(in crate::h_group) fn apply_phantom_effects(
                 None,
             );
         } else if hands.len() >= 4 && safe_action(next) && safe_action(after_next) {
-            let fourth = next_player(after_next, hands.len());
+            let fourth = after_next.next_player(hands.len());
             if let Some(fourth_chop) =
                 chop(&hands[fourth.index()], &gotten).filter(|card| important(*card))
             {
@@ -625,7 +598,7 @@ pub(in crate::h_group) fn apply_phantom_effects(
                 )
         })
     }) {
-        let target = next_player(*player, hands.len());
+        let target = player.next_player(hands.len());
         push_signal(
             effects.signals,
             entry,
@@ -647,23 +620,8 @@ pub(in crate::h_group) fn apply_phantom_effects(
             .iter()
             .all(|held| context.before.protected.contains(held));
     let discarded_was_clued = effects.explicitly_clued.contains(card);
-    let removed_before = view
-        .history
-        .iter()
-        .take_while(|prior| prior.turn < entry.turn)
-        .filter(|prior| {
-            matches!(
-                prior.event,
-                ObservedEvent::Discarded { identity: removed, .. }
-                    | ObservedEvent::Played {
-                        identity: removed,
-                        successful: false,
-                        ..
-                    } if removed == *identity
-            )
-        })
-        .count();
-    let non_critical = removed_before + 1 < usize::from(identity.rank.copies());
+    let non_critical =
+        view.copies_removed_before(entry.turn, *identity) + 1 < identity.rank.copies();
     let not_generation = !effects.signals.iter().any(|signal| {
         signal.turn == entry.turn && signal.kind == HGroupMoveKind::GenerationDiscard
     });
@@ -756,7 +714,7 @@ pub(in crate::h_group) fn apply_charm_effects(
                 return;
             }
             if let (Some(interpretation), Some(focus_identity)) = (interpretation, charm_focus) {
-                let actor = next_player(*giver, hands.len());
+                let actor = giver.next_player(hands.len());
                 if unassigned_finesse_ranks(
                     view,
                     *giver,
@@ -821,7 +779,7 @@ pub(in crate::h_group) fn apply_charm_effects(
         } => {
             let Some(prior) = clues.iter().rev().find(|clue| {
                 clue.turn.saturating_add(1) == entry.turn
-                    && next_player(clue.giver, hands_before.len()) == *player
+                    && clue.giver.next_player(hands_before.len()) == *player
                     && clue.target != *player
             }) else {
                 return;
@@ -914,14 +872,7 @@ pub(in crate::h_group) fn apply_charm_effects(
                     && !view.history.iter().any(|prior| {
                         prior.turn > clue.turn
                             && prior.turn < entry.turn
-                            && match prior.event {
-                                ObservedEvent::Played { player: actor, .. }
-                                | ObservedEvent::Discarded { player: actor, .. } => {
-                                    actor == *player
-                                }
-                                ObservedEvent::Clued { giver, .. } => giver == *player,
-                                ObservedEvent::Drew { .. } => false,
-                            }
+                            && prior.event.acting_player() == Some(*player)
                     })
             });
             let Some(delayed) = delayed else {
@@ -951,38 +902,26 @@ pub(in crate::h_group) fn apply_charm_effects(
             let focus_identities = delayed
                 .focus_identities
                 .union(delayed.play_identities)
-                .union(IdentitySet::all().iter().fold(
-                    IdentitySet::default(),
-                    |identities, identity| {
-                        if delayed.clue.matches(identity) {
-                            identities.union(IdentitySet::singleton(identity))
-                        } else {
-                            identities
-                        }
-                    },
-                ))
+                .union(
+                    IdentitySet::all()
+                        .iter()
+                        .filter(|identity| delayed.clue.matches(*identity))
+                        .collect(),
+                )
                 .union(
                     view.identity(delayed.focus)
                         .map_or_else(IdentitySet::default, IdentitySet::singleton),
                 );
-            let connectors = focus_identities.iter().fold(
-                IdentitySet::default(),
-                |connectors, focus_identity| {
-                    let height = stack_heights[focus_identity.suit.index()];
-                    if focus_identity.rank.number() <= height + 1 {
-                        connectors
-                    } else {
-                        connectors.union(IdentitySet::singleton(Card::new(
-                            focus_identity.suit,
-                            Rank::ALL[usize::from(height)],
-                        )))
-                    }
-                },
-            );
-            let Some(connector) = (connectors.len() == 1)
-                .then(|| connectors.iter().next())
-                .flatten()
-            else {
+            // The first missing connector of each delayed focus identity.
+            let connectors = focus_identities
+                .iter()
+                .filter_map(|focus_identity| {
+                    focus_identity
+                        .connectors(stack_heights[focus_identity.suit.index()])
+                        .next()
+                })
+                .collect::<IdentitySet>();
+            let Some(connector) = connectors.single() else {
                 // Acting on a hesitation is safe only when exactly one
                 // connecting identity explains it.
                 return;
@@ -1000,7 +939,7 @@ pub(in crate::h_group) fn apply_charm_effects(
                 // Source: https://hanabi.github.io/level-23/#the-hesitation-blind-play
                 return;
             }
-            let actor = next_player(*player, hands.len());
+            let actor = player.next_player(hands.len());
             let gotten = protected_cards(explicitly_clued, invisibly_clued, chop_moved);
             let clued_connector = hands[actor.index()]
                 .iter()
@@ -1020,10 +959,9 @@ pub(in crate::h_group) fn apply_charm_effects(
                 {
                     return false;
                 }
-                let successor = Card::new(
-                    connector.suit,
-                    Rank::ALL[usize::from(connector.rank.number())],
-                );
+                let successor = connector
+                    .successor()
+                    .expect("a lower rank of the focus's suit follows the connector");
                 finesse_position_id(&hands[player.index()], &gotten, 0)
                     .and_then(|card| view.identity(card))
                     == Some(successor)
@@ -1091,7 +1029,7 @@ pub(in crate::h_group) fn apply_charm_effects(
                 }
             }
             if let Some((_owner, matching, position)) = matching {
-                let actor = next_player(*player, hands.len());
+                let actor = player.next_player(hands.len());
                 let matching_owner = hands
                     .iter()
                     .position(|hand| hand.contains(&matching))
@@ -1159,7 +1097,7 @@ fn apply_unnecessary_trash_push_at_clue(
     };
     if !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::TrashPush)
         || !touched.iter().all(|card| {
-            IdentitySet::from_mask(context.after.facts[card.index()].identity_mask())
+            IdentitySet::from_facts(context.after.facts[card.index()])
                 .iter()
                 .all(|identity| is_trash_at(context.before.stack_heights, identity))
         })
@@ -1219,7 +1157,7 @@ fn apply_unnecessary_trash_push_at_clue(
     if !direct_available {
         return;
     }
-    let first = next_player(*giver, context.after.hands.len());
+    let first = giver.next_player(context.after.hands.len());
     let first_loaded = context.before.hands[first.index()].iter().any(|card| {
         context.before.already_playing.contains(card)
             && context
@@ -1228,20 +1166,20 @@ fn apply_unnecessary_trash_push_at_clue(
                 .is_some_and(|known| is_playable_at(context.before.stack_heights, known))
     });
     let ignited_player = if first == *target || first_loaded {
-        (1..context.after.hands.len()).rev().find_map(|distance| {
-            let player = PlayerId::new(
-                u8::try_from((giver.index() + distance) % context.after.hands.len()).ok()?,
-            );
-            if player == *target {
-                return None;
-            }
-            let card = finesse_position_id(&context.after.hands[player.index()], &gotten, 0)?;
-            context
-                .historical
-                .identity(card)
-                .is_some_and(|known| is_playable_at(context.before.stack_heights, known))
-                .then_some(player)
-        })
+        giver
+            .players_after(context.after.hands.len())
+            .rev()
+            .find_map(|player| {
+                if player == *target {
+                    return None;
+                }
+                let card = finesse_position_id(&context.after.hands[player.index()], &gotten, 0)?;
+                context
+                    .historical
+                    .identity(card)
+                    .is_some_and(|known| is_playable_at(context.before.stack_heights, known))
+                    .then_some(player)
+            })
     } else {
         Some(first)
     };
@@ -1421,21 +1359,21 @@ pub(in crate::h_group) fn apply_unnecessary_move_effects(
             && signal.cards.contains(&origin.focus)
     });
     let (kind, affected) = if recipient_knew_trash {
-        let actor = next_player(origin.giver, context.after.hands.len());
+        let actor = origin.giver.next_player(context.after.hands.len());
         let target = if actor == *player {
-            (1..context.after.hands.len()).rev().find_map(|distance| {
-                let candidate = PlayerId::new(
-                    u8::try_from((origin.giver.index() + distance) % context.after.hands.len())
-                        .ok()?,
-                );
-                let card =
-                    finesse_position_id(&context.after.hands[candidate.index()], &gotten, 0)?;
-                context
-                    .historical
-                    .identity(card)
-                    .is_some_and(|known| is_playable_at(context.before.stack_heights, known))
-                    .then_some(card)
-            })
+            origin
+                .giver
+                .players_after(context.after.hands.len())
+                .rev()
+                .find_map(|candidate| {
+                    let card =
+                        finesse_position_id(&context.after.hands[candidate.index()], &gotten, 0)?;
+                    context
+                        .historical
+                        .identity(card)
+                        .is_some_and(|known| is_playable_at(context.before.stack_heights, known))
+                        .then_some(card)
+                })
         } else {
             finesse_position_id(&context.after.hands[actor.index()], &gotten, 0)
         };
@@ -1536,11 +1474,10 @@ pub(in crate::h_group) fn retract_loaded_priority(
             .collect::<CardSet>();
         // Read live claims, not old journal entries for a card that may have
         // received a different Priority promise after an earlier retraction.
-        let identities = IdentitySet::from_mask(
-            claims
-                .iter()
-                .fold(0, |mask, claim| mask | (1 << claim.identity.index())),
-        );
+        let identities = claims
+            .iter()
+            .map(|claim| claim.identity)
+            .collect::<IdentitySet>();
         for card in &canceled {
             forced_playable.remove(card);
         }
@@ -1593,7 +1530,7 @@ pub(in crate::h_group) fn apply_priority_effects(
     // Ordinary Priority is a deliberate choice between globally-known playable
     // cards. Trust Finesses from unknown cards need substantially stronger
     // evidence and must not be inferred merely from hidden simulator truth.
-    let played_possibilities = IdentitySet::from_mask(facts[card.index()].identity_mask());
+    let played_possibilities = IdentitySet::from_facts(facts[card.index()]);
     let convention_facts = signals.facts();
     let fixed_cards = convention_facts.fixed_cards();
     // A clued card's public Good Touch exclusions also establish identity;
@@ -1641,38 +1578,34 @@ pub(in crate::h_group) fn apply_priority_effects(
         if *candidate == *card || fixed_cards.contains(candidate) {
             return false;
         }
-        let clue_possibilities = IdentitySet::from_mask(facts[candidate.index()].identity_mask());
+        let clue_possibilities = IdentitySet::from_facts(facts[candidate.index()]);
         let possibilities = convention_facts
             .demonstrated_layer(*candidate)
             .map_or(clue_possibilities, IdentitySet::singleton);
-        !possibilities.is_empty()
-            && possibilities.iter().all(|candidate_identity| {
-                is_playable_at(stack_heights, candidate_identity)
-                    && has_higher_basic_priority(
-                        view,
-                        hands,
-                        facts,
-                        forced_playable,
-                        explicitly_clued,
-                        convention_facts,
-                        stack_heights,
-                        *player,
-                        actor_hand,
-                        *candidate,
-                        candidate_identity,
-                        *card,
-                        *identity,
-                    )
-            })
+        possibilities.all_nonempty(|candidate_identity| {
+            is_playable_at(stack_heights, candidate_identity)
+                && has_higher_basic_priority(
+                    view,
+                    hands,
+                    facts,
+                    forced_playable,
+                    explicitly_clued,
+                    convention_facts,
+                    stack_heights,
+                    *player,
+                    actor_hand,
+                    *candidate,
+                    candidate_identity,
+                    *card,
+                    *identity,
+                )
+        })
     });
 
     if declined_priority.is_some() {
         let mut priority_connection = None;
-        if identity.rank != Rank::Five {
-            let connector = Card::new(identity.suit, Rank::ALL[identity.rank.index() + 1]);
-            let players = (1..hands.len())
-                .map(|offset| PlayerId::from_index((player.index() + offset) % hands.len()))
-                .collect::<Vec<_>>();
+        if let Some(connector) = identity.successor() {
+            let players = player.players_after(hands.len()).collect::<Vec<_>>();
 
             // A Priority Prompt can land in any later hand, and a Priority
             // Finesse can deliberately skip the next player. First locate a
@@ -1741,7 +1674,9 @@ pub(in crate::h_group) fn apply_priority_effects(
             }
         }
         if let Some((target, connection)) = priority_connection {
-            let connector = Card::new(identity.suit, Rank::ALL[identity.rank.index() + 1]);
+            let connector = identity
+                .successor()
+                .expect("a priority connection follows a lower rank");
             push_signal(
                 signals,
                 entry,

@@ -2,7 +2,7 @@ use super::{
     CardSet, Clue, ConnectionTransitionReason, ConventionJournal, HGroupConnectionKind,
     HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent,
     ObservedHistoryEntry, PlayerView, Rank, chop, five_chop_moved_card, focus, is_playable_at,
-    is_playable_now, next_player, protected_cards, push_signal, same_turn_signal, was_clued_before,
+    is_playable_now, protected_cards, push_signal, same_turn_signal, was_clued_before,
 };
 
 pub(in crate::h_group) fn apply_level_two_effects(
@@ -76,15 +76,13 @@ pub(in crate::h_group) fn apply_level_two_effects(
             .map(|identity| (focus, identity))
     });
     if let Some((focus, identity)) = delayed_focus {
-        let actor = next_player(*giver, hands.len());
+        let actor = giver.next_player(hands.len());
         // A Reverse Finesse is one whose connecting card is held by a player
         // who acts after the clue receiver. Count turn order from the giver
         // over this clue's recorded connections; seat numbers wrap around.
         // Without a recorded connection, keep the established seat test.
         // https://hanabi.github.io/level-2/#the-reverse-finesse
-        let distance = |player: hanabi_core::PlayerId| {
-            (player.index() + hands.len() - giver.index()) % hands.len()
-        };
+        let distance = |player: hanabi_core::PlayerId| giver.seat_distance(player, hands.len());
         let mut holders = effects
             .pending
             .iter()
@@ -250,24 +248,21 @@ pub(super) fn apply_fill_in_fix(
     let identities = touched
         .iter()
         .filter_map(|card| {
-            let identities = IdentitySet::from_mask(facts[card.index()].identity_mask());
-            (identities.len() == 1)
-                .then(|| identities.iter().next())
-                .flatten()
+            let identities = IdentitySet::from_facts(facts[card.index()]);
+            identities.single()
         })
         .collect::<Vec<_>>();
     let duplicate = identities.len() == touched.len()
         && identities.iter().copied().collect::<IdentitySet>().len() < identities.len();
     let stops_existing = touched.iter().any(|card| {
         effects.already_playing.contains(card) && {
-            let identities = IdentitySet::from_mask(facts[card.index()].identity_mask());
-            !identities.is_empty()
-                && identities
-                    .iter()
-                    .all(|identity| !is_playable_at(context.after.stack_heights, identity))
-                && !effects.pending.iter().any(|connection| {
-                    connection.focus == *card && effects.pending.is_active(connection)
-                })
+            let identities = IdentitySet::from_facts(facts[card.index()]);
+            identities
+                .all_nonempty(|identity| !is_playable_at(context.after.stack_heights, identity))
+                && !effects
+                    .pending
+                    .active()
+                    .any(|connection| connection.focus == *card)
         }
     });
     if !fills_in || (!duplicate && !stops_existing) {

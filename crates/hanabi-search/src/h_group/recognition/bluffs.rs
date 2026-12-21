@@ -3,8 +3,7 @@ use super::{
     ConnectionTransitionReason, ConventionJournal, HGroupClueKind, HGroupConnectionKind,
     HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, HGroupTurnSnapshot, IdentitySet,
     ObservedEvent, ObservedHistoryEntry, PlayerView, PromiseId, Rank, bluff_play_connects,
-    bluff_target_kind_at, finesse_position_id, is_playable_at, next_player, push_signal,
-    was_clued_before,
+    bluff_target_kind_at, finesse_position_id, is_playable_at, push_signal, was_clued_before,
 };
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -74,7 +73,7 @@ pub(in crate::h_group) fn apply_bluff_effects(
             })
         },
     );
-    let actor = next_player(*giver, hands.len());
+    let actor = giver.next_player(hands.len());
     let hard_three_self = actor == *target
         && *clue == Clue::Rank(Rank::Three)
         && focus_identity.rank == Rank::Three
@@ -82,7 +81,10 @@ pub(in crate::h_group) fn apply_bluff_effects(
     if is_playable_at(stack_heights, focus_identity) || !(focus_is_one_away || hard_three_self) {
         return;
     }
-    let expected_connector = Card::new(focus_identity.suit, Rank::ALL[usize::from(height)]);
+    let expected_connector = Card::new(
+        focus_identity.suit,
+        Rank::from_number(height + 1).expect("the focus's stack is incomplete"),
+    );
     if super::super::bluff::bluff_connector_is_promised(
         view,
         hands,
@@ -157,11 +159,10 @@ pub(in crate::h_group) fn apply_bluff_effects(
     else {
         return;
     };
-    let stack_height = usize::from(height);
-    if stack_height == Rank::ALL.len() {
+    let Some(next_rank) = Rank::from_number(height + 1) else {
         return;
-    }
-    let expected_connector = Card::new(focus_identity.suit, Rank::ALL[stack_height]);
+    };
+    let expected_connector = Card::new(focus_identity.suit, next_rank);
     if bluff_identity == expected_connector || bluff_play_connects(*clue, bluff_identity) {
         // Cathy's Connecting Principle applies to rank clues as well as suit
         // clues. Any 1 connects to a rank-2 clue, so an off-suit 1 proves a
@@ -231,7 +232,7 @@ pub(in crate::h_group) fn apply_resolved_bluff_effects(
     }
     let Some(clue) = clues.iter().rev().find(|clue| {
         clue.turn + 1 == entry.turn
-            && player == next_player(clue.giver, view.hands.len())
+            && player == clue.giver.next_player(view.hands.len())
             && matches!(clue.kind, HGroupClueKind::Play | HGroupClueKind::PlayOrSave)
     }) else {
         return;
@@ -263,11 +264,11 @@ pub(in crate::h_group) fn apply_resolved_bluff_effects(
                                     // Public Good Touch exclusions can
                                     // identify a clued connector in the
                                     // observer's own hidden hand too.
-                                    let mut useful = IdentitySet::from_mask(
-                                        facts[prior.index()].identity_mask(),
-                                    )
-                                    .iter()
-                                    .filter(|id| !super::super::is_trash_at(stack_heights, *id));
+                                    let mut useful = IdentitySet::from_facts(facts[prior.index()])
+                                        .iter()
+                                        .filter(|id| {
+                                            !super::super::is_trash_at(stack_heights, *id)
+                                        });
                                     let only = useful.next()?;
                                     useful.next().is_none().then_some(only)
                                 }) == Some(needed)

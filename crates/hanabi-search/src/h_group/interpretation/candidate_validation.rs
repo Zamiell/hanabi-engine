@@ -3,6 +3,7 @@ use super::{
     HGroupMoveKind, HGroupProfile, HGroupState, LogicalDeductions, PlayerView,
     RejectedConventionAction, chop, focus, prospective_team_clue_signal_kinds,
 };
+use crate::h_group::hand::touched_cards;
 
 /// Classifies every legal clue excluded from the convention action set.
 /// Candidate generation remains the source of admissibility; this pass makes
@@ -27,11 +28,7 @@ pub(crate) fn h_group_rejected_clues_from_replay(
                 return None;
             }
             let hand = &view.hands[target.index()];
-            let touched = hand
-                .iter()
-                .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-                .map(|card| card.id)
-                .collect::<Vec<_>>();
+            let touched = touched_cards(view, target, clue);
             let adds_information = hand
                 .iter()
                 .any(|card| touched.contains(&card.id) && !card.clues.has_positive_clue(clue));
@@ -80,11 +77,7 @@ pub(in crate::h_group) fn recipient_replay_assessment(
     let Action::Clue { target, clue } = candidate.action else {
         return ClueRecognition::GeneratorProof;
     };
-    let touched = view.hands[target.index()]
-        .iter()
-        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-        .map(|card| card.id)
-        .collect::<Vec<_>>();
+    let touched = touched_cards(view, target, clue);
     let signals = prospective_team_clue_signal_kinds(view, profile, target, clue, &touched);
     let interpretation = super::super::prospective::prospective_clue_primary_interpretation(
         view, profile, target, clue, &touched,

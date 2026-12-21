@@ -1,8 +1,9 @@
 use super::{
     CardId, Clue, ConventionJournal, HGroupClueInterpretation, HGroupMoveKind, HGroupRuleEffects,
-    HGroupTurnContext, IdentitySet, ObservedEvent, PlayerId, PlayerView, Rank, chop, is_trash_at,
-    next_player, protected_cards, push_signal,
+    HGroupTurnContext, IdentitySet, ObservedEvent, PlayerView, Rank, chop, is_trash_at,
+    protected_cards, push_signal,
 };
+use crate::h_group::hand::hand_size_for;
 
 /// Recognizes the Level-4 Order Chop Move from a deliberately out-of-order 1.
 ///
@@ -44,8 +45,7 @@ pub(in crate::h_group) fn apply_order_chop_move_effects(
     };
 
     // Exact identity knowledge explains the choice and suppresses an OCM.
-    let played_possibilities =
-        IdentitySet::from_mask(context.before.facts[card.index()].identity_mask());
+    let played_possibilities = IdentitySet::from_facts(context.before.facts[card.index()]);
     if played_possibilities.len() == 1
         || effects.signals.iter().any(|signal| {
             signal.turn < origin.turn
@@ -72,8 +72,7 @@ pub(in crate::h_group) fn apply_order_chop_move_effects(
 
     let double = extras_enabled && context.after.hands.len() == 3 && skipped >= 3;
     let target_distance = if double { skipped - 2 } else { skipped };
-    let target_index = (player.index() + target_distance) % context.after.hands.len();
-    let mut target = PlayerId::from_index(target_index);
+    let mut target = player.seat_after(target_distance, context.after.hands.len());
     let gotten = protected_cards(
         effects.explicitly_clued,
         effects.invisibly_clued,
@@ -81,7 +80,7 @@ pub(in crate::h_group) fn apply_order_chop_move_effects(
     );
     let mut spillover = false;
     if extras_enabled && chop(&context.after.hands[target.index()], &gotten).is_none() {
-        target = next_player(target, context.after.hands.len());
+        target = target.next_player(context.after.hands.len());
         spillover = true;
     }
     let moved = context.after.hands[target.index()]
@@ -132,29 +131,18 @@ fn order_chop_move_order(
             .count()
     };
     let played_clue_count = positive_clue_count(played);
-    let initial_hand_size = if context.before.hands.len() <= 3 {
-        5
-    } else {
-        4
-    };
-    let initial_cards = initial_hand_size * context.before.hands.len();
+    let initial_cards = hand_size_for(context.before.hands.len()) * context.before.hands.len();
     let convention_facts = signals.facts();
     let contextual_identity = |candidate: CardId| {
         convention_facts.known_identity(candidate).or_else(|| {
             if candidate == origin.focus {
-                return (origin.focus_identities.len() == 1)
-                    .then(|| origin.focus_identities.iter().next())
-                    .flatten();
+                return origin.focus_identities.single();
             }
             origin
                 .non_focus_identities
                 .iter()
                 .find(|(card, _)| *card == candidate)
-                .and_then(|(_, identities)| {
-                    (identities.len() == 1)
-                        .then(|| identities.iter().next())
-                        .flatten()
-                })
+                .and_then(|(_, identities)| identities.single())
         })
     };
     let mut ordered = core::iter::once(origin.focus)
@@ -165,8 +153,7 @@ fn order_chop_move_order(
             if let Some(identity) = contextual_identity(*candidate) {
                 return !is_trash_at(context.before.stack_heights, identity);
             }
-            let possibilities =
-                IdentitySet::from_mask(context.before.facts[candidate.index()].identity_mask());
+            let possibilities = IdentitySet::from_facts(context.before.facts[candidate.index()]);
             !possibilities.is_empty()
                 && possibilities
                     .iter()

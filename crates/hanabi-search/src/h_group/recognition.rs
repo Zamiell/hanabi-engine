@@ -13,7 +13,7 @@ use super::{
     bluff_target_kind_at, bluff_target_order_is_legal, card_is_trash, chop, finesse_position_id,
     five_chop_moved_card, five_pulled_card, focus, has_higher_basic_priority,
     is_card_identity_accounted_trash, is_critical_save_identity, is_playable_at, is_playable_now,
-    is_trash_at, next_player, protected_cards, push_signal, was_clued_before,
+    is_trash_at, protected_cards, push_signal, was_clued_before,
 };
 
 mod advanced;
@@ -84,15 +84,13 @@ pub(super) fn unassigned_finesse_ranks(
         view
     };
     let height = stack_heights[focus_identity.suit.index()];
-    ((height + 1)..focus_identity.rank.number())
-        .filter(|rank| {
-            let needed = Card::new(focus_identity.suit, Rank::ALL[usize::from(*rank - 1)]);
+    focus_identity
+        .connectors(height)
+        .filter(|&needed| {
             !view.hands[actor.index()].iter().any(|card| {
                 explicitly_clued.contains(&card.id)
                     && was_clued_before(view, turn, card.id)
-                    && (card.identity == Some(needed)
-                        || IdentitySet::from_mask(card.clues.identity_mask())
-                            == IdentitySet::singleton(needed))
+                    && (card.identity == Some(needed) || card.clues.pins(needed))
             }) && !view.hands.iter().enumerate().any(|(player, hand)| {
                 // The giver cannot build the clue's connection through
                 // identities hidden in their own hand. Another observer's
@@ -115,9 +113,7 @@ pub(super) fn unassigned_finesse_ranks(
                 hand.iter().any(|card| {
                     explicitly_clued.contains(&card.id)
                         && was_clued_before(view, turn, card.id)
-                        && (card.identity == Some(needed)
-                            || IdentitySet::from_mask(card.clues.identity_mask())
-                                == IdentitySet::singleton(needed))
+                        && (card.identity == Some(needed) || card.clues.pins(needed))
                 }) || super::interpretation::visible_finesse_connects_at(
                     hand,
                     needed,

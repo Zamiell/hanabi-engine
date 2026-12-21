@@ -13,6 +13,7 @@ use super::{
 use crate::h_group::knowledge_effects::{
     CardKnowledgeEffect, KnowledgeSource, effects_between, initial_card_inferences,
 };
+use hanabi_core::IDENTITY_COUNT;
 
 /// Event-sourced compiler for one observer's card knowledge.
 ///
@@ -117,12 +118,11 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
         let clue_stack_heights = StackTimeline::at_clue(clue.turn, clue.stack_heights).heights();
         let first_connector_was_played_before_target = |identity: Card| {
             let player_count = view.hands.len();
-            let target_distance =
-                (clue.target.index() + player_count - clue.giver.index()) % player_count;
+            let target_distance = clue.giver.seat_distance(clue.target, player_count);
             let target_turn = clue.turn + u32::try_from(target_distance).unwrap_or(u32::MAX);
-            let first_missing = usize::from(clue.stack_heights[identity.suit.index()]);
-            Rank::ALL.get(first_missing).is_some_and(|rank| {
-                let connector = Card::new(identity.suit, *rank);
+            let first_missing = clue.stack_heights[identity.suit.index()] + 1;
+            Rank::from_number(first_missing).is_some_and(|rank| {
+                let connector = Card::new(identity.suit, rank);
                 view.history.iter().any(|entry| {
                     entry.turn > clue.turn
                         && entry.turn < target_turn
@@ -139,12 +139,13 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
         };
         let has_existing_prompt_for_delayed_identity = clue.clue == Clue::Rank(Rank::Two)
             && clue.play_identities.iter().any(|identity| {
-                let height = usize::from(clue.stack_heights[identity.suit.index()]);
-                let rank = usize::from(identity.rank.number());
-                if rank <= height + 1 || height >= Rank::ALL.len() {
+                // The first missing connector, if the identity is delayed.
+                let Some(connector) = identity
+                    .connectors(clue.stack_heights[identity.suit.index()])
+                    .next()
+                else {
                     return false;
-                }
-                let connector = Card::new(identity.suit, Rank::ALL[height]);
+                };
                 clue.previously_gotten.iter().any(|prior| {
                     knowledge
                         .cards
@@ -214,10 +215,9 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
                     // Only an explicit Fix may reinterpret that promise.
                     let direct_at_clue =
                         identities_at_distance_at(card.identities, clue_stack_heights, 0);
-                    let delayed_plan = !clue.play_identities.is_empty()
-                        && clue.play_identities.iter().all(|identity| {
-                            identity.rank.number() > clue.stack_heights[identity.suit.index()] + 1
-                        });
+                    let delayed_plan = clue.play_identities.all_nonempty(|identity| {
+                        identity.rank.number() > clue.stack_heights[identity.suit.index()] + 1
+                    });
                     let focus_has_active_connection = replay
                         .pending_connections
                         .iter()
@@ -233,10 +233,8 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
                     // https://hanabi.github.io/level-2/#reverse-finesses
                     let external_finesse_remains_live = clue.hypotheses.iter().any(|hypothesis| {
                         hypothesis.connection_steps.iter().any(|step| {
-                            (step.actor.index() + view.hands.len() - clue.giver.index())
-                                % view.hands.len()
-                                > (clue.target.index() + view.hands.len() - clue.giver.index())
-                                    % view.hands.len()
+                            clue.giver.seat_distance(step.actor, view.hands.len())
+                                > clue.giver.seat_distance(clue.target, view.hands.len())
                                 && step.kind == super::super::HGroupConnectionKind::Finesse
                                 && usize::from(step.expected.rank.number())
                                     > view.play_stacks[step.expected.suit.index()].len()
@@ -255,13 +253,12 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
                             {
                                 return true;
                             }
-                            let Some(previous) = identity.rank.index().checked_sub(1) else {
+                            let Some(previous) = identity.predecessor() else {
                                 return false;
                             };
-                            replay.pending_connections.identity_was_demonstrated_after(
-                                Card::new(identity.suit, Rank::ALL[previous]),
-                                clue.turn,
-                            )
+                            replay
+                                .pending_connections
+                                .identity_was_demonstrated_after(previous, clue.turn)
                         });
                     // A queued clue can have a delayed strategic plan while
                     // the recipient provisionally writes its direct meaning.
@@ -322,27 +319,24 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
                         let demonstrated_queued_identity = narrowed
                             .iter()
                             .filter(|identity| {
-                                let rank = usize::from(identity.rank.number());
-                                if rank <= 1 || reserved_by_another_clue(*identity) {
+                                let Some(predecessor) = identity.predecessor() else {
+                                    return false;
+                                };
+                                if reserved_by_another_clue(*identity) {
                                     return false;
                                 }
-                                replay.pending_connections.identity_was_demonstrated_after(
-                                    Card::new(identity.suit, Rank::ALL[rank - 2]),
-                                    clue.turn,
-                                ) || first_connector_was_played_before_target(*identity)
+                                replay
+                                    .pending_connections
+                                    .identity_was_demonstrated_after(predecessor, clue.turn)
+                                    || first_connector_was_played_before_target(*identity)
                             })
                             .collect::<IdentitySet>();
                         let has_queued_delayed_identity = narrowed.iter().any(|identity| {
-                            let height = usize::from(clue.stack_heights[identity.suit.index()]);
-                            let rank = usize::from(identity.rank.number());
-                            rank > height + 1
-                                && ((height + 1)..rank).all(|needed_rank| {
-                                    replay_identity_is_queued(
-                                        view,
-                                        replay,
-                                        Card::new(identity.suit, Rank::ALL[needed_rank - 1]),
-                                    )
-                                })
+                            let height = clue.stack_heights[identity.suit.index()];
+                            identity.rank.number() > height + 1
+                                && identity
+                                    .connectors(height)
+                                    .all(|needed| replay_identity_is_queued(view, replay, needed))
                         });
                         let queued_interpretation_is_live = has_queued_delayed_identity
                             && (!matches!(clue.clue, Clue::Suit(_)) || active_focus_connection);
@@ -379,9 +373,7 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
                         let live = narrowed
                             .iter()
                             .filter(|identity| {
-                                identity.rank.number()
-                                    > u8::try_from(view.play_stacks[identity.suit.index()].len())
-                                        .expect("a standard stack has at most five cards")
+                                identity.rank.number() > view.stack_heights()[identity.suit.index()]
                             })
                             .collect::<IdentitySet>();
                         if !live.is_empty() {
@@ -729,11 +721,7 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
                     self.knowledge.update(
                         *card,
                         KnowledgeSource::Reinterpretation(claim.turn),
-                        |note| {
-                            note.identities = note
-                                .identities
-                                .union(IdentitySet::singleton(claim.identity));
-                        },
+                        |note| note.identities.insert(claim.identity),
                     );
                 }
             }
@@ -823,19 +811,14 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
                 })
                 .collect::<IdentitySet>();
             let view = self.deductions.view();
-            let mut discarded = [0; 25];
-            for (_, identity) in &view.discard_pile {
-                discarded[identity.index()] += 1;
-            }
+            let discarded = view.discarded_counts();
             let identities = snapshot_good_touch_identities(
                 clue.focus,
                 identities,
                 view,
                 &self.replay.hands,
                 &self.replay.cards.explicitly_clued,
-                std::array::from_fn(|suit| {
-                    u8::try_from(view.play_stacks[suit].len()).expect("standard stack")
-                }),
+                view.stack_heights(),
                 discarded,
             );
             if !identities.is_empty() {
@@ -1016,9 +999,12 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
         let view = self.deductions.view();
         let observer_turn_stack_heights =
             StackTimeline::before_player_turn(view, self.replay, view.observer).heights();
-        for pending in self.replay.pending_connections.iter().filter(|pending| {
-            pending.actor == view.observer && self.replay.pending_connections.is_active(pending)
-        }) {
+        for pending in self
+            .replay
+            .pending_connections
+            .active()
+            .filter(|pending| pending.actor == view.observer)
+        {
             let Some(pending_card) = pending.cards.iter().find(|card| {
                 crate::h_group::model::connection_candidate_is_eligible(
                     pending.kind,
@@ -1140,7 +1126,7 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
             if clue.turn + 1 != view.turn
                 || clue.target != view.observer
                 || clue.clue != Clue::Rank(Rank::Three)
-                || super::super::next_player(clue.giver, view.hands.len()) != view.observer
+                || clue.giver.next_player(view.hands.len()) != view.observer
                 || clue.kind != super::super::HGroupClueKind::Play
                 || clue.focus_identities.is_empty()
             {
@@ -1157,7 +1143,7 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
                 continue;
             }
             let card = first.cards[0];
-            let mut identities = IdentitySet::from_mask(0);
+            let mut identities = IdentitySet::default();
             let covered = clue
                 .focus_identities
                 .iter()
@@ -1175,7 +1161,7 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
                     {
                         return false;
                     }
-                    identities = identities.union(IdentitySet::singleton(step.expected));
+                    identities.insert(step.expected);
                     true
                 });
             if complete {
@@ -1230,14 +1216,13 @@ pub(in crate::h_group) fn delayed_focus_identities(
     gotten: &CardSet,
     excluded: CardId,
 ) -> IdentitySet {
-    let mask = identities
+    identities
         .iter()
         .filter(|identity| {
-            let height = usize::from(stack_heights[identity.suit.index()]);
-            let rank = usize::from(identity.rank.number());
-            rank > height + 1
-                && ((height + 2)..rank).all(|needed_rank| {
-                    let needed = Card::new(identity.suit, Rank::ALL[needed_rank - 1]);
+            let height = stack_heights[identity.suit.index()];
+            // Every connector after the next playable one is gotten.
+            identity.rank.number() > height + 1
+                && identity.connectors(height + 1).all(|needed| {
                     view.hands.iter().flatten().any(|card| {
                         card.id != excluded
                             && gotten.contains(&card.id)
@@ -1248,8 +1233,7 @@ pub(in crate::h_group) fn delayed_focus_identities(
                     })
                 })
         })
-        .fold(0, |mask, identity| mask | (1 << identity.index()));
-    IdentitySet::from_mask(mask)
+        .collect()
 }
 
 pub(in crate::h_group) fn find_prompt(
@@ -1296,11 +1280,7 @@ pub(in crate::h_group) fn identities_at_distance(
     view: &PlayerView,
     distance: u8,
 ) -> IdentitySet {
-    let stack_heights = std::array::from_fn(|index| {
-        u8::try_from(view.play_stacks[index].len())
-            .expect("a standard stack has at most five cards")
-    });
-    identities_at_distance_at(identities, stack_heights, distance)
+    identities_at_distance_at(identities, view.stack_heights(), distance)
 }
 
 pub(in crate::h_group) fn identities_at_distance_at(
@@ -1308,14 +1288,13 @@ pub(in crate::h_group) fn identities_at_distance_at(
     stack_heights: [u8; 5],
     distance: u8,
 ) -> IdentitySet {
-    let mask = identities
+    identities
         .iter()
         .filter(|identity| {
             let height = stack_heights[identity.suit.index()];
             identity.rank.number() == height + distance + 1
         })
-        .fold(0, |mask, identity| mask | (1 << identity.index()));
-    IdentitySet::from_mask(mask)
+        .collect()
 }
 
 fn compile_convention_card_inferences(
@@ -1382,13 +1361,11 @@ pub(in crate::h_group) fn convention_playable(
     excluded: CardId,
     identity: Card,
 ) -> bool {
-    let stack_height = view.play_stacks[identity.suit.index()].len();
-    let rank = usize::from(identity.rank.number());
-    if rank <= stack_height {
+    let stack_height = view.stack_heights()[identity.suit.index()];
+    if identity.rank.number() <= stack_height {
         return false;
     }
-    ((stack_height + 1)..rank).all(|needed_rank| {
-        let needed = Card::new(identity.suit, Rank::ALL[needed_rank - 1]);
+    identity.connectors(stack_height).all(|needed| {
         view.hands.iter().flatten().any(|card| {
             card.id != excluded
                 && gotten.contains(&card.id)
@@ -1488,7 +1465,7 @@ pub(in crate::h_group) fn snapshot_play_identities(
     if !connected.is_empty() || !self_finesse_possible {
         return connected;
     }
-    let mask = identities
+    identities
         .iter()
         .filter(|identity| {
             identity.rank.number() == stack_heights[identity.suit.index()] + 2
@@ -1500,12 +1477,12 @@ pub(in crate::h_group) fn snapshot_play_identities(
                     .is_some_and(|card| {
                         facts[card.index()].allows(Card::new(
                             identity.suit,
-                            Rank::ALL[usize::from(stack_heights[identity.suit.index()])],
+                            Rank::from_number(stack_heights[identity.suit.index()] + 1)
+                                .expect("the identity is two ranks above its stack"),
                         ))
                     })
         })
-        .fold(0, |mask, identity| mask | (1 << identity.index()));
-    IdentitySet::from_mask(mask)
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1557,12 +1534,12 @@ pub(in crate::h_group) fn snapshot_playable(
     if rank == height + 1 {
         return true;
     }
-    let missing = ((height + 1)..rank)
-        .filter_map(|needed_rank| {
-            let needed = Card::new(identity.suit, Rank::ALL[needed_rank - 1]);
-            let accounted = snapshot_accounted(needed, focus, view, hands, facts, gotten)
-                && giver_can_rely_on_connector(cx, needed);
-            (!pending_connections.identity_is_queued(needed) && !accounted).then_some(needed)
+    let missing = identity
+        .connectors(stack_heights[identity.suit.index()])
+        .filter(|needed| {
+            let accounted = snapshot_accounted(*needed, focus, view, hands, facts, gotten)
+                && giver_can_rely_on_connector(cx, *needed);
+            !pending_connections.identity_is_queued(*needed) && !accounted
         })
         .collect::<Vec<_>>();
     if missing.is_empty() {
@@ -1638,25 +1615,26 @@ fn giver_can_rely_on_connector(cx: &SnapshotContext<'_>, identity: Card) -> bool
         {
             return true;
         }
-        let mut candidates = IdentitySet::from_mask(facts[card.index()].identity_mask())
-            .iter()
-            .filter(|candidate| {
-                let seen = view
-                    .hands
-                    .iter()
-                    .enumerate()
-                    .filter(|(player, _)| *player != giver.index())
-                    .flat_map(|(_, hand)| hand.iter())
-                    .filter(|held| held.identity == Some(*candidate))
-                    .count()
-                    + view
-                        .discard_pile
+        let mut candidates =
+            IdentitySet::from_facts(facts[card.index()])
+                .iter()
+                .filter(|candidate| {
+                    let seen = view
+                        .hands
                         .iter()
-                        .filter(|(_, seen)| seen == candidate)
-                        .count();
-                candidate.rank.number() > stack_heights[candidate.suit.index()]
-                    && seen < usize::from(candidate.rank.copies())
-            });
+                        .enumerate()
+                        .filter(|(player, _)| *player != giver.index())
+                        .flat_map(|(_, hand)| hand.iter())
+                        .filter(|held| held.identity == Some(*candidate))
+                        .count()
+                        + view
+                            .discard_pile
+                            .iter()
+                            .filter(|(_, seen)| seen == candidate)
+                            .count();
+                    candidate.rank.number() > stack_heights[candidate.suit.index()]
+                        && seen < usize::from(candidate.rank.copies())
+                });
         candidates.next() == Some(identity) && candidates.next().is_none()
     })
 }
@@ -1678,9 +1656,9 @@ pub(in crate::h_group) fn snapshot_connection_exists(
         stack_heights,
         ..
     } = *cx;
-    let first_actor = (giver.index() + 1) % hands.len();
+    let first_actor = giver.next_player(hands.len());
     let ordinary_search_len = if rule_enabled(profile, HGroupRuleId::BasicMoves) {
-        (target.index() + hands.len() - first_actor) % hands.len() + 1
+        first_actor.seat_distance(target, hands.len()) + 1
     } else {
         1
     };
@@ -1706,7 +1684,7 @@ pub(in crate::h_group) fn snapshot_connection_exists(
         ordinary_search_len
     };
     let player_order = (0..search_len)
-        .map(|distance| (first_actor + distance) % hands.len())
+        .map(|distance| first_actor.seat_after(distance, hands.len()).index())
         .collect::<Vec<_>>();
 
     // Prompts take precedence over Finesses even when the prompted player is
@@ -1813,12 +1791,9 @@ fn snapshot_prompt_exists(
                 candidates[..correct].iter().all(|card| {
                     view.identity(*card).map_or_else(
                         || {
-                            let possibilities =
-                                IdentitySet::from_mask(facts[card.index()].identity_mask());
-                            !possibilities.is_empty()
-                                && possibilities
-                                    .iter()
-                                    .all(|identity| is_playable_at(stack_heights, identity))
+                            let possibilities = IdentitySet::from_facts(facts[card.index()]);
+                            possibilities
+                                .all_nonempty(|identity| is_playable_at(stack_heights, identity))
                         },
                         |identity| is_playable_at(stack_heights, identity),
                     )
@@ -1835,7 +1810,7 @@ fn snapshot_prompt_exists(
 fn snapshot_direct_reverse_finesse_exists(
     cx: &SnapshotContext<'_>,
     expected: Card,
-    first_actor: usize,
+    first_actor: PlayerId,
     ordinary_search_len: usize,
     layered: bool,
 ) -> bool {
@@ -1854,7 +1829,7 @@ fn snapshot_direct_reverse_finesse_exists(
     } = *cx;
     let finesse_candidates = (ordinary_search_len..hands.len())
         .filter_map(|distance| {
-            let actor_index = (first_actor + distance) % hands.len();
+            let actor_index = first_actor.seat_after(distance, hands.len()).index();
             (actor_index != target.index() && actor_index != giver.index())
                 .then(|| {
                     let cards = hands[actor_index]
@@ -1876,9 +1851,8 @@ fn snapshot_direct_reverse_finesse_exists(
         let mut simulated = stack_heights;
         cards.iter().enumerate().any(|(position, card)| {
             let identity = view.identity(*card).or_else(|| {
-                (*actor_index == view.observer.index()
-                    && facts[card.index()].identity_mask() == 1 << expected.index())
-                .then_some(expected)
+                (*actor_index == view.observer.index() && facts[card.index()].pins(expected))
+                    .then_some(expected)
             });
             let Some(identity) = identity else {
                 return false;
@@ -1934,7 +1908,7 @@ pub(in crate::h_group) fn snapshot_save_identities(
     gotten: &CardSet,
     _play_identities: IdentitySet,
     stack_heights: [u8; 5],
-    discarded: [u8; 25],
+    discarded: [u8; IDENTITY_COUNT],
 ) -> IdentitySet {
     if !focus_was_chop && !eight_clue_save {
         return IdentitySet::default();
@@ -1943,7 +1917,7 @@ pub(in crate::h_group) fn snapshot_save_identities(
         .iter()
         .map(|hand| chop(hand, gotten))
         .collect::<Vec<_>>();
-    let mask = identities
+    identities
         .iter()
         .filter(|identity| {
             // No Save interpretation can protect a rank already on its stack.
@@ -1975,8 +1949,7 @@ pub(in crate::h_group) fn snapshot_save_identities(
                 }
             }
         })
-        .fold(0, |mask, identity| mask | (1 << identity.index()));
-    IdentitySet::from_mask(mask)
+        .collect()
 }
 
 pub(in crate::h_group) fn snapshot_two_save_allowed(
@@ -2006,29 +1979,21 @@ pub(in crate::h_group) fn snapshot_good_touch_identities(
     hands: &[Vec<CardId>],
     gotten: &CardSet,
     stack_heights: [u8; 5],
-    discarded: [u8; 25],
+    discarded: [u8; IDENTITY_COUNT],
 ) -> IdentitySet {
-    let mask = identities
+    identities
         .iter()
         .filter(|identity| {
             let rank = identity.rank.number();
             rank > stack_heights[identity.suit.index()]
-                && Rank::ALL
-                    .iter()
-                    .copied()
-                    .filter(|lower| {
-                        lower.number() > stack_heights[identity.suit.index()]
-                            && lower.number() < rank
-                    })
-                    .all(|lower| {
-                        discarded[Card::new(identity.suit, lower).index()] < lower.copies()
-                    })
+                && identity
+                    .connectors(stack_heights[identity.suit.index()])
+                    .all(|lower| discarded[lower.index()] < lower.rank.copies())
                 && !hands.iter().flatten().copied().any(|candidate| {
                     candidate != card
                         && gotten.contains(&candidate)
                         && view.identity(candidate) == Some(*identity)
                 })
         })
-        .fold(0, |mask, identity| mask | (1 << identity.index()));
-    IdentitySet::from_mask(mask)
+        .collect()
 }
