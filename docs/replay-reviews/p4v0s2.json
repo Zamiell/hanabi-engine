@@ -2,7 +2,7 @@
   {
     "id": "t31-pang-of-guilt-needs-required-efficiency",
     "turn": 31,
-    "positionKey": "c17197b53c6733bdf9f6b6d7c1b25b2215e655ef28053dd80e6fd7894d666565",
+    "positionKey": "5d44908708ec4e517a0a47077f55c3faecf039d34c5f11de6e130660254bd1e6",
     "status": "user-explained",
     "perspective": "Cathy at #31 with 1 clue token. Alice's yellow 2 in slot 1 sits on Alice's Finesse Position two seats ahead, so a teammate could later Bluff/Finesse it. Hanab Live future required efficiency is 0.46.",
     "source": {
@@ -27,7 +27,7 @@
   {
     "id": "t13-gentlemans-discard-keeps-bob-off-blue-four-chop",
     "turn": 13,
-    "positionKey": "21d2c317e18bef8b607c1553cc1503c9c233646a0830e9a81b6784aa11731c6b",
+    "positionKey": "f94e919fe7f786c4bfbe2b4f4962fd8f92e97dcb340d83af26e1dab2e834b358",
     "status": "user-explained",
     "perspective": "Alice at #13 with 2 clues, holding a known purple 4 in slot 1. Bob holds clued green 2 in slot 1, purple 4 on Finesse Position (slot 2), yellow 1 in slot 3 and blue 4 on chop (slot 4). No blue 4 is discarded, so it is not critical.",
     "source": {
@@ -48,7 +48,7 @@
   {
     "id": "t37-declined-finesse-proves-alices-yellow-four",
     "turn": 37,
-    "positionKey": "96b6fe572edb3517ca66d4a1d5c1f3906b3eaca8930a2b5cbf54575df4c749e5",
+    "positionKey": "7ea1c2848b14e38c0d54e80339ea59680938d6a248f39e4f488677e36bba2499",
     "status": "user-explained",
     "perspective": "Alice at #37 holding a clued 4 in slot 4 that is yellow 4 or green 4 by ordinary clue knowledge. At #31 Cathy clued 2 to Alice (yellow 2 in slot 1) although Bob's yellow 4 was visible and Alice held yellow 2 and yellow 3 on Finesse Position.",
     "source": {
@@ -104,12 +104,12 @@
       "h_group::tests::replay::third_replay_move_forty_discards_before_the_green_finesse",
       "planner::tests::a_sooner_certain_perfect_finish_beats_a_later_one"
     ],
-    "coverage": "The first tests the one-turn policy's choice and that the fixture line reaches 25 at #46; the second (slow tier) projects both lines and checks the certain finish lengths (7 and 8 actions). Neither runs the full planner's root selection."
+    "coverageNote": "The first tests the one-turn policy's choice and that the fixture line reaches 25 at #46; the second (slow tier) projects both lines and checks the certain finish lengths (7 and 8 actions). Neither runs the full planner's root selection."
   },
   {
     "id": "t8-play-known-card-when-cluing-first-gains-nothing",
     "turn": 8,
-    "positionKey": "8ff8cabc32887c43711b097547801b7e59443adee69701bed769a80e05e57e7d",
+    "positionKey": "0b2acfad55f515ad0d9d4373342ad9458784d9200cd083ba3cc76edeb62c2d9f",
     "status": "user-explained",
     "perspective": "Donald at #8 of the current game-p4v0s2.json, forecasting a hypothetical blue to Alice (a Play Clue on her blue 1). The ruling is about Alice's projected move at #10 in that hypothetical line, not a recorded move.",
     "source": {
@@ -125,6 +125,6 @@
     "regressions": [
       "planner::tests::a_clue_that_leads_a_play_only_in_timing_gains_nothing"
     ],
-    "coverage": "Unit test of the value rule with the #10 and #14 operands as controls. No position-level regression test; the p4v0s2 replay scan covers the root choice at #8 (now purple to Alice, matching the fixture)."
+    "coverageNote": "Unit test of the value rule with the #10 and #14 operands as controls. No position-level regression test; the p4v0s2 replay scan covers the root choice at #8 (now purple to Alice, matching the fixture)."
   }
 ]

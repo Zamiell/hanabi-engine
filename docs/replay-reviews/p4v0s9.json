@@ -2,7 +2,7 @@
   {
     "id": "t1-hard-three-shared-first-response",
     "turn": 1,
-    "positionKey": "c3107a386cbafa4cda77c9ee515e60671b3816cc06c8d02953282a0972d88cd0",
+    "positionKey": "ac71b71aca229c743c3e9296f6f2d98c58426afe94e05860dd70711fb132763b",
     "status": "unresolved",
     "perspective": "Alice considering the recorded Hard 3 Self-Bluff; Bob must infer his response without seeing his own hand.",
     "source": {
@@ -25,7 +25,7 @@
   {
     "id": "t3-two-ones-versus-later-red-two-clarification",
     "turn": 3,
-    "positionKey": "715bfb4430263bb4d426e1a36bf62690c09c8d05b7a13e78fefd6e5e0cc5ff90",
+    "positionKey": "c0c81554122a32dfdf7af6861965145f4d61e9f23a6462cea0b18ba401d423e7",
     "status": "superseded",
     "perspective": "Cathy after Bob plays y1. Cathy sees Alice r2/b1/y4/g2, Bob y3/r3/g1/g2, and Donald g1/r1/r3/b2; her own cards and future draws remain unknown.",
     "source": {
@@ -75,7 +75,7 @@
   {
     "id": "t3-projected-twos-ambiguous-good-touch",
     "turn": 3,
-    "positionKey": "715bfb4430263bb4d426e1a36bf62690c09c8d05b7a13e78fefd6e5e0cc5ff90",
+    "positionKey": "c0c81554122a32dfdf7af6861965145f4d61e9f23a6462cea0b18ba401d423e7",
     "status": "user-explained",
     "perspective": "Bob at hypothetical turn6 in the fixture branch: 3 Cathy 1s to Donald, 4 Donald r1, 5 Alice 2s to Bob. This is a projection, not the recorded turn6.",
     "source": {
@@ -124,7 +124,7 @@
   {
     "id": "t5-five-pull-must-verify-its-response",
     "turn": 5,
-    "positionKey": "06779f0a9eef24ffc3e96e055dba65017aa41afea8a27164809900bd7b45b665",
+    "positionKey": "dee5ce66b3832756ee1551a3d37abaffb47c9a4a8b44ac4246b0cdc6582223bf",
     "status": "unresolved",
     "perspective": "Alice at current turn5, considering fixture purple to Cathy and hypothetical 5s to Cathy. Cathy must respond using her own hidden-hand knowledge.",
     "source": {
@@ -170,7 +170,7 @@
   {
     "id": "t6-first-clue-on-chop-moved-collateral",
     "turn": 6,
-    "positionKey": "7bb2b478e399002f0d69e16b92e713db7996131929dac38a4d716f5d3618ae88",
+    "positionKey": "2e574d702c168a952a087eea84d7e2e502724fd03a82cce155b56499df5d613f",
     "status": "unresolved",
     "perspective": "Alice interpreting Bob’s recorded 2s clue after her r2 #0 was protected by Donald’s Order Chop Move.",
     "source": {
@@ -194,7 +194,7 @@
   {
     "id": "t6-two-for-one-versus-uncertain-red-three-coverage",
     "turn": 6,
-    "positionKey": "7bb2b478e399002f0d69e16b92e713db7996131929dac38a4d716f5d3618ae88",
+    "positionKey": "2e574d702c168a952a087eea84d7e2e502724fd03a82cce155b56499df5d613f",
     "status": "unresolved",
     "perspective": "Bob knows his two touched cards have rank3 but does not know their suits. Donald’s r3 is visible; the actual other r3 in Bob’s hand is not available as exact knowledge to his forecast.",
     "source": {
@@ -252,7 +252,7 @@
   {
     "id": "t7-play-before-loading-occupied-alice",
     "turn": 7,
-    "positionKey": "08c22bf99ba35e9bd4edc5ff4f7a0c4829b282be9ca26f0e0d394f9cb5bfdfa4",
+    "positionKey": "c19994de994b79b278a30131fe58df8e6e528c6c53522ab734dc8bca220fa28b",
     "status": "superseded",
     "perspective": "Cathy after the recorded 2s to Alice; also Bob projecting this continuation from turn 6, with his own 3s still hidden.",
     "source": {
@@ -265,9 +265,14 @@
       "scope": "Unknown future draws and Bob’s hidden card faces must not be supplied to his forecast.",
       "supersededBy": "t6-majority-conditional-cathy-response: user retracts the requirement that Bob project p1 at this position; the general scheduling change in c1f22f9 is reverted."
     },
-    "regressions": [
-      "planner::tests::reviewed_occupied_recipient_does_not_need_unextended_play_acceleration"
-    ],
+    "regressions": [],
+    "removedRegressions": {
+      "tests": [
+        "planner::tests::reviewed_occupied_recipient_does_not_need_unextended_play_acceleration"
+      ],
+      "removedIn": "bf4e107",
+      "reason": "Deleted with the requested revert of the redundant-loading override; see coverageNote."
+    },
     "coverageNote": "Historical regression in c1f22f9, removed with the explicitly requested revert. The old implementation must not be treated as the revised user ruling.",
     "result": "Cathy now selects p1 from her actual view. Restarted p4v0s9 matches turns 1-5, but Bob at turn 6 still prefers blue to Alice. His own touched 3s have unknown suits. In that partial forecast the p1 alternative loses Donald’s r3 at12 and the blue alternative postpones it beyond the shared checkpoint, so SavePrinciple still precedes the new occupied-recipient comparison. At the root, 2s loses r3 at16 and blue keeps it through17; both lines stop before Bob’s unknown discard at18. This is distinct from treating b2 acceleration itself as progress. No fixture changes.",
     "validation": "New occupied-recipient regression, original turn18 handoff, finesse-continuation, and funded-progress controls pass. Related reviewed_convention_known_play_earns_teammate_handoff fails because its expected candidate is absent; the identical unwrap failure reproduces in an isolated worktree at starting commit975d224 (workflow c70c679a05b4440d897c55d6dba6ea14). Fast check initially failed documentation formatting and a missing field in the CLI test constructor; all affected formatting/build/Clippy/dead-code stages pass after correction, and other fast stages passed. No full suite or observed CI run.",
@@ -276,7 +281,7 @@
   {
     "id": "t6-majority-conditional-cathy-response",
     "turn": 6,
-    "positionKey": "7bb2b478e399002f0d69e16b92e713db7996131929dac38a4d716f5d3618ae88",
+    "positionKey": "2e574d702c168a952a087eea84d7e2e502724fd03a82cce155b56499df5d613f",
     "status": "user-explained",
     "perspective": "Bob forecasting Cathy after 2s to Alice. Bob cannot see the suits of his own clued 3s; Cathy can.",
     "source": {
@@ -299,7 +304,7 @@
   {
     "id": "t6-delayed-red-three-can-be-protected-conditionally",
     "turn": 6,
-    "positionKey": "7bb2b478e399002f0d69e16b92e713db7996131929dac38a4d716f5d3618ae88",
+    "positionKey": "2e574d702c168a952a087eea84d7e2e502724fd03a82cce155b56499df5d613f",
     "status": "user-explained",
     "perspective": "Bob forecasting 2s to Alice; Cathy sees Bob’s cards and can give Donald a delayed red play clue when his r3 has no clued replacement.",
     "source": {
@@ -335,7 +340,7 @@
   {
     "id": "t6-conditional-protection-policies-keep-their-own-losses",
     "turn": 6,
-    "positionKey": "7bb2b478e399002f0d69e16b92e713db7996131929dac38a4d716f5d3618ae88",
+    "positionKey": "2e574d702c168a952a087eea84d7e2e502724fd03a82cce155b56499df5d613f",
     "status": "user-explained",
     "perspective": "Bob forecasting teammate decisions about Donald’s r3 with his own rank3 cards hidden.",
     "source": {
@@ -391,7 +396,7 @@
   {
     "id": "t7-visible-coverage-uses-the-reviewed-response",
     "turn": 7,
-    "positionKey": "08c22bf99ba35e9bd4edc5ff4f7a0c4829b282be9ca26f0e0d394f9cb5bfdfa4",
+    "positionKey": "c19994de994b79b278a30131fe58df8e6e528c6c53522ab734dc8bca220fa28b",
     "status": "user-explained",
     "perspective": "Cathy sees Bob’s touched r3; Bob forecasting Cathy does not see that identity.",
     "source": {
@@ -436,7 +441,7 @@
   {
     "id": "t14-cancelled-layer-cannot-revive-a-fix",
     "turn": 14,
-    "positionKey": "a17b3124ff77e50fb0a41c19c1fbd35da81fae3e374a6fbb9eecdb39c290c610",
+    "positionKey": "eb61451914b5316738f33e9ac615eb086002e73d04d6cc7f091b17f1afa4acca",
     "status": "unresolved",
     "perspective": "Donald interpreting Bob’s direct blue clue, with his own cards hidden; discovered while auditing turn20 forecasts.",
     "source": {
@@ -462,7 +467,7 @@
   {
     "id": "t20-yellow-chain-versus-blue-play-and-fours-bluff",
     "turn": 20,
-    "positionKey": "f21d2366aabf9409e733324dfd1bc7e93447f7b1ef664aeb62bb88b8aa07e9cf",
+    "positionKey": "a8bd4c6cc3f3c9eb54a5f8b7c24a5d6b8c89798ffc8031ca33e3cecfc8464edb",
     "status": "superseded",
     "supersededBy": "t20-rank-bluff-collateral-needs-giver-known-intermediate",
     "perspective": "Donald knows b2 from Bob’s blue clue; his other faces and all future draws remain unknown.",
@@ -512,7 +517,7 @@
   {
     "id": "t20-rank-bluff-collateral-needs-giver-known-intermediate",
     "turn": 20,
-    "positionKey": "f21d2366aabf9409e733324dfd1bc7e93447f7b1ef664aeb62bb88b8aa07e9cf",
+    "positionKey": "a8bd4c6cc3f3c9eb54a5f8b7c24a5d6b8c89798ffc8031ca33e3cecfc8464edb",
     "status": "user-explained",
     "perspective": "Bob at hypothetical turn22 after Donald plays b2 and Alice discards p1; Bob’s two clued3s remain unidentified. Root observer Donald cannot substitute his view of Bob’s y3.",
     "source": {
@@ -552,7 +557,7 @@
   {
     "id": "t32-finesse-versus-ejection-clarification-cost",
     "turn": 32,
-    "positionKey": "c548ce1db8649dae9848fe2ceca50ca70103d368720476a7403611c1a0caf98f",
+    "positionKey": "194a30e774384ea854bf88417bea542196bf1ef2e91d2b61ae1d8e4a45d3d041",
     "status": "superseded",
     "perspective": "Donald; his own cards and future draws remain unknown. Card14 can safely reveal r2,r3,y2,g3,g4 in the retained forecast branches.",
     "source": {
@@ -599,7 +604,7 @@
   {
     "id": "t32-clandestine-finesse-over-fragile-clarification",
     "turn": 32,
-    "positionKey": "c548ce1db8649dae9848fe2ceca50ca70103d368720476a7403611c1a0caf98f",
+    "positionKey": "194a30e774384ea854bf88417bea542196bf1ef2e91d2b61ae1d8e4a45d3d041",
     "status": "user-explained",
     "perspective": "Donald at turn32, own identities and replacement draw unknown. The b3 draw is a possible counterfactual, not a predicted identity.",
     "source": {
@@ -628,7 +633,7 @@
   {
     "id": "t5-permission-to-discard-needs-no-clue-left-for-the-next-player",
     "turn": 5,
-    "positionKey": "eb52ee6ee5c9ae2c8609e31c6485b9ff97b9109d0023df526f298a64aa596300",
+    "positionKey": "dee5ce66b3832756ee1551a3d37abaffb47c9a4a8b44ac4246b0cdc6582223bf",
     "status": "user-explained",
     "perspective": "Alice after Donald's #5 play, reasoning about her own chop.",
     "source": {
@@ -642,6 +647,6 @@
     "regressions": [
       "h_group::tests::permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits"
     ],
-    "coverage": "Asserts no PermissionToDiscard signal from Donald's #5 play in Alice's view. Related ruling: p4v0s1 t19-permission-to-discard-clears-cathys-chop."
+    "coverageNote": "Asserts no PermissionToDiscard signal from Donald's #5 play in Alice's view. Related ruling: p4v0s1 t19-permission-to-discard-clears-cathys-chop."
   }
 ]

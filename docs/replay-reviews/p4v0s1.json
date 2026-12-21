@@ -796,7 +796,7 @@
   {
     "id": "t30-known-trash-prevents-false-anxiety",
     "turn": 30,
-    "positionKey": "48d93d698df89fe46cfb7bab74185735b2c22e5ce114f74a6be6015caeda751f",
+    "positionKey": "28656ec1e04946b5191acd12a16693a4f24d17ab9cd15bc08cf035752352108d",
     "status": "user-explained",
     "perspective": "Bob before purple to Cathy, including the conditional turn26 discard forecast with replacement draws unknown.",
     "source": {
@@ -821,7 +821,7 @@
   {
     "id": "t27-user-accepts-ones-and-replaces-continuation",
     "turn": 27,
-    "positionKey": "7293c016ef9dc3f2a465c169190de1ae780f2347a5d4ba3b74769813a54ee559",
+    "positionKey": "b96d57b91dd52f31962df2a5a06b0916ca43d94ec7d489565e284efe946a6960",
     "status": "user-explained",
     "perspective": "Cathy at live turn27; the preceding 26 moves are unchanged.",
     "source": {
@@ -966,7 +966,7 @@
   {
     "id": "t27-indirect-red-two-duplicates-givers-known-play",
     "turn": 27,
-    "positionKey": "7293c016ef9dc3f2a465c169190de1ae780f2347a5d4ba3b74769813a54ee559",
+    "positionKey": "b96d57b91dd52f31962df2a5a06b0916ca43d94ec7d489565e284efe946a6960",
     "status": "superseded",
     "perspective": "Cathy after the current fixture turn26 Bob p4 discard. Regression branches from Bob’s prior view with the discarded p4 revealed and the replacement draw unknown. Cathy’s own cards remain physically hidden to her.",
     "source": {
@@ -1076,7 +1076,7 @@
   {
     "id": "t33-green-bluff-zero-minimum-clue-value",
     "turn": 33,
-    "positionKey": "c311db8a69ce7cb630a1cb949c3593db8cfb67caa6fe46abdd7213457123561d",
+    "positionKey": "b33189779ac103d90d38683f50f09a2d4967eb485b0380db9afa73ad3173e0db",
     "status": "user-explained",
     "perspective": "Alice in the turn-28 purple-to-Alice projection; its prefix through turn32 matches the current fixture, but subsequent draws remain unknown.",
     "source": {
@@ -1102,7 +1102,7 @@
   {
     "id": "t28-red-three-versus-purple-and-red-four-ambiguity",
     "turn": 28,
-    "positionKey": "b205e690b40f23272a5c38755626862d8e7ca23a3c50343684f82537d9597642",
+    "positionKey": "b59789840f11a6ce2e5708ac42c42e07432ff2601ad1bbc42e1a7c20d7409335",
     "status": "superseded",
     "perspective": "Donald, with his own unpromised cards and all future draws unknown.",
     "source": {
@@ -1155,7 +1155,7 @@
   {
     "id": "t30-delayed-play-clue-satisfies-urgent-protection",
     "turn": 30,
-    "positionKey": "1648d9827a059b313a2e9e9e7852f3386dffa0fabbd3961afdb771125ff2db65",
+    "positionKey": "7a072389cbdb72fb1b727d31f74c2e2c345564b333622d872ae9e5a0f2f27022",
     "status": "user-explained",
     "perspective": "Bob at current turn30, also projected from Donald’s turn28 purple clue.",
     "source": {
@@ -1241,7 +1241,7 @@
       "h_group::frontier_value::tests::reviewed_two_bluffs_secure_both_fours",
       "h_group::strategic_value::tests::reviewed_turn_nineteen_counts_new_cards_not_old_connectors"
     ],
-    "coverage": "Tests Donald’s p4 inference, five secured future cards, a pre-clue cutoff that cannot borrow the new suit information, and the user’s four clue-efficiency counts.",
+    "coverageNote": "Tests Donald’s p4 inference, five secured future cards, a pre-clue cutoff that cannot borrow the new suit information, and the user’s four clue-efficiency counts.",
     "supersededBy": "t19-user-replaces-continuation-with-purple-to-bob"
   },
   {
@@ -1282,7 +1282,7 @@
       "h_group::perspective::tests::reviewed_bluff_does_not_export_its_alternative_finesse_as_a_visible_card",
       "h_group::perspective::tests::reviewed_false_promise_is_labeled_as_a_projection_assumption"
     ],
-    "coverage": "Reconstructs the reviewed prefix with blank future draws. Asserts no imagined visible Cathy p2, Bob’s playable inference and actual selected blind play. Primes another observer’s cache first and controls with a genuinely visible p2, where Bob must wait. Existing false-promise test preserves other conditional projections."
+    "coverageNote": "Reconstructs the reviewed prefix with blank future draws. Asserts no imagined visible Cathy p2, Bob’s playable inference and actual selected blind play. Primes another observer’s cache first and controls with a genuinely visible p2, where Bob must wait. Existing false-promise test preserves other conditional projections."
   },
   {
     "id": "t21-bluff-admission-must-not-require-truthful-chain",
@@ -1305,7 +1305,7 @@
       "h_group::tests::replay::current_turn_twenty_one_purple_bluffs_bobs_green_two",
       "h_group::tests::replay::current_turn_nineteen_bluff_requires_the_reactors_response"
     ],
-    "coverage": "Admission as Bluff with Alice’s hand hidden; derived nonplayable-g3 negative control; two-action projection plays Bob #25 with no strike. Turn-19 regression retains truthful-connection and valid-bluff controls."
+    "coverageNote": "Admission as Bluff with Alice’s hand hidden; derived nonplayable-g3 negative control; two-action projection plays Bob #25 with no strike. Turn-19 regression retains truthful-connection and valid-bluff controls."
   },
   {
     "id": "t19-four-bluff-versus-purple-bob-strategy",
@@ -1361,7 +1361,7 @@
       "h_group::tests::replay::current_turn_twenty_one_purple_bluffs_bobs_green_two",
       "h_group::tests::replay::current_turn_nineteen_bluff_requires_the_reactors_response"
     ],
-    "coverage": "No turn-19 optimal-action assertion: strategy weighting unresolved.",
+    "coverageNote": "No turn-19 optimal-action assertion: strategy weighting unresolved.",
     "supersededBy": "t19-two-bluffs-have-higher-clue-efficiency"
   },
   {
@@ -1651,7 +1651,7 @@
   {
     "id": "t29-alice-projection-rank-four-ambiguity",
     "turn": 29,
-    "positionKey": "9fd9d53294eaadcbab9ca983e801e34e8d57fe6a53e7cca66ae67d39bf8a2cbc",
+    "positionKey": "816bd5c0909df3792e86fc6a0c5584e71d492a4543165d165eafa473337d85b6",
     "status": "unresolved",
     "perspective": "Alice, who sees Donald's r4 but not her own unclued cards",
     "source": {
@@ -1671,7 +1671,7 @@
   {
     "id": "t28-reviewed-purple-four-progress",
     "turn": 28,
-    "positionKey": "415e04471f4b596908dd86a4d256e68ad981d130aa9c1381e1731776c3c2e597",
+    "positionKey": "71341278b69f92c432a4525703b083f2b12d2d5c88a2a012acbf25c5a5c367c0",
     "status": "user-explained",
     "perspective": "Donald; hidden hand faces and future draws remain unknown",
     "source": {
@@ -1701,7 +1701,7 @@
   {
     "id": "t28-early-purple-setup-versus-playing-purple-four",
     "turn": 28,
-    "positionKey": "415e04471f4b596908dd86a4d256e68ad981d130aa9c1381e1731776c3c2e597",
+    "positionKey": "71341278b69f92c432a4525703b083f2b12d2d5c88a2a012acbf25c5a5c367c0",
     "status": "superseded",
     "perspective": "Donald; his own unpromised faces and future draws remain unknown",
     "source": {
@@ -1721,7 +1721,7 @@
   {
     "id": "t35-eliminated-trash-and-productive-discharge",
     "turn": 35,
-    "positionKey": "093387f19e1437a70c5c5b36eaa4b965e98f748c893ded31eafb5bca0fe55926",
+    "positionKey": "41f81a60c670ee4da05dc4bcb1303191cdc4f6eee5cf28b386dad2c5e159ead8",
     "status": "user-explained",
     "perspective": "Cathy's turn-35 decision; her own card #18 remains physically hidden",
     "source": {
@@ -1749,7 +1749,7 @@
   {
     "id": "t35-unknown-trash-discharge-unnecessary-push",
     "turn": 35,
-    "positionKey": "093387f19e1437a70c5c5b36eaa4b965e98f748c893ded31eafb5bca0fe55926",
+    "positionKey": "41f81a60c670ee4da05dc4bcb1303191cdc4f6eee5cf28b386dad2c5e159ead8",
     "status": "user-explained",
     "perspective": "Cathy gives yellow; Donald recognizes the visible trash focus; Alice learns from Donald's third-position response",
     "source": {
@@ -1781,7 +1781,7 @@
   {
     "id": "t34-four-save-followup-meaning-question",
     "turn": 34,
-    "positionKey": "da9d560cd40fb33cc2f83fe649403b82681b2322cb1470f02079afdcc7372b2b",
+    "positionKey": "9171c96836e667c8a3f903ef16ec7cb5334cf423508fcb0c6ef4bd0fc79b530b",
     "status": "superseded",
     "perspective": "Bob's projection; follow-up interpretation also checked from Cathy's and Donald's actual fixture perspectives",
     "source": {
@@ -1804,7 +1804,7 @@
   {
     "id": "t34-four-to-alice-continuation-through-52",
     "turn": 34,
-    "positionKey": "da9d560cd40fb33cc2f83fe649403b82681b2322cb1470f02079afdcc7372b2b",
+    "positionKey": "9171c96836e667c8a3f903ef16ec7cb5334cf423508fcb0c6ef4bd0fc79b530b",
     "status": "user-explained",
     "perspective": "User-specified fixture continuation; no new strategic rationale supplied",
     "source": {
@@ -1826,7 +1826,7 @@
   {
     "id": "t34-chop-move-protection-versus-red-stack-progress",
     "turn": 34,
-    "positionKey": "da9d560cd40fb33cc2f83fe649403b82681b2322cb1470f02079afdcc7372b2b",
+    "positionKey": "9171c96836e667c8a3f903ef16ec7cb5334cf423508fcb0c6ef4bd0fc79b530b",
     "status": "superseded",
     "perspective": "Bob; his hand and future draws remain unknown",
     "source": {
@@ -1961,7 +1961,7 @@
   {
     "id": "t33-contextual-chop-safety-and-draw-allocation",
     "turn": 33,
-    "positionKey": "540ec0e8ce5d41d078c4b7ccb347dcd0b22a5a235dc84af014210619f69c4415",
+    "positionKey": "01727ca81ff62ef61d06f0f7465d5b2a98ed5e2cf30894fa5e2e522105457393",
     "status": "user-explained",
     "perspective": "Alice; her own card identities and future draws remain unknown",
     "source": {
@@ -2063,7 +2063,7 @@
   {
     "id": "t20-generation-discard-continuation-question",
     "turn": 20,
-    "positionKey": "0d7a6a200e159308a030575cdf6f4da82fb68849b6cd16a921c9d94af18abe96",
+    "positionKey": "5045616158c68b76ab8804ea01f47f61a18e121d12a38336a9122b0c8c499bda",
     "status": "superseded",
     "supersededBy": "t20-reviewed-generation-and-purple",
     "perspective": "Donald at turn 20, not Bob at turn 18",
@@ -2086,7 +2086,7 @@
   {
     "id": "t20-reviewed-generation-and-purple",
     "turn": 20,
-    "positionKey": "0d7a6a200e159308a030575cdf6f4da82fb68849b6cd16a921c9d94af18abe96",
+    "positionKey": "5045616158c68b76ab8804ea01f47f61a18e121d12a38336a9122b0c8c499bda",
     "status": "user-explained",
     "perspective": "Donald's turn-20 hypothetical; Alice's y1 is visible to Donald",
     "source": {
@@ -2118,7 +2118,7 @@
   {
     "id": "t20-green-versus-purple-scheduling-question",
     "turn": 20,
-    "positionKey": "0d7a6a200e159308a030575cdf6f4da82fb68849b6cd16a921c9d94af18abe96",
+    "positionKey": "5045616158c68b76ab8804ea01f47f61a18e121d12a38336a9122b0c8c499bda",
     "status": "superseded",
     "supersededBy": "t20-green-approved-red-three-question",
     "perspective": "Donald at turn 20; future draws remain blank",
@@ -2171,7 +2171,7 @@
   {
     "id": "t20-green-approved-red-three-question",
     "turn": 20,
-    "positionKey": "0d7a6a200e159308a030575cdf6f4da82fb68849b6cd16a921c9d94af18abe96",
+    "positionKey": "5045616158c68b76ab8804ea01f47f61a18e121d12a38336a9122b0c8c499bda",
     "status": "superseded",
     "supersededBy": "t20-green-projection-confirmed-safe",
     "perspective": "Donald-rooted turn-20 green hypothetical; revised actual fixture is separate",
@@ -2193,7 +2193,7 @@
   {
     "id": "t20-green-projection-confirmed-safe",
     "turn": 20,
-    "positionKey": "0d7a6a200e159308a030575cdf6f4da82fb68849b6cd16a921c9d94af18abe96",
+    "positionKey": "5045616158c68b76ab8804ea01f47f61a18e121d12a38336a9122b0c8c499bda",
     "status": "user-explained",
     "perspective": "Donald's turn-20 green-to-Cathy projection, with future draws unknown",
     "source": {
@@ -2214,7 +2214,7 @@
   {
     "id": "t24-prompt-versus-new-red-connection",
     "turn": 24,
-    "positionKey": "7e843dca2bf94946d6aa46a5af3dd784df7a311be7b221cd8b0a65a4583ad929",
+    "positionKey": "d6a9529acdda9bbb7512f6b408f263e9eac938bcd45168395b740f8a6b264b78",
     "status": "superseded",
     "perspective": "Donald at actual turn 24, after Cathy's rank-2 clue to Alice",
     "source": {
@@ -2249,7 +2249,7 @@
   {
     "id": "t24-knowledge-gated-recipient-self-finesse",
     "turn": 24,
-    "positionKey": "7e843dca2bf94946d6aa46a5af3dd784df7a311be7b221cd8b0a65a4583ad929",
+    "positionKey": "d6a9529acdda9bbb7512f6b408f263e9eac938bcd45168395b740f8a6b264b78",
     "status": "user-explained",
     "perspective": "Donald's interpretation of Cathy's rank-2 clue to Alice; Alice's clue-time knowledge, not Donald's hidden r1",
     "source": {
@@ -2273,7 +2273,7 @@
   {
     "id": "t28-self-finesse-persists-in-donald-projection",
     "turn": 28,
-    "positionKey": "415e04471f4b596908dd86a4d256e68ad981d130aa9c1381e1731776c3c2e597",
+    "positionKey": "71341278b69f92c432a4525703b083f2b12d2d5c88a2a012acbf25c5a5c367c0",
     "status": "user-explained",
     "perspective": "Donald's projection of Alice after the reviewed turn-23 rank-2 clue and turn-25 r1 Self-Finesse",
     "source": {
@@ -2295,7 +2295,7 @@
   {
     "id": "t33-unknown-chop-versus-direct-red-four",
     "turn": 33,
-    "positionKey": "540ec0e8ce5d41d078c4b7ccb347dcd0b22a5a235dc84af014210619f69c4415",
+    "positionKey": "01727ca81ff62ef61d06f0f7465d5b2a98ed5e2cf30894fa5e2e522105457393",
     "status": "superseded",
     "perspective": "Alice; neither her actual y1 chop nor her newly drawn r5 is visible to her",
     "source": {
@@ -2343,7 +2343,7 @@
   {
     "id": "historical-t18-purple-versus-red-lines",
     "turn": 18,
-    "positionKey": "dc1cdf65965fad0244de9d42ee21ce30692fd37dddc9ef155b274df313abf7b3",
+    "positionKey": "6735a9f1120a91210c7646086d94044e505d125245e2f54085eb64572f84afc2",
     "status": "superseded",
     "perspective": "Bob's hypothetical, not omniscient replay truth",
     "source": {
@@ -2421,7 +2421,7 @@
       "h_group::tests::a_bluff_target_who_clues_instead_of_blind_playing_refutes_the_bluff",
       "h_group::tests::a_prompt_does_not_start_a_surreptitious_finesse"
     ],
-    "coverage": "Tests the refuted-Bluff claim withdrawal with a revealed-Bluff negative control, and the Prompt exclusion from the Surreptitious Finesse with the resulting #24 Bluff recognition. The root choice among 4 to Alice, purple to Bob and 4 to Bob is not covered here."
+    "coverageNote": "Tests the refuted-Bluff claim withdrawal with a revealed-Bluff negative control, and the Prompt exclusion from the Surreptitious Finesse with the resulting #24 Bluff recognition. The root choice among 4 to Alice, purple to Bob and 4 to Bob is not covered here."
   },
   {
     "id": "t19-permission-to-discard-clears-cathys-chop",
@@ -2441,7 +2441,7 @@
     "regressions": [
       "h_group::tests::permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits"
     ],
-    "coverage": "Covers Cathy's #19 chop exclusions, a negative control at p4v0s3 #19 (Bob plays while Donald's chop is blue 5), and p4v0s9 #5 (Donald sees Play Clues for Alice). Does not cover the #19 move choice."
+    "coverageNote": "Covers Cathy's #19 chop exclusions, a negative control at p4v0s3 #19 (Bob plays while Donald's chop is blue 5), and p4v0s9 #5 (Donald sees Play Clues for Alice). Does not cover the #19 move choice."
   },
   {
     "id": "t19-user-replaces-continuation-with-purple-to-bob",
@@ -2503,7 +2503,7 @@
     "regressions": [
       "planner::tests::reviewed_turn_nineteen_prefers_the_purple_reverse_finesse"
     ],
-    "coverage": "Move parity at #19 only; no reasoning is covered and later turns of the new line are unreviewed by the engine."
+    "coverageNote": "Move parity at #19 only; no reasoning is covered and later turns of the new line are unreviewed by the engine."
   },
   {
     "id": "t24-chop-move-ignition-branch-five-to-cathy",
@@ -2524,7 +2524,7 @@
       "h_group::tests::a_chop_move_ignition_blind_play_tells_the_chop_moved_player_to_play",
       "planner::tests::reviewed_turn_twenty_four_prefers_the_chop_move_ignition"
     ],
-    "coverage": "Covers Alice's ignition, Cathy's post-blind-play inference with a pre-blind-play control, and Donald's planner choice (slow tier). Multi-card Chop Move Ignitions are not covered."
+    "coverageNote": "Covers Alice's ignition, Cathy's post-blind-play inference with a pre-blind-play control, and Donald's planner choice (slow tier). Multi-card Chop Move Ignitions are not covered."
   },
   {
     "id": "t20-green-line-alice-plays-purple-two",
@@ -2544,7 +2544,7 @@
     "regressions": [
       "h_group::tests::donalds_model_of_alice_keeps_her_purple_two_finesse"
     ],
-    "coverage": "Covers Donald's model of Alice at #21 in the green-to-Bob line. The #20 clue choice is not covered."
+    "coverageNote": "Covers Donald's model of Alice at #21 in the green-to-Bob line. The #20 clue choice is not covered."
   },
   {
     "id": "t20-red-versus-two-to-cathy",
@@ -2565,12 +2565,12 @@
       "h_group::tests::red_to_cathy_outranks_the_same_move_two_to_cathy",
       "planner::tests::reviewed_turn_twenty_prefers_red_over_the_same_move_two_to_cathy"
     ],
-    "coverage": "Covers Cathy's notes through #26 for red and through #23 for the hypothetical 2 branch, and the same-move pairing at #20. The planner regression (slow tier) asserts the engine plays red to Cathy at #20 by SameMoveInformation."
+    "coverageNote": "Covers Cathy's notes through #26 for red and through #23 for the hypothetical 2 branch, and the same-move pairing at #20. The planner regression (slow tier) asserts the engine plays red to Cathy at #20 by SameMoveInformation."
   },
   {
     "id": "t4-branch-same-move-color-over-rank",
     "turn": 4,
-    "positionKey": "97c1d56c1c016637e00d9b82fe790d2dd01ddef48192a24d324156924c179ce2",
+    "positionKey": "88b6f4ac04b890703c8520d27f57dde9f37c5c3119545c3bd15520907e5c8fa5",
     "status": "user-explained",
     "perspective": "Hypothetical branch from Donald's #4 decision: Donald clues 1 to Alice (#5), Alice plays yellow 1 (#6), Bob plays his slot 4 1 (#7). Cathy chooses at #8 in one private branch of Donald's forecast, where Donald's hidden slot 3 is purple 3 and slot 2 is yellow 3. Those are local branch conditions Cathy can see, not facts Donald knows. Blue to Alice and 3 to Alice both touch only Alice's blue 3 in slot 1 with the same connections.",
     "source": {
@@ -2585,12 +2585,12 @@
     "regressions": [
       "h_group::tests::replay::first_seed_tempo_does_not_exchange_purple_four_for_red_three"
     ],
-    "coverage": "Asserts blue to Alice in the yellow-3 private branch."
+    "coverageNote": "Asserts blue to Alice in the yellow-3 private branch."
   },
   {
     "id": "t7-user-replaces-continuation-with-yellow-to-donald",
     "turn": 7,
-    "positionKey": "a7c6fe40aee8e1aa56f6b4403bd2307fc4c1baeb7be516f25bc409d4b2025fc0",
+    "positionKey": "3505ab730e615b878bbf86c7b1d5900b374b0679da35501b3066d1915ba5de70",
     "status": "user-explained",
     "perspective": "Cathy deciding at position #7 (her move shows at #8). The engine preferred yellow to Donald (Play Clue on his yellow 2) over playing her known yellow 1; after the engine line was explained, the user revised the fixture to that line.",
     "source": {
@@ -2603,7 +2603,7 @@
       "fixtureRevision": "The previous continuation (b0a4fc5) is frozen as game-p4v0s1-before-turn8-revision.json, and the tests that read positions from #8 on are pinned to it. Records for later turns are stale against the current fixture."
     },
     "regressions": [],
-    "coverage": "No regression asserts the #7 choice; the user gave the line, not a ruling on play-first versus clue-first."
+    "coverageNote": "No regression asserts the #7 choice; the user gave the line, not a ruling on play-first versus clue-first."
   },
   {
     "id": "t31-user-extends-continuation-with-yellow-save",
@@ -2621,7 +2621,7 @@
       "engineCheck": "At #32 the engine counts Alice's yellow 4 as secured and has Donald play his red-clued red 3."
     },
     "regressions": [],
-    "coverage": "Fixture continuation only; no regression asserts these moves."
+    "coverageNote": "Fixture continuation only; no regression asserts these moves."
   },
   {
     "id": "t32-user-completes-continuation-to-twenty-five",
@@ -2638,12 +2638,12 @@
       "result": "The game ends with 25 points, no strikes, and 6 clue tokens."
     },
     "regressions": [],
-    "coverage": "Fixture continuation only; no regression asserts these moves."
+    "coverageNote": "Fixture continuation only; no regression asserts these moves."
   },
   {
     "id": "t18-cathy-sees-purple-four-on-finesse-position",
     "turn": 18,
-    "positionKey": "729c50cbf3b659bee161932b31a9e7563e4f76f8c4f743816bdb3128669ea942",
+    "positionKey": "287a5cfdf2a5e25af42069ff8e992850b336659e77febf15cde9704ed05736e4",
     "status": "user-explained",
     "perspective": "Bob deciding at #18, weighing purple to Alice (focus her purple 5) while Cathy's 4 in slot 3 (actually green 4) still allows purple 4 and his own slot 4 is unknown to him.",
     "source": {
@@ -2662,7 +2662,7 @@
       "giver_admits_a_double_finesse_past_a_clued_card_that_sees_the_connector",
       "donald_reads_the_double_finesse_on_his_own_hand"
     ],
-    "coverage": "The giver-side admission of purple to Alice at #18 and every non-target player's #19 reading are covered. The root choice between purple to Alice and playing blue 5 is not."
+    "coverageNote": "The giver-side admission of purple to Alice at #18 and every non-target player's #19 reading are covered. The root choice between purple to Alice and playing blue 5 is not."
   },
   {
     "id": "t20-red-to-donald-is-a-spillover-tccm",
@@ -2686,7 +2686,7 @@
     "regressions": [
       "tempo_clue_to_a_fully_gotten_hand_spills_the_chop_move_over"
     ],
-    "coverage": "Bob, Cathy and Donald read a Spillover Chop Move on Alice's chop. Alice's own reading (a TCCM on Donald's slot 4, which is not promised in her view) is not asserted. The Locked Hand fix (a gotten hand with a pending connection is not locked) has no separate regression."
+    "coverageNote": "Bob, Cathy and Donald read a Spillover Chop Move on Alice's chop. Alice's own reading (a TCCM on Donald's slot 4, which is not promised in her view) is not asserted. The Locked Hand fix (a gotten hand with a pending connection is not locked) has no separate regression."
   },
   {
     "id": "t20-cathy-does-not-chop-move-trash",
@@ -2709,7 +2709,7 @@
     "regressions": [
       "giver_rejects_a_tempo_clue_whose_spillover_chop_moves_trash"
     ],
-    "coverage": "Cathy's view at #20 only. No negative control yet for a TCCM whose Chop Move protects a useful card (existing TCCM tests still pass)."
+    "coverageNote": "Cathy's view at #20 only. No negative control yet for a TCCM whose Chop Move protects a useful card (existing TCCM tests still pass)."
   },
   {
     "id": "t18-bob-plays-blue-five-in-purple-forecast",
@@ -2733,7 +2733,7 @@
       "alice_reads_purple_five_when_she_sees_both_purple_fours",
       "a_double_finesse_extension_resolves_on_its_actors_due_turn"
     ],
-    "coverage": "The branch fixture game-p4v0s1-turn18-purple-double-finesse-branch.json follows the engine's own forecast of the fixture move from #19 to #25; it is not a recorded game. Alice's view at #25, with a negative control at #19."
+    "coverageNote": "The branch fixture game-p4v0s1-turn18-purple-double-finesse-branch.json follows the engine's own forecast of the fixture move from #19 to #25; it is not a recorded game. Alice's view at #25, with a negative control at #19."
   },
   {
     "id": "t18-purple-forecast-does-not-stop-at-alices-move",
@@ -2760,12 +2760,12 @@
       "a_double_finesse_extension_resolves_on_its_actors_due_turn",
       "turn_eighteen_forecast_lets_bob_play_blue_five_after_the_purple_clue"
     ],
-    "coverage": "Real-branch readings from all four views at #26, and the #18 forecast. The forecast's models of Bob and Donald still assume Alice's card is purple 4 (her own belief), so in that forecast the optional purple 4 step does not start for them; no current move depends on it."
+    "coverageNote": "Real-branch readings from all four views at #26, and the #18 forecast. The forecast's models of Bob and Donald still assume Alice's card is purple 4 (her own belief), so in that forecast the optional purple 4 step does not start for them; no current move depends on it."
   },
   {
     "id": "t18-user-plays-blue-five-and-replaces-continuation",
     "turn": 18,
-    "positionKey": "729c50cbf3b659bee161932b31a9e7563e4f76f8c4f743816bdb3128669ea942",
+    "positionKey": "287a5cfdf2a5e25af42069ff8e992850b336659e77febf15cde9704ed05736e4",
     "status": "user-explained",
     "perspective": "Bob deciding at position #18 (his move shows at #19). The engine preferred playing his known blue 5 over the fixture's purple to Alice; after both lines were explained (Cathy then gives the same Finesse with a 5 clue, since purple from her would be a 5 Color Ejection and the score of 10 rules out a 5 Number Ejection), the user revised the fixture to the blue 5 line.",
     "source": {
@@ -2778,12 +2778,12 @@
       "fixtureRevision": "The previous continuation (b8353b4) is frozen as game-p4v0s1-before-turn19-blue-five-revision.json, and the tests that read positions from #19 on are pinned to it. Records for later turns are stale against the current fixture."
     },
     "regressions": [],
-    "coverage": "No regression asserts the #18 choice; the user gave the line, not a stated rule. The scheduling preference that chose blue 5 is not yet tied to a reviewed principle."
+    "coverageNote": "No regression asserts the #18 choice; the user gave the line, not a stated rule. The scheduling preference that chose blue 5 is not yet tied to a reviewed principle."
   },
   {
     "id": "t27-user-saves-yellow-five-and-replaces-continuation",
     "turn": 27,
-    "positionKey": "afa7e90db0dfc8f4dea2e2fdeb20d384819b8dbf957ddd26285d89a54dc8e034",
+    "positionKey": "9b0756f1ded4d834f5709ce02ab0ba61bcdb0e54b992efe8523ef1c1dad9eb3a",
     "status": "user-explained",
     "perspective": "Cathy deciding at position #27 (her move shows at #28). The fixture discarded; the engine preferred 5 to Donald, a Save Clue on his yellow 5 on chop, with her last clue token. The comparison cut off one action before the fixture line saved Alice's exposed yellow 4. After both lines were explained, the user revised the fixture to the Save line.",
     "source": {
@@ -2796,12 +2796,12 @@
       "fixtureRevision": "The previous continuation (5c16fd6) is in git history; no test reads positions after #27 of it. Records for later turns are stale against the current fixture."
     },
     "regressions": [],
-    "coverage": "No regression asserts the #27 choice; the engine already picks the Save."
+    "coverageNote": "No regression asserts the #27 choice; the engine already picks the Save."
   },
   {
     "id": "t34-player-with-fewest-useful-cards-discards",
     "turn": 34,
-    "positionKey": "b579b526533fc98d0bb8d8e1ad59a473e31e571432f49bee21e4e00bb40d27e8",
+    "positionKey": "fff1a070c24ba008af8a89552c68c469c68c6cbe7e59e3df6edca77796073f61",
     "status": "user-explained",
     "perspective": "Bob deciding at position #34 (his move shows at #35). In the fixture he discards his slot 4; the engine preferred 4 to Alice, a Save Clue on her yellow 4. The engine's forecasts had Donald give the same Save at #37 in the fixture's line, and Donald discard at #37 in its own.",
     "source": {
@@ -2817,12 +2817,12 @@
     "regressions": [
       "planner::tests::reviewed_turn_thirty_four_lets_the_player_without_useful_cards_discard"
     ],
-    "coverage": "The regression checks the per-player counts, the chosen move and the comparison reason, with controls for identical discarders and for a line that is a point ahead."
+    "coverageNote": "The regression checks the per-player counts, the chosen move and the comparison reason, with controls for identical discarders and for a line that is a point ahead."
   },
   {
     "id": "t38-user-replaces-continuation-with-discards-then-save",
     "turn": 38,
-    "positionKey": "5f512d695c2b7b6746f42ee7a6c2c750dcc3bac84fde226590532814094f5668",
+    "positionKey": "d3e5b9849e9ca5827aec8b6d87e0d443fec3ed541d5ed31ac8458c9d57fea306",
     "status": "user-explained",
     "perspective": "Bob deciding at position #38 (his move shows at #39). The fixture had Bob clue 4 to Alice as a Save Clue on her yellow 4; the engine preferred discarding his slot 3 and leaving the Save to a later player. Both lines were shown to the user, with every player holding one useful card, so the fewest-useful-cards rule did not decide.",
     "source": {
@@ -2835,13 +2835,14 @@
       "fixtureRevision": "The fixture now ends after 43 actions at score 19 with 7 clue tokens; the previous continuation to 25 (dda533b) is in git history. Records for later turns are stale against the current fixture."
     },
     "regressions": [],
-    "coverage": "Replay legality only; no regression asserts these choices.",
-    "supersededBy": "t39-user-has-cathy-give-the-yellow-four-save (moves from #40 on)"
+    "coverageNote": "Replay legality only; no regression asserts these choices.",
+    "supersededBy": "t39-user-has-cathy-give-the-yellow-four-save",
+    "supersededNote": "moves from #40 on"
   },
   {
     "id": "t39-user-has-cathy-give-the-yellow-four-save",
     "turn": 39,
-    "positionKey": "bb4424ba2702cead3402c78123f74173db88b960e236798246b7b15774af01f3",
+    "positionKey": "f5d3b901f4b43dcfd1711ca7d6341678c12ddb589fe5a80f3b6ab657aafd9b3f",
     "status": "user-explained",
     "perspective": "Cathy deciding at position #39 (her move shows at #40). The previous fixture (fff231e) had Cathy discard and Donald give the Save; the engine preferred Cathy cluing 4 to Alice. Both lines were shown to the user, noting that Cathy can prove her chop harmless while Donald cannot prove his.",
     "source": {
@@ -2854,12 +2855,12 @@
       "fixtureRevision": "The fixture now ends after 42 actions at score 19 with 4 clue tokens. This supersedes the #40 to #44 moves of t38-user-replaces-continuation-with-discards-then-save; Bob's red 2 discard at #39 stands."
     },
     "regressions": [],
-    "coverage": "Replay legality only; no regression asserts these choices."
+    "coverageNote": "Replay legality only; no regression asserts these choices."
   },
   {
     "id": "t42-bob-discards-to-draw-green-three",
     "turn": 42,
-    "positionKey": "fd9d47d63b375944bd26a136f3c65014cb7c342db37501581a06ab5a1e77b645",
+    "positionKey": "b841fbed2a3aea6ca4d1c726a6e77caa2ce205c06632373ff0e5baa40fbf6cf5",
     "status": "user-explained",
     "perspective": "Bob deciding at position #42 (his move shows at #43). The user first supplied 3 to Alice; the engine rejected it because its focus is Alice's chop, purple 3, which she would misplay as yellow 3 or green 3, and preferred yellow to Alice as a Play Clue on her yellow 3. The user then replaced the move with a discard.",
     "source": {
@@ -2874,9 +2875,9 @@
       "fixture": "#43 is Bob discarding blue 2 from slot 3."
     },
     "regressions": [
-      "planner::tests::reviewed_turn_forty_two_discards_to_draw_the_missing_green_three (slow tier)"
+      "planner::tests::reviewed_turn_forty_two_discards_to_draw_the_missing_green_three"
     ],
-    "coverage": "The regression checks both per-player counts, the chosen move and the comparison reason."
+    "coverageNote": "The regression checks both per-player counts, the chosen move and the comparison reason."
   },
   {
     "id": "t42-user-completes-continuation-to-twenty-five",
@@ -2894,7 +2895,7 @@
       "validation": "All 54 actions replay legally with no strikes, finishing at 25 with 6 clue tokens."
     },
     "regressions": [],
-    "coverage": "Replay legality only.",
+    "coverageNote": "Replay legality only.",
     "supersededBy": "t47-user-has-cathy-burn-instead-of-discarding",
     "supersededNote": "Moves from #48 on were replaced on 2026-12-13; #43 to #47 still stand."
   },
@@ -2914,6 +2915,6 @@
       "validation": "All 54 actions replay legally with no strikes, finishing at 25 with 4 clue tokens."
     },
     "regressions": [],
-    "coverage": "Replay legality only."
+    "coverageNote": "Replay legality only."
   }
 ]

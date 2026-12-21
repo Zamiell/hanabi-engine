@@ -18,12 +18,12 @@
     "regressions": [
       "h_group::tests::a_double_discard_situation_stalls_instead_of_discarding_chop"
     ],
-    "coverage": "The regression projects Cathy's forecast and requires Bob not to discard at #18; it also checks the Double Discard identity is red 4 and that no situation exists after Alice's #13 play (negative control). A remaining copy visible in another hand ends the situation; the p4v0s1 #29 timing regression (planner::tests::reviewed_turn_twenty_nine_clarification_preserves_save_timing) covers that case, where Cathy sees Donald's purple 4 after Bob discards the other. No remaining test asserts the #11 root choice itself."
+    "coverageNote": "The regression projects Cathy's forecast and requires Bob not to discard at #18; it also checks the Double Discard identity is red 4 and that no situation exists after Alice's #13 play (negative control). A remaining copy visible in another hand ends the situation; the p4v0s1 #29 timing regression (planner::tests::reviewed_turn_twenty_nine_clarification_preserves_save_timing) covers that case, where Cathy sees Donald's purple 4 after Bob discards the other. No remaining test asserts the #11 root choice itself."
   },
   {
     "id": "t1-branch-yellow-play-clue-protects-cathys-five",
     "turn": 1,
-    "positionKey": "d6717df2ab15db5a1029ec311c60f30e4b1fc27eb962564caef5c99daa8a1c5a",
+    "positionKey": "3dc0049a2d43597ec18caa604aaa50b155dc9191627b1612c0bab2a4159a1199",
     "status": "user-explained",
     "perspective": "Hypothetical branch from #1, not the fixture's line: Alice clues purple to Cathy (4 Charm), Bob blind-plays yellow 1, Cathy clues yellow to Bob, Donald blind-plays yellow 2, Alice clues yellow to Donald (Play Clue on yellow 4, Prompt on Bob's yellow 3). Bob then acts at #7 with Cathy's yellow 5 on her chop and 5 clue tokens. The engine's forecast had Bob clue 5 to Cathy.",
     "source": {
@@ -57,7 +57,7 @@
       "validation": "All 11 actions replay legally with no strikes: score 3, 2 clue tokens. The fixture ends there. The previous 50-action game is kept as crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json, and every test that read a p4v0s3 position is pinned to it with its assertions unchanged. The fixture's card notes were dropped, since they described the old game."
     },
     "regressions": [],
-    "coverage": "Replay legality only.",
+    "coverageNote": "Replay legality only.",
     "supersededBy": "t10-user-has-bob-save-donalds-two-first",
     "supersededNote": "Moves from #11 on were replaced on 2026-12-13; #2 to #10 still stand."
   },
@@ -79,7 +79,7 @@
     "regressions": [
       "h_group::tests::learning_rules::locked_hand_fill_in_is_a_stall_not_a_finesse"
     ],
-    "coverage": "Replay legality, plus Cathy's #12 green to Bob as a Locked Hand Fill-In Clue (documented at level 9, not a user ruling). No negative control yet for a Locked giver with a visibly better clue.",
+    "coverageNote": "Replay legality, plus Cathy's #12 green to Bob as a Locked Hand Fill-In Clue (documented at level 9, not a user ruling). No negative control yet for a Locked giver with a visibly better clue.",
     "supersededBy": "t10-user-has-bob-play-yellow-three-and-replaces-continuation"
   },
   {
@@ -100,7 +100,7 @@
     "regressions": [
       "h_group::tests::learning_rules::double_discard_fill_in_is_a_stall_to_the_player_who_sees_no_better_clue"
     ],
-    "coverage": "Each player's reading of the hypothetical clue, with Bob and Cathy as the negative control. The planner's choice at #13 is covered only by the replay scan."
+    "coverageNote": "Each player's reading of the hypothetical clue, with Bob and Cathy as the negative control. The planner's choice at #13 is covered only by the replay scan."
   },
   {
     "id": "t7-forecast-cathy-saves-donalds-last-purple-three",
@@ -120,7 +120,7 @@
     "regressions": [
       "planner::tests::unprojected_discard_does_not_beat_a_save_on_waiting_opportunity"
     ],
-    "coverage": "The projected Cathy move is a Save Clue on Donald's purple 3 (purple or 3). The root choice at #7 is unresolved."
+    "coverageNote": "The projected Cathy move is a Save Clue on Donald's purple 3 (purple or 3). The root choice at #7 is unresolved."
   },
   {
     "id": "t7-forecast-early-game-discard-shows-two-needs-no-save",
@@ -140,7 +140,7 @@
     "regressions": [
       "h_group::tests::learning_rules::discard_ending_the_early_game_shows_a_two_needs_no_save"
     ],
-    "coverage": "Each player's inference on the branch, Bob's missing 2 Save candidate, and two negative controls (next player without a known play; the fixture's own line). Bob's projected play is covered only by the explanation output."
+    "coverageNote": "Each player's inference on the branch, Bob's missing 2 Save candidate, and two negative controls (next player without a known play; the fixture's own line). Bob's projected play is covered only by the explanation output."
   },
   {
     "id": "t7-chop-move-of-bottom-deck-risk-beats-incomparable-line",
@@ -160,7 +160,7 @@
     "regressions": [
       "planner::tests::chop_move_of_a_bottom_deck_risk_wins_among_incomparable_lines"
     ],
-    "coverage": "The choice, the Chop Move flag for both clues, the comparison in both orders, and a control where the same forecast without the Chop Move is not preferred. No second reviewed position exercises the rule."
+    "coverageNote": "The choice, the Chop Move flag for both clues, the comparison in both orders, and a control where the same forecast without the Chop Move is not preferred. No second reviewed position exercises the rule."
   },
   {
     "id": "t10-user-has-bob-play-yellow-three-and-replaces-continuation",
@@ -181,12 +181,12 @@
     "regressions": [
       "h_group::tests::a_giver_cannot_promise_a_delayed_play_through_their_own_unknown_card"
     ],
-    "coverage": "The regression covers Alice's reading of Cathy's 3 clue at #20 (purple 3, not 'green 3 or purple 3'), an engine bug the new line exposed. No test pins the root choices; the replay scan still disagrees at #12, #18, #22, #23 and #24 (2026-12-15)."
+    "coverageNote": "The regression covers Alice's reading of Cathy's 3 clue at #20 (purple 3, not 'green 3 or purple 3'), an engine bug the new line exposed. No test pins the root choices; the replay scan still disagrees at #12, #18, #22, #23 and #24 (2026-12-15)."
   },
   {
     "id": "t17-forecast-teammate-clue-through-forecasters-unseen-cards",
     "turn": 17,
-    "positionKey": "0bd8a6e7fb63373b50ffdf8e0f4124687b9e43da902425fc0351d639b62cf5c8",
+    "positionKey": "69f4380264df50883b69ecdef6b84e1e365e09824c5484f034d2ef543b619fc6",
     "status": "user-explained",
     "perspective": "Bob at #18 of game-p4v0s3.json, forecasting the fixture move (play purple 2). The question is Alice's projected move before #26 in that forecast.",
     "source": {
@@ -201,6 +201,6 @@
     "regressions": [
       "h_group::tests::a_forecast_discards_instead_of_a_clue_through_the_forecasters_unseen_cards"
     ],
-    "coverage": "The regression covers the fixture move's forecast at #18: Alice discards red 4, marked as assumed with a possible loss, and the line continues. Bob's selected move at #18 is covered by the replay scan only."
+    "coverageNote": "The regression covers the fixture move's forecast at #18: Alice discards red 4, marked as assumed with a possible loss, and the line continues. Bob's selected move at #18 is covered by the replay scan only."
   }
 ]

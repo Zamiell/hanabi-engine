@@ -2,7 +2,7 @@
   {
     "id": "t5-five-stall-must-be-last-resort",
     "turn": 5,
-    "positionKey": "4464559b7d95cd278f50a3727a6f1b7f504fbb83928e84bc0697d532e4fd17a3",
+    "positionKey": "f9a2e1e71b432ea10309b4274ea5559b5d6be2044f8c750cdf6eb876a9284cc7",
     "status": "unresolved",
     "perspective": "Alice; yellow to Cathy is the reviewed fixture action. This is a documented-convention implementation finding, not a new user strategy ruling.",
     "source": {
@@ -40,7 +40,7 @@
   {
     "id": "t10-demonstrated-layer-pause-comparison",
     "turn": 10,
-    "positionKey": "5d934587318654c473075822edf8b1b0ed4a000387b9e400f2911aed5d415119",
+    "positionKey": "fdf6d15f663fea1de158e68a0db7d5fbe56016dad71d995916ddc293d8ee5fdd",
     "status": "unresolved",
     "perspective": "Bob comparing the fixture 3s to Donald with purple to Alice. Document-derived implementation finding, not a new user strategy ruling.",
     "source": {
@@ -82,7 +82,7 @@
   {
     "id": "t7-fix-meaning-in-nested-views",
     "turn": 7,
-    "positionKey": "8c39528384c2f148455611e11ef2340d27e4241496a1c7f4e3840ef1bc737765",
+    "positionKey": "068fc387fed486f05e60cdb0361faf2f4e9a8eeac19c92f49a6bbf7923913ffb",
     "status": "unresolved",
     "perspective": "Document-derived implementation finding during the autonomous replay audit; not a new user strategy ruling.",
     "source": {
@@ -105,7 +105,7 @@
   {
     "id": "t13-load-clue-rewinds-priority",
     "turn": 13,
-    "positionKey": "4fb8da1e0636666ee2a79f62e7ba3e8975bb43d0ce00ace8db3a7394cd93a6c9",
+    "positionKey": "ac458b028ca6d3d15f505e89bb76e615da096fb12a3412228cd99179232114e8",
     "status": "unresolved",
     "perspective": "Document-derived implementation finding during the autonomous replay audit; not a new user strategy ruling.",
     "source": {
@@ -130,7 +130,7 @@
   {
     "id": "t10-direct-play-does-not-manufacture-bluff",
     "turn": 10,
-    "positionKey": "5d934587318654c473075822edf8b1b0ed4a000387b9e400f2911aed5d415119",
+    "positionKey": "fdf6d15f663fea1de158e68a0db7d5fbe56016dad71d995916ddc293d8ee5fdd",
     "status": "unresolved",
     "perspective": "Document-derived implementation finding during the autonomous replay audit; not a new user strategy ruling.",
     "source": {
@@ -151,7 +151,7 @@
   {
     "id": "t2-clued-green-one-cannot-be-bluffed",
     "turn": 2,
-    "positionKey": "f05036c2b04173320253b5965b0767f44390de6488d33bc59e98b1cbdd311513",
+    "positionKey": "40b9c25c229b0c5b4c6a468f9d7c31ff122cea0a3a577ae3381d3ffe9654281d",
     "status": "unresolved",
     "perspective": "Document-derived recognition bug seen in the turn-12 competing forecast; no new user ruling.",
     "source": {
@@ -171,7 +171,7 @@
   {
     "id": "t12-convention-known-play-earns-handoff",
     "turn": 12,
-    "positionKey": "c2a36e818cf66c93ea1f75b5f85f6346adf3c45b5753041719154daa4365c586",
+    "positionKey": "f9f13b5482389b3307ae0a459755d2566d7b2c79520ff585e365190a2cc3731b",
     "status": "unresolved",
     "perspective": "Donald comparing fixture b3 with blue to Bob. Applies the existing user teamwork ruling; this is not a new turn-12 user explanation.",
     "source": {
@@ -202,7 +202,7 @@
   {
     "id": "t12-paused-priority-load-clue-is-safe",
     "turn": 12,
-    "positionKey": "c2a36e818cf66c93ea1f75b5f85f6346adf3c45b5753041719154daa4365c586",
+    "positionKey": "f9f13b5482389b3307ae0a459755d2566d7b2c79520ff585e365190a2cc3731b",
     "status": "unresolved",
     "perspective": "Donald on the reviewed rank-3 branch choosing between his demonstrated y1 layer and the newer b3 Play Clue. Document-derived implementation fix, not a new user strategy ruling.",
     "source": {
@@ -224,7 +224,7 @@
   {
     "id": "t16-priority-dependency-cannot-invent-duplicate-five",
     "turn": 16,
-    "positionKey": "307b4db26fd808f70266f672577e783e1118b32a4b0780485b60a2eaa0bb797f",
+    "positionKey": "93d1c7816f15b5755583b5efb9e23a1f3a056a2b15b1aa4b94f791fcdd79f217",
     "status": "unresolved",
     "perspective": "Donald sees Cathy’s unique r5. Her identity remains unavailable to Cathy herself; forecast draws remain unknown.",
     "source": {
@@ -288,7 +288,7 @@
   {
     "id": "t16-finesse-plays-both-greens-before-handoff",
     "turn": 16,
-    "positionKey": "307b4db26fd808f70266f672577e783e1118b32a4b0780485b60a2eaa0bb797f",
+    "positionKey": "93d1c7816f15b5755583b5efb9e23a1f3a056a2b15b1aa4b94f791fcdd79f217",
     "status": "user-explained",
     "perspective": "Donald comparing 4s to Alice with r4 followed by Alice green to Bob. No hidden draws are assumed.",
     "source": {
@@ -308,7 +308,7 @@
   {
     "id": "t27-gentlemans-discard-funds-blue-five",
     "turn": 27,
-    "positionKey": "7891817c955836e42e3df888d18d10c278e0566822948f3a66e4b34ed37b7dbd",
+    "positionKey": "b9e6df73bfa9afdc2e057129fcf01824b0660edbda6ad2c3f1bbdc155ae9197f",
     "status": "superseded",
     "perspective": "Cathy knows her playable y3 and sees Bob's matching y3 on finesse position. Zero clues. Her y5 is convention-known; other own cards and future draws stay unknown.",
     "source": {
@@ -345,7 +345,7 @@
   {
     "id": "t27-user-gentlemans-discard-and-four-finesse",
     "turn": 27,
-    "positionKey": "7891817c955836e42e3df888d18d10c278e0566822948f3a66e4b34ed37b7dbd",
+    "positionKey": "b9e6df73bfa9afdc2e057129fcf01824b0660edbda6ad2c3f1bbdc155ae9197f",
     "status": "user-explained",
     "perspective": "User-supplied recorded continuation. Cathy transfers her known y3 to Bob; future draws are replay events, not knowledge available at turn 27.",
     "source": {
@@ -424,7 +424,7 @@
   {
     "id": "t29-known-playable-gentlemans-discard-is-not-sacrifice",
     "turn": 29,
-    "positionKey": "3885eaad7d4cb8977da19779ecac1482260183ac9fb38373c1cd3305d3288929",
+    "positionKey": "9f1a34053d14ad9eba01403ccd6e43b91c22e4fcb124deb40dfa558ce5901c62",
     "status": "user-explained",
     "perspective": "Alice knows g4 from her green and rank4 clues. Cathy holds the other g4 on finesse position. Applies in actual replay and Donald’s forecast after 5s to Alice without revealing Donald’s hand or future draws.",
     "source": {
@@ -448,7 +448,7 @@
   {
     "id": "t28-five-save-versus-blue-refund-evaluation",
     "turn": 28,
-    "positionKey": "708c208e5366c5eee53b40e7ac1093d5e9fc1481963f295d4d4f792fde80fdda",
+    "positionKey": "323b804b04fed55510006368d8fc88142a83d3bad22be2924d9afc6766bc8b8c",
     "status": "superseded",
     "perspective": "Donald after Cathy’s Gentleman’s Discard. His own hidden hand and all subsequent draws remain unknown. User has already selected 5s to Alice; the pending question concerns its general strategic benefit, not permission to use the move.",
     "source": {
@@ -486,7 +486,7 @@
   {
     "id": "t28-five-clue-secures-delayed-blue-play-and-purple-clarification",
     "turn": 28,
-    "positionKey": "708c208e5366c5eee53b40e7ac1093d5e9fc1481963f295d4d4f792fde80fdda",
+    "positionKey": "323b804b04fed55510006368d8fc88142a83d3bad22be2924d9afc6766bc8b8c",
     "status": "user-explained",
     "perspective": "Donald comparing 5s to Alice with blue to Alice. Alice already knows playable g4; 5s leaves the new five ambiguous g5/b5 until g4 plays. Donald sees b5, but Alice does not know that face. Future draws stay unknown.",
     "source": {
@@ -508,7 +508,7 @@
   {
     "id": "t29-gentlemans-discard-token-timing-versus-earlier-play",
     "turn": 29,
-    "positionKey": "3885eaad7d4cb8977da19779ecac1482260183ac9fb38373c1cd3305d3288929",
+    "positionKey": "9f1a34053d14ad9eba01403ccd6e43b91c22e4fcb124deb40dfa558ce5901c62",
     "status": "superseded",
     "perspective": "Alice after Donald’s reviewed 5s clue. Existing user continuation chooses the g4 transfer; this is a question about its comparative benefit, not about transfer legality.",
     "source": {
@@ -546,7 +546,7 @@
   {
     "id": "t29-user-retains-gentlemans-discard-and-revises-continuation",
     "turn": 29,
-    "positionKey": "3885eaad7d4cb8977da19779ecac1482260183ac9fb38373c1cd3305d3288929",
+    "positionKey": "9f1a34053d14ad9eba01403ccd6e43b91c22e4fcb124deb40dfa558ce5901c62",
     "status": "user-explained",
     "perspective": "Alice retains the g4 Gentleman’s Discard; the user replaces the recorded continuation through the perfect finish.",
     "source": {
@@ -586,7 +586,7 @@
   {
     "id": "t32-purple-clue-touches-two-unidentified-purple-twos",
     "turn": 32,
-    "positionKey": "c02a1464d7d1f894c7444afa7a8b944b1833945b354e32ea598c9bba5e791b2e",
+    "positionKey": "be4cd46ee7066d26708c573759a4cacc88d1a96bb3aff3ffca41eb39b5bd2b53",
     "status": "superseded",
     "perspective": "Donald: one clue, stacks r5/y3/g4/b4/p1, 14 cards in deck. Bob has p2 #5 slot4, p2 #6 slot3, y2 #25 slot2, p4 #34 slot1. Donald’s own chop #12 is physically b2 but unknown to him.",
     "source": {
@@ -625,7 +625,7 @@
   {
     "id": "t32-duplicate-touch-has-safe-future-clarification",
     "turn": 32,
-    "positionKey": "c02a1464d7d1f894c7444afa7a8b944b1833945b354e32ea598c9bba5e791b2e",
+    "positionKey": "be4cd46ee7066d26708c573759a4cacc88d1a96bb3aff3ffca41eb39b5bd2b53",
     "status": "user-explained",
     "perspective": "Donald evaluates purple to Bob using current visible cards and owner knowledge, without future draws.",
     "source": {
@@ -657,7 +657,7 @@
   {
     "id": "t37-yellow-four-refund-timing-versus-purple-three-priority",
     "turn": 37,
-    "positionKey": "daa53f92e2c06dff76397ab4dca41a9e2f57a8d22e274c330ddb9f01d35dcdc5",
+    "positionKey": "47f4784ce36fb5de99a6eeaf08f3d9c4f5bd32d2364b8e79c407684260df6603",
     "status": "superseded",
     "perspective": "Alice knows y4 #31, p3 #33 and p5 #24. One clue, 11 cards in deck, stacks r5/y3/g4/b5/p2. Both playable cards unlock already-clued teammates.",
     "source": {
@@ -707,7 +707,7 @@
   {
     "id": "t37-same-priority-prefers-earlier-five-refund",
     "turn": 37,
-    "positionKey": "daa53f92e2c06dff76397ab4dca41a9e2f57a8d22e274c330ddb9f01d35dcdc5",
+    "positionKey": "47f4784ce36fb5de99a6eeaf08f3d9c4f5bd32d2364b8e79c407684260df6603",
     "status": "user-explained",
     "perspective": "Alice has known p3 and y4, both leading into clued teammates; no chop needs protection.",
     "source": {
@@ -730,7 +730,7 @@
   {
     "id": "t44-secured-win-burn-before-endgame-threshold",
     "turn": 44,
-    "positionKey": "9555cf171107f3f7236ab213179a466ec7b68d162647a5827b9cd891b2f83b9a",
+    "positionKey": "60336e9b63501d9f908c9321b1de8267ec905ec92822bd76ed34206c9191d358",
     "status": "superseded",
     "perspective": "Donald: score23, three clues, five cards in deck. Alice has known p5 and Bob has known g5; all other identities are obsolete. Own chop #26 is unknown to Donald (actual p1).",
     "source": {
@@ -762,7 +762,7 @@
   {
     "id": "t43-equivalent-winning-play-clues-prefer-color",
     "turn": 43,
-    "positionKey": "cf0a3d92c55525bddd8cd2677ed64d3deb60ec35b5f764e1dd825a4839223968",
+    "positionKey": "d9f5c3c78063a0b6ca35a15fc705e7e3f233aad89b4943aa89f5285f55b7b30a",
     "status": "user-explained",
     "perspective": "Cathy before either green or 5s to Bob. Bob has an unclued g5; Alice has the already-known p5. The preceding assistant report concerned Donald at turn44 AFTER green; the user did not explicitly name a turn, so this record applies the supplied reasoning only to the verified matching setup at43. Whether a repeat clue at44 is intended remains pending clarification.",
     "source": {
@@ -794,7 +794,7 @@
   {
     "id": "t44-secured-finish-prefers-fill-in-burn",
     "turn": 44,
-    "positionKey": "9555cf171107f3f7236ab213179a466ec7b68d162647a5827b9cd891b2f83b9a",
+    "positionKey": "60336e9b63501d9f908c9321b1de8267ec905ec92822bd76ed34206c9191d358",
     "status": "user-explained",
     "perspective": "Donald after Cathy has already clued green to Bob. g5 is known, Alice has p5, and those two plays complete the stacks. Neither a discard nor its extra token is required.",
     "source": {
@@ -821,7 +821,7 @@
   {
     "id": "t12-finessed-red-three-excludes-later-three-clue",
     "turn": 12,
-    "positionKey": "c2a36e818cf66c93ea1f75b5f85f6346adf3c45b5753041719154daa4365c586",
+    "positionKey": "f9f13b5482389b3307ae0a459755d2566d7b2c79520ff585e365190a2cc3731b",
     "status": "user-explained",
     "perspective": "Donald at position #12, after Cathy's blind red 2, deciding whether his 3 in slot 1 (clued by Bob on #11; actually blue 3) is playable.",
     "source": {
