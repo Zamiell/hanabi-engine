@@ -66,7 +66,10 @@ scripts/build-web.sh
 python3 -m http.server --directory target/web
 ```
 
-The "Web page" workflow publishes it to GitHub Pages on each push to `main`.
+The page renders the engine's `analyze --format json` report.
+`node --test web/tests/*.test.js` runs its unit tests and, after
+`scripts/build-web.sh`, a WebAssembly smoke test; CI runs both. The "Web page"
+workflow publishes the page to GitHub Pages after CI passes on `main`.
 
 ## Try the bot on Hanabi Live
 

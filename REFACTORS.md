@@ -52,7 +52,7 @@ test) or a decision before the related refactor proceeds.
       simplifies to `promptable.contains(c)`, so the set never affects a result.
       Implementing the comment would change behavior, which is a convention
       question. Impact: medium.
-- [ ] **Review anchors are mostly stale because of format-only changes.** Files:
+- [x] **Review anchors are mostly stale because of format-only changes.** Files:
       `scripts/replay_reviews.py:14-37`, `docs/replay-reviews/README.md:14-19`.
       Change: hash a normalized position (decoded actions plus the materialized
       deck, players and options) instead of raw fixture JSON. Check
@@ -61,7 +61,7 @@ test) or a decision before the related refactor proceeds.
       fixture. Format-only commits 658266e and 87e721e turned p4v0s2 anchors
       STALE (confirmed: 3 of 4 anchored p4v0s2 reviews show STALE), so STALE has
       stopped protecting rulings. Impact: high.
-- [ ] **Four whole-replay parity tests run nowhere routinely.** Files:
+- [x] **Four whole-replay parity tests run nowhere routinely.** Files:
       `.github/workflows/ci.yml:92-104`, `AGENTS.md` (Validation),
       `docs/testing.md:32,53-56`, `docs/technical-overview.md:449-452`. Change:
       move the exclusions into a named nextest profile or a checked-in
@@ -74,18 +74,18 @@ test) or a decision before the related refactor proceeds.
 - [ ] **p4v0s415 review boundary disagrees across sources (needs review).**
       Files: `docs/testing.md:187,211-221`,
       `crates/hanabi-protocol/tests/fixtures/expert-manifest.json:2-8`,
-      `htests/replay.rs:3535`, `docs/audit-implementation.md:62-63`. Change:
-      confirm the actual boundary with the user, then make all four agree. Why:
-      testing.md says the review covers moves through 36. The manifest says
-      every move (`reviewedThrough: null`). The test comment says "through turn
-      46". Impact: medium.
+      `htests/replay.rs:3535`, `docs/history/audit-implementation.md:62-63`.
+      Change: confirm the actual boundary with the user, then make all four
+      agree. Why: testing.md says the review covers moves through 36. The
+      manifest says every move (`reviewedThrough: null`). The test comment says
+      "through turn 46". Impact: medium.
 - [ ] **Manifest `checks` field is never executed.** Files:
       `htests/replay.rs:3400-3458`, `expert-manifest.json`. Change: add a fast
       test that runs `replay.replay()` for every entry whose `checks` contains
       `legality`. Dispatch the parity tests on `checks` instead of asserting the
       two-check form. Why: p4v0s1's `["legality"]` contract is never read.
       Impact: medium.
-- [ ] **Ledger lists a deleted regression test.** Files:
+- [x] **Ledger lists a deleted regression test.** Files:
       `docs/replay-reviews/p4v0s9.json:269`. Change: move
       `planner::tests::reviewed_occupied_recipient_does_not_need_unextended_play_acceleration`
       (deleted in bf4e107) to `removedRegressions`. Add the ledger validator
@@ -1034,7 +1034,7 @@ and `hanabi-search`.
 
 ### Scripts
 
-- [ ] **Shared `scripts/repo.py`.** Files: `scripts/workflow.py:15,29-33`,
+- [x] **Shared `scripts/repo.py`.** Files: `scripts/workflow.py:15,29-33`,
       `scripts/replay_reviews.py:9-10,45-49`,
       `scripts/replay_scan.py:28-30,89-96,123,193`,
       `scripts/hanabi_live_bot.py:725,810,864`,
@@ -1044,34 +1044,34 @@ and `hanabi-search`.
       `write_json_atomic`. Why: the repo root is computed five ways, and
       `replay_scan` accepts paths where `replay_reviews` rejects them. Impact:
       medium.
-- [ ] **Add a schema validator for the review ledgers.** Files:
+- [x] **Add a schema validator for the review ledgers.** Files:
       `docs/replay-reviews/*.json`, `scripts/tests/test_replay_reviews.py`.
       Change: check unique ids, the `status` enum, required keys, `supersededBy`
       targets, and that each `regressions` name exists. Settle on one of
       `coverage`/`coverageNote` (36 and about 90 entries). Impact: medium.
-- [ ] **Typed bot settings instead of argv re-parsing.** Files:
+- [x] **Typed bot settings instead of argv re-parsing.** Files:
       `scripts/hanabi_live_bot.py:129-132,317-331,674-695,774-778,843-857`,
       `scripts/tests/test_hanabi_live_bot.py:432-552`. Change: a settings
       dataclass from which each game's command is built, and one
       `H_GROUP_LEVELS` constant. Why: today the code patches argv by scanning
       for flag spellings. Impact: medium.
-- [ ] **One "our move is pending" predicate.** Files:
+- [x] **One "our move is pending" predicate.** Files:
       `scripts/hanabi_live_bot.py:477-486,574-583`,
       `scripts/hanabi_live_game.py:8-73`. Change:
       `LiveGame.awaiting_our_move(turn)`. Why: the two checks compare the player
       index differently. Impact: medium.
-- [ ] **Python tooling.** Files: `scripts/check.sh:225-239`,
+- [x] **Python tooling.** Files: `scripts/check.sh:225-239`,
       `scripts/requirements-dev.txt`,
       `scripts/tests/test_hanabi_live_bot.py:22-49`,
       `docs/technical-overview.md:429-434`. Change: replace the hard-coded
       `py_compile` list (it omits four files) with `compileall`, add
       `ruff format --check`/`ruff check`, and drop the hand-written annotation
       AST walker. Impact: medium.
-- [ ] **Use the `scan` profile in the link generator.** Files:
+- [x] **Use the `scan` profile in the link generator.** Files:
       `scripts/generate-hanab-live-link.sh:8-9`. Why: it builds a separate
       dev-profile binary, costing one extra full build per worktree. Impact:
       medium.
-- [ ] **Shell and script cleanups.** Files:
+- [x] **Shell and script cleanups.** Files:
       `scripts/{check.sh:23,50-58,73,92-100,151,253-260, check-exhaustive.sh, check-self-play.sh, generate-hanab-live-link.sh, build-web.sh}`
       (shared `lib.sh` for the root and PATH; one `finish_check`; forward the
       original `"$@"`), `hanabi_live_bot.py:101-104,181-191,515-667` (reconnect
@@ -1080,7 +1080,7 @@ and `hanabi-search`.
       `hanabi_live_engine.py:63-121` (one failure helper; redundant asserts),
       bot trace directory (add `--trace-dir`, or fix the README's "by default").
       Impact: low.
-- [ ] **Script test gaps.** Files: `scripts/replay_scan.py` (no tests),
+- [x] **Script test gaps.** Files: `scripts/replay_scan.py` (no tests),
       `scripts/hanabi_live_game.py`, `scripts/workflow.py:181-189`
       (`known_filter`), `scripts/tests/test_hanabi_live_bot.py:176-366`. Change:
       add unit tests, rename `PersistentEngineTests`, import from defining
@@ -1088,40 +1088,42 @@ and `hanabi-search`.
 
 ### Web
 
-- [ ] **Consume the JSON report instead of scraping `--explain` text.** Files:
+- [x] **Consume the JSON report instead of scraping `--explain` text.** Files:
       `web/worker.js:351-388`, `web/app.js:80-81,239-321`,
       `cli/explain.rs:24-101,678`. Change: run with `--format json --lines 2`
       and render from `bestLabel`, `fixtureLabel`, `replayLink` and `lines[]`.
       Remove `LINE_HEADER`, `parseLines` and the prefix matching. Why: any
       wording change in explain.rs silently breaks the published page. Impact:
       high.
-- [ ] **Build and smoke-test the wasm target in CI.** Files:
+- [x] **Build and smoke-test the wasm target in CI.** Files:
       `.github/workflows/{ci.yml,pages.yml:127-160}`, `web/wasi.js:1-4`. Change:
       add `cargo check --target wasm32-wasip1 -p hanabi-cli` and a Node
       `runWasi` smoke test. Unit-test `parseGame`/`linkedReplay` with
       `node --test`. Why: the target compiles only after a push to `main`, and
       the deployed page is never executed. Impact: medium.
-- [ ] **Small web cleanups.** Files: `web/app.js:150,181-185,211,229,296`
+- [x] **Small web cleanups.** Files: `web/app.js:150,181-185,211,229,296`
       (`discardWorker()`; parse the input once; rename `line`),
       `web/wasi.js:62-95` (`iovecs` generator), `web/style.css:65-194` (one
       `.panel` rule). Impact: low.
 
 ### CI and configuration
 
-- [ ] **Cache Cargo builds.** Files:
+- [x] **Cache Cargo builds.** Files:
       `.github/workflows/{ci.yml,pages.yml,self-play.yml}`. Change: add pinned
       `Swatinem/rust-cache` with per-job keys, and pip caching. Why: six Rust
       jobs, including the 90-minute slow tier and the 120-minute self-play run,
       compile from scratch. Impact: high.
-- [ ] **Pin tool versions in one place.** Files: `scripts/check.sh:165-186,245`,
+- [x] **Pin tool versions in one place.** Files: `scripts/check.sh:165-186,245`,
       `.github/workflows/ci.yml:19-90`, `docs/technical-overview.md:445,463`.
       Change: one versions file (nextest 0.9.152, hawk 0.1.18, toolchain
       1.100.0) read by both, and consider `rust-toolchain.toml`. Impact: medium.
-- [ ] **Gate the Pages deploy on CI.** Files:
+      Done with `.config/tool-versions.env`; no `rust-toolchain.toml`, which
+      would pin every local build to 1.100.0 instead of stable.
+- [x] **Gate the Pages deploy on CI.** Files:
       `.github/workflows/pages.yml:127-136`. Change: trigger on a successful
       `workflow_run`. Why: today the page deploys even when tests fail. Impact:
       low.
-- [ ] **Configuration hygiene.** Files: `.github/workflows/ci.yml:18-24` (the
+- [x] **Configuration hygiene.** Files: `.github/workflows/ci.yml:18-24` (the
       MSRV job lacks a timeout, step names and a version comment),
       `.github/dependabot.yml` (missing; actions and dev dependencies are
       SHA/exact-pinned), `prettier.config.mjs:9` (tsconfig globs, but no
@@ -1137,31 +1139,31 @@ and `hanabi-search`.
 
 ### Documentation
 
-- [ ] **Relocate `refactor.md`.** Files: `refactor.md:1-6,260-282`, `README.md`.
+- [x] **Relocate `refactor.md`.** Files: `refactor.md:1-6,260-282`, `README.md`.
       Change: rename it to `docs/refactor-history.md` and link it. Move the
       evergreen "Design guardrails" block into `docs/architecture.md`. Why: it
       is unlinked, easily confused with this file, and its guardrails sit
       between dated entries. Impact: medium.
-- [ ] **Archive the dated one-off reports.** Files:
+- [x] **Archive the dated one-off reports.** Files:
       `docs/{audit-implementation, audit-removal-results, architecture-review-2026-09-18, charm-giver-exclusion-2026-09-10, convention-admission-audit-2026-09-24, inference-performance-2026-09-15, self-play-2026-09-08, replay-cache-2026-10-03}.md`,
       historical parts of `replay-profile.md` and `future-card-quality.md`.
       Change: move them to `docs/history/` with a banner. Why: they report stale
       counts, versions and `shared-replay-json` links, and one is linked from
       nowhere. Impact: medium.
-- [ ] **Replace the stale command listing in the technical overview.** Files:
+- [x] **Replace the stale command listing in the technical overview.** Files:
       `docs/technical-overview.md:414-447`. Change: link to `check.sh --help`
       and testing.md. Fix the stale facts (`--fail-fast`; rollouts are Levels 1,
       10 and Max, not five levels). Impact: medium.
-- [ ] **Separate testing.md from validation workflow.** Files:
+- [x] **Separate testing.md from validation workflow.** Files:
       `docs/testing.md:1-183`, `AGENTS.md`. Change: keep provenance and
       categories, and link to AGENTS.md instead of restating it (already
       drifting; "both check modes" when there are four). Impact: medium.
-- [ ] **Complete the README.** Files: `README.md:18-47,84-127`. Change: list all
+- [x] **Complete the README.** Files: `README.md:18-47,84-127`. Change: list all
       docs and the developer scripts. Recommend `scripts/check.sh` instead of a
       raw `cargo test --workspace --all-targets` (which runs the slow tier and
       known failures). Use `--live-turn` in the example. Document the bot's
       `HANABI_*` environment variables. Impact: medium.
-- [ ] **Small doc fixes.** Files: `docs/h-group.md:131-161` and
+- [x] **Small doc fixes.** Files: `docs/h-group.md:131-161` and
       `docs/h-group-coverage.md:246-300` (two level tables with drifted names;
       self-contradictory enforcement claims), `docs/self-play.md:8-104`
       (undocumented automatic baseline; one-off timings),
