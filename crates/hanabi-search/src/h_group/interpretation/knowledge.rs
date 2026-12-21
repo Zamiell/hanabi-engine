@@ -1708,21 +1708,13 @@ pub(in crate::h_group) fn snapshot_connection_exists(
             unknown_observer_finesse = true;
             continue;
         }
-        let mut simulated = stack_heights;
-        for (position, card) in unclued.iter().enumerate() {
-            let Some(identity) = view.identity(*card) else {
-                break;
-            };
-            if identity == expected {
-                if position == 0 || layered {
-                    return true;
-                }
-                break;
-            }
-            if position > 0 && !layered || !is_playable_at(simulated, identity) {
-                break;
-            }
-            simulated[identity.suit.index()] = identity.rank.number();
+        if super::finesse_reaches(
+            unclued.iter().map(|card| view.identity(*card)),
+            expected,
+            layered,
+            stack_heights,
+        ) {
+            return true;
         }
     }
     unknown_observer_finesse
@@ -1777,22 +1769,19 @@ fn snapshot_prompt_exists(
             unknown_observer_prompt = true;
             continue;
         }
-        if candidates
-            .iter()
-            .position(|card| view.identity(*card) == Some(expected))
-            .is_some_and(|correct| {
-                candidates[..correct].iter().all(|card| {
-                    view.identity(*card).map_or_else(
-                        || {
-                            let possibilities = IdentitySet::from_facts(facts[card.index()]);
-                            possibilities
-                                .all_nonempty(|identity| is_playable_at(stack_heights, identity))
-                        },
-                        |identity| is_playable_at(stack_heights, identity),
-                    )
-                })
-            })
-        {
+        if super::prompt_reaches(
+            &candidates,
+            |card| view.identity(card) == Some(expected),
+            |card| {
+                view.identity(card).map_or_else(
+                    || {
+                        IdentitySet::from_facts(facts[card.index()])
+                            .all_nonempty(|identity| is_playable_at(stack_heights, identity))
+                    },
+                    |identity| is_playable_at(stack_heights, identity),
+                )
+            },
+        ) {
             return true;
         }
     }
@@ -1840,6 +1829,8 @@ fn snapshot_direct_reverse_finesse_exists(
                 .flatten()
         })
         .collect::<Vec<_>>();
+    // Unlike `finesse_reaches`, this walk skips a card it cannot place or
+    // that would not play, rather than stopping there.
     let visible = finesse_candidates.iter().any(|(actor_index, cards)| {
         let mut simulated = stack_heights;
         cards.iter().enumerate().any(|(position, card)| {

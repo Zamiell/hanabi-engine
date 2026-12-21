@@ -3173,15 +3173,14 @@ pub(super) fn delayed_connection_score(
                     && prompt_allows(card, connector)
             })
             .collect::<Vec<_>>();
-        candidates
-            .iter()
-            .position(|card| card.identity == Some(connector))
-            .is_some_and(|correct| {
-                candidates[..correct].iter().all(|card| {
-                    card.identity
-                        .is_some_and(|identity| is_playable_now(view, identity))
-                })
-            })
+        prompt_reaches(
+            &candidates,
+            |card| card.identity == Some(connector),
+            |card| {
+                card.identity
+                    .is_some_and(|identity| is_playable_now(view, identity))
+            },
+        )
     });
     let has_finesse = !has_prompt
         && player_order
@@ -3452,33 +3451,65 @@ pub(super) fn visible_finesse_connects_at(
     gotten: &CardSet,
     already_playing: &CardSet,
     special_finesses: bool,
+    stack_heights: [u8; 5],
+) -> bool {
+    finesse_reaches(
+        hand.iter()
+            .rev()
+            .filter(|card| {
+                Some(card.id) != focus
+                    && !gotten.contains(&card.id)
+                    && !already_playing.contains(&card.id)
+            })
+            .map(|card| card.identity),
+        expected,
+        special_finesses,
+        stack_heights,
+    )
+}
+
+/// Whether a Finesse reaches `expected` through `identities`, one player's
+/// unclued cards in Finesse Position order (`None` for an unseen card). The
+/// first card is a Finesse; with `layered` (Layered Finesses), a later card is
+/// reached when every card before it plays in turn. An unseen card stops it.
+pub(super) fn finesse_reaches(
+    identities: impl IntoIterator<Item = Option<Card>>,
+    expected: Card,
+    layered: bool,
     mut stack_heights: [u8; 5],
 ) -> bool {
-    for (position, card) in hand
-        .iter()
-        .rev()
-        .filter(|card| {
-            Some(card.id) != focus
-                && !gotten.contains(&card.id)
-                && !already_playing.contains(&card.id)
-        })
-        .enumerate()
-    {
-        let Some(identity) = card.identity else {
+    for (position, identity) in identities.into_iter().enumerate() {
+        let Some(identity) = identity else {
             return false;
         };
         if identity == expected {
-            return position == 0 || special_finesses;
+            return position == 0 || layered;
         }
-        if position > 0 && !special_finesses {
-            return false;
-        }
-        if !is_playable_at(stack_heights, identity) {
+        if position > 0 && !layered || !is_playable_at(stack_heights, identity) {
             return false;
         }
         stack_heights[identity.suit.index()] = identity.rank.number();
     }
     false
+}
+
+/// Whether a Prompt through `candidates`, one player's eligible clued cards in
+/// Prompt order, reaches the `expected` card with every earlier card
+/// `playing_first`. Only cards before the correct one can obstruct it.
+/// <https://hanabi.github.io/level-2/#the-double-prompt--triple-prompt--quadruple-prompt>
+pub(super) fn prompt_reaches<T: Copy>(
+    candidates: &[T],
+    expected: impl Fn(T) -> bool,
+    playing_first: impl Fn(T) -> bool,
+) -> bool {
+    candidates
+        .iter()
+        .position(|card| expected(*card))
+        .is_some_and(|correct| {
+            candidates[..correct]
+                .iter()
+                .all(|card| playing_first(*card))
+        })
 }
 
 pub(super) fn tempo_clue_candidates(
@@ -3586,13 +3617,18 @@ pub(super) fn has_out_of_order_prompt(view: &PlayerView, gotten: &CardSet) -> bo
             .rev()
             .filter(|card| gotten.contains(&card.id) && card.clues.allows(expected))
             .collect::<Vec<_>>();
-        if let Some(correct) = prompt_candidates
+        // Out of order: an earlier candidate the giver sees is unplayable.
+        if prompt_candidates
             .iter()
-            .position(|card| card.identity == Some(expected))
-            && prompt_candidates[..correct].iter().any(|card| {
-                card.identity
-                    .is_some_and(|identity| !is_playable_now(view, identity))
-            })
+            .any(|card| card.identity == Some(expected))
+            && !prompt_reaches(
+                &prompt_candidates,
+                |card| card.identity == Some(expected),
+                |card| {
+                    card.identity
+                        .is_none_or(|identity| is_playable_now(view, identity))
+                },
+            )
         {
             return true;
         }
