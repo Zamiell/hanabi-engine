@@ -81,7 +81,7 @@ impl DeclinedDirectPlays {
         });
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn record(
         &mut self,
         actor: PlayerId,

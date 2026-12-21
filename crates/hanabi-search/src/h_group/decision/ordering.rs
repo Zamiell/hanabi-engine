@@ -35,7 +35,6 @@ use crate::{
 
 /// Actions permitted by the implemented Level 1 principles, in policy order.
 #[must_use]
-#[allow(clippy::too_many_lines)]
 #[cfg(test)]
 pub(crate) fn ordered_h_group_actions(
     deductions: &LogicalDeductions,
@@ -45,7 +44,7 @@ pub(crate) fn ordered_h_group_actions(
     ordered_h_group_actions_from_analysis(deductions, profile, &analysis)
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(super) fn ordered_h_group_actions_from_analysis(
     deductions: &LogicalDeductions,
     profile: HGroupProfile,

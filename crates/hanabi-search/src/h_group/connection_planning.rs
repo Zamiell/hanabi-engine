@@ -216,7 +216,7 @@ impl ConnectionPlanningContext<'_> {
 
 /// Search for the connectors a focus identity needs, in convention order.
 impl ConnectionPlanningContext<'_> {
-    #[allow(clippy::too_many_lines)]
+    #[expect(clippy::too_many_lines)]
     fn schedule(
         &self,
         focus_identity: Option<Card>,
@@ -655,7 +655,7 @@ impl ConnectionPlanningContext<'_> {
     /// the clue's recipient can supply `expected`, by a visible Prompt, a
     /// visible Finesse, or the observer's own unseen Finesse Position.
     /// <https://hanabi.github.io/level-2/#the-reverse-finesse>
-    #[allow(clippy::too_many_lines)]
+    #[expect(clippy::too_many_lines)]
     fn reverse_connection_available(&self, query: &ReverseConnectionQuery<'_>) -> bool {
         let ReverseConnectionQuery {
             actor_index,
@@ -937,7 +937,7 @@ impl ConnectionPlanningContext<'_> {
     /// visible copy, honoring the Ambiguous Finesse, and falling back to the
     /// observer's own unseen card.
     /// <https://hanabi.github.io/level-2/#the-finesse>
-    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    #[expect(clippy::too_many_arguments, clippy::too_many_lines)]
     fn find_finesse(
         &self,
         expected: Card,
@@ -1144,7 +1144,7 @@ impl ConnectionPlanningContext<'_> {
 /// playable card in front of it must now be played first. Treating the queued
 /// identity as an unconditional reason to skip connection scheduling loses
 /// precisely this kind of higher-efficiency follow-up.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn extend_queued_finesse_with_playable_layers(
     view: &PlayerView,
     giver: PlayerId,

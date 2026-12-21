@@ -137,7 +137,6 @@ pub(super) fn with_replay_memo<T>(operation: impl FnOnce() -> T) -> T {
     operation()
 }
 
-#[allow(clippy::too_many_lines)]
 pub(super) fn replay_h_group_inner(
     deductions: &LogicalDeductions,
     profile: HGroupProfile,
