@@ -3,8 +3,8 @@
 use hanabi_core::{Action, Card, CardId, PlayerId};
 use hanabi_protocol::HanabiLiveActionCommand;
 use hanabi_search::{
-    ConventionInferences, ExactActionValue, HGroupInferences, IdentitySet, PlannerResult,
-    ProjectedPositionValue, ProjectionEvidence, SymbolicLineOutcome,
+    ConventionInferences, ExactActionValue, HGroupInferences, IdentitySet, PlannerActionEvaluation,
+    PlannerResult, ProjectedPositionValue, ProjectionEvidence, SymbolicLineOutcome,
 };
 use serde_json::{Value, json};
 
@@ -110,11 +110,9 @@ fn h_group_inferences_json(inferences: &HGroupInferences) -> Value {
     })
 }
 
-pub(crate) fn planner_details_json(
-    table_id: u64,
-    best_action: Action,
-    result: &PlannerResult,
-) -> Value {
+/// The planner's search summary and pairwise comparisons, without its root
+/// actions.
+pub(crate) fn planner_summary_json(table_id: u64, result: &PlannerResult) -> Value {
     json!({
         "phase": match result.phase {
             hanabi_search::PlannerPhase::Symbolic => "symbolic",
@@ -133,27 +131,49 @@ pub(crate) fn planner_details_json(
             "reason": format!("{:?}", comparison.reason),
             "inCycle": comparison.in_cycle,
         })).collect::<Vec<_>>(),
-        "rootActions": result.root_actions.iter().map(|evaluation| json!({
-            "action": HanabiLiveActionCommand::from_engine_action(table_id, evaluation.action),
-            "selected": evaluation.action == best_action,
-            "conventionPriority": evaluation.preference.within_category(),
-            "policyTier": format!("{:?}", evaluation.preference.policy_tier()),
-            "advancesTerminalPlan": evaluation.preference.advances_terminal_plan(),
-            "preference": {
-                "terminalProgress": evaluation.preference.advances_terminal_plan(),
-                "withinCategory": evaluation.preference.within_category(),
-            },
-            "projectionEvaluated": evaluation.projection_evaluated,
-            "projection": projection_evidence_json(table_id, &evaluation.projection),
-            "certainlyPlayable": evaluation.certainly_playable,
-            "certainlyUseless": evaluation.certainly_useless,
-            "newlyTouched": evaluation.newly_touched,
-            "immediatelyPlayableTouched": evaluation.immediately_playable_touched,
-            "criticalTouched": evaluation.critical_touched,
-            "oldestCardTouched": evaluation.oldest_card_touched,
-            "symbolicLine": symbolic_line_json(&evaluation.symbolic_line),
-            "exact": evaluation.exact.map(exact_json),
-        })).collect::<Vec<_>>(),
+    })
+}
+
+/// [`planner_summary_json`] plus every root action's evaluation.
+pub(crate) fn planner_details_json(
+    table_id: u64,
+    best_action: Action,
+    result: &PlannerResult,
+) -> Value {
+    let mut details = planner_summary_json(table_id, result);
+    details["rootActions"] = result
+        .root_actions
+        .iter()
+        .map(|evaluation| root_action_json(table_id, best_action, evaluation))
+        .collect();
+    details
+}
+
+fn root_action_json(
+    table_id: u64,
+    best_action: Action,
+    evaluation: &PlannerActionEvaluation,
+) -> Value {
+    json!({
+        "action": HanabiLiveActionCommand::from_engine_action(table_id, evaluation.action),
+        "selected": evaluation.action == best_action,
+        "conventionPriority": evaluation.preference.within_category(),
+        "policyTier": format!("{:?}", evaluation.preference.policy_tier()),
+        "advancesTerminalPlan": evaluation.preference.advances_terminal_plan(),
+        "preference": {
+            "terminalProgress": evaluation.preference.advances_terminal_plan(),
+            "withinCategory": evaluation.preference.within_category(),
+        },
+        "projectionEvaluated": evaluation.projection_evaluated,
+        "projection": projection_evidence_json(table_id, &evaluation.projection),
+        "certainlyPlayable": evaluation.certainly_playable,
+        "certainlyUseless": evaluation.certainly_useless,
+        "newlyTouched": evaluation.newly_touched,
+        "immediatelyPlayableTouched": evaluation.immediately_playable_touched,
+        "criticalTouched": evaluation.critical_touched,
+        "oldestCardTouched": evaluation.oldest_card_touched,
+        "symbolicLine": symbolic_line_json(&evaluation.symbolic_line),
+        "exact": evaluation.exact.map(exact_json),
     })
 }
 

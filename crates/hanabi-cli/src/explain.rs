@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use crate::{
     AnalyzeArguments, CliError, action_label,
     json::{
-        convention_inferences_json, exact_json, identity_json, planner_details_json,
+        convention_inferences_json, exact_json, identity_json, planner_summary_json,
         position_value_json, projection_evidence_json, symbolic_line_json,
     },
     live_move, live_position,
@@ -468,7 +468,7 @@ fn report(
     let result = &analysis.planner;
     let convention = &analysis.convention_analysis;
     let fixture = fixture_action(replay, view);
-    let mut planning = planner_details_json(0, result.best_action, result);
+    let mut planning = planner_summary_json(0, result);
     let mut order = (0..result.root_actions.len()).collect::<Vec<_>>();
     order.sort_by_key(|index| {
         let c = &result.root_actions[*index];
@@ -584,7 +584,6 @@ fn report(
             } else { SELECTION },
         })
         .collect();
-    planning.as_object_mut().unwrap().remove("rootActions");
     planning["selection"] = json!(SELECTION);
     Report {
         schema_version: 2,
