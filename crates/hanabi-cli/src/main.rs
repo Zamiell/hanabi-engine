@@ -7,14 +7,15 @@ use std::{
     time::Instant,
 };
 
-use hanabi_core::{Action, CardId, Clue, FullState, PlayerView};
-use hanabi_protocol::{HanabiLiveReplay, ReplayError};
+use hanabi_core::{Action, CardId, FullState, PlayerId, PlayerView};
+use hanabi_protocol::{HanabiLiveReplay, ReplayError, ReplayLinkError};
 use hanabi_search::{
     AnalyzePositionError, HGroupProfile, PlannerConfig, PlanningObjective, SupportedConvention,
     WorldCount, analyze_position,
 };
 
 mod explain;
+mod json;
 mod live_action;
 mod narrative;
 mod replay_link;
@@ -29,6 +30,19 @@ const MAX_MOVE_TIME_MS: u64 = if cfg!(target_family = "wasm") {
 } else {
     120_000
 };
+
+/// The Hanab Live position `#N` that shows the board after `turn` completed
+/// actions (`#1` is the initial deal).
+const fn live_position(turn: u32) -> u32 {
+    turn + 1
+}
+
+/// The Hanab Live label of the move made from the position after `turn`
+/// completed actions: a move is labelled by the position that first shows its
+/// result.
+const fn live_move(turn: u32) -> u32 {
+    turn + 2
+}
 
 fn main() -> ExitCode {
     match run() {
@@ -86,9 +100,9 @@ fn run_analyze(arguments: &AnalyzeArguments) -> Result<(), CliError> {
         return explain::run(arguments, &replay, &view);
     }
     print_position(&replay, &state, &view);
-    println!("Convention: {}", arguments.convention);
-    println!("Objective: {}", arguments.objective);
-    if let Some(revision) = arguments.convention.ruleset_revision() {
+    println!("Convention: {}", arguments.planning.convention);
+    println!("Objective: {}", arguments.planning.objective);
+    if let Some(revision) = arguments.planning.convention.ruleset_revision() {
         println!("Convention ruleset revision: {revision}");
     }
     analyze_planner(arguments, &view, &replay.players)
@@ -112,8 +126,7 @@ fn run_inspect(arguments: &InspectArguments) -> Result<(), CliError> {
                     .ok()
                     .filter(|index| *index < replay.players.len())
             })
-            .and_then(|index| u8::try_from(index).ok())
-            .map(hanabi_core::PlayerId::new)
+            .map(PlayerId::from_index)
             .ok_or_else(|| CliError::Usage(format!("unknown player {name:?}")))
     };
     let reader = seat(&arguments.reader)?;
@@ -128,7 +141,7 @@ fn run_inspect(arguments: &InspectArguments) -> Result<(), CliError> {
         println!("player {index} = {name}");
     }
     let report = hanabi_search::describe_reading(&view, HGroupProfile::Max, modelled)
-        .ok_or_else(|| CliError::Usage("this reading cannot be built".to_owned()))?;
+        .ok_or(CliError::Reading)?;
     print!("{report}");
     Ok(())
 }
@@ -139,17 +152,9 @@ fn analyze_planner(
     players: &[String],
 ) -> Result<(), CliError> {
     let started = Instant::now();
-    let analysis = analyze_position(
-        view,
-        arguments.convention,
-        PlannerConfig {
-            objective: arguments.objective,
-            exact_world_limit: arguments.exact_world_limit,
-            exact_node_limit: arguments.exact_node_limit,
-            move_time_limit: std::time::Duration::from_millis(arguments.move_time_ms),
-        },
-    )
-    .map_err(CliError::AnalyzePosition)?;
+    let planning = &arguments.planning;
+    let analysis = analyze_position(view, planning.convention, planning.planner_config())
+        .map_err(CliError::AnalyzePosition)?;
     let result = analysis.planner;
     let (world_prefix, worlds) = match result.world_count {
         WorldCount::Exact(worlds) => ("", worlds),
@@ -254,10 +259,6 @@ fn action_label(view: &PlayerView, players: &[String], action: Action) -> String
         Action::Play(card) => format_card_action("Play", view, card),
         Action::Discard(card) => format_card_action("Discard", view, card),
         Action::Clue { target, clue } => {
-            let clue = match clue {
-                Clue::Suit(suit) => suit.to_string(),
-                Clue::Rank(rank) => rank.to_string(),
-            };
             let name = players
                 .get(target.index())
                 .map_or("<unknown>", String::as_str);
@@ -305,19 +306,115 @@ impl FromStr for ConventionChoice {
     }
 }
 
+/// Resolves `--convention` and `--h-group-level`. H-Group uses
+/// `default_profile` when no level is given, or requires a level when there is
+/// no default.
 fn select_convention(
     choice: ConventionChoice,
     h_group_profile: Option<HGroupProfile>,
+    default_profile: Option<HGroupProfile>,
 ) -> Result<SupportedConvention, CliError> {
     match (choice, h_group_profile) {
         (ConventionChoice::None, None) => Ok(SupportedConvention::None),
         (ConventionChoice::None, Some(_)) => Err(CliError::Usage(
             "--h-group-level requires --convention h-group".to_owned(),
         )),
-        (ConventionChoice::HGroup, Some(profile)) => Ok(SupportedConvention::HGroup(profile)),
-        (ConventionChoice::HGroup, None) => Err(CliError::Usage(
-            "--h-group-level is required when --convention h-group".to_owned(),
-        )),
+        (ConventionChoice::HGroup, profile) => profile
+            .or(default_profile)
+            .map(SupportedConvention::HGroup)
+            .ok_or_else(|| {
+                CliError::Usage("--h-group-level is required when --convention h-group".to_owned())
+            }),
+    }
+}
+
+/// Search budgets, convention, and objective shared by `analyze` and the live
+/// commands.
+struct PlanningOptions {
+    exact_world_limit: u64,
+    exact_node_limit: u64,
+    move_time_ms: u64,
+    convention: SupportedConvention,
+    objective: PlanningObjective,
+}
+
+impl PlanningOptions {
+    fn planner_config(&self) -> PlannerConfig {
+        PlannerConfig {
+            objective: self.objective,
+            exact_world_limit: self.exact_world_limit,
+            exact_node_limit: self.exact_node_limit,
+            move_time_limit: std::time::Duration::from_millis(self.move_time_ms),
+        }
+    }
+}
+
+/// [`PlanningOptions`] while their flags are parsed, before the convention
+/// flags are resolved together.
+struct PlanningFlags {
+    exact_world_limit: u64,
+    exact_node_limit: u64,
+    move_time_ms: u64,
+    convention: ConventionChoice,
+    h_group_profile: Option<HGroupProfile>,
+    objective: PlanningObjective,
+}
+
+impl PlanningFlags {
+    const fn new(convention: ConventionChoice, objective: PlanningObjective) -> Self {
+        Self {
+            exact_world_limit: DEFAULT_EXACT_WORLD_LIMIT,
+            exact_node_limit: DEFAULT_EXACT_NODE_LIMIT,
+            move_time_ms: MAX_MOVE_TIME_MS,
+            convention,
+            h_group_profile: None,
+            objective,
+        }
+    }
+
+    /// Consumes `flag` (and its value) if it is a planning option.
+    fn parse_flag(
+        &mut self,
+        flag: &str,
+        arguments: &mut impl Iterator<Item = String>,
+    ) -> Result<bool, CliError> {
+        match flag {
+            "--move-time-ms" => {
+                self.move_time_ms = parse_value(flag, &next_value(arguments, flag)?)?;
+                if !(1..=MAX_MOVE_TIME_MS).contains(&self.move_time_ms) {
+                    return Err(CliError::Usage(format!(
+                        "--move-time-ms must be between 1 and {MAX_MOVE_TIME_MS}"
+                    )));
+                }
+            }
+            "--exact-world-limit" => {
+                self.exact_world_limit = parse_value(flag, &next_value(arguments, flag)?)?;
+            }
+            "--exact-node-limit" => {
+                self.exact_node_limit = parse_value(flag, &next_value(arguments, flag)?)?;
+            }
+            "--convention" => {
+                self.convention = parse_value(flag, &next_value(arguments, flag)?)?;
+            }
+            "--h-group-level" => {
+                self.h_group_profile = Some(parse_value(flag, &next_value(arguments, flag)?)?);
+            }
+            "--objective" => {
+                self.objective = parse_value(flag, &next_value(arguments, flag)?)?;
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn finish(self, default_profile: Option<HGroupProfile>) -> Result<PlanningOptions, CliError> {
+        Ok(PlanningOptions {
+            exact_world_limit: self.exact_world_limit,
+            exact_node_limit: self.exact_node_limit,
+            move_time_ms: self.move_time_ms,
+            convention: select_convention(self.convention, self.h_group_profile, default_profile)?,
+            objective: self.objective,
+        })
     }
 }
 
@@ -328,11 +425,7 @@ struct AnalyzeArguments {
     format: explain::OutputFormat,
     replay: PathBuf,
     turn: u32,
-    exact_world_limit: u64,
-    exact_node_limit: u64,
-    move_time_ms: u64,
-    convention: SupportedConvention,
-    objective: PlanningObjective,
+    planning: PlanningOptions,
 }
 
 struct InspectArguments {
@@ -343,11 +436,7 @@ struct InspectArguments {
 }
 
 struct LiveActionArguments {
-    exact_world_limit: u64,
-    exact_node_limit: u64,
-    move_time_ms: u64,
-    convention: SupportedConvention,
-    objective: PlanningObjective,
+    planning: PlanningOptions,
     include_planning_details: bool,
 }
 
@@ -389,6 +478,29 @@ fn parse_arguments() -> Result<Option<Command>, CliError> {
     }
 }
 
+/// Parses `--turn N` (completed actions) or `--live-turn N` (one-based Hanab
+/// Live turn) into completed actions. Returns `None` for any other flag.
+fn parse_turn_flag(
+    flag: &str,
+    arguments: &mut impl Iterator<Item = String>,
+) -> Result<Option<u32>, CliError> {
+    match flag {
+        "--turn" => parse_value(flag, &next_value(arguments, flag)?).map(Some),
+        "--live-turn" => {
+            let value: u32 = parse_value(flag, &next_value(arguments, flag)?)?;
+            value
+                .checked_sub(1)
+                .map(Some)
+                .ok_or_else(|| CliError::Usage("--live-turn must be positive".to_owned()))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn missing_turn() -> CliError {
+    CliError::Usage("missing required --turn or --live-turn".to_owned())
+}
+
 fn parse_inspect_arguments(
     arguments: &mut impl Iterator<Item = String>,
 ) -> Result<Option<InspectArguments>, CliError> {
@@ -402,16 +514,11 @@ fn parse_inspect_arguments(
     let mut reader = None;
     let mut modelled_by = None;
     while let Some(flag) = arguments.next() {
+        if let Some(value) = parse_turn_flag(&flag, arguments)? {
+            turn = Some(value);
+            continue;
+        }
         match flag.as_str() {
-            "--live-turn" => {
-                let value: u32 =
-                    parse_value("--live-turn", &next_value(arguments, "--live-turn")?)?;
-                turn =
-                    Some(value.checked_sub(1).ok_or_else(|| {
-                        CliError::Usage("--live-turn must be positive".to_owned())
-                    })?);
-            }
-            "--turn" => turn = Some(parse_value("--turn", &next_value(arguments, "--turn")?)?),
             "--reader" => reader = Some(next_value(arguments, "--reader")?),
             "--modelled-by" => modelled_by = Some(next_value(arguments, "--modelled-by")?),
             "--help" | "-h" => return Ok(None),
@@ -420,7 +527,7 @@ fn parse_inspect_arguments(
     }
     Ok(Some(InspectArguments {
         replay: replay.into(),
-        turn: turn.ok_or_else(|| CliError::Usage("missing required --turn".to_owned()))?,
+        turn: turn.ok_or_else(missing_turn)?,
         reader: reader.ok_or_else(|| CliError::Usage("missing required --reader".to_owned()))?,
         modelled_by,
     }))
@@ -437,28 +544,21 @@ fn parse_analyze_arguments(
     }
 
     let mut turn = None;
-    let mut exact_world_limit = DEFAULT_EXACT_WORLD_LIMIT;
-    let mut exact_node_limit = DEFAULT_EXACT_NODE_LIMIT;
-    let mut move_time_ms = MAX_MOVE_TIME_MS;
-    let mut convention = Some(ConventionChoice::default());
-    let mut h_group_profile = None;
-    let mut objective = PlanningObjective::ExpectedScore;
+    let mut planning = PlanningFlags::new(
+        ConventionChoice::default(),
+        PlanningObjective::ExpectedScore,
+    );
     let mut explain = false;
     let mut lines = 2_usize;
     let mut format = explain::OutputFormat::Text;
     let mut candidates = Vec::new();
 
     while let Some(flag) = arguments.next() {
-        if parse_planning_option(
-            &flag,
-            arguments,
-            &mut exact_world_limit,
-            &mut exact_node_limit,
-            &mut move_time_ms,
-            &mut convention,
-            &mut h_group_profile,
-            &mut objective,
-        )? {
+        if planning.parse_flag(&flag, arguments)? {
+            continue;
+        }
+        if let Some(value) = parse_turn_flag(&flag, arguments)? {
+            turn = Some(value);
             continue;
         }
         match flag.as_str() {
@@ -479,14 +579,6 @@ fn parse_analyze_arguments(
                 candidates.push(next_value(arguments, "--candidate")?);
                 explain = true;
             }
-            "--live-turn" => {
-                let value: u32 =
-                    parse_value("--live-turn", &next_value(arguments, "--live-turn")?)?;
-                turn =
-                    Some(value.checked_sub(1).ok_or_else(|| {
-                        CliError::Usage("--live-turn must be positive".to_owned())
-                    })?);
-            }
             "--format" => {
                 format = match next_value(arguments, "--format")?.as_str() {
                     "text" => explain::OutputFormat::Text,
@@ -495,55 +587,32 @@ fn parse_analyze_arguments(
                 };
                 explain = true;
             }
-            "--turn" => {
-                turn = Some(parse_value("--turn", &next_value(arguments, "--turn")?)?);
-            }
             "--help" | "-h" => return Ok(None),
             _ => return Err(CliError::Usage(format!("unknown option {flag:?}"))),
         }
     }
 
-    let convention = select_convention(
-        convention.expect("analyze convention has a default"),
-        h_group_profile,
-    )?;
+    let planning = planning.finish(None)?;
     Ok(Some(AnalyzeArguments {
         candidates,
         explain,
         lines,
         format,
         replay: replay.into(),
-        turn: turn.ok_or_else(|| CliError::Usage("missing required --turn".to_owned()))?,
-        exact_world_limit,
-        exact_node_limit,
-        move_time_ms,
-        convention,
-        objective,
+        turn: turn.ok_or_else(missing_turn)?,
+        planning,
     }))
 }
 
 fn parse_live_action_arguments(
     arguments: &mut impl Iterator<Item = String>,
 ) -> Result<Option<LiveActionArguments>, CliError> {
-    let mut exact_world_limit = DEFAULT_EXACT_WORLD_LIMIT;
-    let mut exact_node_limit = DEFAULT_EXACT_NODE_LIMIT;
-    let mut move_time_ms = MAX_MOVE_TIME_MS;
-    let mut convention = Some(ConventionChoice::HGroup);
-    let mut h_group_profile = None;
+    let mut planning =
+        PlanningFlags::new(ConventionChoice::HGroup, PlanningObjective::PerfectScore);
     let mut include_planning_details = false;
-    let mut objective = PlanningObjective::PerfectScore;
 
     while let Some(flag) = arguments.next() {
-        if parse_planning_option(
-            &flag,
-            arguments,
-            &mut exact_world_limit,
-            &mut exact_node_limit,
-            &mut move_time_ms,
-            &mut convention,
-            &mut h_group_profile,
-            &mut objective,
-        )? {
+        if planning.parse_flag(&flag, arguments)? {
             continue;
         }
         match flag.as_str() {
@@ -553,68 +622,10 @@ fn parse_live_action_arguments(
         }
     }
 
-    let convention = match (
-        convention.expect("live convention has a default"),
-        h_group_profile,
-    ) {
-        (ConventionChoice::None, None) => SupportedConvention::None,
-        (ConventionChoice::None, Some(_)) => {
-            return Err(CliError::Usage(
-                "--h-group-level requires --convention h-group".to_owned(),
-            ));
-        }
-        (ConventionChoice::HGroup, profile) => {
-            SupportedConvention::HGroup(profile.unwrap_or(HGroupProfile::Max))
-        }
-    };
     Ok(Some(LiveActionArguments {
-        exact_world_limit,
-        exact_node_limit,
-        move_time_ms,
-        convention,
-        objective,
+        planning: planning.finish(Some(HGroupProfile::Max))?,
         include_planning_details,
     }))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn parse_planning_option(
-    flag: &str,
-    arguments: &mut impl Iterator<Item = String>,
-    exact_world_limit: &mut u64,
-    exact_node_limit: &mut u64,
-    move_time_ms: &mut u64,
-    convention: &mut Option<ConventionChoice>,
-    h_group_profile: &mut Option<HGroupProfile>,
-    objective: &mut PlanningObjective,
-) -> Result<bool, CliError> {
-    match flag {
-        "--move-time-ms" => {
-            *move_time_ms = parse_value(flag, &next_value(arguments, flag)?)?;
-            if !(1..=MAX_MOVE_TIME_MS).contains(move_time_ms) {
-                return Err(CliError::Usage(format!(
-                    "--move-time-ms must be between 1 and {MAX_MOVE_TIME_MS}"
-                )));
-            }
-        }
-        "--exact-world-limit" => {
-            *exact_world_limit = parse_value(flag, &next_value(arguments, flag)?)?;
-        }
-        "--exact-node-limit" => {
-            *exact_node_limit = parse_value(flag, &next_value(arguments, flag)?)?;
-        }
-        "--convention" => {
-            *convention = Some(parse_value(flag, &next_value(arguments, flag)?)?);
-        }
-        "--h-group-level" => {
-            *h_group_profile = Some(parse_value(flag, &next_value(arguments, flag)?)?);
-        }
-        "--objective" => {
-            *objective = parse_value(flag, &next_value(arguments, flag)?)?;
-        }
-        _ => return Ok(false),
-    }
-    Ok(true)
 }
 
 fn next_value(
@@ -644,43 +655,68 @@ fn print_usage_to_stderr() {
     eprintln!("{}", usage());
 }
 
-fn usage() -> &'static str {
-    "Usage:\n  hanabi-engine analyze <replay.json> --turn <N> [options]\n  \
-     hanabi-engine inspect <replay.json> --live-turn <N> --reader <PLAYER> [--modelled-by <PLAYER>]\n  \
-     hanabi-engine replay-link <replay.json> [--turn <N>] [--hypothetical-turn <N>] [--markdown]\n  \
-     hanabi-engine protocol-info\n  \
-     hanabi-engine live-action [options] < live-snapshot.json\n\n\
-     hanabi-engine live-session [options] < session-requests.ndjson\n\n\
-     Turn N is the position after N completed game actions; turn 0 is the initial deal.\n\n\
-     Exception: replay-link uses Hanab Live turns (1 = initial deal; default: 1).\n\
-     --hypothetical-turn N makes the actions from position N onward a hypothetical.\n\n\
-     Inspect prints one player's H-Group (max) reading: clues, signals, connections, card notes.\n\n\
-     Analyze options:\n  --exact-world-limit <N>  Worlds allowed in exact endgame (default: 4096)\n  \
-     --explain              Show candidates, comparisons, and projected lines\n  \
-     --lines <N|all>        Lines to show (default: 2), plus fixture/requested actions\n  \
-     --candidate <ACTION>   Include purple:Donald, 3:Alice, play:17, discard:12 (repeatable)\n  \
-     --live-turn <N>        One-based Hanab Live turn, instead of --turn\n  \
-     --format <text|json>    Explanation format (implies --explain)\n  \
-     --move-time-ms <N>      Move time budget in milliseconds (1–120000; default: 120000)\n  \
-     --exact-node-limit <N>   Nodes allowed in exact endgame (default: 50000)\n  \
-     --objective <expected-score|perfect-score>  Exact-planning objective (default: expected-score)\n  \
-     --convention <none|h-group>  Convention framework (default: none)\n  \
-     --h-group-level <1-25|max>   Required H-Group cumulative profile\n\n\
-     Live-action options:\n  --exact-world-limit <N>  Worlds allowed in exact endgame (default: 4096)\n  \
-     --move-time-ms <N>      Move time budget in milliseconds (1–120000; default: 120000)\n  \
-     --exact-node-limit <N>   Nodes allowed in exact endgame (default: 50000)\n  \
-     --objective <expected-score|perfect-score>  Exact-planning objective (default: perfect-score)\n  \
-     --convention <none|h-group>  Convention framework (default: h-group)\n  \
-     --h-group-level <1-25|max>   H-Group profile (default: max)\n\n\
-     --include-planning-details     Emit an action envelope with diagnostic evidence\n\n\
-     Live-session accepts one initialize request followed by append requests as NDJSON.\n\
-     It emits one action or error JSON object per input line."
+fn usage() -> String {
+    let planning_options = |objective: &str, convention: &str, level: &str| {
+        format!(
+            "  --exact-world-limit <N>  Worlds allowed in exact endgame (default: \
+             {DEFAULT_EXACT_WORLD_LIMIT})\n  \
+             --exact-node-limit <N>   Nodes allowed in exact endgame (default: \
+             {DEFAULT_EXACT_NODE_LIMIT})\n  \
+             --move-time-ms <N>       Move time budget in milliseconds (1–{MAX_MOVE_TIME_MS}; \
+             default: {MAX_MOVE_TIME_MS})\n  \
+             --objective <expected-score|perfect-score>  Exact-planning objective (default: \
+             {objective})\n  \
+             --convention <none|h-group>  Convention framework (default: {convention})\n  \
+             --h-group-level <1-25|max>   {level}\n"
+        )
+    };
+    format!(
+        "Usage:\n  \
+         hanabi-engine analyze <replay.json> --turn <N> [options]\n  \
+         hanabi-engine inspect <replay.json> --live-turn <N> --reader <PLAYER> \
+         [--modelled-by <PLAYER>]\n  \
+         hanabi-engine replay-link <replay.json> [--turn <N>] [--hypothetical-turn <N>] \
+         [--markdown]\n  \
+         hanabi-engine protocol-info\n  \
+         hanabi-engine live-action [options] < live-snapshot.json\n  \
+         hanabi-engine live-session [options] < session-requests.ndjson\n\n\
+         Turn N is the position after N completed game actions; turn 0 is the initial deal.\n\
+         Exception: replay-link uses Hanab Live turns (1 = initial deal; default: 1).\n\
+         --hypothetical-turn N makes the actions from position N onward a hypothetical.\n\n\
+         Inspect prints one player's H-Group (max) reading: clues, signals, connections, card \
+         notes.\n\n\
+         Analyze options:\n\
+         {}  \
+         --explain                Show candidates, comparisons, and projected lines\n  \
+         --lines <N|all>          Lines to show (default: 2), plus fixture/requested actions\n  \
+         --candidate <ACTION>     Include purple:Donald, 3:Alice, play:17, discard:12 \
+         (repeatable)\n  \
+         --live-turn <N>          One-based Hanab Live turn, instead of --turn\n  \
+         --format <text|json>     Explanation format (implies --explain)\n\n\
+         Live-action options:\n\
+         {}  \
+         --include-planning-details  Emit an action envelope with diagnostic evidence\n\n\
+         Live-session accepts one initialize request followed by append requests as NDJSON.\n\
+         It emits one action or error JSON object per input line.",
+        planning_options(
+            "expected-score",
+            "none",
+            "Required H-Group cumulative profile"
+        ),
+        planning_options("perfect-score", "h-group", "H-Group profile (default: max)"),
+    )
 }
 
 #[derive(Debug)]
 enum CliError {
     Usage(String),
-    ReadReplay { path: PathBuf, source: io::Error },
+    ReadReplay {
+        path: PathBuf,
+        source: io::Error,
+    },
+    ReplayLink(ReplayLinkError),
+    /// `inspect` could not build the requested reading.
+    Reading,
     Replay(ReplayError),
     TerminalPosition(u32),
     InvalidCurrentPlayer,
@@ -699,6 +735,8 @@ impl fmt::Display for CliError {
                 write!(formatter, "could not read {}: {source}", path.display())
             }
             Self::Replay(error) => write!(formatter, "could not reconstruct replay: {error}"),
+            Self::ReplayLink(error) => write!(formatter, "could not build replay link: {error}"),
+            Self::Reading => formatter.write_str("this reading cannot be built"),
             Self::TerminalPosition(turn) => {
                 write!(
                     formatter,
@@ -729,11 +767,15 @@ impl std::error::Error for CliError {
         match self {
             Self::ReadReplay { source, .. } => Some(source),
             Self::Replay(error) => Some(error),
+            Self::ReplayLink(error) => Some(error),
             Self::ReadLiveSnapshot(error) | Self::WriteLiveSession(error) => Some(error),
             Self::LiveSnapshot(error) => Some(error),
             Self::AnalyzePosition(error) => Some(error),
             Self::SerializeReport(error) => Some(error),
-            Self::Usage(_) | Self::TerminalPosition(_) | Self::InvalidCurrentPlayer => None,
+            Self::Usage(_)
+            | Self::Reading
+            | Self::TerminalPosition(_)
+            | Self::InvalidCurrentPlayer => None,
         }
     }
 }
@@ -748,6 +790,7 @@ mod budget_tests {
             parse_live_action_arguments(&mut std::iter::empty())
                 .unwrap()
                 .unwrap()
+                .planning
                 .move_time_ms,
             120_000
         );
@@ -774,6 +817,6 @@ mod budget_tests {
         )
         .unwrap()
         .unwrap();
-        assert_eq!(args.move_time_ms, 100);
+        assert_eq!(args.planning.move_time_ms, 100);
     }
 }

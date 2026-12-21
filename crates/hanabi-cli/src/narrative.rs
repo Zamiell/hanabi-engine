@@ -3,8 +3,10 @@
 //! unknown; nothing here runs inference.
 use core::fmt::Write as _;
 
-use hanabi_core::{Action, Card, CardId, Clue, ObservedEvent, PlayerId, PlayerView};
+use hanabi_core::{Action, Card, CardId, PlayerId, PlayerView, STANDARD_DECK_SIZE};
 use hanabi_search::{ClueMeaningRecord, HGroupMoveKind, IdentitySet, PlanStep, SecuredCard};
+
+use crate::live_move;
 
 /// Hands as the forecasting observer sees them while a line is replayed.
 #[derive(Clone)]
@@ -19,28 +21,16 @@ pub(crate) struct Table {
     untouched: Vec<CardId>,
 }
 
-pub(crate) fn card_name(card: Card) -> String {
-    format!("{} {}", card.suit, card.rank.number())
-}
-
 fn domain(identities: IdentitySet) -> String {
     identities
         .iter()
-        .map(card_name)
+        .map(|card| card.to_string())
         .collect::<Vec<_>>()
         .join(" or ")
 }
 
 impl Table {
     pub(crate) fn new(view: &PlayerView) -> Self {
-        let held = view.hands.iter().flatten().map(|card| card.id.index());
-        let discarded = view.discard_pile.iter().map(|(id, _)| id.index());
-        let historical = view.history.iter().map(|entry| match &entry.event {
-            ObservedEvent::Played { card, .. }
-            | ObservedEvent::Discarded { card, .. }
-            | ObservedEvent::Drew { card, .. } => card.index(),
-            ObservedEvent::Clued { .. } => 0,
-        });
         Self {
             hands: view
                 .hands
@@ -55,11 +45,9 @@ impl Table {
                 .filter(|card| card.clues.is_untouched())
                 .map(|card| card.id)
                 .collect(),
-            next_id: held
-                .chain(discarded)
-                .chain(historical)
-                .max()
-                .map_or(0, |id| id + 1),
+            // Cards are dealt in card order, so the next draw is the number
+            // of cards already drawn.
+            next_id: STANDARD_DECK_SIZE - view.deck_size,
         }
     }
 
@@ -115,12 +103,10 @@ impl Table {
                 // "Bob plays yellow 3 from slot 4", "Bob discards slot 4,
                 // known to be yellow 1 or yellow 2 (actually yellow 1)", or
                 // "Donald discards slot 4, an unknown card (actually purple 2)".
-                let actually = face.map_or_else(String::new, |face| {
-                    format!(" (actually {})", card_name(face))
-                });
+                let actually = face.map_or_else(String::new, |face| format!(" (actually {face})"));
                 let text = match (face, belief) {
                     (Some(face), _) if knows => {
-                        format!("{name} {verb} {} from slot {slot}", card_name(face))
+                        format!("{name} {verb} {face} from slot {slot}")
                     }
                     (_, Some(belief)) if (1..=3).contains(&belief.len()) => format!(
                         "{name} {verb} slot {slot}, known to be {}{actually}",
@@ -144,16 +130,12 @@ impl Table {
                     let slot = hand.len() - index;
                     match face {
                         Some(face) if clue.matches(*face) => {
-                            touched.push(format!("slot {slot} ({})", card_name(*face)));
+                            touched.push(format!("slot {slot} ({face})"));
                         }
                         Some(_) => {}
                         None => unseen.push(slot.to_string()),
                     }
                 }
-                let clue = match clue {
-                    Clue::Suit(suit) => suit.to_string(),
-                    Clue::Rank(rank) => rank.to_string(),
-                };
                 let mut text = format!("{name} clues {clue} to {}", players[target.index()]);
                 if !touched.is_empty() {
                     let _ = write!(text, ", touching {},", touched.join(" and "));
@@ -177,7 +159,7 @@ impl Table {
         };
         text.push('.');
         if let Some(risk) = consequences.bottom_deck_risk {
-            let _ = write!(text, " This loses the last visible {}.", card_name(risk));
+            let _ = write!(text, " This loses the last visible {risk}.");
         }
         if consequences.assumed {
             let _ = write!(
@@ -187,14 +169,14 @@ impl Table {
             );
         }
         if let Some(risk) = consequences.possible_bottom_deck_risk {
-            let _ = write!(text, " It may lose the last visible {}.", card_name(risk));
+            let _ = write!(text, " It may lose the last visible {risk}.");
         }
         if let Some(violation) = consequences.save_principle_violation {
             let _ = write!(text, " This breaks the Save Principle ({violation:?}).");
         }
         // A move is labelled by the Hanab Live position that first shows its
         // result: the player deciding at position `#N` makes move `#N+1`.
-        format!("#{}: {text}", step.turn + 2)
+        format!("#{}: {text}", live_move(step.turn))
     }
 
     /// "Donald discarding slot 3, an unknown card (actually yellow 4)".
@@ -203,10 +185,7 @@ impl Table {
         Some(format!(
             "{} discarding slot {slot}, an unknown card{}",
             players[player],
-            face.map_or_else(String::new, |face| format!(
-                " (actually {})",
-                card_name(face)
-            ))
+            face.map_or_else(String::new, |face| format!(" (actually {face})"))
         ))
     }
 
@@ -214,7 +193,7 @@ impl Table {
     fn owned_card(&self, card: CardId, players: &[String]) -> Option<String> {
         let (player, slot, face) = self.locate(card)?;
         Some(match face {
-            Some(face) => format!("{}'s {}", players[player], card_name(face)),
+            Some(face) => format!("{}'s {face}", players[player]),
             None => format!("{}'s unseen slot {slot}", players[player]),
         })
     }
@@ -456,9 +435,9 @@ impl Table {
         let face = self.locate(card).and_then(|(_, _, face)| face);
         if let Some(identity) = identity {
             if face.is_none() {
-                let _ = write!(text, " (as {})", card_name(identity));
+                let _ = write!(text, " (as {identity})");
             } else if face != Some(identity) {
-                let _ = write!(text, " (read as {})", card_name(identity));
+                let _ = write!(text, " (read as {identity})");
             }
         }
         Some(text)
@@ -473,13 +452,13 @@ impl Table {
                 let owner = &players[secured.player.index()];
                 let mut text = match self.locate(secured.card) {
                     Some((_, slot, Some(_))) => {
-                        format!("{owner}'s {} in slot {slot}", card_name(secured.identity))
+                        format!("{owner}'s {} in slot {slot}", secured.identity)
                     }
                     Some((_, slot, None)) => format!(
                         "{owner}'s unseen slot {slot}, counted as {}",
-                        card_name(secured.identity)
+                        secured.identity
                     ),
-                    None => format!("{owner}'s {}", card_name(secured.identity)),
+                    None => format!("{owner}'s {}", secured.identity),
                 };
                 if secured.identified {
                     text += " (identity established)";
@@ -561,7 +540,7 @@ fn plain_kind(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hanabi_core::{Rank, Suit};
+    use hanabi_core::{Clue, Rank, Suit};
     use hanabi_protocol::HanabiLiveReplay;
     use hanabi_search::HGroupSignal;
 
@@ -696,7 +675,7 @@ mod tests {
                 ..signal(HGroupMoveKind::Finesse, 2, &[], purple(Rank::Two))
             }],
         };
-        let face = card_name(view.hands[1].last().unwrap().identity.unwrap());
+        let face = view.hands[1].last().unwrap().identity.unwrap();
         assert_eq!(
             table.clue_meaning(&bluff, &players),
             format!(" as a Bluff on Bob's {face}")

@@ -1,10 +1,9 @@
-//! Hanab Live's URL codec, not generic JSON/base64 compression.
-//! Source: <https://github.com/Hanabi-Live/hanabi-live/blob/3a149d7c42e5c7ff79b61c949dccc5a419564b4a/packages/client/src/lobby/hypoCompress.ts>
-//! This engine supports standard five-suit games (variant ID 0) only.
+//! The `replay-link` command. The Hanab Live URL codec itself lives in
+//! `hanabi-protocol` and supports standard five-suit games only.
 
 use std::path::PathBuf;
 
-use hanabi_protocol::{hypothetical_replay_link, replay_link};
+use hanabi_protocol::{ReplayLinkError, hypothetical_replay_link, replay_link};
 
 use crate::{CliError, next_value, parse_value, read_replay};
 
@@ -54,7 +53,15 @@ pub(super) fn run(arguments: &Arguments) -> Result<(), CliError> {
         }
         None => replay_link(&replay, arguments.turn),
     }
-    .map_err(|error| CliError::Usage(error.to_string()))?;
+    .map_err(|error| match error {
+        ReplayLinkError::TurnOutOfRange { last, .. } => CliError::Usage(format!(
+            "replay-link --turn must be between 1 and {last} (Hanab Live numbering)"
+        )),
+        ReplayLinkError::HypotheticalTurnOutOfRange { last, .. } => CliError::Usage(format!(
+            "replay-link --hypothetical-turn must be between 1 and {last} (Hanab Live numbering)"
+        )),
+        error => CliError::ReplayLink(error),
+    })?;
     if arguments.markdown {
         let label = replay
             .seed

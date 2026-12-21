@@ -5,14 +5,23 @@ use std::{collections::BTreeMap, process::Command, time::Instant};
 use hanabi_core::{Action, PlayerView};
 use hanabi_protocol::{HanabiLiveActionCommand, HanabiLiveReplay};
 use hanabi_search::{
-    CandidateComparison, ClueMeaningRecord, ConventionAnalysis, IdentitySet,
-    PlannerActionEvaluation, PlannerConfig, PositionAnalysis, ProjectedDecision,
-    SecuredCardsRecord, analyze_position, capture_evidence,
+    CandidateComparison, CapturedEvidence, ClueExplanation, ClueMeaningRecord, CluePrincipleCheck,
+    ConventionAnalysis, ConventionRejectionReason, IdentitySet, PlannerActionEvaluation,
+    PositionAnalysis, RejectedConventionAction, SecuredCardsRecord, analyze_position,
+    capture_evidence,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::{AnalyzeArguments, CliError, action_label, narrative::Table};
+use crate::{
+    AnalyzeArguments, CliError, action_label,
+    json::{
+        convention_inferences_json, exact_json, identity_json, planner_details_json,
+        position_value_json, projection_evidence_json, symbolic_line_json,
+    },
+    live_move, live_position,
+    narrative::Table,
+};
 
 #[derive(Clone, Copy)]
 pub(crate) enum OutputFormat {
@@ -138,13 +147,8 @@ pub(crate) fn run(
     let (analysis, evidence) = capture_evidence(|| {
         analyze_position(
             view,
-            args.convention,
-            PlannerConfig {
-                objective: args.objective,
-                exact_world_limit: args.exact_world_limit,
-                exact_node_limit: args.exact_node_limit,
-                move_time_limit: std::time::Duration::from_millis(args.move_time_ms),
-            },
+            args.planning.convention,
+            args.planning.planner_config(),
         )
     });
     let analysis = analysis.map_err(CliError::AnalyzePosition)?;
@@ -153,9 +157,7 @@ pub(crate) fn run(
         replay,
         view,
         &analysis,
-        &evidence.decisions,
-        &evidence.secured,
-        &evidence.clue_meanings,
+        &evidence,
         &requested,
         started.elapsed().as_secs_f64(),
     );
@@ -177,13 +179,7 @@ fn selector(action: Action, players: &[String]) -> String {
     match action {
         Action::Play(card) => format!("play:{}", card.index()),
         Action::Discard(card) => format!("discard:{}", card.index()),
-        Action::Clue { target, clue } => {
-            let clue = match clue {
-                hanabi_core::Clue::Suit(s) => s.to_string(),
-                hanabi_core::Clue::Rank(r) => r.to_string(),
-            };
-            format!("{clue}:{}", players[target.index()])
-        }
+        Action::Clue { target, clue } => format!("{clue}:{}", players[target.index()]),
     }
 }
 
@@ -200,25 +196,13 @@ fn fixture_action(replay: &HanabiLiveReplay, view: &PlayerView) -> Option<Action
 fn identities(domain: IdentitySet) -> String {
     domain
         .iter()
-        .map(|card| {
-            format!(
-                "{}{}",
-                match card.suit {
-                    hanabi_core::Suit::Red => "r",
-                    hanabi_core::Suit::Yellow => "y",
-                    hanabi_core::Suit::Green => "g",
-                    hanabi_core::Suit::Blue => "b",
-                    hanabi_core::Suit::Purple => "p",
-                },
-                card.rank.number()
-            )
-        })
+        .map(hanabi_core::Card::short_label)
         .collect::<Vec<_>>()
         .join("/")
 }
 
 fn board(view: &PlayerView) -> Value {
-    json!({"observer": view.observer.index(), "turn": view.turn + 1, "clueTokens": view.clue_tokens,
+    json!({"observer": view.observer.index(), "turn": live_position(view.turn), "clueTokens": view.clue_tokens,
         "strikes": view.strikes, "deckSize": view.deck_size, "finalTurnsRemaining": view.final_turns_remaining,
         "stacks": view.play_stacks.iter().map(Vec::len).collect::<Vec<_>>(),
         "discards": view.discard_pile.iter().map(|(id, card)| json!({"card":id.index(), "identity": identities(IdentitySet::singleton(*card))})).collect::<Vec<_>>(),
@@ -229,7 +213,7 @@ fn board(view: &PlayerView) -> Value {
 }
 
 fn knowledge(analysis: &ConventionAnalysis) -> Value {
-    crate::live_action::convention_inferences_json(analysis.inferences.clone())
+    convention_inferences_json(&analysis.inferences)
 }
 
 fn exact(value: &PlannerActionEvaluation) -> Value {
@@ -259,7 +243,6 @@ fn convention_url(kind: hanabi_search::HGroupMoveKind) -> Option<String> {
         })
 }
 
-#[allow(clippy::too_many_arguments)]
 fn candidates(
     view: &PlayerView,
     players: &[String],
@@ -269,55 +252,159 @@ fn candidates(
     fixture: Option<Action>,
     requested: &[Action],
 ) -> Vec<CandidateReport> {
-    view.legal_actions().into_iter().map(|action| {
-        let evaluated = evaluations.iter().find(|c| c.action == action);
-        let admitted = convention.actions.iter().find(|c| c.action == action);
-        let rejected = convention.rejected_actions.iter().find(|c| c.action == action);
-        let clue = convention.clue_explanations.iter().find(|c| c.action == action);
-        let status = if evaluated.is_some() { "evaluated" } else if rejected.is_some() { "rejected" }
-            else if convention.forced_action.is_some_and(|forced| forced != action) && admitted.is_some() { "excludedByForcedAction" }
-            else if admitted.is_some() { "admitted" } else { "notAdmitted" };
-        CandidateReport {
-            selector: selector(action, players), action: wire(action), label: action_label(view, players, action), status,
-            selected: Some(action) == selected, fixture_action: Some(action) == fixture, requested: requested.contains(&action),
-            interpretation: clue.and_then(|c| c.kind).map(|kind| format!("{kind:?}"))
-                .or_else(|| admitted.map(|c| format!("{:?}", c.reason))),
-            priority: evaluated.map(|c| c.preference.within_category()).or_else(|| admitted.map(|c| c.preference.within_category())),
-            score_components: clue.map(|c| c.score_components.iter().copied().collect()),
-            clue_score: clue.map(|c| c.score), scheduling_adjustment: clue.zip(admitted).map(|(c,a)| a.preference.within_category()-i32::from(c.score)),
-            rejection_reason: rejected.map(|r| format!("{:?}",r.reason)),
-            rejection_evidence: rejected.map_or(Value::Null,|rejection| {
-                let Action::Clue {target,clue}=action else {return Value::Null;};
-                let touched=view.hands[target.index()].iter().filter(|card|card.identity.is_some_and(|identity|clue.matches(identity)))
-                    .map(|card|json!({"card":card.id.index(),"alreadyHasThisClue":card.clues.has_positive_clue(clue)})).collect::<Vec<_>>();
-                json!({"source": if rejection.validation.is_some() {"principle validation"} else {"post-admission exclusion classification"}, "validation":rejection.validation.map(|checks| checks.iter().map(|c|json!({"principle":c.principle,"verdict":format!("{:?}",c.verdict),"evidence":c.evidence,"exception":c.exception,"newCards":c.new_cards})).collect::<Vec<_>>()), "touched":touched,"explanation":match rejection.reason {
-                    hanabi_search::ConventionRejectionReason::MinimumClueValue => "The resolved clue has zero minimum clue value and no demonstrated exception.",
-                    hanabi_search::ConventionRejectionReason::BadTouch => "The clue failed the common Good Touch check.",
-                    hanabi_search::ConventionRejectionReason::UnprovenResponse => "The clue failed the common response safety check.",
-                    hanabi_search::ConventionRejectionReason::NoNewInformation => "No touched card gains a new positive clue fact.",
-                    hanabi_search::ConventionRejectionReason::NoFocus => "The convention focus rules did not select a focus among these touched cards.",
-                    hanabi_search::ConventionRejectionReason::RepeatsKnownIdentity => "The selected focus is already gotten and its exact identity is established.",
-                    hanabi_search::ConventionRejectionReason::RedundantOutcome => "The clue repeats an already-scheduled outcome or stomps an unresolved visible connection.",
-                    hanabi_search::ConventionRejectionReason::StallPrecedence => "An admitted normal Play or Save Clue rules out the 5 Stall last-resort exception.",
-                    hanabi_search::ConventionRejectionReason::UnsafeConnection => "The proposed connection failed convention safety validation.",
-                    hanabi_search::ConventionRejectionReason::NoConventionMeaning => "No semantic generator admitted this clue; the engine did not retain a more specific proof of exclusion.",
-                }})
-            }),
-            semantic_evidence: clue.map_or(Value::Null, |c| json!({"recognition":c.recognition,"validation":c.validation.iter().map(|v|json!({"principle":v.principle,"verdict":format!("{:?}",v.verdict),"evidence":v.evidence,"exception":v.exception,"newCards":v.new_cards})).collect::<Vec<_>>(),
-                "recipientInterpretation": c.interpretation.as_ref().map(|i|json!({"focus":i.focus.index(),"focusWasChop":i.focus_was_chop,
-                    "kind":format!("{:?}",i.kind),"identities":identities(i.focus_identities),"playIdentities":identities(i.play_identities),
-                    "saveIdentities":identities(i.save_identities),"touched":i.touched.iter().map(|id|id.index()).collect::<Vec<_>>()})),
-                "safetyContinuation":c.safety_continuation.as_ref().map(|w| json!({
-                    "firstTurn":w.first_turn + 1,
-                    "actions":w.actions.iter().enumerate().map(|(i, s)|json!({"turn":w.first_turn as usize+i+1,"actor":s.actor.index(),"action":HanabiLiveActionCommand::from_engine_action(0,s.action)})).collect::<Vec<_>>(),
-                    "collateral":w.collateral.iter().map(|c|c.index()).collect::<Vec<_>>(),
-                    "successor":w.successor.index(), "expected":crate::live_action::identity_json(w.expected)
-                })),
-                "connectionSteps":c.connection_steps, "actionCoverage":c.action_coverage, "documentation":c.kind.and_then(convention_url),
-                "note":"Recipient knowledge and connection promises are retained with projected decisions; unresolved meanings are not reconstructed."})),
-            exact: evaluated.map_or(Value::Null, exact),
+    view.legal_actions()
+        .into_iter()
+        .map(|action| {
+            let evaluated = evaluations.iter().find(|c| c.action == action);
+            let admitted = convention.actions.iter().find(|c| c.action == action);
+            let rejected = convention
+                .rejected_actions
+                .iter()
+                .find(|c| c.action == action);
+            let clue = convention
+                .clue_explanations
+                .iter()
+                .find(|c| c.action == action);
+            let status = if evaluated.is_some() {
+                "evaluated"
+            } else if rejected.is_some() {
+                "rejected"
+            } else if convention
+                .forced_action
+                .is_some_and(|forced| forced != action)
+                && admitted.is_some()
+            {
+                "excludedByForcedAction"
+            } else if admitted.is_some() {
+                "admitted"
+            } else {
+                "notAdmitted"
+            };
+            CandidateReport {
+                selector: selector(action, players),
+                action: wire(action),
+                label: action_label(view, players, action),
+                status,
+                selected: Some(action) == selected,
+                fixture_action: Some(action) == fixture,
+                requested: requested.contains(&action),
+                interpretation: clue
+                    .and_then(|c| c.kind)
+                    .map(|kind| format!("{kind:?}"))
+                    .or_else(|| admitted.map(|c| format!("{:?}", c.reason))),
+                priority: evaluated
+                    .map(|c| c.preference.within_category())
+                    .or_else(|| admitted.map(|c| c.preference.within_category())),
+                score_components: clue.map(|c| c.score_components.iter().copied().collect()),
+                clue_score: clue.map(|c| c.score),
+                scheduling_adjustment: clue
+                    .zip(admitted)
+                    .map(|(c, a)| a.preference.within_category() - i32::from(c.score)),
+                rejection_reason: rejected.map(|r| format!("{:?}", r.reason)),
+                rejection_evidence: rejected
+                    .map_or(Value::Null, |rejection| rejection_evidence(view, rejection)),
+                semantic_evidence: clue.map_or(Value::Null, semantic_evidence),
+                exact: evaluated.map_or(Value::Null, exact),
+            }
+        })
+        .collect()
+}
+
+fn principle_check_json(check: &CluePrincipleCheck) -> Value {
+    json!({"principle": check.principle, "verdict": format!("{:?}", check.verdict),
+        "evidence": check.evidence, "exception": check.exception, "newCards": check.new_cards})
+}
+
+const fn rejection_explanation(reason: ConventionRejectionReason) -> &'static str {
+    match reason {
+        ConventionRejectionReason::MinimumClueValue => {
+            "The resolved clue has zero minimum clue value and no demonstrated exception."
         }
-    }).collect()
+        ConventionRejectionReason::BadTouch => "The clue failed the common Good Touch check.",
+        ConventionRejectionReason::UnprovenResponse => {
+            "The clue failed the common response safety check."
+        }
+        ConventionRejectionReason::NoNewInformation => {
+            "No touched card gains a new positive clue fact."
+        }
+        ConventionRejectionReason::NoFocus => {
+            "The convention focus rules did not select a focus among these touched cards."
+        }
+        ConventionRejectionReason::RepeatsKnownIdentity => {
+            "The selected focus is already gotten and its exact identity is established."
+        }
+        ConventionRejectionReason::RedundantOutcome => {
+            "The clue repeats an already-scheduled outcome or stomps an unresolved visible \
+             connection."
+        }
+        ConventionRejectionReason::StallPrecedence => {
+            "An admitted normal Play or Save Clue rules out the 5 Stall last-resort exception."
+        }
+        ConventionRejectionReason::UnsafeConnection => {
+            "The proposed connection failed convention safety validation."
+        }
+        ConventionRejectionReason::NoConventionMeaning => {
+            "No semantic generator admitted this clue; the engine did not retain a more \
+             specific proof of exclusion."
+        }
+    }
+}
+
+/// Why a clue was rejected, with the cards it touches. Other actions carry no
+/// rejection evidence.
+fn rejection_evidence(view: &PlayerView, rejection: &RejectedConventionAction) -> Value {
+    let Action::Clue { target, clue } = rejection.action else {
+        return Value::Null;
+    };
+    let touched = view.hands[target.index()]
+        .iter()
+        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
+        .map(|card| {
+            json!({"card": card.id.index(), "alreadyHasThisClue": card.clues.has_positive_clue(clue)})
+        })
+        .collect::<Vec<_>>();
+    json!({
+        "source": if rejection.validation.is_some() {
+            "principle validation"
+        } else {
+            "post-admission exclusion classification"
+        },
+        "validation": rejection
+            .validation
+            .map(|checks| checks.iter().map(principle_check_json).collect::<Vec<_>>()),
+        "touched": touched,
+        "explanation": rejection_explanation(rejection.reason),
+    })
+}
+
+/// The clue's recorded meaning: recognition, validation, the recipient's
+/// reading, and any safety continuation.
+fn semantic_evidence(clue: &ClueExplanation) -> Value {
+    let interpretation = clue.interpretation.as_ref().map(|i| {
+        json!({"focus": i.focus.index(), "focusWasChop": i.focus_was_chop,
+            "kind": format!("{:?}", i.kind), "identities": identities(i.focus_identities),
+            "playIdentities": identities(i.play_identities),
+            "saveIdentities": identities(i.save_identities),
+            "touched": i.touched.iter().map(|id| id.index()).collect::<Vec<_>>()})
+    });
+    let continuation = clue.safety_continuation.as_ref().map(|w| {
+        json!({
+            "firstTurn": live_position(w.first_turn),
+            "actions": w.actions.iter().enumerate().map(|(i, s)| json!({
+                "turn": live_position(w.first_turn) as usize + i, "actor": s.actor.index(),
+                "action": HanabiLiveActionCommand::from_engine_action(0, s.action)})).collect::<Vec<_>>(),
+            "collateral": w.collateral.iter().map(|c| c.index()).collect::<Vec<_>>(),
+            "successor": w.successor.index(), "expected": identity_json(w.expected)
+        })
+    });
+    json!({"recognition": clue.recognition,
+        "validation": clue.validation.iter().map(principle_check_json).collect::<Vec<_>>(),
+        "recipientInterpretation": interpretation,
+        "safetyContinuation": continuation,
+        "connectionSteps": clue.connection_steps, "actionCoverage": clue.action_coverage,
+        "documentation": clue.kind.and_then(convention_url),
+        "note": "Recipient knowledge and connection promises are retained with projected \
+                 decisions; unresolved meanings are not reconstructed."})
 }
 
 fn comparisons(
@@ -331,10 +418,10 @@ fn comparisons(
         let right = evaluations.iter().find(|c| c.action == comparison.right);
         let endpoint = |e: Option<&PlannerActionEvaluation>| e.map(|e| json!({"actions":e.symbolic_line.actions,
             "discards":e.symbolic_line.discards, "stop":format!("{:?}",e.symbolic_line.stop_reason),
-            "value":e.symbolic_line.position_value.map(crate::live_action::position_value_json)}));
+            "value":e.symbolic_line.position_value.map(position_value_json)}));
         let shared = left.zip(right).and_then(|(a,b)| a.projection.checkpoints.iter().rev().find_map(|a| {
             b.projection.checkpoints.iter().find(|b| b.actions == a.actions).map(|b| json!({"actions":a.actions,
-                "left":crate::live_action::position_value_json(a.value), "right":crate::live_action::position_value_json(b.value),
+                "left":position_value_json(a.value), "right":position_value_json(b.value),
                 "leftDiscards":a.discards, "rightDiscards":b.discards}))
         }));
         ComparisonReport { left_label:action_label(view,players,comparison.left), right_label:action_label(view,players,comparison.right),
@@ -345,8 +432,8 @@ fn comparisons(
                     "clueCostBounds": basis.clue_cost_bounds,
                     "scheduledRefunds": basis.scheduled_refunds,
                     "coverageProbability": basis.coverage_probability.map(|(card, covered, total)| json!({"identity": format!("{card:?}"), "coveredWeight": covered, "totalWeight": total})),
-                    "left":basis.left.iter().map(|c|crate::live_action::position_value_json(c.value)).collect::<Vec<_>>(),
-                    "right":basis.right.iter().map(|c|crate::live_action::position_value_json(c.value)).collect::<Vec<_>>() })),
+                    "left":basis.left.iter().map(|c|position_value_json(c.value)).collect::<Vec<_>>(),
+                    "right":basis.right.iter().map(|c|position_value_json(c.value)).collect::<Vec<_>>() })),
                 "note":"Shared checkpoint is context, not necessarily the comparator's decisive checkpoint; reason identifies the rule actually used."}) }
     }).collect()
 }
@@ -368,23 +455,20 @@ fn revision() -> Value {
         "rulesetRevision":hanabi_search::H_GROUP_RULESET_REVISION})
 }
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[allow(clippy::too_many_lines)]
 fn report(
     args: &AnalyzeArguments,
     replay: &HanabiLiveReplay,
     view: &PlayerView,
     analysis: &PositionAnalysis,
-    decisions: &[ProjectedDecision],
-    secured: &[SecuredCardsRecord],
-    meanings: &[ClueMeaningRecord],
+    evidence: &CapturedEvidence,
     requested: &[Action],
     elapsed: f64,
 ) -> Report {
     let result = &analysis.planner;
     let convention = &analysis.convention_analysis;
     let fixture = fixture_action(replay, view);
-    let mut planning = crate::live_action::planner_details_json(0, result.best_action, result);
-    let roots = planning["rootActions"].as_array().expect("root array");
+    let mut planning = planner_details_json(0, result.best_action, result);
     let mut order = (0..result.root_actions.len()).collect::<Vec<_>>();
     order.sort_by_key(|index| {
         let c = &result.root_actions[*index];
@@ -418,13 +502,12 @@ fn report(
         .map(|index| {
             let c = &result.root_actions[*index];
             let label = action_label(view, &replay.players, c.action);
-            let mut horizons = root_comparisons
+            let mut horizons = result
+                .comparisons
                 .iter()
-                .filter(|comparison| {
-                    comparison.left_label == label || comparison.right_label == label
-                })
-                .filter_map(|comparison| comparison.evidence["actualBasis"]["horizon"].as_u64())
-                .filter_map(|horizon| usize::try_from(horizon).ok())
+                .filter(|comparison| comparison.left == c.action || comparison.right == c.action)
+                .filter_map(|comparison| comparison.basis.as_ref())
+                .map(|basis| basis.horizon)
                 .collect::<Vec<_>>();
             horizons.push(c.projection.steps.len());
             let narrative = if c.projection_evaluated {
@@ -436,8 +519,8 @@ fn report(
                     &replay.players,
                     "  ",
                     Some(LineEvidence {
-                        secured,
-                        meanings,
+                        secured: &evidence.secured,
+                        meanings: &evidence.clue_meanings,
                         horizons: &horizons,
                     }),
                 );
@@ -447,20 +530,21 @@ fn report(
             };
             LineReport {
                 narrative,
-                label: action_label(view, &replay.players, c.action),
+                label,
                 action: wire(c.action),
                 selected: c.action == result.best_action,
                 fixture_action: Some(c.action) == fixture,
                 forced_root: convention.forced_action == Some(c.action),
                 projection_evaluated: c.projection_evaluated,
-                projection: roots[*index]["projection"].clone(),
-                symbolic_line: roots[*index]["symbolicLine"].clone(),
-                exact: roots[*index]["exact"].clone(),
+                projection: projection_evidence_json(0, &c.projection),
+                symbolic_line: symbolic_line_json(&c.symbolic_line),
+                exact: c.exact.map_or(Value::Null, exact_json),
                 evaluation: c.clone(),
             }
         })
         .collect();
-    let projected_decisions = decisions
+    let projected_decisions = evidence
+        .decisions
         .iter()
         .enumerate()
         .filter(|(_, d)| {
@@ -471,7 +555,7 @@ fn report(
             id,
             root: d.root.map(wire),
             root_label: d.root.map(|a| action_label(view, &replay.players, a)),
-            turn: d.view.turn + 1,
+            turn: live_position(d.view.turn),
             actor: d.view.observer.index(),
             board: board(&d.view),
             knowledge: knowledge(&d.convention),
@@ -492,8 +576,8 @@ fn report(
             alternatives: d.candidates.iter().map(|candidate|json!({"action":wire(candidate.action),
                 "label":action_label(&d.view,&replay.players,candidate.action),"selected":Some(candidate.action)==d.selected,
                 "projectionEvaluated":candidate.projection_evaluated,
-                "projection":crate::live_action::projection_evidence_json(0,&candidate.projection),
-                "endpoint":candidate.symbolic_line.position_value.map(crate::live_action::position_value_json),
+                "projection":projection_evidence_json(0,&candidate.projection),
+                "endpoint":candidate.symbolic_line.position_value.map(position_value_json),
                 "stopReason":format!("{:?}",candidate.symbolic_line.stop_reason)})).collect(),
             selection: if d.comparisons.iter().any(|c| c.reason == hanabi_search::ComparisonReason::MajorityCoverage) {
                 "Observer-weighted majority forecast overrides the conservative clue choice; card identities and loss evidence remain uncertain."
@@ -506,15 +590,20 @@ fn report(
         schema_version: 2,
         seed: replay.seed.clone(),
         completed_actions: view.turn,
-        hanab_live_turn: view.turn + 1,
+        hanab_live_turn: live_position(view.turn),
         actor: view.observer.index(),
         players: replay.players.clone(),
-        replay_link: hanabi_protocol::replay_link(replay, usize::try_from(view.turn).unwrap() + 1)
-            .ok(),
-        convention: args.convention.to_string(),
-        objective: args.objective.to_string(),
+        replay_link: hanabi_protocol::replay_link(
+            replay,
+            usize::try_from(live_position(view.turn)).unwrap(),
+        )
+        .ok(),
+        convention: args.planning.convention.to_string(),
+        objective: args.planning.objective.to_string(),
         elapsed_seconds: elapsed,
-        configuration: json!({"moveTimeMs":args.move_time_ms,"exactWorldLimit":args.exact_world_limit,"exactNodeLimit":args.exact_node_limit}),
+        configuration: json!({"moveTimeMs": args.planning.move_time_ms,
+            "exactWorldLimit": args.planning.exact_world_limit,
+            "exactNodeLimit": args.planning.exact_node_limit}),
         engine: revision(),
         board: board(view),
         knowledge: knowledge(convention),
@@ -829,7 +918,7 @@ fn stop_text(
     let before = projection
         .steps
         .last()
-        .map_or_default(|step| format!(" before #{}", step.turn + 3));
+        .map_or_default(|step| format!(" before #{}", live_move(step.turn + 1)));
     let mut stop = format!(
         "{indent}The forecast stops{before}, at score {score} with {} clue tokens.",
         projection.resources.tokens
@@ -912,7 +1001,7 @@ fn projection_text(
     for branch in &projection.clue_branches {
         out.push(format!(
             "{indent}If the clue at #{} touches {:?}:",
-            branch.turn + 2,
+            live_move(branch.turn),
             branch.touched
         ));
         projection_text(
@@ -927,8 +1016,8 @@ fn projection_text(
     for branch in &projection.discard_branches {
         out.push(format!(
             "{indent}If the discard at #{} reveals {}:",
-            branch.turn + 2,
-            crate::narrative::card_name(branch.identity)
+            live_move(branch.turn),
+            branch.identity
         ));
         projection_text(
             out,
@@ -944,7 +1033,7 @@ fn projection_text(
             "{indent}If {} privately holds {:?} at #{}:",
             players[branch.actor.index()],
             branch.assignments,
-            branch.turn + 2
+            live_move(branch.turn)
         ));
         projection_text(
             out,
@@ -1103,7 +1192,7 @@ mod tests {
         };
         let rows = comparisons(&view, &replay.players, &[comparison], &[a.clone(), b]);
         assert!(rows[0].in_cycle);
-        let evidence = crate::live_action::projection_evidence_json(0, &a.projection);
+        let evidence = projection_evidence_json(0, &a.projection);
         assert_eq!(evidence["clueBranches"][0]["turn"], 2);
         assert_eq!(evidence["clueBranches"][0]["touched"][0], 4);
         assert_eq!(evidence["privateBranches"][0]["turn"], 3);
