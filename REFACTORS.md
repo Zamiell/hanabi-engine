@@ -5,7 +5,8 @@ files, the change, the reason, and the expected impact. Refactors must preserve
 behavior; items that would change behavior are listed separately under "Defects
 and review questions".
 
-The architectural history of completed refactors lives in `refactor.md`.
+The architectural history of completed refactors lives in
+[`docs/refactor-history.md`](docs/refactor-history.md).
 
 ## 2026-12-20
 

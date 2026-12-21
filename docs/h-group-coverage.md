@@ -24,33 +24,36 @@ Composed moves reuse the shared interpretation system.
 
 ## Numbered levels
 
-| Effective level | Area                 | Documentation sections | Primary executable coverage                                               |
-| --------------: | -------------------- | ---------------------: | ------------------------------------------------------------------------- |
-|               1 | Basic conventions    |                     19 | clue focus, play/save precedence, Good Touch, Prompt/Finesse graph        |
-|               2 | Basic moves          |                     11 | 5 Stall, repeated connections, Reverse/Self-Finesse                       |
-|               3 | Basic strategy       |                      9 | Fixes, repeated 1s, Sarcastic Discard, efficiency constraints             |
-|               4 | Chop moves           |                      9 | TCM, 5CM, OCM, chop-move precedence                                       |
-|               5 | Special finesses     |                      9 | Hidden, Layered, Clandestine, Queued, Ambiguous Finesses                  |
-|               6 | Tempo clues          |                     10 | Tempo Clue, Tempo Clue Chop Move, and both parts of the Clarity Principle |
-|               7 | Emergency discards   |                      8 | Scream, Shout, Generation, riding/permission checks                       |
-|               8 | End-game             |                     10 | positional discard/misplay, distribution, end-game phase                  |
-|               9 | Stalling             |                     11 | severity ordering, DDA, locked-hand, fill-in, anxiety, 8CS, burn          |
-|              10 | Special discards     |                      7 | Gentleman/Baton transfers and Sarcastic/Certain/Composition Finesses      |
-|              11 | Bluffs               |                     11 | Bluff, Self-Bluff, connecting and precedence constraints                  |
-|              12 | Context              |                     10 | Selfish Clue/Finesse, stale 1s, Focus Inversion                           |
-|              13 | Intermediate bluffs  |                      7 | 3, Critical Color, Hard, Hard-3, Known, Good Touch Bluff                  |
-|              14 | Trash moves          |                      9 | Trash Push/Prompt/Finesse/Bluff, reverse and forced-GD interactions       |
-|              15 | Double bluffs        |                      8 | Double, Hard Double, Pestilent Double Bluff                               |
-|              16 | Ejections/discharges |                      6 | 5CE, UTD, UDD and ordered forced positions                                |
-|              17 | Duplication          |                      6 | duplicitous value/play/tempo, ATCM, Time Travel CM                        |
-|              18 | Elimination          |                     11 | notes, single-out, blind play, riding, self-CM, Finesse, TTE              |
-|              19 | 5 tech               |                     15 | 5 Pull, 5NE, 5ND and rank/suit interaction rules                          |
-|              20 | Out-of-order play    |                      7 | occupied/OOO connections, suboptimal and no-information forms             |
-|              21 | Ignition             |                      9 | replay/trash/poke/CM and bomb double/triple ignition                      |
-|              22 | Phantom playable     |                      8 | phantom state, sacrifice, echo scream, composition/rebellious discards    |
-|              23 | Charms               |                      4 | Charm, Blaze, Hesitation                                                  |
-|              24 | Unnecessary moves    |                      5 | unnecessary ignition, chop move, and trash push classifications           |
-|              25 | Priority             |                     11 | shared play-priority ordering and priority connections                    |
+Level titles are listed once, in the
+[convention interpreter's level table](h-group.md).
+
+| Effective level | Documentation sections | Primary executable coverage                                               |
+| --------------: | ---------------------: | ------------------------------------------------------------------------- |
+|               1 |                     19 | clue focus, play/save precedence, Good Touch, Prompt/Finesse graph        |
+|               2 |                     11 | 5 Stall, repeated connections, Reverse/Self-Finesse                       |
+|               3 |                      9 | Fixes, repeated 1s, Sarcastic Discard, efficiency constraints             |
+|               4 |                      9 | TCM, 5CM, OCM, chop-move precedence                                       |
+|               5 |                      9 | Hidden, Layered, Clandestine, Queued, Ambiguous Finesses                  |
+|               6 |                     10 | Tempo Clue, Tempo Clue Chop Move, and both parts of the Clarity Principle |
+|               7 |                      8 | Scream, Shout, Generation, riding/permission checks                       |
+|               8 |                     10 | positional discard/misplay, distribution, end-game phase                  |
+|               9 |                     11 | severity ordering, DDA, locked-hand, fill-in, anxiety, 8CS, burn          |
+|              10 |                      7 | Gentleman/Baton transfers and Sarcastic/Certain/Composition Finesses      |
+|              11 |                     11 | Bluff, Self-Bluff, connecting and precedence constraints                  |
+|              12 |                     10 | Selfish Clue/Finesse, stale 1s, Focus Inversion                           |
+|              13 |                      7 | 3, Critical Color, Hard, Hard-3, Known, Good Touch Bluff                  |
+|              14 |                      9 | Trash Push/Prompt/Finesse/Bluff, reverse and forced-GD interactions       |
+|              15 |                      8 | Double, Hard Double, Pestilent Double Bluff                               |
+|              16 |                      6 | 5CE, UTD, UDD and ordered forced positions                                |
+|              17 |                      6 | duplicitous value/play/tempo, ATCM, Time Travel CM                        |
+|              18 |                     11 | notes, single-out, blind play, riding, self-CM, Finesse, TTE              |
+|              19 |                     15 | 5 Pull, 5NE, 5ND and rank/suit interaction rules                          |
+|              20 |                      7 | occupied/OOO connections, suboptimal and no-information forms             |
+|              21 |                      9 | replay/trash/poke/CM and bomb double/triple ignition                      |
+|              22 |                      8 | phantom state, sacrifice, echo scream, composition/rebellious discards    |
+|              23 |                      4 | Charm, Blaze, Hesitation                                                  |
+|              24 |                      5 | unnecessary ignition, chop move, and trash push classifications           |
+|              25 |                     11 | shared play-priority ordering and priority connections                    |
 
 ## Max (effective level 26)
 
@@ -68,11 +71,12 @@ The test suite checks that:
 
 - all 357 pinned subsection URLs are unique and use `hanabi.github.io`;
 - every named semantic move links to its exact documentation section;
-- every semantic move has a production reference beyond level metadata;
 - hypothetical clue interpretation agrees with recipient replay;
 - replay state and incremental convention facts satisfy their invariants;
 - every legal clue is either admitted or has an inspectable rejection reason;
-- all numbered profiles and Max can roll deterministic scenarios to completion.
+- all numbered profiles and Max can roll deterministic scenarios to completion
+  (Levels 1, 10 and Max in the ordinary suite; every profile in
+  `scripts/check-exhaustive.sh`).
 
 When the upstream documentation changes, update the pinned inventory, add or
 change the production behavior, and add a focused regression before changing the

@@ -13,8 +13,12 @@ scripts/check-self-play.sh
 
 This opt-in test uses a release build and four independent game workers. It is
 excluded from the routine `scripts/check.sh` test run, but is built and linted
-there. A manually dispatched GitHub Actions workflow runs the complete benchmark
-and uploads its report even on failure.
+there. A manually dispatched GitHub Actions workflow ("H-Group max self-play
+200") runs the complete benchmark and uploads its report and the baseline file
+as an artifact even on failure. While the baseline fixture is missing, that
+workflow sets `HANABI_SELF_PLAY_UPDATE=1`, so an error-free run writes a first
+baseline into the uploaded artifact; commit it to establish the baseline. The
+workflow never commits it itself.
 
 The baseline will live in
 `crates/hanabi-search/tests/fixtures/h_group_max_self_play_200.json`. It has not
@@ -45,10 +49,10 @@ position.
 
 ## Configuration and measurements
 
-See the [September 8 investigation](self-play-2026-09-08.md) for partial-run
-measurements and the
-[September 10 correction](charm-giver-exclusion-2026-09-10.md) for the Charm fix
-and next strategic disagreement.
+See the [September 8 investigation](history/self-play-2026-09-08.md) for
+partial-run measurements and the
+[September 10 correction](history/charm-giver-exclusion-2026-09-10.md) for the
+Charm fix and next strategic disagreement.
 
 ```sh
 # Choose concurrency (does not change per-move budgets).
@@ -80,20 +84,12 @@ are the same as normal play.
 The planner validates beliefs but skips exhaustive continuation search when
 there is only one admissible candidate. With no alternative, that search cannot
 change the move. Immediate terminal proofs are still retained. Such positions
-may report a symbolic result with no exact outcome statistics. On seed 4 this
-reduced game time from 178.97 to 99.83 seconds with all 58 actions unchanged.
+may report a symbolic result with no exact outcome statistics.
 
-The expert replay assertion now computes additional failure diagnostics only
-when the selected move mismatches. On the development machine, the fifth replay
-test decreased from 31.07 to 17.93 seconds (optimized test profile). The
-separate release-mode equivalence audit measured 16.025 seconds with full
-diagnostics and 16.854 seconds without them under concurrent load, so omitting
-rejection explanations did not demonstrate an additional speedup. Omitting them
-in exact descendants likewise took 196.64 seconds on seed 4 versus 178.97
-seconds in the pilot, with identical action histories. These bypasses were
-removed; the engine API remains unchanged. The pilot's action histories also
-matched with four versus eight game workers. Parallel games improve throughput,
-but a single slow endgame can dominate elapsed time.
+The expert replay assertion computes additional failure diagnostics only when
+the selected move mismatches. Worker count does not change action histories.
+Parallel games improve throughput, but a single slow endgame can dominate
+elapsed time.
 
 Exact search now orders the convention-preferred action first and stops when a
 candidate reaches a proved outcome upper bound. In the final round, that bound

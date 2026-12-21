@@ -19,46 +19,68 @@ assertions, not three independent repetitions of the expensive inference pass.
 The independent knowledge rebuild remains intentional and must not be cached
 away: it verifies the compiler result.
 
-Run full validations sequentially. `check.sh` rejects another simultaneous
-`check.sh` invocation using a repository-local lock. Avoid running standalone
-benchmarks or other Cargo test suites concurrently with it; the lock does not
-govern arbitrary Cargo invocations.
+## Test categories
 
-`check.sh` runs all ordinary tests without fail-fast and continues to the other
-validation stages after failures. It reports each stage's elapsed seconds and a
-total on success or failure, and exits nonzero if any stage failed. Missing
-prerequisites still stop the run immediately. Use focused tests while editing;
-full local validation is for broad changes, milestones, or explicit requests,
-not every prompt. CI retains full validation on every push. Do not repeat
-completed checks just because an unrelated regression remains failing.
+| Category                        | Evidence and permitted assertions                                                                                                                                                                                                                                                                                              |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Reviewed expert replays         | `game-p4v0s415`: approved actions through move 36; `game-p4v0s1`: full user-supplied continuation revised from turn 18 on 2026-09-23; automated full-replay parity test removed at the user’s request; `game-p4v0s9`, `game-p4v0s2`, and `game-p4v0s3`: full action parity. All retain focused, reviewed interpretation tests. |
+| Replay-based hypotheses         | Alternative clues and hidden-world branches from identified reviewed positions; these are comparisons, not permission to rewrite the fixture.                                                                                                                                                                                  |
+| Superpositions and architecture | Reviewed snapshot expectations; incremental/replayed equivalence, perspective isolation, causal bookkeeping, and consistency invariants.                                                                                                                                                                                       |
+| Recorded self-play failures     | Specific established-rule failures and legality/consistency checks. Earlier moves and whole-game strategy are not certified.                                                                                                                                                                                                   |
+| Ordinary unit tests             | Game rules, seed generation, codecs, exact-search algorithms, identity sets, focus ordering, and data structures may use artificial inputs with independently defined expectations.                                                                                                                                            |
+| Completion smoke tests          | Generated games check legal actions and bounded completion across profiles; they do not prescribe moves, identities, or a target score.                                                                                                                                                                                        |
 
-## Interactive workflow and timing
+The expensive `h_group_max_self_play_200` benchmark remains separate from
+`check.sh`. Its scores measure performance, not convention correctness.
 
-For a localized Rust fix, reproduce and fix the focused regression, run related
-tests, then use `scripts/check.sh --fast`. Fast mode runs the same build, lint,
-documentation, Python, ownership, and dead-code stages as full mode, but skips
-the ordinary Rust suite. It does not replace focused Rust tests or claim full
-replay agreement. Documentation-only changes need formatting, not engine tests.
-Fixture edits need legality and affected-position checks, not automatic scans of
-every replay. See the validation matrix in [AGENTS.md](../AGENTS.md).
+`crates/hanabi-protocol/tests/fixtures/expert-manifest.json` is the
+action-parity contract: it records each seed's reviewed boundary, continuation
+provenance, convention profile, objective, and checks. Four seeds check
+`reviewed-action-parity`; `p4v0s1` checks only `legality`. The comparison helper
+consumes those values and prints the actual reviewed/total move counts. A
+catalog test requires exactly one entry per expert fixture. A generated
+continuation is never silently promoted to reviewed strategy by a passing
+legality check.
 
-`scripts/check.sh` with no arguments is the standard check: every stage and
-every Rust test except the slow tier. The slow tier is the explicit list of
-minute-scale tests (mostly whole-replay regressions) in the `slow` profile of
-`.config/nextest.toml`; the `default` profile excludes the same list, and a
-Python test keeps the two filters complementary so no test drops out of both.
-`scripts/check.sh --full` runs every test and is full local validation.
-`scripts/check.sh --slow` runs only the slow tier, excluding the failures in the
-recorded baseline (`scripts/workflow.py known-filter`); `--slow --include-known`
-keeps them. It is a local shortcut, not full validation. CI runs the standard
-check and the slow tier as parallel jobs, together with MSRV and
-exhaustive-profile jobs. All runs remain nonzero on any failure; known failures
-are not ignored or deleted.
+Infrastructure contracts additionally cover cancellation without partial
+decisions, lazy constraint traversal, shared snapshot identity, versioned CLI
+handshakes, and atomic stale-result rejection in the live bridge. These are
+algorithm/protocol assertions, not new invented convention examples. CI includes
+an MSRV workspace build (toolchain pinned in `.config/tool-versions.env`),
+independently of stable-toolchain linting.
 
-The tier changes only when a test runs, never its assertions. Add a test to the
-slow list when it routinely takes over 30 seconds; nextest flags such tests as
-`SLOW` in the standard run. `cargo test` ignores the tiers, so focused runs of a
-slow test work as before.
+## Running the tests
+
+The validation matrix, check modes, timing records, and failure baselines are
+defined in the [Validation section of AGENTS.md](../AGENTS.md#validation), and
+`scripts/check.sh --help` lists the check modes. This document does not restate
+them; it records only the test-specific details below.
+
+`check.sh` runs every stage without fail-fast, reports each stage's elapsed
+time, and exits nonzero if any stage failed. A repository-local lock rejects a
+second simultaneous `check.sh`; it does not govern arbitrary Cargo invocations,
+so do not run benchmarks or other test suites concurrently with it.
+
+The slow tier is the explicit list of minute-scale tests (mostly whole-replay
+regressions) in the `slow` profile of `.config/nextest.toml`. The `default`
+profile excludes the same list, and a Python test keeps the two filters
+complementary so no test drops out of both. The tier changes only when a test
+runs, never its assertions; nextest flags tests over 30 seconds as `SLOW` in the
+standard run. `cargo test` ignores the tiers.
+
+The whole-replay parity tests that fail while fixture disagreements are under
+review are listed in the checked-in `.config/known-failures.txt`.
+`python3 scripts/workflow.py known-filter` prints a nextest filterset for that
+list plus the local recorded baseline. `scripts/check.sh --slow` excludes them;
+`scripts/check.sh --known-failures` runs only the checked-in list. CI's blocking
+jobs run the standard check and `--slow`; a separate non-blocking "Known
+whole-replay failures" job runs `--known-failures` so `workflow.py ci` can
+report them. The blocking CI jobs are therefore not full validation: only
+`scripts/check.sh --full` runs every test. Known failures still exit nonzero;
+they are not ignored or deleted.
+
+The workflow records under ignored `target/workflow/` survive prompts but are
+removed by `cargo clean`; archive them elsewhere first if needed.
 
 Unit tests in `hanabi-search` use a 30-minute move-time ceiling instead of the
 live two-minute limit. With the live limit, an analysis that ran long returned
@@ -73,45 +95,7 @@ whole-replay Rust tests. It builds the CLI with the `scan` Cargo profile
 (release optimization without LTO, for quick incremental rebuilds) and analyzes
 all turns in parallel.
 
-Record local work sessions and substantive commands:
-
-```bash
-python3 scripts/workflow.py start "Fix turn 27 play priority"
-python3 scripts/workflow.py run --label focused -- cargo test -p hanabi-search fourth_replay_red_one_precedes --lib
-scripts/check.sh --fast
-python3 scripts/workflow.py finish
-python3 scripts/workflow.py report
-```
-
-Both check modes automatically record output, per-stage timings, exit status,
-commit and tracked-diff fingerprint in ignored `target/workflow/`. Other
-commands must use the wrapper to be recorded. The local records survive prompts
-but are removed by `cargo clean`; archive them elsewhere before cleaning if
-needed. They are not a reconstruction of historical prompt latency.
-
-Use `wait-start` and `wait-end` to record intervals actually spent waiting for
-tools. Do not mark time spent editing/investigating while a check runs as
-waiting. The report separates work-session elapsed time, union of command
-intervals, explicitly recorded waiting, and full-suite run count. These
-quantities overlap; do not add them together. Zero recorded wait does not prove
-there was no waiting. Task start/finish timestamps approximate the recorded
-session, not model thinking time, app queuing, or precise
-user-message-to-response latency.
-
-After inspecting a completed full-check log, explicitly capture a diagnostic
-failure baseline with its originating revision:
-
-```bash
-python3 scripts/workflow.py baseline /tmp/reviewed-check.log --revision COMMIT
-```
-
-Subsequent completed full runs report new, still-failing, and no-longer-reported
-nextest failures. This is a local comparison, not CI acceptance of those
-failures. No-longer-reported tests may have been omitted or renamed; inspect the
-test count, stage exit codes, and log before calling them fixed. Non-test
-failures and incomplete runs remain visible in recorded stage results and
-process status. Do not refresh the baseline automatically after a regression.
-New failures remain failures regardless of the baseline.
+## Profiling and differential checks
 
 For per-turn, nested stage timings of an expert action-parity test:
 
@@ -126,7 +110,8 @@ overlap; exclusive times subtract nested instrumented scopes. The `total` row is
 a separate wall-clock measurement, not an additional stage to sum. Compile
 before measuring if comparing execution times. Instrumentation is test-only,
 disabled unless requested, and does not alter planner limits or assertions. See
-[the replay profile report](replay-profile.md) for the measured bottleneck.
+[the September 16 replay profile](history/replay-profile-2026-09-16.md) for the
+measured bottleneck.
 
 `HANABI_REPLAY_MEMO=recursive` selects the previous recursive-only cache scope
 in test binaries, for before/after measurements. It has no effect on production
@@ -139,11 +124,12 @@ For cache eviction comparisons, the ignored
 `h_group::tests::replay_memo::benchmark_reviewed_replay_cache` test runs the
 clear-all and two-generation policies sequentially in the same precompiled
 binary. It compares complete fixed-work outputs and alternates timing order. See
-the [eviction benchmark](replay-cache-2026-10-03.md) for commands, controls, and
-measurements. Profiling also reports generation rotations and evicted entries;
-these are distinct from complete capacity flushes. `HANABI_REPLAY_MEMO=clear`
-selects the original clear-all policy in test binaries for reproducing failures
-without the eviction change; production ignores it.
+the [eviction benchmark](history/replay-cache-2026-10-03.md) for commands,
+controls, and measurements. Profiling also reports generation rotations and
+evicted entries; these are distinct from complete capacity flushes.
+`HANABI_REPLAY_MEMO=clear` selects the original clear-all policy in test
+binaries for reproducing failures without the eviction change; production
+ignores it.
 
 When changing replay memoization, also run the full-output differential check:
 
@@ -181,32 +167,6 @@ checking the selected move. This deliberately expensive diagnostic is separate
 from the ordinary suite; the reviewed inverse-planning regression still runs
 normally. Perspective selection/execution reuse also has an ordinary
 differential test covering several projection horizons.
-
-| Category                        | Evidence and permitted assertions                                                                                                                                                                                                                                                                                              |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Reviewed expert replays         | `game-p4v0s415`: approved actions through move 36; `game-p4v0s1`: full user-supplied continuation revised from turn 18 on 2026-09-23; automated full-replay parity test removed at the user’s request; `game-p4v0s9`, `game-p4v0s2`, and `game-p4v0s3`: full action parity. All retain focused, reviewed interpretation tests. |
-| Replay-based hypotheses         | Alternative clues and hidden-world branches from identified reviewed positions; these are comparisons, not permission to rewrite the fixture.                                                                                                                                                                                  |
-| Superpositions and architecture | Reviewed snapshot expectations; incremental/replayed equivalence, perspective isolation, causal bookkeeping, and consistency invariants.                                                                                                                                                                                       |
-| Recorded self-play failures     | Specific established-rule failures and legality/consistency checks. Earlier moves and whole-game strategy are not certified.                                                                                                                                                                                                   |
-| Ordinary unit tests             | Game rules, seed generation, codecs, exact-search algorithms, identity sets, focus ordering, and data structures may use artificial inputs with independently defined expectations.                                                                                                                                            |
-| Completion smoke tests          | Generated games check legal actions and bounded completion across profiles; they do not prescribe moves, identities, or a target score.                                                                                                                                                                                        |
-
-The expensive `h_group_max_self_play_200` benchmark remains separate from
-`check.sh`. Its scores measure performance, not convention correctness.
-
-`crates/hanabi-protocol/tests/fixtures/expert-manifest.json` is the
-action-parity contract: it records each seed's reviewed boundary, continuation
-provenance, convention profile, objective, and checks. The comparison helper
-consumes those values and prints the actual reviewed/total move counts. A
-catalog test requires exactly one entry per expert fixture. A generated
-continuation is never silently promoted to reviewed strategy by a passing
-legality check.
-
-Infrastructure contracts additionally cover cancellation without partial
-decisions, lazy constraint traversal, shared snapshot identity, versioned CLI
-handshakes, and atomic stale-result rejection in the live bridge. These are
-algorithm/protocol assertions, not new invented convention examples. CI includes
-a Rust 1.100 workspace build, independently of stable-toolchain linting.
 
 ## Pending continuation review: p4v0s415
 

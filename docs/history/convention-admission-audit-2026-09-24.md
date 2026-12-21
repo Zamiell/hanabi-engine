@@ -1,5 +1,8 @@
 # Convention admission architecture audit — September 24, 2026
 
+> Historical report from September 24, 2026; counts, versions and links reflect
+> that time and are not maintained.
+
 Audit baseline: `5f95611`. This document proposes implementation work; it does
 not claim the architecture below has been implemented. Inspection covered clue
 generation, interpretation precedence, history recognition, perspective

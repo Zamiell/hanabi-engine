@@ -29,12 +29,13 @@ validation. Run relevant Rust tests separately (`cargo test` ignores the nextest
 tier). A slow-tier test that directly covers the change may run on its own. Do
 not run the whole slow tier locally: CI runs it on every push, and the next
 task's `workflow.py start` reports anything it broke. Run
-`scripts/check.sh --slow` only when the user asks; it excludes the recorded
-baseline's known failures (add `--include-known` only when the change targets
-one). Never use a raw `cargo nextest --profile slow`, and never wait on a test
-already in the baseline. Run inexpensive formatting/Clippy before launching
-broad tests. A failing focused test is a reason to keep debugging, not to start
-full validation.
+`scripts/check.sh --slow` only when the user asks; it excludes the known
+failures (the checked-in `.config/known-failures.txt` plus the recorded
+baseline; add `--include-known` only when the change targets one). Never use a
+raw `cargo nextest --profile slow`, and never wait on a test already in the
+baseline. Run inexpensive formatting/Clippy before launching broad tests. A
+failing focused test is a reason to keep debugging, not to start full
+validation.
 
 Run the standard `scripts/check.sh` at most once per task, after the code and
 its regression tests are final. While iterating, run the focused test, the tests
@@ -42,11 +43,14 @@ near the changed code, and the tests that cover its reviewed positions. Rerun
 the standard check only if a later code change invalidates it. When a test
 routinely takes over 30 seconds, move it to the slow tier.
 
-CI runs the standard check and the slow tier as parallel jobs on each push, so
-together they are full validation, plus the existing MSRV and exhaustive profile
-jobs. Do not wait for CI unless requested or necessary for the task. Never
-describe local fast/focused success or an unobserved CI run as a full pass.
-Report what ran, what was deferred to CI, and any known failures.
+CI runs the standard check and `scripts/check.sh --slow` as parallel jobs on
+each push, plus the MSRV and exhaustive profile jobs and a non-blocking
+`scripts/check.sh --known-failures` job for the checked-in known failures. The
+blocking jobs are therefore not full validation: only `scripts/check.sh --full`
+also runs the known failures. Do not wait for CI unless requested or necessary
+for the task. Never describe local fast/focused success or an unobserved CI run
+as a full pass. Report what ran, what was deferred to CI, and any known
+failures.
 
 Do not overlap full validation runs or CPU-heavy benchmarks. For performance
 comparisons, use the same precompiled workload and configuration, run before and

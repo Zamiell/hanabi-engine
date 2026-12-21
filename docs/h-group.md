@@ -12,37 +12,39 @@ changes through one lifecycle manager. For example, a Trash Push Finesse
 combines `TrashPush` and `Finesse`; it does not need a second implementation of
 finesse resolution.
 
-|    Level | Documentation topic  | Engine effect                                                              |
-| -------: | -------------------- | -------------------------------------------------------------------------- |
-|        1 | Basic conventions    | Play/Save focus, Good Touch, Prompt, Finesse                               |
-|        2 | Basic moves          | 5 Stall; multiple, Reverse, and Self-Finesse connections                   |
-|        3 | Basic strategy       | 1 ordering, Fix Clue, Sarcastic Discard, information-lock-compatible notes |
-|        4 | Chop moves           | trash, 5, and order chop movement; invisible chop status                   |
-|        5 | Special finesses     | hidden/layered/queued/ambiguous connection disjunctions                    |
-|        6 | Tempo clues          | valuable tempo, stall tempo, TCCM, focus shifting, and Clarity             |
-|        7 | Emergency discards   | Scream/Shout chop movement and must-clue obligations                       |
-|        8 | End-game             | pace phase, no chop moves, positional play signals, Distribution Clues     |
-|        9 | Stalling             | severity-gated stalls, fill-ins, locked-hand saves, Anxiety Play           |
-|       10 | Special discards     | sarcastic/gentleman/baton transfer and Certain Discard                     |
-|       11 | Bluffs               | immediate unrelated blind-play and clue-target reinterpretation            |
-|       12 | Context              | asymmetric/selfish connections and contextual interpretation               |
-|       13 | Intermediate bluffs  | 3, critical-color, hard, known, and Good Touch forms                       |
-|       14 | Trash moves          | trash order, pushes, trash connections, and trash chop movement            |
-|       15 | Double bluffs        | two-seat immediate blind-play obligations                                  |
-|       16 | Ejections/discharges | second/third finesse-position overrides                                    |
-|       17 | Dupe tech            | duplication, assisted chop movement, and time-travel effects               |
-|       18 | Elimination          | positive/negative single-out and elimination play effects                  |
-|       19 | 5 tech               | low-score phase, pulls, 5NE/5ND, and rank-5 precedence                     |
-|       20 | Out-of-order play    | occupied/suboptimal/no-information and OOO connection redirection          |
-|       21 | Ignition             | multi-play promises and double/triple ignition compositions                |
-|       22 | Phantom playables    | Scream/Sacrifice/Echo/Composition/Rebellious discard effects               |
-|       23 | Charms               | 4 Charm, Blaze, and Hesitation effects                                     |
-|       24 | Unnecessary moves    | reinterpretation as ignition, chop movement, or trash push                 |
-|       25 | Priority             | blind/connection/5/rank/position play order and follow-on connections      |
-| max (26) | Rare strategies      | the uncommon extensions collected in the H-Group extras chapters           |
+|    Level | Title                    | Engine effect                                                              |
+| -------: | ------------------------ | -------------------------------------------------------------------------- |
+|        1 | Basic conventions        | Play/Save focus, Good Touch, Prompt, Finesse                               |
+|        2 | Basic moves              | 5 Stall; multiple, Reverse, and Self-Finesse connections                   |
+|        3 | Basic strategy           | 1 ordering, Fix Clue, Sarcastic Discard, information-lock-compatible notes |
+|        4 | Chop moves               | trash, 5, and order chop movement; invisible chop status                   |
+|        5 | Special finesses         | hidden/layered/queued/ambiguous connection disjunctions                    |
+|        6 | Tempo clues              | valuable tempo, stall tempo, TCCM, focus shifting, and Clarity             |
+|        7 | Emergency discards       | Scream/Shout chop movement and must-clue obligations                       |
+|        8 | End-game                 | pace phase, no chop moves, positional play signals, Distribution Clues     |
+|        9 | Stalling                 | severity-gated stalls, fill-ins, locked-hand saves, Anxiety Play           |
+|       10 | Special discards         | sarcastic/gentleman/baton transfer and Certain Discard                     |
+|       11 | Bluffs                   | immediate unrelated blind-play and clue-target reinterpretation            |
+|       12 | Context                  | asymmetric/selfish connections and contextual interpretation               |
+|       13 | Intermediate bluffs      | 3, critical-color, hard, known, and Good Touch forms                       |
+|       14 | Trash moves              | trash order, pushes, trash connections, and trash chop movement            |
+|       15 | Double bluffs            | two-seat immediate blind-play obligations                                  |
+|       16 | Ejections and discharges | second/third finesse-position overrides                                    |
+|       17 | Duplication              | duplication, assisted chop movement, and time-travel effects               |
+|       18 | Elimination              | positive/negative single-out and elimination play effects                  |
+|       19 | 5 tech                   | low-score phase, pulls, 5NE/5ND, and rank-5 precedence                     |
+|       20 | Out-of-order play        | occupied/suboptimal/no-information and OOO connection redirection          |
+|       21 | Ignition                 | multi-play promises and double/triple ignition compositions                |
+|       22 | Phantom playable cards   | Scream/Sacrifice/Echo/Composition/Rebellious discard effects               |
+|       23 | Charms                   | 4 Charm, Blaze, and Hesitation effects                                     |
+|       24 | Unnecessary moves        | reinterpretation as ignition, chop movement, or trash push                 |
+|       25 | Priority                 | blind/connection/5/rank/position play order and follow-on connections      |
+| max (26) | Max                      | the uncommon extensions collected in the H-Group extras chapters           |
 
-`H_GROUP_LEVELS` is the machine-readable version of this single 26-entry
-sequence.
+This is the source list of level titles; `H_GROUP_LEVELS` in
+`crates/hanabi-search/src/h_group.rs` is its machine-readable version. The
+[documentation coverage](h-group-coverage.md) inventory counts each level's
+documentation sections.
 
 ## Algorithm
 

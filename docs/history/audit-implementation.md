@@ -1,5 +1,8 @@
 # September 8 audit implementation
 
+> Historical report from September 8, 2026; counts, versions and links reflect
+> that time and are not maintained.
+
 Scope: complete the September 7 repository audit without rewriting reviewed
 replay actions or assigning hidden truth to player decisions.
 

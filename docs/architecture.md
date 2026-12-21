@@ -348,6 +348,33 @@ candidates are evaluated. `exact_status` and `exact_nodes` retain the abort
 reason and work already spent; an interrupted request is not an exhaustive
 proof.
 
+## Design guardrails
+
+These properties distill the [refactor history](refactor-history.md). Keep them
+when fixing an individual convention regression.
+
+- Public history is the only input to convention interpretation. Simulator truth
+  may validate a replay, but it may not select an action or interpretation.
+- Time, observer, and ownership are part of a fact. Do not substitute a current
+  visible identity for what an actor knew before an earlier event.
+- Mutually exclusive readings stay correlated. Do not merge their identities,
+  connections, or required repairs card-by-card.
+- Convention recognition produces typed, provenance-bearing facts. Signals are
+  explanations and recognizer history, not a second source of current truth.
+- Materialized card sets, epistemic views, action schedules, and plan summaries
+  are read models. Each has one authoritative derivation path.
+- Mandatory convention behavior is an admissibility constraint or policy tier;
+  numeric utility only compares actions that remain semantically equivalent.
+- Unknown future cards remain blank until exact endgame enumeration is both
+  sound and computationally bounded.
+- A prospective clue is compiled once. Admission, recipient validation,
+  strategic comparison, explanation, and planning consume that compiled result
+  rather than replaying the clue through independent semantic paths.
+- Connection lifecycle questions are answered by `ConnectionManager`; callers
+  may inspect obligations but must not reconstruct active-versus-queued status.
+- Caches are scoped to one immutable position or exact solve. They may reuse a
+  pure semantic result, but may not become a second mutable convention state.
+
 ## Invariants
 
 Every completed replay reduction validates that:

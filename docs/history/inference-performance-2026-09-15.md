@@ -1,5 +1,8 @@
 # Inference performance: September 15, 2026
 
+> Historical report from September 15, 2026; counts, versions and links reflect
+> that time and are not maintained.
+
 ## Method
 
 Measurements used Ubuntu WSL as `james`, the optimized Cargo test profile, and

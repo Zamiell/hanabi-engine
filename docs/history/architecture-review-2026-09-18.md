@@ -1,5 +1,8 @@
 # Architecture review: September 18, 2026
 
+> Historical report from September 18, 2026; counts, versions and links reflect
+> that time and are not maintained.
+
 This is a review of the recent work and existing refactor history, not a claim
 that the proposed changes below have been implemented.
 

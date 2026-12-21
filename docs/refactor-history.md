@@ -3,7 +3,9 @@
 This file records architectural changes whose intent is easy to lose when fixing
 an individual convention regression. Entries describe the problem, the boundary
 introduced to solve it, and the property that future changes should preserve.
-Commit hashes refer to this repository's Git history.
+Commit hashes refer to this repository's Git history. The evergreen design
+guardrails distilled from these entries live in
+[the H-Group architecture](architecture.md#design-guardrails).
 
 ## 2026-09-20: compare pending protection and progress timing consistently
 
@@ -158,7 +160,7 @@ unknown-discard risk then distorted the original opening comparison.
 This narrows an unsound comparison contract; it does not replace the September 7
 evidence model or August knowledge compiler. The remaining architectural
 recommendations are in
-[the September 18 review](docs/architecture-review-2026-09-18.md).
+[the September 18 review](history/architecture-review-2026-09-18.md).
 
 Validation: 11 focused checks passed. The full check took 4m30s: 353 ordinary
 tests passed, 34 failed, and 30 were skipped; all non-test stages passed.
@@ -187,7 +189,8 @@ between perspective reconstruction, next-action selection, and root candidates.
 Same-binary isolated p4v0s2 measurements: 237.75 to 102.62 seconds; peak RSS
 1,508,888 to 92,544 KiB with profiling enabled. All 47 moves still agree. The
 large inverse-proof turn is slower under the cap, but aggregate time and memory
-are substantially lower. See `docs/replay-profile.md` for the tradeoff and
+are substantially lower. See
+[the replay profile](history/replay-profile-2026-09-16.md) for the tradeoff and
 reproduction details.
 
 The full 47-position differential passed with identical analyses, knowledge
@@ -257,30 +260,6 @@ between Burns, not a restriction on which physical clues are admitted. Harmless
 collateral touches do not negate that preference. The ordinary color-over-rank
 information tiebreaker is not applied to these pure Burns.
 
-## Design guardrails
-
-- Public history is the only input to convention interpretation. Simulator truth
-  may validate a replay, but it may not select an action or interpretation.
-- Time, observer, and ownership are part of a fact. Do not substitute a current
-  visible identity for what an actor knew before an earlier event.
-- Mutually exclusive readings stay correlated. Do not merge their identities,
-  connections, or required repairs card-by-card.
-- Convention recognition produces typed, provenance-bearing facts. Signals are
-  explanations and recognizer history, not a second source of current truth.
-- Materialized card sets, epistemic views, action schedules, and plan summaries
-  are read models. Each has one authoritative derivation path.
-- Mandatory convention behavior is an admissibility constraint or policy tier;
-  numeric utility only compares actions that remain semantically equivalent.
-- Unknown future cards remain blank until exact endgame enumeration is both
-  sound and computationally bounded.
-- A prospective clue is compiled once. Admission, recipient validation,
-  strategic comparison, explanation, and planning consume that compiled result
-  rather than replaying the clue through independent semantic paths.
-- Connection lifecycle questions are answered by `ConnectionManager`; callers
-  may inspect obligations but must not reconstruct active-versus-queued status.
-- Caches are scoped to one immutable position or exact solve. They may reuse a
-  pure semantic result, but may not become a second mutable convention state.
-
 ## 2026-09-15: reuse inference work without weakening its proof
 
 ### Why
@@ -310,7 +289,8 @@ No hand assignments, historical choices, horizons, proof requirements, or
 existing test assertions are removed. A cache may reuse an exact query, never a
 merely similar position. The independent knowledge reconstruction is a test
 oracle and must not be replaced by the result it is checking. Measurements and
-limitations are recorded in `docs/inference-performance-2026-09-15.md`.
+limitations are recorded in
+[the inference performance report](history/inference-performance-2026-09-15.md).
 
 ## 2026-09-15: bounded, provenance-bearing inverse planning
 
@@ -338,9 +318,9 @@ including all compatible arrangements of the observer's other hidden cards.
 
 ### Preserve
 
-The contract in [inverse planning](docs/inverse-planning.md) is deliberately
-narrower than arbitrary strategic optimality. Do not replace quantified evidence
-with a preferred clue label, longer chain, higher heuristic score, or fixture
+The contract in [inverse planning](inverse-planning.md) is deliberately narrower
+than arbitrary strategic optimality. Do not replace quantified evidence with a
+preferred clue label, longer chain, higher heuristic score, or fixture
 identifier. Reuse immutable results only with their complete perspective,
 profile, baseline interpretation, and reasoning stage.
 
@@ -415,7 +395,7 @@ allocating their trillion-entry eager product. Timings exclude compilation.
 Final `scripts/check.sh` passed 329 Rust tests and 21 Python tests, with zero
 Hawk findings, in 4m21s (baseline: 4m16s). All declared replay review boundaries
 agree, and the separate Rust 1.85 workspace check passes. Details are recorded
-in `docs/audit-implementation.md`.
+in [the audit implementation](history/audit-implementation.md).
 
 ## 2026-09-07: retained planning evidence and explicit comparison contracts
 

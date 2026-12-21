@@ -44,17 +44,6 @@ remains unchanged.
 
 The report contains:
 
-- `discardBranches` retains each possible safe-discard reveal and its separate
-  continuation. Shared actions do not imply a known discarded face. An exhausted
-  reveal budget is shown as `SafeDiscardReveal`; its refund is recorded, but no
-  concrete post-discard endpoint is invented. `FundedProgress` comparisons name
-  the shared horizon and retain all branch operands. `ClueEfficiency` also
-  retains the minimum/maximum clue cost over the mutually exclusive branches,
-  including outstanding critical Saves. `ProgressTiming` requires equal endpoint
-  progress, no greater completed/pending clue cost, and an earlier score lead
-  without falling behind at any shared checkpoint. It retains the final
-  comparison operands; earlier checkpoints remain in each projection.
-
 - All rules-legal actions, their admission status, conventional interpretation,
   priority, available rejection reason, and clue score components. A separate
   scheduling adjustment reconciles the compiled clue score with final priority.
@@ -90,6 +79,17 @@ The report contains:
   evidence remain explicit. Assumptions retain their originating turn, focus,
   and prerequisite response decision; they cannot establish that same response.
   Missing interpretations are null, not invented from the deck.
+- Each projection's `discardBranches` retains each possible safe-discard reveal
+  and its separate continuation. Shared actions do not imply a known discarded
+  face. An exhausted reveal budget is shown as `SafeDiscardReveal`; its refund
+  is recorded, but no concrete post-discard endpoint is invented.
+  `FundedProgress` comparisons name the shared horizon and retain all branch
+  operands. `ClueEfficiency` also retains the minimum/maximum clue cost over the
+  mutually exclusive branches, including outstanding critical Saves.
+  `ProgressTiming` requires equal endpoint progress, no greater
+  completed/pending clue cost, and an earlier score lead without falling behind
+  at any shared checkpoint. It retains the final comparison operands; earlier
+  checkpoints remain in each projection.
 - Each line's `narrative` renders those actions as sentences to paste into a
   report, from the forecasting observer's view. Each starts with the move's
   Hanab Live number (the player deciding at position `#N` makes move `#N+1`):
@@ -199,7 +199,7 @@ can favor playing over a redundant loading clue when the only projected loss has
 a likely duplicate in the source observer's hidden hand. It does not reveal that
 hand or remove the conditional loss from either projected line. The projected
 decision's `selection` explains this override. Incomplete enumeration and
-exactly50% retain the ordinary selector's choice.
+exactly 50% retain the ordinary selector's choice.
 
 ### Conditional private-information policies
 

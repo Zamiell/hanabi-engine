@@ -1,5 +1,8 @@
 # Expert replay profile: p4v0s2
 
+> Historical report from September 16, 2026; counts, versions and links reflect
+> that time and are not maintained.
+
 Measured on 2026-09-16 in Ubuntu WSL, with the optimized test profile
 (`opt-level = 2`, debug assertions retained). The precompiled
 `third_expert_replay_matches_engine` test ran alone, with

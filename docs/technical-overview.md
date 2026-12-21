@@ -396,13 +396,18 @@ Live play defaults to H-Group `max` and the `perfect-score` objective. A failed
 engine session is rebuilt from the complete scrubbed snapshot. Reconnection
 reattends ongoing tables, while `Ctrl+C` and `SIGTERM` stop cleanly.
 
-Each launcher run writes player-safe traces under `logs/hanabi-live/`, including
-configuration, scrubbed snapshots, engine requests and responses, and result
-status. Credentials and hidden identities are not logged.
+Each launcher run writes player-safe traces, including configuration, scrubbed
+snapshots, engine requests and responses, and result status, to
+`logs/hanabi-live/` in the repository unless `--trace-dir PATH` or
+`HANABI_TRACE_DIR` names another directory. Credentials and hidden identities
+are not logged.
 
 The launcher accepts exact world/node limits, convention and H-Group level,
-objective, engine path and timeout, server URL, and debug logging. At the table,
-`/level 3` changes that game's cumulative level and `/level` reports it.
+objective, engine path and timeout, server URL, trace directory, and debug
+logging; `python scripts/hanabi_live_bot.py --help` lists them, and the
+[README](../README.md#try-the-bot-on-hanabi-live) lists their environment
+variables. At the table, `/level 3` changes that game's cumulative level and
+`/level` reports it.
 
 ## Development and CI
 
@@ -411,55 +416,43 @@ script runs `npm run format:check` across all Prettier-supported files in the
 repository, using `prettier.config.mjs` and respecting `.gitignore`. Use
 `npm run format` to apply formatting. Rust remains covered by `cargo fmt`.
 
-The workspace uses Rust 2024 and supports Rust 1.100 or newer. The checks used
-by GitHub Actions are:
-
-```sh
-cargo fmt --all -- --check
-cargo build --workspace --all-targets --all-features --locked
-cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-cargo nextest run --workspace --all-targets --all-features --locked --fail-fast
-cargo test --workspace --all-features --doc --locked
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked
-cargo +1.100.0 hawk check --manifest-path Cargo.toml --only dead-public -D warnings
-scripts/check-exhaustive.sh
-
-.venv/bin/python -m pip install --requirement scripts/requirements-dev.txt
-.venv/bin/ty check
-.venv/bin/python -m py_compile \
-  scripts/hanabi_live_bot.py \
-  scripts/hanabi_live_engine.py \
-  scripts/hanabi_live_game.py \
-  scripts/hanabi_live_trace.py \
-  scripts/tests/test_hanabi_live_bot.py
-.venv/bin/python -W error::ResourceWarning -m unittest discover -s scripts/tests -v
-```
+The workspace uses Rust 2024 and supports Rust 1.100 or newer.
+`scripts/check.sh` is the single entry point for the checks GitHub Actions runs:
+formatting, build, Clippy, the nextest suite, doctests (nextest does not run
+them), warning-free rustdoc, Hawk dead-code analysis, and the Python checks. Run
+`scripts/check.sh --help` for its modes, and see [testing](testing.md) for the
+slow tier, known failures, and what CI does and does not cover. Pinned tool
+versions (MSRV toolchain, Hawk and its toolchain, cargo-nextest) live in
+`.config/tool-versions.env`, which `check.sh` and CI both read.
 
 Compatibility tests use the sibling `hanabi-live` repository when available and
 skip only those cross-repository assertions when it is absent.
 
-The ordinary suite keeps representative full-game rollouts for Levels 1, 10, 18,
-25, and Max. The exhaustive script runs the independently scheduled full-game
+The ordinary suite keeps representative full-game rollouts for Levels 1, 10, and
+Max. `scripts/check-exhaustive.sh` runs the independently scheduled full-game
 matrix for every cumulative profile; CI runs it in a separate job. Rust test
 binaries use `opt-level = 2` while retaining debug assertions and overflow
-checks. The repository pins cargo-nextest 0.9.152 for fail-fast test scheduling;
-nextest's missing rustdoc support is covered by the separate `cargo test --doc`
-command.
+checks.
 
 The five curated replays (`game-p4v0s415.json`, `game-p4v0s9.json`,
-`game-p4v0s2.json`, `game-p4v0s3.json`, and `game-p4v0s1.json`) are active
-golden oracles: the planner must choose the fixture action at every position.
-Their decks are specified by seed; custom replay tests can still use explicit
-decks.
+`game-p4v0s2.json`, `game-p4v0s3.json`, and `game-p4v0s1.json`) are listed in
+`crates/hanabi-protocol/tests/fixtures/expert-manifest.json`. The first four are
+action-parity oracles: the planner must choose the fixture action at every
+reviewed position. `p4v0s1` is checked for legality only. Their decks are
+specified by seed; custom replay tests can still use explicit decks.
 
-The Python development requirements pin ty, and `ty.toml` checks every Python
-bridge and test module against Python 3.10. The test suite also rejects any
+The Python checks run `ruff format --check` and `ruff check` (configured in
+`ruff.toml`), `ty check` (pinned in the development requirements; `ty.toml`
+checks every script and test module against Python 3.10),
+`python -m compileall scripts`, and the `unittest` suite. The bridge tests are
+split into `scripts/tests/test_hanabi_live_{bot,engine,game,trace}.py`, and
+shared script helpers live in `scripts/repo.py`. Ruff's `ANN` rules reject any
 function with a missing parameter or return annotation.
 
 The workspace also enables Rust's `dead_code` and `unreachable_pub` lints. Hawk
 treats the `hanabi-engine` binary declared in `hawk.toml` as the shipped product
 and fails CI for public items that are dead across that closed world.
 Visibility-narrowing suggestions remain an optional manual audit because
-integration tests can legitimately require public APIs. CI pins Hawk 0.1.18 and
-the Rust 1.100.0 toolchain embedded in its Linux release binary because Hawk
-uses version-specific compiler internals.
+integration tests can legitimately require public APIs. Hawk and the toolchain
+embedded in its Linux release binary are pinned in `.config/tool-versions.env`
+because Hawk uses version-specific compiler internals.

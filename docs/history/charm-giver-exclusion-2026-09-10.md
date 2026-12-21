@@ -1,5 +1,8 @@
 # Charm giver exclusion — September 10, 2026
 
+> Historical report from September 10, 2026; counts, versions and links reflect
+> that time and are not maintained.
+
 The user's correction resolves the [previous question](self-play-2026-09-08.md):
 Alice cannot intend connections through unknown cards in her own hand. Another
 player seeing those cards does not make them valid connectors for her clue.
@@ -25,8 +28,8 @@ passing baseline, and the later error is still outstanding.
 
 **Resolved September 15:** the user confirmed the 3 Bluff is preferable because
 the protected 3s are more valuable and accessible than the protected 4s. See
-[future-card quality](future-card-quality.md) for the implementation. The table
-and reasoning below document the pre-fix disagreement.
+[future-card quality](../future-card-quality.md) for the implementation. The
+table and reasoning below document the pre-fix disagreement.
 
 [p4v0s1, turn 1](https://hanab.live/shared-replay-json/415ifirpxqufunsxcwgc-tbokayavlbjdgwqvekus-pdfanhhmkrpml,03tdeh-sbxckceeeisbkdegfjep-edgcelevwbereseyocwa-eueofaefobfmew1a1den-fbeze2xae7fqfxf3f4f5-f0lceGodeIeFecetfEe1-,0#1):
 fixture 3s to Donald; engine 4s to Cathy. The fixture remains unchanged.

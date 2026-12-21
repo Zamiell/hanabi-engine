@@ -1,5 +1,8 @@
 # Bounded replay cache eviction experiment
 
+> Historical report from October 3, 2026; counts, versions and links reflect
+> that time and are not maintained.
+
 The previous request cache cleared all 1,024 entries when it filled. The new
 policy divides that same entry allowance into two generations of 512 entries. A
 hit in the older generation promotes the entry. When the current generation

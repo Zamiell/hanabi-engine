@@ -1,5 +1,8 @@
 # Suspicious inference removal — 2026-09-08
 
+> Historical report from September 8, 2026; counts, versions and links reflect
+> that time and are not maintained.
+
 ## Scope
 
 The four exemptions listed in audit item 4 were already removed in commit
