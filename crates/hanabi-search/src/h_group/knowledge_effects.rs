@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use hanabi_core::{Card, CardId};
 
+use super::transition::FactChangeKind;
 use super::{
     CompactIdHasher, ConventionTransitionDelta, ConventionTransitionResult, HGroupCardInference,
     HGroupIdentityStatus, HGroupPlayObligation, IdentitySet, LogicalDeductions, PromiseId,
@@ -65,7 +66,7 @@ pub(super) enum CardKnowledgeEffect {
     SetFact {
         card: CardId,
         fact: OwnerKnowledgeFact,
-        change: KnowledgeFactChange,
+        change: FactChangeKind,
         source: KnowledgeSource,
     },
     SetPlayObligation {
@@ -83,12 +84,6 @@ pub(super) enum OwnerKnowledgeFact {
     Save,
     /// Membership in a live deterministic Finesse chain.
     Finesse,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum KnowledgeFactChange {
-    Added,
-    Removed,
 }
 
 impl CardKnowledgeEffect {
@@ -154,7 +149,7 @@ impl ConventionKnowledge {
 
     pub(super) fn project(&self, deductions: &LogicalDeductions) -> Vec<HGroupCardInference> {
         let mut cards = initial_card_inferences(deductions);
-        CardKnowledgeReducer::apply(&mut cards, &self.effects);
+        apply_knowledge_effects(&mut cards, &self.effects);
         cards
     }
 
@@ -184,43 +179,39 @@ impl ConventionKnowledge {
     }
 }
 
-pub(super) struct CardKnowledgeReducer;
-
-impl CardKnowledgeReducer {
-    pub(super) fn apply(cards: &mut [HGroupCardInference], effects: &[CardKnowledgeEffect]) {
-        for effect in effects {
-            let Some(card) = cards.iter_mut().find(|card| card.card == effect.card()) else {
-                continue;
-            };
-            match *effect {
-                CardKnowledgeEffect::RestrictDomain { allowed, .. } => {
-                    let narrowed = card.identities.intersection(allowed);
-                    if !narrowed.is_empty() {
-                        card.identities = narrowed;
-                    }
+fn apply_knowledge_effects(cards: &mut [HGroupCardInference], effects: &[CardKnowledgeEffect]) {
+    for effect in effects {
+        let Some(card) = cards.iter_mut().find(|card| card.card == effect.card()) else {
+            continue;
+        };
+        match *effect {
+            CardKnowledgeEffect::RestrictDomain { allowed, .. } => {
+                let narrowed = card.identities.intersection(allowed);
+                if !narrowed.is_empty() {
+                    card.identities = narrowed;
                 }
-                CardKnowledgeEffect::ReplaceDomain { identities, .. } => {
-                    if !identities.is_empty() {
-                        card.identities = identities;
-                    }
+            }
+            CardKnowledgeEffect::ReplaceDomain { identities, .. } => {
+                if !identities.is_empty() {
+                    card.identities = identities;
                 }
-                CardKnowledgeEffect::SetPromise { identity, .. } => {
-                    card.promised_identity = identity;
+            }
+            CardKnowledgeEffect::SetPromise { identity, .. } => {
+                card.promised_identity = identity;
+            }
+            CardKnowledgeEffect::SetIdentityStatus { status, .. } => {
+                card.identity_status = status;
+            }
+            CardKnowledgeEffect::SetFact { fact, change, .. } => {
+                let active = change == FactChangeKind::Added;
+                match fact {
+                    OwnerKnowledgeFact::Focus => card.focused = active,
+                    OwnerKnowledgeFact::Save => card.saved = active,
+                    OwnerKnowledgeFact::Finesse => card.finessed = active,
                 }
-                CardKnowledgeEffect::SetIdentityStatus { status, .. } => {
-                    card.identity_status = status;
-                }
-                CardKnowledgeEffect::SetFact { fact, change, .. } => {
-                    let active = change == KnowledgeFactChange::Added;
-                    match fact {
-                        OwnerKnowledgeFact::Focus => card.focused = active,
-                        OwnerKnowledgeFact::Save => card.saved = active,
-                        OwnerKnowledgeFact::Finesse => card.finessed = active,
-                    }
-                }
-                CardKnowledgeEffect::SetPlayObligation { obligation, .. } => {
-                    card.play_obligation = obligation;
-                }
+            }
+            CardKnowledgeEffect::SetPlayObligation { obligation, .. } => {
+                card.play_obligation = obligation;
             }
         }
     }
@@ -318,11 +309,11 @@ pub(super) fn effects_between(
     effects
 }
 
-const fn fact_change(active: bool) -> KnowledgeFactChange {
+const fn fact_change(active: bool) -> FactChangeKind {
     if active {
-        KnowledgeFactChange::Added
+        FactChangeKind::Added
     } else {
-        KnowledgeFactChange::Removed
+        FactChangeKind::Removed
     }
 }
 
@@ -346,7 +337,7 @@ mod tests {
             play_obligation: None,
         };
         let yellow_one = Card::new(Suit::Yellow, Rank::One);
-        CardKnowledgeReducer::apply(
+        apply_knowledge_effects(
             core::slice::from_mut(&mut card),
             &[
                 CardKnowledgeEffect::RestrictDomain {

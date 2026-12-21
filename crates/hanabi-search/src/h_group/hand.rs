@@ -28,10 +28,7 @@ pub(super) fn finesse_position<'a>(
     gotten: &CardSet,
     position: usize,
 ) -> Option<&'a ObservedCard> {
-    hand.iter()
-        .rev()
-        .filter(|card| !gotten.contains(&card.id))
-        .nth(position)
+    nth_unprotected_from_right(hand, |card| card.id, gotten, position)
 }
 
 pub(super) fn finesse_position_id(
@@ -39,11 +36,21 @@ pub(super) fn finesse_position_id(
     gotten: &CardSet,
     position: usize,
 ) -> Option<CardId> {
+    nth_unprotected_from_right(hand, |card| *card, gotten, position).copied()
+}
+
+/// The `position`th card from the right (oldest first) that `gotten` does not
+/// protect: Finesse Position is position 0.
+fn nth_unprotected_from_right<'a, T>(
+    hand: &'a [T],
+    id: impl Fn(&T) -> CardId,
+    gotten: &CardSet,
+    position: usize,
+) -> Option<&'a T> {
     hand.iter()
         .rev()
-        .filter(|card| !gotten.contains(card))
+        .filter(|card| !gotten.contains(&id(card)))
         .nth(position)
-        .copied()
 }
 
 pub(super) fn five_pulled_card(

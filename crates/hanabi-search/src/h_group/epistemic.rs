@@ -121,7 +121,6 @@ pub(super) enum BeliefProvenance {
 pub(super) struct CardBelief {
     pub(super) card: CardId,
     pub(super) owner: PlayerId,
-    pub(super) observer: PlayerId,
     pub(super) identities: IdentitySet,
     pub(super) provenance: BeliefProvenance,
 }
@@ -182,7 +181,6 @@ impl EpistemicState {
                 cards.push(CardBelief {
                     card: observed.id,
                     owner,
-                    observer,
                     identities,
                     provenance,
                 });
