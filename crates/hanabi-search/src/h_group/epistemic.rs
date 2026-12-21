@@ -1,10 +1,13 @@
 use hanabi_core::{Card, CardId, PlayerId};
 
+#[cfg(any(test, debug_assertions))]
 use super::{
-    ConventionKnowledge, HGroupIdentityStatus, HGroupInferences, HGroupPlayObligation, IdentitySet,
-    KnowledgeSource, LogicalDeductions, is_convention_trash, is_eventually_useful,
+    ConventionKnowledge, HGroupIdentityStatus, HGroupPlayObligation, KnowledgeSource,
+    is_convention_trash, is_eventually_useful,
 };
+use super::{HGroupInferences, IdentitySet, LogicalDeductions};
 
+#[cfg(any(test, debug_assertions))]
 /// Canonical owner-relative read model used by diagnostics and regressions.
 ///
 /// It keeps the logical base, effective convention result, provenance, and
@@ -23,6 +26,7 @@ pub(super) struct OwnerCardKnowledge {
     pub(super) position: OwnerCardPosition,
 }
 
+#[cfg(any(test, debug_assertions))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct OwnerConventionFacts {
     pub(super) focused: bool,
@@ -30,6 +34,7 @@ pub(super) struct OwnerConventionFacts {
     pub(super) finessed: bool,
 }
 
+#[cfg(any(test, debug_assertions))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct OwnerCardClassifications {
     pub(super) playable: bool,
@@ -37,12 +42,14 @@ pub(super) struct OwnerCardClassifications {
     pub(super) discard_now: bool,
 }
 
+#[cfg(any(test, debug_assertions))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct OwnerCardPosition {
     pub(super) chop: bool,
     pub(super) chop_moved: bool,
 }
 
+#[cfg(any(test, debug_assertions))]
 pub(super) fn owner_knowledge_read_model(
     deductions: &LogicalDeductions,
     knowledge: &ConventionKnowledge,

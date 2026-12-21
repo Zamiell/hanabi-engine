@@ -13,9 +13,9 @@ use super::{
     finesse_position, h_group_clue_candidates_from_replay, h_group_phase,
     h_group_rejected_clues_from_replay, infer_clue_to_self, is_convention_trash,
     is_critical_save_identity, is_eventually_useful, is_playable_now, ordered_playable_cards,
-    owner_knowledge_read_model, priority, projected_h_group_replay, prospective_clue_primary_kind,
-    prospective_clue_view, prospective_play_has_unsafe_inference,
-    prospective_team_clue_signal_kinds, replay_h_group, rule_enabled, was_clued_before,
+    priority, projected_h_group_replay, prospective_clue_primary_kind, prospective_clue_view,
+    prospective_play_has_unsafe_inference, prospective_team_clue_signal_kinds, replay_h_group,
+    rule_enabled, was_clued_before,
 };
 
 #[derive(Clone, Debug)]
@@ -23,6 +23,8 @@ pub(crate) struct HGroupAnalysis {
     replay: HGroupState,
     inferences: HGroupInferences,
     clue_candidates: OnceLock<super::candidate_pipeline::ClueCompilation>,
+    /// The admitted clues, highest score first; ties keep admission order.
+    ranked_clues: OnceLock<Vec<CompiledClueAction>>,
     endgame_completion: OnceLock<Option<EndgameCompletionPlan>>,
     action_set: OnceLock<HGroupActionSet>,
 }
@@ -45,6 +47,7 @@ pub(super) fn build_h_group_analysis(
         replay,
         inferences,
         clue_candidates: OnceLock::new(),
+        ranked_clues: OnceLock::new(),
         endgame_completion: OnceLock::new(),
         action_set: OnceLock::new(),
     }
@@ -64,6 +67,20 @@ pub(super) fn analysis_clue_candidates<'a>(
         })
         .admitted
         .as_slice()
+}
+
+/// The admitted clues, highest score first. The sort is stable, so equal
+/// scores keep admission order.
+fn ranked_clue_candidates<'a>(
+    deductions: &LogicalDeductions,
+    profile: HGroupProfile,
+    analysis: &'a HGroupAnalysis,
+) -> &'a [CompiledClueAction] {
+    analysis.ranked_clues.get_or_init(|| {
+        let mut ranked = analysis_clue_candidates(deductions, profile, analysis).to_vec();
+        ranked.sort_by_key(|candidate| core::cmp::Reverse(candidate.score()));
+        ranked
+    })
 }
 
 /// Applies the implemented cumulative H-Group semantics to a logical view.
@@ -161,12 +178,7 @@ pub(super) fn infer_h_group_from_replay(
         .collect();
 
     for card in &inferred.cards {
-        let logically_playable =
-            deductions
-                .possible_identities(card.card)
-                .is_some_and(|identities| {
-                    identities.all_nonempty(|identity| is_playable_now(view, identity))
-                });
+        let logically_playable = logically_playable(deductions, card.card);
         let fixed_before_identity_became_playable = logically_playable
             && action_schedule.fix_predated_playability(card.card, card.identities);
         if (!fixed_cards.contains(&card.card)
@@ -389,35 +401,48 @@ pub(super) fn infer_h_group_from_replay(
         .iter()
         .copied()
         .collect();
-    // Build the canonical owner read model in production, not only in the
-    // snapshot tests. Public convenience collections are materialized from
-    // the same state so they cannot drift from per-card knowledge.
-    let owner_knowledge = owner_knowledge_read_model(deductions, &replay.knowledge, &inferred);
-    let _convention_only_trash_count = owner_knowledge
-        .iter()
-        .filter(|card| card.classifications.convention_only_trash)
-        .count();
-    debug_assert!(owner_knowledge.iter().all(|card| {
-        let note = inferred.card(card.card);
-        note.is_some_and(|note| {
-            note.play_obligation == card.play_obligation
-                && note.focused == card.facts.focused
-                && note.saved == card.facts.saved
-                && note.finessed == card.facts.finessed
-                && card.classifications.playable
-                    == (inferred.playable_now.contains(&card.card)
-                        || inferred
-                            .connection
-                            .is_some_and(|connection| connection.card == card.card))
-                && card.position.chop == (inferred.chops[view.observer.index()] == Some(card.card))
-                && card.position.chop_moved == inferred.chop_moved.contains(&card.card)
-                && card.classifications.discard_now == inferred.discard_now.contains(&card.card)
-                && (card.sources.is_empty()
-                    || card.sources.iter().all(|source| source.turn() <= view.turn))
-        })
-    }));
+    // Debug builds check that the public convenience collections agree with
+    // the canonical owner read model, so they cannot drift from per-card
+    // knowledge. The read model feeds nothing else.
+    #[cfg(debug_assertions)]
+    debug_assert!(
+        super::owner_knowledge_read_model(deductions, &replay.knowledge, &inferred)
+            .iter()
+            .all(|card| {
+                let note = inferred.card(card.card);
+                note.is_some_and(|note| {
+                    note.play_obligation == card.play_obligation
+                        && note.focused == card.facts.focused
+                        && note.saved == card.facts.saved
+                        && note.finessed == card.facts.finessed
+                        && card.classifications.playable
+                            == (inferred.playable_now.contains(&card.card)
+                                || inferred
+                                    .connection
+                                    .is_some_and(|connection| connection.card == card.card))
+                        && card.position.chop
+                            == (inferred.chops[view.observer.index()] == Some(card.card))
+                        && card.position.chop_moved == inferred.chop_moved.contains(&card.card)
+                        && card.classifications.discard_now
+                            == inferred.discard_now.contains(&card.card)
+                        && (card.sources.is_empty()
+                            || card.sources.iter().all(|source| source.turn() <= view.turn))
+                })
+            })
+    );
     inferred.projection_requirements = super::projection_requirements::compile(view, &inferred);
     inferred
+}
+
+/// Whether every identity the logical deductions allow for `card` is
+/// playable now.
+fn logically_playable(deductions: &LogicalDeductions, card: CardId) -> bool {
+    let view = deductions.view();
+    deductions
+        .possible_identities(card)
+        .is_some_and(|identities| {
+            identities.all_nonempty(|identity| is_playable_now(view, identity))
+        })
 }
 
 /// Actions permitted by the implemented Level 1 principles, in policy order.
@@ -445,8 +470,7 @@ fn ordered_h_group_actions_from_analysis(
     }
     let inferred = &analysis.inferences;
     let fresh_trash_chop_move_focus = fresh_trash_chop_move_focus(view, &analysis.replay);
-    let mut clue_candidates = analysis_clue_candidates(deductions, profile, analysis).to_vec();
-    clue_candidates.sort_by_key(|candidate| core::cmp::Reverse(candidate.score()));
+    let mut clue_candidates = ranked_clue_candidates(deductions, profile, analysis).to_vec();
     // https://hanabi.github.io/level-2/#the-5-stall-cluing-off-chop-5s
     // https://hanabi.github.io/level-9/#early-game-5-stalls
     // A known-trash or special discard does not end the Early Game. Before
@@ -475,15 +499,12 @@ fn ordered_h_group_actions_from_analysis(
     }
 
     if let Some(actions) = inferred.connection.and_then(|connection| {
-        let demonstrated = connection_layer_demonstrated(view, inferred, profile, connection);
         legal_connection_actions(
             view,
             &analysis.replay,
             profile,
             inferred,
             connection,
-            paused_priority_play(view, inferred, profile, connection),
-            demonstrated,
             &clue_candidates,
             &legal_actions,
         )
@@ -587,12 +608,6 @@ fn ordered_h_group_actions_from_analysis(
     {
         return vec![Action::Discard(forced.id)];
     }
-    if view.clue_tokens < MAX_CLUE_TOKENS
-        && let Some(chop) = inferred.chops[view.observer.index()]
-        && !inferred.is_saved(chop)
-    {
-        return vec![Action::Discard(chop)];
-    }
     // https://hanabi.github.io/extras/miscellaneous/#no-valid-first-turn-clues
     // At Max, a first player with no convention-valid clue chooses the least
     // damaging lie instead of falling through to the convention-agnostic
@@ -660,7 +675,6 @@ fn permission_to_discard_target(
         }
         // A clue to the current player is an explicit instruction, not the
         // previous player's silent indication that no useful clue existed.
-        ObservedEvent::Clued { giver, .. } if *giver == previous => None,
         _ => None,
     }
 }
@@ -787,20 +801,19 @@ fn no_valid_first_turn_damage(
 /// Builds the single action analysis consumed by convention decisions and planning.
 /// Semantic admissibility, ordering, priorities, and predictability must be derived
 /// here instead of being independently reconstructed by each consumer.
-fn analyze_h_group_actions_from_analysis(
+fn analyze_h_group_actions_from_analysis<'a>(
     deductions: &LogicalDeductions,
     profile: HGroupProfile,
-    analysis: &HGroupAnalysis,
-) -> HGroupActionSet {
+    analysis: &'a HGroupAnalysis,
+) -> &'a HGroupActionSet {
     if let Some(cached) = analysis.action_set.get() {
-        return cached.clone();
+        return cached;
     }
     let action_cache = &analysis.action_set;
     let pass_back = pass_back_analysis(deductions, profile, analysis);
     let analysis = pass_back.as_ref().unwrap_or(analysis);
     let inferred = &analysis.inferences;
-    let mut clue_candidates = analysis_clue_candidates(deductions, profile, analysis).to_vec();
-    clue_candidates.sort_by_key(|candidate| core::cmp::Reverse(candidate.score()));
+    let clue_candidates = ranked_clue_candidates(deductions, profile, analysis);
 
     let ordered = ordered_h_group_actions_from_analysis(deductions, profile, analysis);
     let play_order = ordered_playable_cards(deductions.view(), inferred, profile);
@@ -837,7 +850,7 @@ fn analyze_h_group_actions_from_analysis(
         inferred,
         &analysis.replay,
         profile,
-        &clue_candidates,
+        clue_candidates,
         &analyzed,
     );
     let predictable = derive_predictable_action(
@@ -845,7 +858,7 @@ fn analyze_h_group_actions_from_analysis(
         inferred,
         &analysis.replay,
         profile,
-        &clue_candidates,
+        clue_candidates,
     )
     .filter(|action| constraints.allows(*action))
     .or_else(|| constraints.single_required());
@@ -853,7 +866,7 @@ fn analyze_h_group_actions_from_analysis(
         .into_iter()
         .filter(|candidate| constraints.allows(candidate.action))
         .collect::<Vec<_>>();
-    let early_saves = deferred_early_saves(deductions.view(), analysis, &clue_candidates);
+    let early_saves = deferred_early_saves(deductions.view(), analysis, clue_candidates);
     for candidate in &mut analyzed {
         let policy_tier = if constraints.kind().is_some() {
             ConventionPolicyTier::Required
@@ -869,7 +882,7 @@ fn analyze_h_group_actions_from_analysis(
     let (ranked_preferred, _constraint_reason) = derive_preferred_action(
         deductions,
         profile,
-        &clue_candidates,
+        clue_candidates,
         &analyzed,
         &constraints,
     );
@@ -894,8 +907,7 @@ fn analyze_h_group_actions_from_analysis(
         preferred,
         predictable,
     };
-    let _ = action_cache.set(decision.clone());
-    decision
+    action_cache.get_or_init(|| decision)
 }
 
 /// Make a known play or queue a productive Play Clue before a single-card Save on
@@ -1206,13 +1218,7 @@ fn derive_convention_constraints(
                 .iter()
                 .filter(|candidate| {
                     candidate.kind == HGroupActionKind::Connection
-                        || connection_response_allowed(
-                            view,
-                            inferred,
-                            profile,
-                            clues,
-                            candidate.action,
-                        )
+                        || connection_response_allowed(view, inferred, clues, candidate.action)
                 })
                 .map(|candidate| candidate.action),
         );
@@ -1468,11 +1474,7 @@ fn derive_predictable_action(
             return Some(action);
         }
         match action {
-            Action::Play(card) => deductions
-                .possible_identities(card)
-                .is_some_and(|identities| {
-                    identities.all_nonempty(|identity| is_playable_now(view, identity))
-                }),
+            Action::Play(card) => logically_playable(deductions, card),
             Action::Discard(_) | Action::Clue { .. } => true,
         }
         .then_some(action)
@@ -1485,8 +1487,6 @@ fn derive_predictable_action(
             profile,
             inferred,
             connection,
-            paused_priority_play(view, inferred, profile, connection),
-            connection_layer_demonstrated(view, inferred, profile, connection),
             clues,
             &view.legal_actions(),
         )
@@ -2155,7 +2155,6 @@ fn endgame_progress(
 fn connection_response_allowed(
     view: &PlayerView,
     inferred: &HGroupInferences,
-    profile: HGroupProfile,
     clues: &[CompiledClueAction],
     action: Action,
 ) -> bool {
@@ -2165,11 +2164,11 @@ fn connection_response_allowed(
         return true;
     }
     inferred.connection.is_some_and(|connection| {
-        paused_priority_play(view, inferred, profile, connection)
+        paused_priority_play(view, inferred, connection)
             .is_some_and(|card| action == Action::Play(card))
             || clues.iter().any(|candidate| {
                 candidate.action == action
-                    && clue_can_defer_connection(view, inferred, profile, connection, candidate)
+                    && clue_can_defer_connection(inferred, connection, candidate)
             })
     })
 }
@@ -2227,7 +2226,7 @@ fn raw_h_group_action_priority(
         return priority::CONNECTION_PLAY;
     }
     if inferred.connection.is_some_and(|connection| {
-        paused_priority_play(deductions.view(), inferred, profile, connection)
+        paused_priority_play(deductions.view(), inferred, connection)
             .is_some_and(|card| action == Action::Play(card))
     }) {
         return priority::PAUSED_PRIORITY_PLAY;
@@ -2236,15 +2235,7 @@ fn raw_h_group_action_priority(
         analysis_clue_candidates(deductions, profile, analysis)
             .iter()
             .find(|candidate| candidate.action == action)
-            .is_some_and(|candidate| {
-                clue_can_defer_connection(
-                    deductions.view(),
-                    inferred,
-                    profile,
-                    connection,
-                    candidate,
-                )
-            })
+            .is_some_and(|candidate| clue_can_defer_connection(inferred, connection, candidate))
     }) {
         // Starting another valid connection is the strongest permitted
         // deferral: it creates multiple future plays while the demonstrated
@@ -2465,11 +2456,20 @@ fn play_preserves_clue_for_free_teammate(
         else {
             return false;
         };
-        later.public_actions == outcome.public_actions
-            && later.owner_actions == outcome.owner_actions
-            && later.protected_cards == outcome.protected_cards
-            && later.new_connections == outcome.new_connections
+        same_consequences(&later, &outcome)
     })
+}
+
+/// Whether two outcomes of the same clue lead to the same public and owner
+/// actions, protect the same cards, and start the same connections.
+fn same_consequences(
+    later: &super::outcome::LineOutcome,
+    earlier: &super::outcome::LineOutcome,
+) -> bool {
+    later.public_actions == earlier.public_actions
+        && later.owner_actions == earlier.owner_actions
+        && later.protected_cards == earlier.protected_cards
+        && later.new_connections == earlier.new_connections
 }
 
 /// A token-refunding play can wait for an expiring efficient clue when the
@@ -2592,11 +2592,7 @@ fn early_game_clue_handoff_priority(
             .find(|candidate| candidate.action == best.action)?;
         let later =
             super::clue_outcome::scheduled_clue_outcome(next_deductions.view(), profile, same)?;
-        if later.public_actions != outcome.public_actions
-            || later.owner_actions != outcome.owner_actions
-            || later.protected_cards != outcome.protected_cards
-            || later.new_connections != outcome.new_connections
-        {
+        if !same_consequences(&later, &outcome) {
             return None;
         }
     }
@@ -2714,7 +2710,7 @@ pub(super) fn semantic_play_order(
         return None;
     }
     if inferred.connection.is_some_and(|connection| {
-        paused_priority_play(view, inferred, profile, connection)
+        paused_priority_play(view, inferred, connection)
             .is_some_and(|paused| card == paused || card == connection.card)
     }) {
         return None;
@@ -2725,10 +2721,9 @@ pub(super) fn semantic_play_order(
 fn paused_priority_play(
     view: &PlayerView,
     inferred: &HGroupInferences,
-    profile: HGroupProfile,
     connection: HGroupConnection,
 ) -> Option<CardId> {
-    if !connection_layer_demonstrated(view, inferred, profile, connection) {
+    if !connection_layer_demonstrated(inferred, connection) {
         return None;
     }
 
@@ -2763,7 +2758,7 @@ pub(super) fn preferred_due_play_card(
         .find(|playable| inferred.is_forced_play(*playable))
         .or_else(|| {
             inferred.connection.and_then(|connection| {
-                paused_priority_play(view, inferred, profile, connection).or(Some(connection.card))
+                paused_priority_play(view, inferred, connection).or(Some(connection.card))
             })
         })
         .or_else(|| {
@@ -2774,34 +2769,26 @@ pub(super) fn preferred_due_play_card(
 }
 
 fn connection_layer_demonstrated(
-    _view: &PlayerView,
     inferred: &HGroupInferences,
-    _profile: HGroupProfile,
     connection: HGroupConnection,
 ) -> bool {
     inferred.demonstrated_connections.contains(&connection.card)
 }
 
 fn clue_can_defer_connection(
-    view: &PlayerView,
     inferred: &HGroupInferences,
-    profile: HGroupProfile,
     connection: HGroupConnection,
     candidate: &CompiledClueAction,
 ) -> bool {
-    connection_layer_demonstrated(view, inferred, profile, connection)
-        && candidate.can_defer_demonstrated_layer()
+    connection_layer_demonstrated(inferred, connection) && candidate.can_defer_demonstrated_layer()
 }
 
-#[allow(clippy::too_many_arguments)]
 fn legal_connection_actions(
     view: &PlayerView,
     replay: &HGroupState,
     profile: HGroupProfile,
     inferred: &HGroupInferences,
     connection: HGroupConnection,
-    paused_priority: Option<CardId>,
-    layer_demonstrated: bool,
     clue_candidates: &[CompiledClueAction],
     legal_actions: &[Action],
 ) -> Option<Vec<Action>> {
@@ -2829,6 +2816,8 @@ fn legal_connection_actions(
         actions.dedup();
         return Some(actions);
     }
+    let layer_demonstrated = connection_layer_demonstrated(inferred, connection);
+    let paused_priority = paused_priority_play(view, inferred, connection);
     let urgent = clue_candidates
         .iter()
         .find(|candidate| hard_clue_obligation(view, replay, inferred, profile, candidate));
@@ -2904,7 +2893,6 @@ fn hard_clue_obligation(
             && known_play_occupies_next_player(view, inferred, profile, candidate.target()))
 }
 
-#[allow(clippy::too_many_lines)]
 pub(crate) fn select_h_group_action(
     deductions: &LogicalDeductions,
     profile: HGroupProfile,
@@ -2920,21 +2908,14 @@ fn select_h_group_action_from_analysis(
 ) -> Option<Action> {
     let view = deductions.view();
     let decision = analyze_h_group_actions_from_analysis(deductions, profile, analysis);
-    let last_strike_inferences = (view.strikes >= 2).then(|| analysis.inferences.clone());
-    let safe = |action: &Action| match action {
-        Action::Play(card) => {
-            deductions
-                .possible_identities(*card)
-                .is_some_and(|identities| {
-                    identities.all_nonempty(|identity| is_playable_now(view, identity))
-                })
-                || last_strike_inferences
-                    .as_ref()
-                    .is_some_and(|inferred| inferred.playable_now.contains(card))
-        }
-        Action::Discard(_) | Action::Clue { .. } => true,
-    };
     if view.strikes >= 2 {
+        let inferred = &analysis.inferences;
+        let safe = |action: &Action| match action {
+            Action::Play(card) => {
+                logically_playable(deductions, *card) || inferred.playable_now.contains(card)
+            }
+            Action::Discard(_) | Action::Clue { .. } => true,
+        };
         if let Some(action) = decision
             .preferred
             .filter(|action| {
@@ -2953,16 +2934,11 @@ fn select_h_group_action_from_analysis(
             return Some(action);
         }
         if view.clue_tokens < MAX_CLUE_TOKENS {
-            let inferred = last_strike_inferences
-                .as_ref()
-                .expect("two-strike inference was initialized");
             let own_hand = &view.hands[view.observer.index()];
             let gotten = inferred.gotten();
             let known_trash = convention_known_trash_discard(view, inferred);
             if let Some(discard) = known_trash
-                .or_else(|| {
-                    inferred.chops[view.observer.index()].filter(|card| !inferred.is_saved(*card))
-                })
+                .or(inferred.chops[view.observer.index()])
                 .filter(|card| !inferred.is_saved(*card))
                 .or_else(|| {
                     own_hand

@@ -105,7 +105,9 @@ pub use decision::infer_h_group;
 #[cfg(test)]
 use decision::ordered_h_group_actions;
 use decision::{infer_h_group_from_replay, preferred_due_play_card, select_h_group_action};
-use epistemic::{EpistemicState, owner_knowledge_read_model};
+use epistemic::EpistemicState;
+#[cfg(any(test, debug_assertions))]
+use epistemic::owner_knowledge_read_model;
 use facts::{ConventionFacts, IdentityClaimRelation};
 use hand::{
     chop, double_discard_identity, finesse_position, finesse_position_id, five_chop_moved_card,

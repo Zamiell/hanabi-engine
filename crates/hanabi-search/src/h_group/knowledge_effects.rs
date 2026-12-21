@@ -1,12 +1,10 @@
-use std::collections::HashMap;
-use std::hash::BuildHasherDefault;
 use std::sync::Arc;
 
 use hanabi_core::{Card, CardId};
 
 use super::transition::FactChangeKind;
 use super::{
-    CompactIdHasher, ConventionTransitionDelta, ConventionTransitionResult, HGroupCardInference,
+    ConventionTransitionDelta, ConventionTransitionResult, HGroupCardInference,
     HGroupIdentityStatus, HGroupPlayObligation, IdentitySet, LogicalDeductions, PromiseId,
 };
 
@@ -113,25 +111,12 @@ impl CardKnowledgeEffect {
 #[derive(Clone, Debug, Default)]
 pub(super) struct ConventionKnowledge {
     effects: Arc<[CardKnowledgeEffect]>,
-    /// Source index for explanation, retraction, and transition validation.
-    /// Projection deliberately consumes the ordered program; consumers that
-    /// need provenance must not reverse-engineer it from the materialized
-    /// card note.
-    by_card: Arc<HashMap<CardId, Vec<usize>, BuildHasherDefault<CompactIdHasher>>>,
 }
 
 impl ConventionKnowledge {
     pub(super) fn new(effects: Vec<CardKnowledgeEffect>) -> Self {
-        let mut by_card = HashMap::default();
-        for (index, effect) in effects.iter().enumerate() {
-            by_card
-                .entry(effect.card())
-                .or_insert_with(Vec::new)
-                .push(index);
-        }
         Self {
             effects: effects.into(),
-            by_card: Arc::new(by_card),
         }
     }
 
@@ -139,12 +124,15 @@ impl ConventionKnowledge {
         &self.effects
     }
 
+    /// The effects on `card`, in program order, for explanation and
+    /// validation. Projection deliberately consumes the ordered program;
+    /// consumers that need provenance must not reverse-engineer it from the
+    /// materialized card note.
+    #[cfg(any(test, debug_assertions))]
     pub(super) fn effects_for(&self, card: CardId) -> impl Iterator<Item = &CardKnowledgeEffect> {
-        self.by_card
-            .get(&card)
-            .into_iter()
-            .flatten()
-            .filter_map(|index| self.effects.get(*index))
+        self.effects
+            .iter()
+            .filter(move |effect| effect.card() == card)
     }
 
     pub(super) fn project(&self, deductions: &LogicalDeductions) -> Vec<HGroupCardInference> {
