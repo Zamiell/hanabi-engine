@@ -3533,7 +3533,7 @@ fn assert_expert_replay_matches_engine(seed: &str, replay: &HanabiLiveReplay) {
             .iter()
             .map(|candidate| candidate.action)
             .collect::<Vec<_>>();
-        let rejected = h_group_rejected_clues_from_replay(&deductions, profile, &replay, &admitted);
+        let rejected = h_group_rejected_clues_from_replay(&deductions, &replay, &admitted);
         let inferences = infer_h_group(&deductions, profile);
         assert_eq!(
             analysis.planner.best_action,
@@ -7295,7 +7295,7 @@ fn reviewed_fours_bluff_requires_known_yellow_three_for_collateral() {
         .iter()
         .map(|c| c.action)
         .collect::<Vec<_>>();
-    let rejected = h_group_rejected_clues_from_replay(&d, HGroupProfile::Max, &r, &admitted);
+    let rejected = h_group_rejected_clues_from_replay(&d, &r, &admitted);
     assert!(rejected.iter().any(|c| c.action == action));
     assert_ne!(select_h_group_action(&d, HGroupProfile::Max), Some(action));
     assert_ne!(

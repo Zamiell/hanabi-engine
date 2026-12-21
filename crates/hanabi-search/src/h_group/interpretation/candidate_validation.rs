@@ -11,7 +11,6 @@ use crate::h_group::hand::touched_cards;
 /// missing action.
 pub(crate) fn h_group_rejected_clues_from_replay(
     deductions: &LogicalDeductions,
-    _profile: HGroupProfile,
     replay: &HGroupState,
     admitted: &[Action],
 ) -> Vec<RejectedConventionAction> {

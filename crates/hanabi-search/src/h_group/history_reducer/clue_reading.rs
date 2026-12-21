@@ -974,7 +974,6 @@ impl ReplayReducer {
             view,
             &self.hands,
             gotten,
-            play_identities,
             self.stack_heights,
             self.public_removed,
         );

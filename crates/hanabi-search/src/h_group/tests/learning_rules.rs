@@ -67,7 +67,7 @@ fn level_thirteen_admits_the_opening_hard_three_self_bluff() {
             .expect("valid Cathy deductions");
     let cathy_replay = replay_h_group(&cathy_deductions, HGroupProfile::Max);
     assert!(
-        cathy_replay.required_fixes.iter().next().is_none(),
+        cathy_replay.required_fixes.is_empty(),
         "a resolved Bluff must not leave an ordinary-connection Fix obligation"
     );
     let cathy_candidates = h_group_clue_candidates(&cathy_deductions, HGroupProfile::Max);
@@ -366,7 +366,6 @@ fn second_replay_move_thirty_one_can_defer_to_a_more_efficient_clue() {
         .collect::<Vec<_>>();
     let rejected = h_group_rejected_clues_from_replay(
         &donald_deductions,
-        HGroupProfile::Max,
         &donald_replay,
         &admitted,
     );
@@ -458,7 +457,6 @@ fn second_replay_move_thirty_three_admits_the_rank_five_clue() {
         .collect::<Vec<_>>();
     let rejected = h_group_rejected_clues_from_replay(
         &deductions,
-        HGroupProfile::Max,
         &replay,
         &admitted,
     );

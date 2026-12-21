@@ -845,7 +845,7 @@ fn fully_clued_endgame_burns(
     let endgame_cards = (view.deck_size <= view.hands.len())
         .then(|| crate::h_group::convention_card_inferences(deductions, replay));
     if rule_enabled(profile, HGroupRuleId::Stalling)
-        && replay.required_fixes.iter().next().is_none()
+        && replay.required_fixes.is_empty()
         && crate::h_group::primary::fully_clued_endgame(
             stacks,
             view.deck_size,

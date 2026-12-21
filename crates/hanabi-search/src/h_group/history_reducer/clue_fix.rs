@@ -52,7 +52,7 @@ impl ReplayReducer {
         };
 
         if rule_enabled(profile, HGroupRuleId::Stalling)
-            && self.required_fixes.iter().next().is_none()
+            && self.required_fixes.is_empty()
             && crate::h_group::primary::fully_clued_endgame(
                 self.stack_heights,
                 self.historical_deck_size,
@@ -104,7 +104,7 @@ impl ReplayReducer {
         }
 
         if let Some(stall) = (rule_enabled(profile, HGroupRuleId::Stalling)
-            && self.required_fixes.iter().next().is_none())
+            && self.required_fixes.is_empty())
         .then(|| self.stalling_situation_stall(frame, event))
         .flatten()
         {

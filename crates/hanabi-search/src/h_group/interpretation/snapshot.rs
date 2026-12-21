@@ -507,7 +507,6 @@ pub(in crate::h_group) fn snapshot_save_identities(
     view: &PlayerView,
     hands: &[Vec<CardId>],
     gotten: &CardSet,
-    _play_identities: IdentitySet,
     stack_heights: [u8; 5],
     discarded: [u8; IDENTITY_COUNT],
 ) -> IdentitySet {

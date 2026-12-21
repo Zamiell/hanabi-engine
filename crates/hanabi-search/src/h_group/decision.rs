@@ -267,12 +267,8 @@ pub(crate) fn analyze_h_group_convention(
         .iter()
         .map(|candidate| candidate.action)
         .collect::<Vec<_>>();
-    let mut rejected_actions = h_group_rejected_clues_from_replay(
-        deductions,
-        profile,
-        &analysis.replay,
-        &admitted_actions,
-    );
+    let mut rejected_actions =
+        h_group_rejected_clues_from_replay(deductions, &analysis.replay, &admitted_actions);
     if let Some(compiled) = analysis.clue_candidates.get() {
         for rejection in &compiled.rejected {
             if !admitted_actions.contains(&rejection.action) {
