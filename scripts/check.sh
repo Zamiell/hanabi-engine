@@ -20,26 +20,41 @@ run_check() {
   fi
 }
 
-repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+# Prints the total time and exits nonzero if any stage failed.
+finish_check() {
+  local elapsed=$((SECONDS - check_started_seconds))
+  local result=passed
+  if (( check_failed != 0 )); then result=failed; fi
+  printf '%s checks %s in %dm %ds.\n' "$mode" "$result" \
+    "$((elapsed / 60))" "$((elapsed % 60))"
+  exit "$check_failed"
+}
+
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 cd "$repository_root"
 
+arguments=("$@")
 mode=standard
 include_known=0
 case "${1:-}" in
   "") ;;
   --fast) mode=fast; shift ;;
   --full) mode=full; shift ;;
+  --known-failures) mode=known-failures; shift ;;
   --slow)
     mode=slow; shift
     if [[ "${1:-}" == --include-known ]]; then include_known=1; shift; fi ;;
   --help)
-    echo 'Usage: scripts/check.sh [--fast | --full | --slow [--include-known]]'
+    echo 'Usage: scripts/check.sh [--fast | --full | --slow [--include-known] | --known-failures]'
     echo 'Default: all stages, with Rust tests except the slow tier in .config/nextest.toml.'
     echo '--fast: all stages except Rust tests. Run focused Rust tests separately.'
     echo '--full: all stages and every Rust test, including the slow tier (full validation).'
-    echo '--slow: only the slow-tier Rust tests, excluding failures in the recorded'
-    echo '        baseline (scripts/workflow.py known-filter). Add --include-known only'
-    echo '        when the change targets a known failure. Not full validation.'
+    echo '--slow: only the slow-tier Rust tests, excluding known failures'
+    echo '        (scripts/workflow.py known-filter: .config/known-failures.txt plus the'
+    echo '        recorded baseline). Add --include-known only when the change targets a'
+    echo '        known failure. Not full validation.'
+    echo '--known-failures: only the tests in .config/known-failures.txt (a non-blocking'
+    echo '        CI job). Not full validation.'
     exit 0 ;;
   *) echo "Unknown option: $1" >&2; exit 2 ;;
 esac
@@ -48,13 +63,8 @@ if (( $# != 0 )); then
   exit 2
 fi
 if [[ "${HANABI_CHECK_TIMED:-0}" != 1 ]]; then
-  args=()
-  if [[ "$mode" == fast ]]; then args+=(--fast); fi
-  if [[ "$mode" == full ]]; then args+=(--full); fi
-  if [[ "$mode" == slow ]]; then args+=(--slow); fi
-  if (( include_known )); then args+=(--include-known); fi
   exec env HANABI_CHECK_TIMED=1 python3 scripts/workflow.py run \
-    --label "check-$mode" -- bash scripts/check.sh "${args[@]}"
+    --label "check-$mode" -- bash scripts/check.sh "${arguments[@]}"
 fi
 
 # Full validations compete for the same CPU and build cache. Do not silently
@@ -66,20 +76,20 @@ if ! flock --nonblock 9; then
   exit 1
 fi
 
-# The slow tier alone, without the other stages. Known baseline failures are
-# excluded by default: rerunning them only delays the result (some take over
-# fifteen minutes) and cannot reveal anything new about an unrelated change.
-if [[ "$mode" == slow ]]; then
-  if [[ -d "$HOME/.cargo/bin" ]]; then
-    export PATH="$HOME/.cargo/bin:$PATH"
-  fi
-  slow_filter='all()'
-  if (( include_known )); then
-    echo 'Running the slow tier, including known baseline failures...'
+# Slow-tier modes run only Rust tests, without the other stages. Known failures
+# are excluded by default: rerunning them only delays the result (some take
+# over fifteen minutes) and cannot reveal anything new about an unrelated change.
+if [[ "$mode" == slow || "$mode" == known-failures ]]; then
+  if [[ "$mode" == known-failures ]]; then
+    filter="$(python3 scripts/workflow.py known-filter --checked-in)"
+    echo "Running only the checked-in known failures: $filter"
+  elif (( include_known )); then
+    filter='all()'
+    echo 'Running the slow tier, including known failures...'
   else
     known="$(python3 scripts/workflow.py known-filter)"
-    slow_filter="all() - $known"
-    echo "Running the slow tier, excluding known baseline failures: $known"
+    filter="all() - $known"
+    echo "Running the slow tier, excluding known failures: $known"
   fi
   run_check 'Slow Rust tests' cargo nextest run \
     --profile slow \
@@ -88,16 +98,8 @@ if [[ "$mode" == slow ]]; then
     --all-features \
     --locked \
     --no-fail-fast \
-    -E "$slow_filter"
-  check_elapsed_seconds=$((SECONDS - check_started_seconds))
-  if (( check_failed != 0 )); then
-    printf 'slow checks failed; completed in %dm %ds.\n' \
-      "$((check_elapsed_seconds / 60))" "$((check_elapsed_seconds % 60))"
-    exit 1
-  fi
-  printf 'slow checks passed in %dm %ds.\n' \
-    "$((check_elapsed_seconds / 60))" "$((check_elapsed_seconds % 60))"
-  exit 0
+    -E "$filter"
+  finish_check
 fi
 
 check_file_ownership() {
@@ -148,10 +150,6 @@ fi
 echo 'Checking repository formatting with Prettier...'
 run_check 'Prettier' npm run format:check
 
-if [[ -d "$HOME/.cargo/bin" ]]; then
-  export PATH="$HOME/.cargo/bin:$PATH"
-fi
-
 if [[ ! -x .venv/bin/python || ! -x .venv/bin/ty || ! -x .venv/bin/ruff ]]; then
   cat >&2 <<'EOF'
 Python development dependencies are missing. Set them up with:
@@ -162,24 +160,24 @@ EOF
   exit 1
 fi
 
-if ! rustup run 1.100.0 cargo hawk --version >/dev/null 2>&1; then
-  cat >&2 <<'EOF'
+if ! rustup run "$HAWK_TOOLCHAIN" cargo hawk --version >/dev/null 2>&1; then
+  cat >&2 <<EOF
 cargo-hawk or its Rust toolchain is missing. Set them up with:
 
-  rustup toolchain install 1.100.0 --profile minimal
-  curl --proto '=https' --tlsv1.2 -LsSf \
-    https://github.com/astral-sh/hawk/releases/download/0.1.18/cargo-hawk-installer.sh \
+  rustup toolchain install $HAWK_TOOLCHAIN --profile minimal
+  curl --proto '=https' --tlsv1.2 -LsSf \\
+    https://github.com/astral-sh/hawk/releases/download/$HAWK_VERSION/cargo-hawk-installer.sh \\
     | sh
 EOF
   exit 1
 fi
 
 if [[ "$mode" != fast ]] && ! cargo nextest --version >/dev/null 2>&1; then
-  cat >&2 <<'EOF'
-cargo-nextest 0.9.152 is missing. Install its prebuilt WSL/Linux binary with:
+  cat >&2 <<EOF
+cargo-nextest $NEXTEST_VERSION is missing. Install its prebuilt WSL/Linux binary with:
 
-  curl --proto '=https' --tlsv1.2 -LsSf \
-    https://get.nexte.st/0.9.152/linux \
+  curl --proto '=https' --tlsv1.2 -LsSf \\
+    https://get.nexte.st/$NEXTEST_VERSION/linux \\
     | tar zxf - -C "$HOME/.cargo/bin"
 EOF
   exit 1
@@ -239,7 +237,7 @@ echo 'Checking the Hanabi Live bot CLI...'
 run_check 'Bot CLI' bash -c '.venv/bin/python scripts/hanabi_live_bot.py --help >/dev/null'
 
 echo 'Checking workspace-wide dead public code...'
-run_check 'Dead public code' cargo +1.100.0 hawk check \
+run_check 'Dead public code' cargo +"$HAWK_TOOLCHAIN" hawk check \
   --manifest-path Cargo.toml \
   --only dead-public \
   -D warnings
@@ -247,11 +245,4 @@ run_check 'Dead public code' cargo +1.100.0 hawk check \
 echo 'Rechecking repository file ownership...'
 run_check 'Final ownership' check_file_ownership
 
-check_elapsed_seconds=$((SECONDS - check_started_seconds))
-if (( check_failed != 0 )); then
-  printf '%s checks failed; completed in %dm %ds.\n' "$mode" \
-    "$((check_elapsed_seconds / 60))" "$((check_elapsed_seconds % 60))"
-  exit 1
-fi
-printf '%s checks passed in %dm %ds.\n' "$mode" \
-  "$((check_elapsed_seconds / 60))" "$((check_elapsed_seconds % 60))"
+finish_check

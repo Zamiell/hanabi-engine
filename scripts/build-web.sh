@@ -5,7 +5,8 @@
 # checkout's public/engine.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
+cd "$repository_root"
 rustup target add wasm32-wasip1 >/dev/null
 cargo build --release --target wasm32-wasip1 -p hanabi-cli
 out=target/web

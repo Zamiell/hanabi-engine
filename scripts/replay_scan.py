@@ -25,10 +25,9 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-REPOSITORY = Path(__file__).resolve().parent.parent
-FIXTURES = REPOSITORY / "crates/hanabi-protocol/tests/fixtures"
-MANIFEST = FIXTURES / "expert-manifest.json"
-OUTPUT = REPOSITORY / "target/replay-scan"
+from repo import MANIFEST, ROOT, engine_binary, fixture_seed, resolve_fixture
+
+OUTPUT = ROOT / "target/replay-scan"
 ACTION_KEYS = ("type", "target", "value")
 
 
@@ -82,22 +81,19 @@ def parse_arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def resolve_fixture(argument: str) -> tuple[Path, str]:
-    path = Path(argument)
-    if not path.suffix:
-        path = FIXTURES / f"game-{argument}.json"
-    if not path.is_file():
-        sys.exit(f"fixture not found: {path}")
-    seed = path.stem.removeprefix("game-")
-    return path.resolve(), seed
-
-
 def review_contract(seed: str) -> dict:
     for review in json.loads(MANIFEST.read_text()):
         if review["seed"] == seed:
             return review
     # Variants such as pre-revision copies have no contract of their own.
     return {"profile": "max", "objective": "perfect-score", "reviewedThrough": None}
+
+
+def scan_turns(first: int, through: int | None, review: dict, action_count: int) -> range:
+    """Hanab Live turns to analyze: from `first` through `through`, the manifest's
+    reviewed boundary, or the last action, never past the last action."""
+    last = through or review.get("reviewedThrough") or action_count
+    return range(max(1, first), min(last, action_count) + 1)
 
 
 def build_engine(profile: str) -> Path:
@@ -114,10 +110,9 @@ def build_engine(profile: str) -> Path:
         "hanabi-engine",
     ]
     started = time.monotonic()
-    subprocess.run(command, cwd=REPOSITORY, check=True)
+    subprocess.run(command, cwd=ROOT, check=True)
     print(f"build ({profile}): {time.monotonic() - started:.1f}s", flush=True)
-    directory = "debug" if profile == "dev" else profile
-    return REPOSITORY / "target" / directory / "hanabi-engine"
+    return engine_binary(profile)
 
 
 class Scanner:
@@ -172,11 +167,14 @@ class Scanner:
 
 def main() -> int:
     arguments = parse_arguments()
-    fixture, seed = resolve_fixture(arguments.fixture)
+    try:
+        fixture = resolve_fixture(arguments.fixture)
+    except FileNotFoundError as error:
+        sys.exit(str(error))
+    seed = fixture_seed(fixture)
     review = review_contract(seed)
     action_count = len(json.loads(fixture.read_text())["actions"])
-    through = arguments.through or review.get("reviewedThrough") or action_count
-    turns = range(max(1, arguments.first), min(through, action_count) + 1)
+    turns = scan_turns(arguments.first, arguments.through, review, action_count)
     if not turns:
         sys.exit("empty turn range")
     if "reviewed-action-parity" not in review.get("checks", []):
@@ -186,11 +184,9 @@ def main() -> int:
             flush=True,
         )
 
-    if arguments.no_build:
-        directory = "debug" if arguments.profile == "dev" else arguments.profile
-        engine = REPOSITORY / "target" / directory / "hanabi-engine"
-    else:
-        engine = build_engine(arguments.profile)
+    engine = (
+        engine_binary(arguments.profile) if arguments.no_build else build_engine(arguments.profile)
+    )
 
     print(
         f"{seed}: turns {turns.start}-{turns.stop - 1} with {arguments.jobs} jobs",
@@ -228,7 +224,7 @@ def main() -> int:
                     f"{result.turn:3d} DISAGREE  fixture: {result.report.get('fixtureLabel')}"
                     f" | engine: {result.report['bestLabel']} ({result.seconds:.1f}s)\n"
                     f"    replay: {result.report.get('replayLink')}\n"
-                    f"    report: {saved.relative_to(REPOSITORY)}",
+                    f"    report: {saved.relative_to(ROOT)}",
                     flush=True,
                 )
                 if not arguments.all:

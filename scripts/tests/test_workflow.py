@@ -82,6 +82,27 @@ class WorkflowTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     workflow.main()
 
+    def test_known_filter_unions_checked_in_list_and_baseline(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            checked_in = Path(directory) / "known-failures.txt"
+            checked_in.write_text("# comment\n\nmod::a  # why\nmod::b\n")
+            baseline = Path(directory) / "baseline.json"
+            with (
+                patch.object(workflow, "CHECKED_IN_KNOWN", checked_in),
+                patch.object(workflow, "BASELINE", baseline),
+            ):
+                self.assertEqual(workflow.known_filter(), "(test(=mod::a) | test(=mod::b))")
+                workflow.write_json(baseline, {"failures": ["hanabi-search mod::c", "x mod::a"]})
+                self.assertEqual(
+                    workflow.known_filter(), "(test(=mod::a) | test(=mod::b) | test(=mod::c))"
+                )
+                self.assertEqual(
+                    workflow.known_filter(checked_in_only=True), "(test(=mod::a) | test(=mod::b))"
+                )
+                checked_in.write_text("")
+                baseline.unlink()
+                self.assertEqual(workflow.known_filter(), "none()")
+
     def test_ci_log_failures_strip_job_prefixes(self) -> None:
         log = "\n".join(
             [
@@ -109,6 +130,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("--fast", help_result.stdout)
         self.assertIn("--slow", help_result.stdout)
         self.assertIn("--include-known", help_result.stdout)
+        self.assertIn("--known-failures", help_result.stdout)
         bad = subprocess.run(
             ["bash", str(script), "--typo"], capture_output=True, text=True, check=False
         )

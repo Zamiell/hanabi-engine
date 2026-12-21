@@ -1,10 +1,16 @@
 """Keep the nextest tiers complementary so every test runs in some CI job."""
 
 import re
+import sys
 import unittest
 from pathlib import Path
 
-CONFIG = Path(__file__).resolve().parents[2] / ".config/nextest.toml"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from repo import ROOT
+from workflow import checked_in_known_failures
+
+CONFIG = ROOT / ".config/nextest.toml"
+WORKFLOWS = ROOT / ".github/workflows"
 
 
 def default_filters(text: str) -> dict[str, str]:
@@ -26,6 +32,26 @@ class TestTierTests(unittest.TestCase):
         self.assertTrue(slow, "the slow tier must name its tests")
         self.assertEqual(filters["default"], f"not({slow})")
         self.assertEqual(filters["full"], "all()")
+
+    def test_checked_in_known_failures_are_slow_tier_tests(self) -> None:
+        # `check.sh --known-failures` runs them with the slow profile, and the
+        # blocking slow job excludes them; a non-slow entry would run nowhere.
+        slow = default_filters(CONFIG.read_text())["slow"]
+        known = checked_in_known_failures()
+        self.assertTrue(known)
+        self.assertEqual(len(known), len(set(known)))
+        for name in known:
+            self.assertIn(f"test(={name})", slow)
+
+    def test_ci_runs_tests_only_through_check_scripts(self) -> None:
+        # A raw `cargo nextest` or `cargo test` in CI bypasses the tiers and the
+        # known-failure list that `scripts/workflow.py ci` compares against.
+        ci = (WORKFLOWS / "ci.yml").read_text()
+        for workflow in WORKFLOWS.glob("*.yml"):
+            text = workflow.read_text()
+            self.assertNotRegex(text, r"cargo\s+(\+\S+\s+)?(nextest|test)\b", workflow.name)
+        for mode in ("scripts/check.sh\n", "scripts/check.sh --slow", "--known-failures"):
+            self.assertIn(mode, ci)
 
 
 if __name__ == "__main__":

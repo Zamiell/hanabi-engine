@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -12,8 +13,12 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[1]
+from repo import ROOT, write_json_atomic
+
 STORE = ROOT / "target" / "workflow"
+BASELINE = STORE / "failure-baseline.json"
+# Checked-in failures that blocking CI jobs and `check.sh --slow` exclude.
+CHECKED_IN_KNOWN = ROOT / ".config" / "known-failures.txt"
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 FAILURE = re.compile(r"^\s*(?:FAIL|TIMEOUT|XPASS|LEAK)\s+\[[^]]*\]\s+(?:\([^)]*\)\s+)?(.+)$")
 STAGE = re.compile(r"^CHECK TIMING: (.*): (\d+)s \(exit (\d+)\)$")
@@ -27,10 +32,22 @@ def read_json(path: Path) -> dict[str, Any]:
 
 
 def write_json(path: Path, value: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(value, indent=2) + "\n")
-    temporary.replace(path)
+    write_json_atomic(path, value)
+
+
+def checked_in_known_failures() -> list[str]:
+    """Test paths in `.config/known-failures.txt` (blank lines and `#` comments skipped)."""
+    lines = (line.split("#", 1)[0].strip() for line in CHECKED_IN_KNOWN.read_text().splitlines())
+    return [line for line in lines if line]
+
+
+def known_failures(*, checked_in_only: bool = False) -> list[str]:
+    """Known failing test paths: the checked-in list plus, unless `checked_in_only`,
+    the recorded baseline's failures (stored as "<binary> <test path>")."""
+    names = set(checked_in_known_failures())
+    if not checked_in_only and BASELINE.exists():
+        names.update(name.split(" ", 1)[-1] for name in read_json(BASELINE)["failures"])
+    return sorted(names)
 
 
 def git(*args: str) -> str:
@@ -40,8 +57,6 @@ def git(*args: str) -> str:
 def identity() -> dict[str, str]:
     # The diff hash distinguishes successive dirty trees on the same commit.
     diff = subprocess.check_output(["git", "diff", "HEAD", "--binary"], cwd=ROOT)
-    import hashlib
-
     return {
         "commit": git("rev-parse", "HEAD"),
         "diff_sha256": hashlib.sha256(diff).hexdigest(),
@@ -116,22 +131,21 @@ def ci_status() -> int:
         return 0
     run = finished[0]
     where = f"{run['headSha'][:7]} ({run['url']})"
-    if run["conclusion"] == "success":
-        print(f"CI: passed at {where}.")
-        return 0
-    path = STORE / "failure-baseline.json"
-    baseline = (
-        {name.split(" ", 1)[-1] for name in read_json(path)["failures"]} if path.exists() else set()
-    )
     run_id = str(run["databaseId"])
+    # A successful run can still contain a failed non-blocking (continue-on-error)
+    # job, such as the checked-in known failures; report those too.
     jobs = json.loads(gh("run", "view", run_id, "--json", "jobs"))["jobs"]
     failed_jobs = [job["name"] for job in jobs if job["conclusion"] == "failure"]
+    if run["conclusion"] == "success" and not failed_jobs:
+        print(f"CI: passed at {where}.")
+        return 0
+    known = set(known_failures())
     failures = parse_ci_log(gh("run", "view", run_id, "--log-failed"))
-    new = [name for name in failures if name not in baseline]
+    new = [name for name in failures if name not in known]
     print(f"CI: {run['conclusion']} at {where}; failed jobs: {', '.join(failed_jobs) or 'none'}.")
-    print(f"CI: {len(failures) - len(new)} failing tests are in the baseline.")
+    print(f"CI: {len(failures) - len(new)} failing tests are known failures.")
     if new:
-        print("CI: NEW failures not in the baseline (fix these first):")
+        print("CI: NEW failures not in the known failures (fix these first):")
         for name in new:
             print(f"  {name}")
     elif not failures:
@@ -206,12 +220,11 @@ def run_command(label: str, command: list[str]) -> int:
         )
         failures, stages = parse_log(log_path.read_text() if log_path.exists() else "")
         record.update(failures=failures, stages=stages)
-        baseline = STORE / "failure-baseline.json"
         # Compare only full runs that reached the end. A focused run cannot
         # establish that omitted tests have been fixed.
         complete = "Final ownership" in stages and "Rust tests" in stages
-        if label == "check-full" and complete and baseline.exists():
-            record["failure_delta"] = failure_delta(failures, read_json(baseline)["failures"])
+        if label == "check-full" and complete and BASELINE.exists():
+            record["failure_delta"] = failure_delta(failures, read_json(BASELINE)["failures"])
             print(
                 "Failure comparison (does not waive failures):", json.dumps(record["failure_delta"])
             )
@@ -220,14 +233,10 @@ def run_command(label: str, command: list[str]) -> int:
     return code if code >= 0 else 128 - code
 
 
-def known_filter() -> str:
-    """A nextest filterset for the recorded baseline's failures, for excluding
-    already-known failures from focused runs (`-E 'EXPR - KNOWN'`). Without a
-    baseline it matches nothing, so nothing is excluded."""
-    path = STORE / "failure-baseline.json"
-    names = read_json(path)["failures"] if path.exists() else []
-    # A failure is "<binary> <test path>"; match on the test path.
-    terms = [f"test(={name.split(' ', 1)[-1]})" for name in names]
+def known_filter(*, checked_in_only: bool = False) -> str:
+    """A nextest filterset matching the known failures, for excluding them from
+    focused runs (`-E 'EXPR - KNOWN'`). With no known failures it matches nothing."""
+    terms = [f"test(={name})" for name in known_failures(checked_in_only=checked_in_only)]
     return "(" + " | ".join(terms) + ")" if terms else "none()"
 
 
@@ -244,7 +253,7 @@ def report() -> None:
     records = [
         read_json(path)
         for path in STORE.glob("*.json")
-        if path.name not in {"active.json", "failure-baseline.json"}
+        if path.name not in {"active.json", BASELINE.name}
     ]
     for task in sorted((r for r in records if r.get("kind") == "task"), key=lambda r: r["started"]):
         runs = [r for r in records if r.get("kind") == "command" and r.get("task_id") == task["id"]]
@@ -280,9 +289,12 @@ def main() -> int:
     )
     baseline.add_argument("log", type=Path)
     baseline.add_argument("--revision", required=True, help="Revision that produced the log")
-    commands.add_parser(
-        "known-filter", help="Print a nextest filterset matching the baseline's failing tests"
+    known = commands.add_parser(
+        "known-filter",
+        help="Print a nextest filterset matching the known failures "
+        "(.config/known-failures.txt plus the recorded baseline)",
     )
+    known.add_argument("--checked-in", action="store_true", help="only .config/known-failures.txt")
     commands.add_parser(
         "ci", help="Compare the latest finished CI run on this branch with the baseline"
     )
@@ -296,7 +308,7 @@ def main() -> int:
         report()
         return 0
     if args.operation == "known-filter":
-        print(known_filter())
+        print(known_filter(checked_in_only=args.checked_in))
         return 0
     if args.operation == "ci":
         return ci_status()
@@ -305,7 +317,7 @@ def main() -> int:
         if "Final ownership" not in stages or "Rust tests" not in stages:
             raise ValueError("baseline requires a completed full-check log")
         write_json(
-            STORE / "failure-baseline.json",
+            BASELINE,
             {
                 "revision": args.revision,
                 "log": str(args.log.resolve()),
