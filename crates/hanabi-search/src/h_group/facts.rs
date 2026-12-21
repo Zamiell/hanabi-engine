@@ -79,7 +79,10 @@ enum ClaimScope {
     WithdrawBluff,
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one exhaustive arm list over every move kind"
+)]
 const fn claim_scope(kind: HGroupMoveKind) -> ClaimScope {
     match kind {
         HGroupMoveKind::Bluff
@@ -247,6 +250,41 @@ const fn claim_scope(kind: HGroupMoveKind) -> ClaimScope {
     }
 }
 
+/// Whether the claims on one card agree on a single identity.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum Agreement {
+    #[default]
+    Unclaimed,
+    Agreed(Card),
+    /// Two claims named different identities; later claims cannot settle it.
+    Conflict,
+}
+
+impl Agreement {
+    fn merge(&mut self, identity: Card) {
+        *self = match *self {
+            Self::Unclaimed => Self::Agreed(identity),
+            Self::Agreed(existing) if existing == identity => Self::Agreed(existing),
+            Self::Agreed(_) | Self::Conflict => Self::Conflict,
+        };
+    }
+
+    const fn identity(self) -> Option<Card> {
+        match self {
+            Self::Agreed(identity) => Some(identity),
+            Self::Unclaimed | Self::Conflict => None,
+        }
+    }
+}
+
+/// The live convention facts about one card.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct CardFacts {
+    known: Agreement,
+    excluded: IdentitySet,
+    demonstrated_layer: Agreement,
+}
+
 /// Current convention facts derived from the append-only explanation log.
 ///
 /// `HGroupSignal` answers "why did we infer this?"; this type answers "what is
@@ -255,11 +293,7 @@ const fn claim_scope(kind: HGroupMoveKind) -> ClaimScope {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct ConventionFacts {
     fixed_cards: CardSet,
-    known_identities: [Option<Card>; STANDARD_DECK_SIZE],
-    known_conflicts: [bool; STANDARD_DECK_SIZE],
-    excluded_identities: [IdentitySet; STANDARD_DECK_SIZE],
-    demonstrated_layers: [Option<Card>; STANDARD_DECK_SIZE],
-    layer_conflicts: [bool; STANDARD_DECK_SIZE],
+    cards: [CardFacts; STANDARD_DECK_SIZE],
     active_priority: CardSet,
     /// Exact owner knowledge transferred by a Gentleman's Discard. This is a
     /// live semantic fact, not something consumers should reconstruct from
@@ -273,11 +307,7 @@ impl Default for ConventionFacts {
     fn default() -> Self {
         Self {
             fixed_cards: CardSet::default(),
-            known_identities: [None; STANDARD_DECK_SIZE],
-            known_conflicts: [false; STANDARD_DECK_SIZE],
-            excluded_identities: [IdentitySet::default(); STANDARD_DECK_SIZE],
-            demonstrated_layers: [None; STANDARD_DECK_SIZE],
-            layer_conflicts: [false; STANDARD_DECK_SIZE],
+            cards: [CardFacts::default(); STANDARD_DECK_SIZE],
             active_priority: CardSet::default(),
             exact_transfers: Vec::new(),
             identity_claims: Vec::new(),
@@ -390,8 +420,8 @@ impl ConventionFacts {
     fn exclude_identity(&mut self, signal: &HGroupSignal, identity: Card) {
         let retracted = IdentitySet::singleton(identity);
         for card in &signal.cards {
-            self.excluded_identities[card.index()] =
-                self.excluded_identities[card.index()].union(retracted);
+            let facts = &mut self.cards[card.index()];
+            facts.excluded = facts.excluded.union(retracted);
         }
         self.identity_claims.retain(|claim| {
             claim.identity != identity
@@ -468,24 +498,16 @@ impl ConventionFacts {
         }
         if signal.kind == HGroupMoveKind::LayeredFinesse {
             for card in signal.cards.iter().skip(1) {
-                merge_identity(
-                    &mut self.demonstrated_layers[card.index()],
-                    &mut self.layer_conflicts[card.index()],
-                    identity,
-                );
+                self.cards[card.index()].demonstrated_layer.merge(identity);
             }
         }
         if relation == IdentityClaimRelation::OneOf {
             return;
         }
         for card in &signal.cards {
-            self.excluded_identities[card.index()] =
-                self.excluded_identities[card.index()].without(IdentitySet::singleton(identity));
-            merge_identity(
-                &mut self.known_identities[card.index()],
-                &mut self.known_conflicts[card.index()],
-                identity,
-            );
+            let facts = &mut self.cards[card.index()];
+            facts.excluded = facts.excluded.without(IdentitySet::singleton(identity));
+            facts.known.merge(identity);
         }
     }
 
@@ -530,30 +552,29 @@ impl ConventionFacts {
     }
 
     pub(super) fn known_identity(&self, card: CardId) -> Option<Card> {
-        self.known_identities[card.index()]
+        self.cards[card.index()].known.identity()
     }
 
     /// A currently retained claim that predates the clue being interpreted.
     /// Inferences created by that clue cannot justify its own prerequisites.
     pub(super) fn known_identity_before(&self, card: CardId, turn: u32) -> Option<Card> {
-        let mut identity = None;
-        let mut conflict = false;
+        let mut agreement = Agreement::Unclaimed;
         for claim in self.identity_claims.iter().filter(|claim| {
             claim.turn < turn
                 && claim.relation == IdentityClaimRelation::Each
                 && claim.cards.contains(&card)
         }) {
-            merge_identity(&mut identity, &mut conflict, claim.identity);
+            agreement.merge(claim.identity);
         }
-        identity
+        agreement.identity()
     }
 
     pub(super) const fn excluded_identities(&self, card: CardId) -> IdentitySet {
-        self.excluded_identities[card.index()]
+        self.cards[card.index()].excluded
     }
 
     pub(super) fn demonstrated_layer(&self, card: CardId) -> Option<Card> {
-        self.demonstrated_layers[card.index()]
+        self.cards[card.index()].demonstrated_layer.identity()
     }
 
     pub(super) const fn active_priority(&self) -> &CardSet {
@@ -580,31 +601,13 @@ impl ConventionFacts {
     }
 
     fn rebuild_known_identity(&mut self, card: CardId) {
-        self.known_identities[card.index()] = None;
-        self.known_conflicts[card.index()] = false;
+        let mut known = Agreement::Unclaimed;
         for claim in self.identity_claims.iter().filter(|claim| {
             claim.relation == IdentityClaimRelation::Each && claim.cards.contains(&card)
         }) {
-            merge_identity(
-                &mut self.known_identities[card.index()],
-                &mut self.known_conflicts[card.index()],
-                claim.identity,
-            );
+            known.merge(claim.identity);
         }
-    }
-}
-
-fn merge_identity(slot: &mut Option<Card>, conflict: &mut bool, identity: Card) {
-    if *conflict {
-        return;
-    }
-    match *slot {
-        None => *slot = Some(identity),
-        Some(existing) if existing == identity => {}
-        Some(_) => {
-            *slot = None;
-            *conflict = true;
-        }
+        self.cards[card.index()].known = known;
     }
 }
 
