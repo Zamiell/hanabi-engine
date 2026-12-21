@@ -1,9 +1,6 @@
 use hanabi_core::{Card, CardId, Clue, PlayerView};
 
-use super::{
-    CardSet, HGroupCardInference, IdentitySet, RecipientCardConsequence, RecipientCardDisposition,
-    is_eventually_useful,
-};
+use super::{CardSet, HGroupCardInference, IdentitySet, is_eventually_useful};
 
 /// MCVP counts newly secured useful identities, not extra clue facts or a
 /// replacement copy of an already secured card. Unknown old identities cannot
@@ -71,31 +68,22 @@ fn accounts_for_one_new_copy(context: GoodTouchContext<'_>, identity: Card) -> b
 /// obligation.
 pub(super) fn good_touch(context: GoodTouchContext<'_>) -> bool {
     let known_identity = |card: CardId| known_identity(context, card);
-    let consequences = context
+    // Every newly touched card must have a known, still-useful identity.
+    let promised = context
         .newly_touched
         .iter()
         .copied()
         .map(|card| {
             let identity = known_identity(card)?;
-            is_eventually_useful(context.view, identity).then_some(RecipientCardConsequence {
-                card,
-                owner: context.view.current_player,
-                identities: IdentitySet::singleton(identity),
-                disposition: RecipientCardDisposition::PlayAfterConnection,
-            })
+            is_eventually_useful(context.view, identity).then_some((card, identity))
         })
         .collect::<Option<Vec<_>>>();
-    let Some(consequences) = consequences else {
+    let Some(promised) = promised else {
         return false;
     };
 
     let mut newly_promised = IdentitySet::default();
-    for consequence in consequences {
-        let identity = consequence
-            .identities
-            .iter()
-            .next()
-            .expect("Good Touch consequences are exact");
+    for (promised_card, identity) in promised {
         let accounted_existing_copy = accounts_for_one_new_copy(context, identity);
         if newly_promised.contains(identity) && !accounted_existing_copy {
             return false;
@@ -103,7 +91,7 @@ pub(super) fn good_touch(context: GoodTouchContext<'_>) -> bool {
         newly_promised = newly_promised.union(IdentitySet::singleton(identity));
         if !accounted_existing_copy
             && context.view.hands.iter().flatten().any(|candidate| {
-                candidate.id != consequence.card
+                candidate.id != promised_card
                     && context.explicitly_clued.contains(&candidate.id)
                     && !context.fixed_cards.contains(&candidate.id)
                     && (known_identity(candidate.id) == Some(identity)

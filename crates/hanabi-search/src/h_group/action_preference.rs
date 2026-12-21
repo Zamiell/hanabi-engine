@@ -51,7 +51,7 @@ pub struct ActionPreference {
     advances_terminal_plan: bool,
     within_category: i32,
     play_order: Option<core::cmp::Reverse<usize>>,
-    pub(crate) teammate_play_priority: bool,
+    teammate_play_priority: bool,
 }
 
 impl ActionPreference {
@@ -85,13 +85,14 @@ impl ActionPreference {
             .map_or(core::cmp::Ordering::Equal, |(left, right)| left.cmp(&right))
     }
 
-    pub(crate) const fn set_policy_tier(&mut self, policy_tier: ConventionPolicyTier) {
-        self.policy_tier = policy_tier;
-    }
-
     pub(crate) const fn with_policy_tier(mut self, tier: ConventionPolicyTier) -> Self {
         self.policy_tier = tier;
         self
+    }
+
+    /// Whether this play is one a teammate's Priority needs first.
+    pub(crate) const fn teammate_play_priority(self) -> bool {
+        self.teammate_play_priority
     }
 
     #[must_use]

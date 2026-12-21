@@ -1,6 +1,6 @@
 use std::sync::OnceLock;
 
-use hanabi_core::{Action, MAX_CLUE_TOKENS};
+use hanabi_core::{Action, MAX_CLUE_TOKENS, PlayerId};
 
 use self::{
     action_priority::{raw_h_group_action_priority, scheduled_play_preference},
@@ -14,7 +14,6 @@ use self::{
     ordering::{deferred_early_saves, ordered_h_group_actions_from_analysis},
 };
 use super::{
-    action_analysis::{CompiledHGroupAction, HGroupActionKind, HGroupActionSet},
     action_preference::{ActionPreference, TerminalPlanProgress},
     candidate_pipeline::CompiledClueAction,
     constraint_graph::convention_belief_constraints,
@@ -47,6 +46,37 @@ pub(super) use inference::{infer_h_group, infer_h_group_from_replay};
 pub(super) use ordering::guided_blind_play;
 #[cfg(test)]
 pub(crate) use ordering::ordered_h_group_actions;
+
+/// Semantic role assigned to an action before policy ordering is applied.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum HGroupActionKind {
+    Connection,
+    RequiredDiscard,
+    PromisedPlay,
+    Clue {
+        target: PlayerId,
+        save: bool,
+        immediate_play: bool,
+    },
+    Discard,
+    Fallback,
+}
+
+/// One canonical H-Group analysis consumed by planning and action selection.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct CompiledHGroupAction {
+    pub(super) action: Action,
+    pub(super) kind: HGroupActionKind,
+    pub(super) preference: ActionPreference,
+}
+
+/// Complete convention decision for one observer-relative position.
+#[derive(Clone, Debug, Default)]
+pub(super) struct HGroupActionSet {
+    pub(super) actions: Vec<CompiledHGroupAction>,
+    pub(super) preferred: Option<Action>,
+    pub(super) predictable: Option<Action>,
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct HGroupAnalysis {
@@ -191,7 +221,7 @@ fn analyze_h_group_actions_from_analysis<'a>(
         } else {
             ConventionPolicyTier::Admitted
         };
-        candidate.preference.set_policy_tier(policy_tier);
+        candidate.preference = candidate.preference.with_policy_tier(policy_tier);
     }
     let (ranked_preferred, _constraint_reason) = derive_preferred_action(
         deductions,

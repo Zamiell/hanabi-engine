@@ -283,7 +283,7 @@ pub(super) fn compare_priority_refund_timing(
     right: &PlannerActionEvaluation,
     basis: &mut Option<ComparisonBasis>,
 ) -> Option<EndpointComparison> {
-    if !left.preference.teammate_play_priority || !right.preference.teammate_play_priority {
+    if !left.preference.teammate_play_priority() || !right.preference.teammate_play_priority() {
         return None;
     }
     let before_return = |candidate: &PlannerActionEvaluation| {

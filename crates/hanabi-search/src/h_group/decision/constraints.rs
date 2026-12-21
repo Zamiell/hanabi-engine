@@ -4,6 +4,7 @@
 use hanabi_core::{Action, PlayerId, PlayerView, Rank};
 
 use super::{
+    CompiledHGroupAction, HGroupActionKind,
     action_priority::completed_connection_focus_is_due,
     connection_response::{
         connection_response_allowed, hard_clue_obligation, legal_connection_actions,
@@ -15,7 +16,6 @@ use super::{
 use crate::{
     HGroupProfile, IdentitySet, LogicalDeductions,
     h_group::{
-        action_analysis::{CompiledHGroupAction, HGroupActionKind},
         candidate::CluePurpose,
         candidate_pipeline::CompiledClueAction,
         constraints::{ConventionRequirementKind, ConventionRequirements},

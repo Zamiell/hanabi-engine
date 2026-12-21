@@ -304,7 +304,7 @@ fn reviewed_same_priority_play_prefers_scheduled_five_refund() {
     };
     let (a, b) = (candidate(yellow), candidate(purple));
     assert_eq!(analysis.planner.best_action, yellow);
-    assert!(a.preference.teammate_play_priority && b.preference.teammate_play_priority);
+    assert!(a.preference.teammate_play_priority() && b.preference.teammate_play_priority());
     assert_eq!(
         a.projection.steps[2].projected.action,
         Action::Play(hanabi_core::CardId::new(10))
@@ -338,7 +338,9 @@ fn reviewed_same_priority_play_prefers_scheduled_five_refund() {
     for control in 0..4 {
         let mut altered = a.clone();
         match control {
-            0 => altered.preference.teammate_play_priority = false,
+            0 => {
+                altered.preference = altered.preference.with_teammate_play_priority(false);
+            }
             1 => altered.projection.steps[2].consequences.clues_gained = 0,
             2 => {
                 altered.projection.checkpoints[0]
