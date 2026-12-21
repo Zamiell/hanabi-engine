@@ -8,7 +8,9 @@ use super::{
     is_eventually_useful, is_playable_now, was_clued_before,
 };
 use crate::{IdentitySet, LogicalDeductions, ProjectedPositionValue};
-use hanabi_core::{Action, Card, PlayerId, PlayerView, Rank, Suit};
+use std::cell::OnceCell;
+
+use hanabi_core::{Action, Card, CardId, PlayerId, PlayerView, Rank, Suit};
 
 fn narrow(value: usize) -> u8 {
     u8::try_from(value).unwrap_or(u8::MAX)
@@ -38,30 +40,38 @@ fn can_play_soon(view: &PlayerView, domain: IdentitySet, secured: IdentitySet) -
     })
 }
 
-/// The opportunities a root clue creates or forgoes. They depend on the
-/// root position alone, not on any frontier, so a line computes them at most
-/// once, on its first evaluated checkpoint.
-pub(super) struct RootOpportunities<'a> {
+/// What a line's root fixes for every checkpoint along it: the opportunities
+/// its root clue creates or forgoes, and each player's chop at the root. A
+/// line computes each at most once, when a checkpoint first needs it.
+pub(super) struct LineBaseline<'a> {
     source: &'a PlayerView,
     profile: HGroupProfile,
     root: Action,
-    value: std::cell::OnceCell<Option<ProjectedPositionValue>>,
+    opportunities: OnceCell<Option<ProjectedPositionValue>>,
+    /// Each player's chop at the root as they read it; `None` when their
+    /// perspective cannot be projected.
+    chops: Vec<OnceCell<Option<RootChop>>>,
 }
 
-impl<'a> RootOpportunities<'a> {
+/// A player's chop at a line's root, if they have one.
+#[derive(Clone, Copy)]
+struct RootChop(Option<CardId>);
+
+impl<'a> LineBaseline<'a> {
     pub(super) fn new(source: &'a PlayerView, profile: HGroupProfile, root: Action) -> Self {
         Self {
             source,
             profile,
             root,
-            value: std::cell::OnceCell::new(),
+            opportunities: OnceCell::new(),
+            chops: source.hands.iter().map(|_| OnceCell::new()).collect(),
         }
     }
 
     /// Adds the root's opportunities to `value`; `None` when they cannot be
     /// assessed.
-    fn add_to(&self, value: &mut ProjectedPositionValue) -> Option<()> {
-        let opportunities = self.value.get_or_init(|| {
+    fn add_opportunities(&self, value: &mut ProjectedPositionValue) -> Option<()> {
+        let opportunities = self.opportunities.get_or_init(|| {
             let mut opportunities = ProjectedPositionValue::default();
             add_root_opportunities(self.source, self.profile, self.root, &mut opportunities)
                 .map(|()| opportunities)
@@ -74,6 +84,17 @@ impl<'a> RootOpportunities<'a> {
         value.foregone_touch_opportunities = opportunities.foregone_touch_opportunities;
         Some(())
     }
+
+    fn root_chop(&self, player: usize) -> Option<RootChop> {
+        *self.chops[player].get_or_init(|| {
+            let (d, replay) = PerspectiveProjector::new(self.source, self.profile).project(
+                PlayerId::from_index(player),
+                PerspectiveDepth::NestedRecipients,
+            )?;
+            let inferred = infer_h_group_from_replay(&d, replay, self.profile);
+            Some(RootChop(inferred.chops.get(player).copied().flatten()))
+        })
+    }
 }
 
 /// [`evaluate_with`] for a single frontier of `root`'s line.
@@ -84,21 +105,16 @@ pub(super) fn evaluate(
     profile: HGroupProfile,
     root: Action,
 ) -> Option<ProjectedPositionValue> {
-    evaluate_with(
-        source,
-        frontier,
-        profile,
-        &RootOpportunities::new(source, profile, root),
-    )
+    evaluate_with(frontier, &LineBaseline::new(source, profile, root))
 }
 
-/// As [`evaluate`], with the root's opportunities shared across a line.
+/// The value of `frontier`, a checkpoint on the line from `baseline`'s root,
+/// as the root observer assesses it.
 pub(super) fn evaluate_with(
-    source: &PlayerView,
     frontier: &PlayerView,
-    profile: HGroupProfile,
-    root: &RootOpportunities<'_>,
+    baseline: &LineBaseline<'_>,
 ) -> Option<ProjectedPositionValue> {
+    let source = baseline.source;
     // Private-world hypotheses can change a teammate's action and the
     // resulting losses. They are not new knowledge earned by the original
     // observer: compare resources from that same observation scope on both
@@ -127,128 +143,129 @@ pub(super) fn evaluate_with(
     } else {
         frontier
     };
-    evaluate_observed(source, frontier, profile, root)
+    let mut team = TeamValue::new(frontier);
+    for player in 0..frontier.hands.len() {
+        team.add_player(baseline, frontier, player)?;
+    }
+    team.aggregate(baseline, frontier)
 }
 
-#[allow(clippy::too_many_lines)]
-fn evaluate_observed(
-    source: &PlayerView,
-    frontier: &PlayerView,
-    profile: HGroupProfile,
-    root: &RootOpportunities<'_>,
-) -> Option<ProjectedPositionValue> {
-    let mut value = ProjectedPositionValue {
-        score: narrow(frontier.play_stacks.iter().map(Vec::len).sum()),
-        clues: frontier.clue_tokens,
-        ..ProjectedPositionValue::default()
-    };
-    let mut secured = IdentitySet::default();
-    let mut secured_cards = Vec::new();
-    let mut committed = IdentitySet::default();
-    let mut positional = IdentitySet::default();
-    let mut clued_domains = Vec::new();
-    let mut secured_by = Vec::new();
-    let mut mandatory_clues = 0_u8;
-    let mut exposed_chops = IdentitySet::default();
-    for player in 0..frontier.hands.len() {
+/// The value gathered from every player's reading of a frontier.
+struct TeamValue {
+    value: ProjectedPositionValue,
+    secured: IdentitySet,
+    secured_cards: Vec<crate::SecuredCard>,
+    committed: IdentitySet,
+    positional: IdentitySet,
+    clued_domains: Vec<(CardId, IdentitySet)>,
+    secured_by: Vec<(CardId, Card)>,
+    mandatory_clues: u8,
+    exposed_chops: IdentitySet,
+}
+
+impl TeamValue {
+    fn new(frontier: &PlayerView) -> Self {
+        Self {
+            value: ProjectedPositionValue {
+                score: narrow(frontier.play_stacks.iter().map(Vec::len).sum()),
+                clues: frontier.clue_tokens,
+                ..ProjectedPositionValue::default()
+            },
+            secured: IdentitySet::default(),
+            secured_cards: Vec::new(),
+            committed: IdentitySet::default(),
+            positional: IdentitySet::default(),
+            clued_domains: Vec::new(),
+            secured_by: Vec::new(),
+            mandatory_clues: 0,
+            exposed_chops: IdentitySet::default(),
+        }
+    }
+
+    /// Adds what `player` reads at `frontier`; `None` when their perspective
+    /// cannot be projected.
+    #[expect(clippy::too_many_lines)]
+    fn add_player(
+        &mut self,
+        baseline: &LineBaseline<'_>,
+        frontier: &PlayerView,
+        player: usize,
+    ) -> Option<()> {
+        let (source, profile) = (baseline.source, baseline.profile);
+        let value = &mut self.value;
         let actor = PlayerId::from_index(player);
         let (d, replay) = PerspectiveProjector::new(frontier, profile)
             .project(actor, PerspectiveDepth::NestedRecipients)?;
         let fresh_trash = super::decision::fresh_trash_chop_move_focus(d.view(), &replay).is_some();
         let inferred = infer_h_group_from_replay(&d, replay, profile);
+        let hand = &frontier.hands[player];
+        let chop = inferred.chops.get(player).copied().flatten();
+        let chop_identity = chop.and_then(|chop| {
+            hand.iter()
+                .find(|card| card.id == chop)
+                .and_then(|card| card.identity)
+                .map(|identity| (chop, identity))
+        });
         // Charge the worsening introduced by protection, not every existing
         // chop. Ordinary draws/plays change chop too, without constituting a
         // protection exchange. A queued play delays this liability; it does
         // not erase it. Unknown identities are never filled from the deck.
-        let has_moved_card = frontier.hands[player]
+        let has_moved_card = hand
             .iter()
             .any(|card| inferred.chop_moved.contains(&card.id));
         let safe_discard =
             super::decision::convention_known_trash_discard(d.view(), &inferred).is_some();
-        if let Some((before_d, before_r)) = (has_moved_card && !safe_discard && !fresh_trash)
-            .then(|| {
-                PerspectiveProjector::new(source, profile)
-                    .project(actor, PerspectiveDepth::NestedRecipients)
-            })
+        if let Some(RootChop(old)) = (has_moved_card && !safe_discard && !fresh_trash)
+            .then(|| baseline.root_chop(player))
             .flatten()
         {
-            let before = infer_h_group_from_replay(&before_d, before_r, profile);
-            let old = before.chops.get(player).copied().flatten();
-            let new = inferred.chops.get(player).copied().flatten();
+            let new = chop;
             if old != new
                 && old.is_some_and(|card| inferred.chop_moved.contains(&card))
                 && let Some(identity) = worsened_chop_exposure(source, frontier, profile, old, new)
             {
-                exposed_chops.insert(identity);
+                self.exposed_chops.insert(identity);
             }
         }
-        if let Some(identity) =
-            super::finesse_position(&frontier.hands[player], &inferred.gotten(), 0)
-                .and_then(|card| card.identity)
-                .filter(|identity| is_playable_now(frontier, *identity))
+        if let Some(identity) = super::finesse_position(hand, &inferred.gotten(), 0)
+            .and_then(|card| card.identity)
+            .filter(|identity| is_playable_now(frontier, *identity))
         {
-            positional.insert(identity);
+            self.positional.insert(identity);
         }
         if inferred.must_clue.contains(&actor) {
-            mandatory_clues = mandatory_clues.saturating_add(1);
+            self.mandatory_clues = self.mandatory_clues.saturating_add(1);
         }
         if inferred.playable_now.is_empty()
-            && let Some(chop) = inferred.chops.get(player).copied().flatten()
-            && frontier.hands[player]
-                .iter()
-                .find(|card| card.id == chop)
-                .and_then(|card| card.identity)
-                .is_some_and(|identity| critical(frontier, identity))
+            && chop_identity.is_some_and(|(_, identity)| critical(frontier, identity))
         {
             value.exposed_critical_chops = value.exposed_critical_chops.saturating_add(1);
         }
-        let exposed_chop = inferred
-            .chops
-            .get(player)
-            .copied()
-            .flatten()
+        if let Some((chop, _)) = chop_identity
             .filter(|_| inferred.playable_now.is_empty())
-            .and_then(|chop| {
-                frontier.hands[player]
-                    .iter()
-                    .find(|card| card.id == chop)
-                    .and_then(|card| card.identity)
-                    .map(|identity| (chop, identity))
-            });
-        if let Some((chop, _)) = exposed_chop.filter(|(chop, identity)| {
-            let (chop, identity) = (*chop, *identity);
-            is_eventually_useful(frontier, identity)
-                && !frontier.hands.iter().flatten().any(|card| {
-                    // The observer's own card counts when its clues name it.
-                    let known = card
-                        .identity
-                        .or_else(|| IdentitySet::from_facts(card.clues).single());
-                    card.id != chop && known == Some(identity)
-                })
-        }) {
+            .filter(|(chop, identity)| {
+                let (chop, identity) = (*chop, *identity);
+                is_eventually_useful(frontier, identity)
+                    && !frontier.hands.iter().flatten().any(|card| {
+                        // The observer's own card counts when its clues name it.
+                        let known = card
+                            .identity
+                            .or_else(|| IdentitySet::from_facts(card.clues).single());
+                        card.id != chop && known == Some(identity)
+                    })
+            })
+        {
             value.exposed_bottom_deck_chop_cards.insert(chop);
             value.exposed_bottom_deck_chops = value.exposed_bottom_deck_chops.saturating_add(1);
         }
-        let bottom_deck_chop = inferred
-            .chops
-            .get(player)
-            .copied()
-            .flatten()
-            .and_then(|chop| {
-                frontier.hands[player]
+        let bottom_deck_chop = chop_identity.is_some_and(|(chop, identity)| {
+            is_eventually_useful(frontier, identity)
+                && !frontier
+                    .hands
                     .iter()
-                    .find(|card| card.id == chop)
-                    .and_then(|card| card.identity)
-                    .map(|identity| (chop, identity))
-            })
-            .is_some_and(|(chop, identity)| {
-                is_eventually_useful(frontier, identity)
-                    && !frontier
-                        .hands
-                        .iter()
-                        .flatten()
-                        .any(|card| card.id != chop && card.identity == Some(identity))
-            });
+                    .flatten()
+                    .any(|card| card.id != chop && card.identity == Some(identity))
+        });
         for card in &inferred.cards {
             let mut card_identified = false;
             let established = card.promised_identity.or_else(|| card.identities.single());
@@ -270,13 +287,9 @@ fn evaluate_observed(
                     super::sight_of(frontier, card.card).may_be(|actual| actual == *identity)
                 })
             {
-                committed.insert(identity);
+                self.committed.insert(identity);
                 card_identified = true;
-                if bottom_deck_chop
-                    && frontier.hands[player]
-                        .iter()
-                        .any(|held| held.id == card.card)
-                {
+                if bottom_deck_chop && hand.iter().any(|held| held.id == card.card) {
                     value.bottom_deck_chop_runway = value.bottom_deck_chop_runway.saturating_add(1);
                 }
             }
@@ -297,10 +310,10 @@ fn evaluate_observed(
                     super::sight_of(frontier, card.card).may_be(|actual| actual == *identity)
                 })
             {
-                secured.insert(identity);
-                secured_by.push((card.card, identity));
+                self.secured.insert(identity);
+                self.secured_by.push((card.card, identity));
                 if crate::diagnostics::enabled() {
-                    secured_cards.push(crate::SecuredCard {
+                    self.secured_cards.push(crate::SecuredCard {
                         player: actor,
                         card: card.card,
                         identity,
@@ -310,65 +323,119 @@ fn evaluate_observed(
                 }
             }
             if was_clued_before(frontier, frontier.turn, card.card) {
-                clued_domains.push((card.card, card.identities));
+                self.clued_domains.push((card.card, card.identities));
             }
         }
+        Some(())
     }
-    // A known connector in the root observer's own hand has no physical face
-    // in this view, but its established promise is still available. Gather
-    // every secured identity before judging any hand, avoiding seat-order
-    // dependence and a false blockage for delayed plays through that card.
-    // A clued card blocks a hand only through an identity the team still
-    // needs from it. One that another card already secures is a duplicate:
-    // p4v0s1 #40, Alice's clued 4 is red 4 or blue 4 (both played) or a
-    // second green 4 beside Cathy's clued one, and discarding it is no gain.
-    value.blocked_clued_cards = narrow(
-        clued_domains
-            .into_iter()
-            .filter(|(card, domain)| {
-                let needed = IdentitySet::from_iter(domain.iter().filter(|identity| {
-                    !secured_by
-                        .iter()
-                        .any(|(other, secured)| other != card && secured == identity)
-                }));
-                !needed.is_empty() && !can_play_soon(frontier, needed, secured)
-            })
-            .count(),
-    );
-    if crate::diagnostics::enabled() {
-        crate::diagnostics::record_secured(source, frontier, secured_cards);
+
+    /// The team's value from every player's reading; `None` when the root's
+    /// opportunities cannot be assessed.
+    fn aggregate(
+        self,
+        baseline: &LineBaseline<'_>,
+        frontier: &PlayerView,
+    ) -> Option<ProjectedPositionValue> {
+        let source = baseline.source;
+        let Self {
+            mut value,
+            secured,
+            secured_cards,
+            committed,
+            positional,
+            clued_domains,
+            secured_by,
+            mandatory_clues,
+            exposed_chops,
+        } = self;
+        // A known connector in the root observer's own hand has no physical
+        // face in this view, but its established promise is still available.
+        // Gather every secured identity before judging any hand, avoiding
+        // seat-order dependence and a false blockage for delayed plays
+        // through that card. A clued card blocks a hand only through an
+        // identity the team still needs from it. One that another card
+        // already secures is a duplicate: p4v0s1 #40, Alice's clued 4 is red
+        // 4 or blue 4 (both played) or a second green 4 beside Cathy's clued
+        // one, and discarding it is no gain.
+        value.blocked_clued_cards = narrow(
+            clued_domains
+                .into_iter()
+                .filter(|(card, domain)| {
+                    let needed = IdentitySet::from_iter(domain.iter().filter(|identity| {
+                        !secured_by
+                            .iter()
+                            .any(|(other, secured)| other != card && secured == identity)
+                    }));
+                    !needed.is_empty() && !can_play_soon(frontier, needed, secured)
+                })
+                .count(),
+        );
+        if crate::diagnostics::enabled() {
+            crate::diagnostics::record_secured(source, frontier, secured_cards);
+        }
+        value.secured_future_plays = narrow(secured.len());
+        value.identified_future_plays = narrow(committed.len());
+        // All prerequisites must also be established, not just visible,
+        // saved, or guessed on a future draw. Count identities once across
+        // the team.
+        let frontier_heights = frontier.stack_heights();
+        value.committed_future_plays = narrow(
+            committed
+                .iter()
+                .filter(|identity| {
+                    identity
+                        .connectors(frontier_heights[identity.suit.index()])
+                        .all(|predecessor| committed.contains(predecessor))
+                })
+                .count(),
+        );
+        value.playable_finesse_opportunities = narrow(
+            positional
+                .iter()
+                .filter(|identity| !secured.contains(*identity))
+                .count(),
+        );
+        value.secured_card_quality = secured_card_quality(frontier, secured);
+        value.exposed_chop_quality = secured_card_quality(frontier, exposed_chops);
+        value.protected_bottom_deck_risks = protected_bottom_deck_risks(source, frontier, secured);
+        value.visible_successors = visible_successors(source, frontier);
+        baseline.add_opportunities(&mut value)?;
+        // Reserve a productive clue only for an evidenced opportunity, not an
+        // invented identity on a future draw. Saves/repairs are reserved
+        // separately.
+        let productive_clue = value.conditional_successors > 0
+            || frontier.hands.iter().flatten().any(|card| {
+                card.identity.is_some_and(|identity| {
+                    is_eventually_useful(frontier, identity)
+                        && !committed.contains(identity)
+                        && can_play_soon(frontier, IdentitySet::singleton(identity), secured)
+                })
+            });
+        value.clue_demand = super::ResourceSchedule::reserve(
+            value.exposed_critical_chops,
+            mandatory_clues,
+            value.save_pressure > 0,
+            productive_clue,
+        );
+        Some(value)
     }
-    value.secured_future_plays = narrow(secured.len());
-    value.identified_future_plays = narrow(committed.len());
-    // All prerequisites must also be established, not just visible, saved,
-    // or guessed on a future draw. Count identities once across the team.
-    let frontier_heights = frontier.stack_heights();
-    value.committed_future_plays = narrow(
-        committed
-            .iter()
-            .filter(|identity| {
-                identity
-                    .connectors(frontier_heights[identity.suit.index()])
-                    .all(|predecessor| committed.contains(predecessor))
-            })
-            .count(),
-    );
-    value.playable_finesse_opportunities = narrow(
-        positional
-            .iter()
-            .filter(|identity| !secured.contains(*identity))
-            .count(),
-    );
-    value.secured_card_quality = secured_card_quality(frontier, secured);
-    value.exposed_chop_quality = secured_card_quality(frontier, exposed_chops);
+}
+
+/// The cards the root observer sees only one copy of that the line secures
+/// or plays.
+fn protected_bottom_deck_risks(
+    source: &PlayerView,
+    frontier: &PlayerView,
+    secured: IdentitySet,
+) -> u8 {
     let mut protected = secured;
     for suit in Suit::ALL {
         for rank in source.play_stacks[suit.index()].len()..frontier.play_stacks[suit.index()].len()
         {
-            protected = protected.union(IdentitySet::singleton(Card::new(suit, Rank::ALL[rank])));
+            protected.insert(Card::new(suit, Rank::ALL[rank]));
         }
     }
-    value.protected_bottom_deck_risks = narrow(
+    narrow(
         protected
             .iter()
             .filter(|identity| {
@@ -381,44 +448,32 @@ fn evaluate_observed(
                     == 1
             })
             .count(),
-    );
-    // Apply visible continuation value to every line, including root plays
-    // and delayed clues, rather than granting a bonus only to direct clues.
+    )
+}
+
+/// The advanced stacks whose next card is visible. Apply this continuation
+/// value to every line, including root plays and delayed clues, rather than
+/// granting a bonus only to direct clues.
+fn visible_successors(source: &PlayerView, frontier: &PlayerView) -> u8 {
     let source_heights = source.stack_heights();
-    for suit in Suit::ALL {
-        let height = frontier_heights[suit.index()];
-        if height > source_heights[suit.index()]
-            && let Some(rank) = Rank::from_number(height + 1)
-        {
-            let next = Card::new(suit, rank);
-            if frontier
-                .hands
-                .iter()
-                .flatten()
-                .any(|card| card.identity == Some(next))
-            {
-                value.visible_successors = value.visible_successors.saturating_add(1);
-            }
-        }
-    }
-    root.add_to(&mut value)?;
-    // Reserve a productive clue only for an evidenced opportunity, not an
-    // invented identity on a future draw. Saves/repairs are reserved separately.
-    let productive_clue = value.conditional_successors > 0
-        || frontier.hands.iter().flatten().any(|card| {
-            card.identity.is_some_and(|identity| {
-                is_eventually_useful(frontier, identity)
-                    && !committed.contains(identity)
-                    && can_play_soon(frontier, IdentitySet::singleton(identity), secured)
+    let frontier_heights = frontier.stack_heights();
+    narrow(
+        Suit::ALL
+            .into_iter()
+            .filter(|suit| {
+                let height = frontier_heights[suit.index()];
+                height > source_heights[suit.index()]
+                    && Rank::from_number(height + 1).is_some_and(|rank| {
+                        let next = Card::new(*suit, rank);
+                        frontier
+                            .hands
+                            .iter()
+                            .flatten()
+                            .any(|card| card.identity == Some(next))
+                    })
             })
-        });
-    value.clue_demand = super::ResourceSchedule::reserve(
-        value.exposed_critical_chops,
-        mandatory_clues,
-        value.save_pressure > 0,
-        productive_clue,
-    );
-    Some(value)
+            .count(),
+    )
 }
 
 /// Missing prerequisites are neither already played, secured, nor visible.
@@ -769,7 +824,7 @@ fn queued_play_from_knowledge(
 }
 
 fn consecutive_save_pressure(tokens: u8) -> u8 {
-    1 + 2_u8.saturating_sub(tokens)
+    1 + super::plan::CONSECUTIVE_SAVE_CLUES.saturating_sub(tokens)
 }
 
 #[cfg(test)]

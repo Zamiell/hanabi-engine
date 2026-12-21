@@ -194,7 +194,7 @@ struct PlanContext<'a> {
     /// The most actions the line projects.
     limit: u8,
     control: &'a crate::AnalysisControl,
-    opportunities: super::frontier_value::RootOpportunities<'a>,
+    baseline: super::frontier_value::LineBaseline<'a>,
 }
 
 impl<'a> PlanContext<'a> {
@@ -210,17 +210,12 @@ impl<'a> PlanContext<'a> {
             profile,
             limit,
             control,
-            opportunities: super::frontier_value::RootOpportunities::new(source, profile, root),
+            baseline: super::frontier_value::LineBaseline::new(source, profile, root),
         }
     }
 
     fn evaluate(&self, frontier: &PlayerView) -> Option<crate::ProjectedPositionValue> {
-        super::frontier_value::evaluate_with(
-            self.source,
-            frontier,
-            self.profile,
-            &self.opportunities,
-        )
+        super::frontier_value::evaluate_with(frontier, &self.baseline)
     }
 
     /// Records the checkpoint at `frontier`, just reached by `plan`'s last

@@ -109,6 +109,10 @@ pub struct TokenTransition {
     pub after: u8,
 }
 
+/// The Saves a newly exposed critical chop may need in a row before its hand
+/// can safely discard.
+pub(super) const CONSECUTIVE_SAVE_CLUES: u8 = 2;
+
 /// Prefix funding with the real token cap. Future refunds cannot pay for an
 /// earlier clue. Conditional alternatives keep independent ledgers.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -164,7 +168,11 @@ impl ResourceSchedule {
         u8::from(productive_clue)
             .saturating_add(critical_saves)
             .saturating_add(mandatory_clues)
-            .saturating_add(if consecutive_saves { 2 } else { 0 })
+            .saturating_add(if consecutive_saves {
+                CONSECUTIVE_SAVE_CLUES
+            } else {
+                0
+            })
     }
 
     pub(crate) fn funds_final_fives(tokens: u8, secured: usize, remaining: usize) -> bool {
