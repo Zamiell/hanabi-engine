@@ -27,21 +27,21 @@ H-Group history reducer
    |-- ConventionFacts        relational current convention truth
    |-- CardKnowledgeEffect    typed identity/promise/status change
    |-- ConventionKnowledge   event-sourced owner-knowledge program and provenance index
-   |-- ConventionConstraintGraph relational OneOf/connection constraints
+   |-- convention_belief_constraints relational OneOf/connection constraints
    |-- ActionSchedule         unified live play/discard commitments
    |-- StackTimeline          clue/current/before-player stack horizons
    |-- ClueInterpretationPlan one Play/Save/Fix/5CM/Stall precedence result
    |-- ClueInterpretationHypothesis identity-correlated connection/fix branch
    |-- FixObligations         conditional and unconditional repair duties
    |-- TeamConventionSnapshot coherent lazy per-player epistemic overlays
-   |-- InterpretationHypotheses correlated whole-state alternatives
+   |-- ordinary / Blind Reverse Empathy whole-state replay alternatives
    `-- ActorBeliefBefore      acting player's pre-event knowledge
    |
    v
 EpistemicState               observer-owned identity domains and provenance
    |
    v
-ConventionConstraints        hard required/admissible actions
+ConventionRequirements       hard required/admissible actions
    |
    v
 typed candidates / rejections / recipient assessments
@@ -89,11 +89,12 @@ card, and identity. The original legal `PlayerView` is never modified.
   and immutable provenance, including its creation turn, actor, focus, expected
   identity, and connection kind. It also removes stale candidates from blocked
   later layers and rejects duplicate obligations.
-- `ConnectionPlanningContext` in `connection_planning.rs` is the shared read-only planner
-  for a clue's delayed connection. It distinguishes cards promptable before the
-  clue from cards touched by the current clue, simulates every focus identity
-  without mutation, and commits the selected branch exactly once. Its event turn
-  is explicit rather than inferred from a partially updated clue list.
+- `ConnectionPlanningContext` in `connection_planning.rs` is the shared
+  read-only planner for a clue's delayed connection. It distinguishes cards
+  promptable before the clue from cards touched by the current clue, simulates
+  every focus identity without mutation, and commits the selected branch exactly
+  once. Its event turn is explicit rather than inferred from a partially updated
+  clue list.
 - Every clue retains a `ClueInterpretationHypothesis` for each possible Play
   identity. Connection steps and required Fixes stay attached to that identity
   instead of being flattened into independent unions. `FixObligations` may
@@ -304,9 +305,10 @@ card, and identity. The original legal `PlayerView` is never modified.
 - Save-pressure fallback comparisons cannot reward leaving more current critical
   chops exposed merely to avoid the possible follow-up cost of a Save. Such a
   trade-off remains incomparable on pressure and uses the other evidence.
-- `hypothesis.rs` owns mutually exclusive whole-history interpretations. Each
-  alternative retains its own connections, promises, and identity claims, so
-  ordinary and empathy readings cannot be merged card-by-card.
+- The ordinary and Blind Reverse Empathy readings are mutually exclusive
+  whole-history replays (`replay_h_group_at_depth` in `h_group.rs`). Each
+  retains its own connections, promises, and identity claims, so they cannot be
+  merged card-by-card.
 - Declining a longer clue line does not establish an exact card identity. The
   former inverse-planning deduction was removed: comparing chain lengths alone
   does not prove that an alternative was preferable or unavailable. Its
@@ -321,7 +323,8 @@ card, and identity. The original legal `PlayerView` is never modified.
   `five_tech.rs`, `priority.rs`); Extras are grouped by family under
   `recognition/extras/`. Observer knowledge derivation and candidate validation
   likewise live in focused `interpretation/` modules. `connection_planning.rs`
-  owns connection scheduling; the event dispatcher lives in `history_reducer.rs`.
+  owns connection scheduling; the event dispatcher lives in
+  `history_reducer.rs`.
 - `transition.rs` is the production causal boundary. Every retained public event
   has an exact compact `ConventionTransitionDelta` of materialized card facts
   and owner-knowledge effects; rule proposals also retain exact card
@@ -443,7 +446,7 @@ invariant-only completion checks are separate from optimal-move assertions. See
    for connection changes.
 4. Add current query state to `ConventionFacts` rather than searching the signal
    log at decision time.
-5. Express mandatory behavior as a `ConventionConstraints` rule. Use a numeric
+5. Express mandatory behavior as a `ConventionRequirements` rule. Use a numeric
    priority only for a genuine strategic preference among actions in the same
    `ConventionPolicyTier`.
 6. Test giver and recipient interpretations, prospective/retrospective

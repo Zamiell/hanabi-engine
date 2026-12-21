@@ -276,7 +276,7 @@ H-Group uses shared internal boundaries to keep these answers consistent:
 - shared identity and hand modules give clue givers, recipients, hypothetical
   projection, and planning one definition of playability, trash, focus, chop,
   and finesse position.
-- `ConventionConstraints` applies mandatory semantics before numeric strategy
+- `ConventionRequirements` applies mandatory semantics before numeric strategy
   priorities, while `ConventionPolicyTier` preserves that ordering at the
   planner boundary.
 - `LineOutcome` retains promised actions, protected cards, known trash, and
