@@ -33,14 +33,17 @@ use core::ops::{Bound, RangeBounds};
 
 mod candidate_validation;
 mod knowledge;
+mod snapshot;
 pub(super) use candidate_validation::{
     h_group_rejected_clues_from_replay, recipient_replay_assessment,
 };
 pub(super) use knowledge::{
-    SnapshotContext, build_convention_knowledge, convention_card_inferences,
-    delayed_focus_identities, find_prompt, identities_at_distance_at, snapshot_accounted,
-    snapshot_good_touch_identities, snapshot_play_identities, snapshot_save_identities,
-    two_save_allowed,
+    build_convention_knowledge, convention_card_inferences, delayed_focus_identities, find_prompt,
+    identities_at_distance_at, two_save_allowed,
+};
+pub(super) use snapshot::{
+    SnapshotContext, snapshot_accounted, snapshot_good_touch_identities, snapshot_play_identities,
+    snapshot_save_identities,
 };
 
 #[allow(clippy::too_many_lines)]

@@ -1,3 +1,10 @@
+//! Exact convention identity claims: which identity a card is promised to
+//! be, and whether another card already holds that promise (Good Touch).
+//! `IdentityClaims` answers from a finished replay; `claimed_identities_at_clue`
+//! answers while the history reducer is still interpreting a clue, from the
+//! same components the clue-time snapshot readings in
+//! `interpretation/snapshot.rs` use.
+
 use hanabi_core::{Card, CardId, PlayerView};
 
 use super::{
