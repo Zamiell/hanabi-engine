@@ -47,8 +47,8 @@ pub use information_set::{
 };
 pub use planner::{
     CandidateComparison, ComparisonAuthority, ComparisonBasis, ComparisonReason, ComparisonStage,
-    EndpointComparison, ExactActionValue, ExactSearchStatus, ParsePlanningObjectiveError,
-    PlannerActionEvaluation, PlannerConfig, PlannerError, PlannerPhase, PlannerResult,
-    PlanningObjective, ProjectedPositionValue, RotationCheckpoint, SymbolicLineOutcome,
-    SymbolicStopReason, plan_move,
+    EndpointComparison, ExactActionValue, ExactSearchStatus, ExposedChopCards,
+    ParsePlanningObjectiveError, PlannerActionEvaluation, PlannerConfig, PlannerError,
+    PlannerPhase, PlannerResult, PlanningObjective, ProjectedPositionValue, RotationCheckpoint,
+    SymbolicLineOutcome, SymbolicStopReason, plan_move,
 };

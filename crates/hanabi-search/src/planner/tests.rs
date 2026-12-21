@@ -1,5 +1,14 @@
+use super::compare::{
+    compare_endpoint_evidence, compare_endpoints_with_basis, compare_exposed_bottom_deck_chops,
+    compare_priority_refund_timing, compare_save_pressure, compare_symbolic_candidates_with,
+    compare_teammate_handoff, handoff_loses_committed_progress, has_productive_teammate_handoff,
+    perfect_finish_actions, symbolic_fallback_comparison,
+};
+use super::exact::{ConventionAnalysisCache, exact_value_upper_bound};
+use super::risk::{compare_bottom_deck_risks, compare_save_histories};
 use super::*;
-use crate::SupportedConvention;
+use crate::{ProjectionEvidence, SupportedConvention};
+use core::cmp::Ordering;
 use hanabi_core::PlayerView;
 use hanabi_core::{PlayerId, Rank, Suit, standard_deck};
 
