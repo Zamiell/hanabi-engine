@@ -17,7 +17,7 @@ pub(super) struct DemonstratedLayer {
 /// Recover a uniquely attributable delayed colour clue when a nested view
 /// cannot see the blind player's remaining cards. The public off-colour play
 /// supplies the evidence; no hidden card is assigned the promised identity.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub(super) fn demonstrated_hidden_layer(
     view: &PlayerView,
     entry: &ObservedHistoryEntry,
