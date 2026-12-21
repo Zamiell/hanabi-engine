@@ -1833,7 +1833,7 @@ fn begin_replay_memo(limit: usize) -> ReplayMemoGuard {
 /// their own clued card the single still-needed identity its clues allow.
 fn known_needed_identity(view: &PlayerView, card: &hanabi_core::ObservedCard) -> Option<Card> {
     let identity = card.identity.or_else(|| {
-        let mut needed = IdentitySet::from_mask(card.clues.identity_mask())
+        let mut needed = IdentitySet::from_facts(card.clues)
             .iter()
             .filter(|identity| is_eventually_useful(view, *identity));
         let only = needed.next()?;
@@ -1875,7 +1875,7 @@ pub(crate) fn known_useful_cards(view: &PlayerView, player: PlayerId) -> usize {
             card.identity.is_none()
                 && !card.clues.is_untouched()
                 && known_needed_identity(view, card).is_none()
-                && IdentitySet::from_mask(card.clues.identity_mask())
+                && IdentitySet::from_facts(card.clues)
                     .iter()
                     .any(|identity| is_eventually_useful(view, identity))
         })
@@ -1891,18 +1891,14 @@ pub(crate) fn slow_draws(view: &PlayerView, player: PlayerId) -> usize {
     supplied_identities(view, player)
         .iter()
         .filter(|held| {
-            Rank::ALL
-                .iter()
-                .find(|rank| rank.number() + 1 == held.rank.number())
-                .map(|previous| Card::new(held.suit, *previous))
-                .is_some_and(|needed| {
-                    is_eventually_useful(view, needed)
-                        && !view
-                            .hands
-                            .iter()
-                            .flatten()
-                            .any(|card| card.identity == Some(needed))
-                })
+            held.predecessor().is_some_and(|needed| {
+                is_eventually_useful(view, needed)
+                    && !view
+                        .hands
+                        .iter()
+                        .flatten()
+                        .any(|card| card.identity == Some(needed))
+            })
         })
         .count()
 }
@@ -2041,11 +2037,9 @@ fn record_declined_direct_plays(
                 clue.target == actor
                     && clue.focus == *card
                     && clue.kind == HGroupClueKind::Play
-                    && !clue.play_identities.is_empty()
                     && clue
                         .play_identities
-                        .iter()
-                        .all(|identity| is_playable_at(clue.stack_heights, identity))
+                        .all_nonempty(|identity| is_playable_at(clue.stack_heights, identity))
             });
             (already_playing.contains(card) || has_direct_play_clue)
                 && !connection_cards.contains(card)
@@ -2071,10 +2065,12 @@ fn record_declined_direct_plays(
 }
 
 fn h_group_phase(view: &PlayerView, early_game: bool) -> HGroupPhase {
-    let stack_heights = std::array::from_fn(|suit| {
-        u8::try_from(view.play_stacks[suit].len()).expect("a Hanabi stack has at most five cards")
-    });
-    h_group_phase_at(view.hands.len(), early_game, view.deck_size, stack_heights)
+    h_group_phase_at(
+        view.hands.len(),
+        early_game,
+        view.deck_size,
+        view.stack_heights(),
+    )
 }
 
 fn h_group_phase_at(
@@ -2087,7 +2083,7 @@ fn h_group_phase_at(
         .iter()
         .map(|height| usize::from(*height))
         .sum::<usize>();
-    let remaining_plays = 25_usize.saturating_sub(score);
+    let remaining_plays = usize::from(hanabi_core::MAX_SCORE).saturating_sub(score);
     let remaining_turns = deck_size.saturating_add(player_count);
     let pace = isize::try_from(remaining_turns).unwrap_or(isize::MAX)
         - isize::try_from(remaining_plays).unwrap_or(isize::MAX);
@@ -2125,7 +2121,7 @@ fn push_signal(
 }
 
 fn next_player(player: PlayerId, player_count: usize) -> PlayerId {
-    PlayerId::from_index((player.index() + 1) % player_count)
+    player.next_player(player_count)
 }
 
 fn was_clued_before(view: &PlayerView, turn: u32, card: CardId) -> bool {
@@ -2157,10 +2153,9 @@ fn has_higher_basic_priority(
     played_identity: Card,
 ) -> bool {
     let priority_features = |card: CardId, identity: Card| {
-        let exact = facts[card.index()].identity_mask() == 1 << identity.index();
+        let exact = facts[card.index()].pins(identity);
         let blind = forced_playable.contains(&card) && !exact;
-        let next = (identity.rank != Rank::Five)
-            .then(|| Card::new(identity.suit, Rank::ALL[identity.rank.index() + 1]));
+        let next = identity.successor();
         let leads_other = next.is_some_and(|next| {
             hands
                 .iter()
@@ -2172,12 +2167,10 @@ fn has_higher_basic_priority(
                         && (forced_playable.contains(other)
                             || (explicitly_clued.contains(other)
                                 && (convention_facts.known_identity(*other) == Some(next)
-                                    || IdentitySet::from_mask(
-                                        facts[other.index()].identity_mask(),
-                                    )
-                                    .iter()
-                                    .filter(|id| !is_trash_at(stack_heights, *id))
-                                    .collect::<Vec<_>>()
+                                    || IdentitySet::from_facts(facts[other.index()])
+                                        .iter()
+                                        .filter(|id| !is_trash_at(stack_heights, *id))
+                                        .collect::<Vec<_>>()
                                         == [next])))
                 })
         });
@@ -2185,13 +2178,13 @@ fn has_higher_basic_priority(
             || played_identity.rank == Rank::Five)
             && play_order::completes_own_terminal_chain(identity, |successor| {
                 hand.iter()
-                    .any(|other| facts[other.index()].identity_mask() == 1 << successor.index())
+                    .any(|other| facts[other.index()].pins(successor))
             });
         let leads_self = !terminal_chain
             && next.is_some_and(|next| {
                 hand.iter().copied().any(|other| {
                     other != card
-                        && (facts[other.index()].identity_mask() == 1 << next.index()
+                        && (facts[other.index()].pins(next)
                             || convention_facts.known_identity(other) == Some(next))
                 })
             });
@@ -2445,7 +2438,7 @@ impl ConnectionPlanningContext<'_> {
         }
         let target_loaded = loaded_plan.is_some_and(|plan| plan.is_some())
             || (promptable_before_clue.contains(&focus)
-                && IdentitySet::from_mask(facts[focus.index()].identity_mask()).len() == 1);
+                && IdentitySet::from_facts(facts[focus.index()]).len() == 1);
         let connection_count = if rule_enabled(profile, HGroupRuleId::BasicMoves) {
             focus_identity.rank.number().saturating_sub(height + 1)
         } else {
@@ -2457,10 +2450,10 @@ impl ConnectionPlanningContext<'_> {
         // out the recipient's direct-play alternative.
         // https://hanabi.github.io/level-2/#the-self-finesse
         let recipient_has_direct_play = Suit::ALL.into_iter().any(|suit| {
-            let Some(rank) = Rank::ALL.get(usize::from(stack_heights[suit.index()])) else {
+            let Some(rank) = Rank::from_number(stack_heights[suit.index()] + 1) else {
                 return false;
             };
-            let identity = Card::new(suit, *rank);
+            let identity = Card::new(suit, rank);
             clue.matches(identity)
                 && facts[focus.index()].allows(identity)
                 && !hands.iter().flatten().any(|card| {
@@ -2486,7 +2479,7 @@ impl ConnectionPlanningContext<'_> {
             // marker. Use pre-clue facts so this clue cannot prove its own premise.
             let already_known = |card: CardId| {
                 already_playing.contains(&card)
-                    || facts_before[card.index()].identity_mask() == 1 << expected.index()
+                    || facts_before[card.index()].pins(expected)
                     || convention_facts.known_identity_before(card, turn) == Some(expected)
             };
             let gotten_match_is_still_waiting = promptable_before_clue
@@ -2497,15 +2490,14 @@ impl ConnectionPlanningContext<'_> {
                     !declined_direct_plays.contains(card)
                         && already_known(*card)
                         && (matches_expected(*card)
-                            || facts_before[card.index()].identity_mask() == 1 << expected.index()
+                            || facts_before[card.index()].pins(expected)
                             || convention_facts.known_identity_before(*card, turn)
                                 == Some(expected))
                 });
             if pending.identity_is_queued(expected) {
-                let giver_is_deferring_this_connection = pending.iter().any(|connection| {
+                let giver_is_deferring_this_connection = pending.active().any(|connection| {
                     connection.actor == giver
                         && connection.expected == expected
-                        && pending.is_active(connection)
                         && is_playable_at(stack_heights, expected)
                 });
                 if giver_is_deferring_this_connection {
@@ -2684,7 +2676,7 @@ impl ConnectionPlanningContext<'_> {
                                         // their perspective, that card must already be established
                                         // as the connector. Other observers must still respect an
                                         // ambiguous Prompt in their own hand.
-                                        facts[card.index()].identity_mask() == 1 << expected.index()
+                                        facts[card.index()].pins(expected)
                                             || convention_focus_is_live_identity(
                                                 *card,
                                                 expected,
@@ -2709,7 +2701,7 @@ impl ConnectionPlanningContext<'_> {
                         && actor != target
                         && visible_prompt_alternative.is_some()
                         && prompt_cards.iter().all(|card| {
-                            facts[card.index()].identity_mask() != 1 << expected.index()
+                            !facts[card.index()].pins(expected)
                                 && convention_facts.known_identity(*card) != Some(expected)
                         })
                     {
@@ -2752,7 +2744,7 @@ impl ConnectionPlanningContext<'_> {
                                     stack_heights,
                                 )
                                 && (view.identity(*card) == Some(expected)
-                                    || facts[card.index()].identity_mask() == 1 << expected.index()
+                                    || facts[card.index()].pins(expected)
                                     || (actor == view.observer
                                         && facts[card.index()].allows(expected)
                                         && is_playable_at(stack_heights, expected))
@@ -2905,7 +2897,7 @@ impl ConnectionPlanningContext<'_> {
                         allow_blind_reverse_empathy,
                     ) && (view.identity(*card) == Some(expected)
                         || (*candidate_index == view.observer.index()
-                            && (facts[card.index()].identity_mask() == 1 << expected.index()
+                            && (facts[card.index()].pins(expected)
                                 || elimination_card_for(view.observer) == Some(*card))))
                 })
                 || rule_enabled(profile, HGroupRuleId::SpecialFinesses)
@@ -2941,8 +2933,7 @@ impl ConnectionPlanningContext<'_> {
                                     allow_blind_reverse_empathy,
                                 ) && (view.identity(*card) == Some(expected)
                                     || (candidate_index == view.observer.index()
-                                        && facts[card.index()].identity_mask()
-                                            == 1 << expected.index()))
+                                        && facts[card.index()].pins(expected)))
                             })
                             .is_some_and(|position| {
                                 position > 0
@@ -3084,7 +3075,7 @@ impl ConnectionPlanningContext<'_> {
         }
         if kind == HGroupConnectionKind::Finesse
             && target == view.observer
-            && actor == next_player(giver, hands.len())
+            && actor == giver.next_player(hands.len())
             && actor != target
             && !recipient_has_direct_play
         {
@@ -3268,7 +3259,7 @@ impl ConnectionPlanningContext<'_> {
                         unclued
                             .iter()
                             .position(|card| {
-                                IdentitySet::from_mask(facts[card.index()].identity_mask())
+                                IdentitySet::from_facts(facts[card.index()])
                                     == IdentitySet::singleton(expected)
                             })
                             .map_or_else(Vec::new, |position| unclued[..=position].to_vec())
@@ -3319,7 +3310,7 @@ impl ConnectionPlanningContext<'_> {
                     .first()
                     .copied()
                     .filter(|card| {
-                        IdentitySet::from_mask(facts[card.index()].identity_mask())
+                        IdentitySet::from_facts(facts[card.index()])
                             == IdentitySet::singleton(expected)
                     })
                     .into_iter()
@@ -3384,11 +3375,9 @@ fn extend_queued_finesse_with_playable_layers(
     turn: u32,
 ) -> Option<ConnectionObligation> {
     let connection = pending
-        .iter()
+        .active()
         .find(|connection| {
-            connection.expected == expected
-                && connection.kind == HGroupConnectionKind::Finesse
-                && pending.is_active(connection)
+            connection.expected == expected && connection.kind == HGroupConnectionKind::Finesse
         })?
         .clone();
     let current_position = *connection.cards.first()?;
@@ -3397,11 +3386,11 @@ fn extend_queued_finesse_with_playable_layers(
         .copied()
         .collect::<CardSet>();
     let player_count = hands.len();
-    let queued_distance = (connection.actor.index() + player_count - giver.index()) % player_count;
+    let queued_distance = giver.seat_distance(connection.actor, player_count);
     let nearer_visible_connector = (1..queued_distance).any(|distance| {
-        let player = (giver.index() + distance) % player_count;
-        player != target.index()
-            && finesse_position_id(&hands[player], &gotten, 0)
+        let player = giver.seat_after(distance, player_count);
+        player != target
+            && finesse_position_id(&hands[player.index()], &gotten, 0)
                 .is_some_and(|card| view.identity(card) == Some(expected))
     });
     if nearer_visible_connector {
@@ -3550,9 +3539,7 @@ fn convention_focus_is_live_identity(
                 .iter()
                 .filter(|identity| identity.rank.number() > stack_heights[identity.suit.index()])
                 .collect::<IdentitySet>();
-            (identities.len() == 1)
-                .then(|| identities.iter().next())
-                .flatten()
+            identities.single()
         });
         if let Some(claimed) = claimed {
             live = live.without(IdentitySet::singleton(claimed));

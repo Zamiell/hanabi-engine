@@ -2,7 +2,7 @@ use hanabi_core::{Card, CardId, Clue, PlayerId, PlayerView, Rank};
 
 use super::{
     CardSet, HGroupConnection, HGroupMoveKind, HGroupState, IdentityClaims, IdentitySet, PromiseId,
-    is_playable_at, next_player,
+    is_playable_at,
 };
 
 /// Scheduling read model of one actor-relative inference result, not another
@@ -128,17 +128,15 @@ impl ActionSchedule {
     /// turn when the current actor spends this turn giving a clue.
     pub(super) fn occupied_after_clue(&self, view: &PlayerView, player: PlayerId) -> bool {
         let mut after_giver = view.clone();
-        after_giver.current_player = next_player(view.current_player, view.hands.len());
+        after_giver.current_player = view.current_player.next_player(view.hands.len());
         let heights = self.stack_heights_before(&after_giver, player);
         self.plays_for(player).any(|obligation| {
             obligation
                 .promised_identity
                 .is_some_and(|identity| is_playable_at(heights, identity))
-                || (!obligation.identities.is_empty()
-                    && obligation
-                        .identities
-                        .iter()
-                        .all(|identity| is_playable_at(heights, identity)))
+                || (obligation
+                    .identities
+                    .all_nonempty(|identity| is_playable_at(heights, identity)))
         })
     }
 
@@ -213,9 +211,9 @@ impl ActionSchedule {
                 .plays_for(player)
                 .filter_map(|obligation| {
                     let identity = obligation.promised_identity.or_else(|| {
-                        (obligation.identities.len() == 1)
-                            .then(|| obligation.identities.iter().next())
-                            .flatten()
+                        obligation
+                            .identities
+                            .single()
                             .or_else(|| view.identity(obligation.card))
                     })?;
                     is_playable_at(heights, identity).then_some((identity, obligation.source))
@@ -240,7 +238,7 @@ impl ActionSchedule {
             if let Some(identity) = selected {
                 heights[identity.suit.index()] += 1;
             }
-            player = next_player(player, view.hands.len());
+            player = player.next_player(view.hands.len());
         }
         heights
     }
@@ -251,21 +249,16 @@ fn scheduled_actions(view: &PlayerView, replay: &HGroupState) -> (Vec<ActionObli
     let mut obligations = Vec::new();
     let mut scheduled = CardSet::default();
 
-    for connection in replay
-        .pending_connections
-        .iter()
-        .filter(|connection| replay.pending_connections.is_active(connection))
-        .filter(|connection| {
-            !replay.is_exact_transfer(
-                connection
-                    .cards
-                    .first()
-                    .copied()
-                    .unwrap_or(connection.focus),
-                connection.expected,
-            )
-        })
-    {
+    for connection in replay.pending_connections.active().filter(|connection| {
+        !replay.is_exact_transfer(
+            connection
+                .cards
+                .first()
+                .copied()
+                .unwrap_or(connection.focus),
+            connection.expected,
+        )
+    }) {
         let Some(card) = connection.cards.first().copied() else {
             continue;
         };
@@ -439,10 +432,7 @@ impl StackTimeline {
 
     pub(super) fn current(view: &PlayerView) -> Self {
         Self {
-            heights: std::array::from_fn(|index| {
-                u8::try_from(view.play_stacks[index].len())
-                    .expect("a standard stack has at most five cards")
-            }),
+            heights: view.stack_heights(),
             horizon: StackHorizon::Current(view.turn),
         }
     }

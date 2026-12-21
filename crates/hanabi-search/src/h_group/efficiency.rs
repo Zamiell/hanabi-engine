@@ -3,25 +3,6 @@
 
 use hanabi_core::{Card, PlayerView, Rank, Suit};
 
-/// The highest rank each stack can still reach after discarded copies.
-fn max_score_per_stack(view: &PlayerView) -> [u8; 5] {
-    std::array::from_fn(|suit_index| {
-        let suit = Suit::ALL[suit_index];
-        Rank::ALL
-            .iter()
-            .copied()
-            .find(|rank| {
-                let card = Card::new(suit, *rank);
-                view.discard_pile
-                    .iter()
-                    .filter(|(_, discarded)| *discarded == card)
-                    .count()
-                    >= usize::from(rank.copies())
-            })
-            .map_or(5, |rank| rank.number() - 1)
-    })
-}
-
 /// Discards still available before the final round while keeping max score.
 fn max_discards_before_final_round(cards_to_play: u32, deck_size: u32, end_game: u32) -> u32 {
     if end_game > cards_to_play {
@@ -39,10 +20,10 @@ pub(super) fn future_required_efficiency(view: &PlayerView) -> Option<f64> {
     if view.deck_size == 0 {
         return None;
     }
-    let heights: [u8; 5] = std::array::from_fn(|suit| {
-        u8::try_from(view.play_stacks[suit].len()).expect("standard stack")
-    });
-    let max_per_stack = max_score_per_stack(view);
+    let heights = view.stack_heights();
+    // A played rank always has a copy on its stack, so the core's search
+    // (which starts above the stack height) matches one starting at rank 1.
+    let max_per_stack = view.max_reachable_ranks();
     let score: u32 = heights.iter().map(|height| u32::from(*height)).sum();
     let max_score: u32 = max_per_stack.iter().map(|max| u32::from(*max)).sum();
     // Clued cards count as gotten (Good Touch) unless every identity their

@@ -50,8 +50,7 @@ fn known_identity(context: GoodTouchContext<'_>, card: CardId) -> Option<Card> {
         context
             .convention_cards
             .iter()
-            .find(|note| note.card == card && note.identities.len() == 1)
-            .and_then(|note| note.identities.iter().next())
+            .find_map(|note| (note.card == card).then(|| note.identities.single())?)
     })
 }
 

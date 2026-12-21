@@ -29,11 +29,7 @@ fn touched_cards(view: &PlayerView, action: Action) -> Option<Vec<CardId>> {
     let Action::Clue { target, clue } = action else {
         return None;
     };
-    let mut touched = view.hands[target.index()]
-        .iter()
-        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-        .map(|card| card.id)
-        .collect::<Vec<_>>();
+    let mut touched = super::hand::touched_cards(view, target, clue);
     touched.sort_unstable();
     Some(touched)
 }
@@ -134,10 +130,8 @@ pub(super) fn bottom_deck_chop_moves(
     let view = deductions.view();
     let already = super::infer_h_group(deductions, profile).chop_moved;
     let known = |card: &hanabi_core::ObservedCard| {
-        card.identity.or_else(|| {
-            let domain = crate::IdentitySet::from_mask(card.clues.identity_mask());
-            (domain.len() == 1).then(|| domain.iter().next()).flatten()
-        })
+        card.identity
+            .or_else(|| crate::IdentitySet::from_facts(card.clues).single())
     };
     analysis_clue_candidates(deductions, profile, analysis)
         .iter()

@@ -83,11 +83,7 @@ fn contradicts_tempo_reading(
         kind,
         super::HGroupMoveKind::TempoClue | super::HGroupMoveKind::TempoClueChopMove
     );
-    let touched = view.hands[target.index()]
-        .iter()
-        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-        .map(|card| card.id)
-        .collect::<Vec<_>>();
+    let touched = super::hand::touched_cards(view, target, clue);
     let Some(record) =
         super::prospective::prospective_tempo_reading(view, profile, target, clue, &touched)
     else {
@@ -174,11 +170,7 @@ fn contradicts_giver_reading(
     let Some(kind) = proposal.move_kind() else {
         return false;
     };
-    let touched = view.hands[target.index()]
-        .iter()
-        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-        .map(|card| card.id)
-        .collect::<Vec<_>>();
+    let touched = super::hand::touched_cards(view, target, clue);
     !reading_names(view, profile, target, clue, &touched, kind)
 }
 
@@ -197,11 +189,7 @@ fn name_eight_clue_save(
     if proposal.move_kind() != Some(super::HGroupMoveKind::SaveClue) {
         return;
     }
-    let touched = view.hands[target.index()]
-        .iter()
-        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-        .map(|card| card.id)
-        .collect::<Vec<_>>();
+    let touched = super::hand::touched_cards(view, target, clue);
     if super::prospective::prospective_team_clue_signal_kinds(view, profile, target, clue, &touched)
         .contains(&super::HGroupMoveKind::EightClueSave)
     {
@@ -378,11 +366,7 @@ fn normal_clue_precludes_fpe(
         return false;
     };
     let gotten = replay.gotten_from(&replay.promptable());
-    let touched = view.hands[target.index()]
-        .iter()
-        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-        .map(|card| card.id)
-        .collect::<Vec<_>>();
+    let touched = super::hand::touched_cards(view, target, clue);
     let hand = &replay.hands[target.index()];
     super::focus(hand, &touched, super::chop(hand, &gotten), &gotten).is_some_and(|focus| {
         super::sight_of(view, focus).is_seen_as(|identity| {

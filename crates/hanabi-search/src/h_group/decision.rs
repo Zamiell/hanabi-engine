@@ -12,9 +12,9 @@ use super::{
     TeamConventionSnapshot, TerminalPlanProgress, chop, convention_card_inferences,
     finesse_position, h_group_clue_candidates_from_replay, h_group_phase,
     h_group_rejected_clues_from_replay, infer_clue_to_self, is_convention_trash,
-    is_critical_save_identity, is_eventually_useful, is_playable_now, next_player,
-    ordered_playable_cards, owner_knowledge_read_model, projected_h_group_replay,
-    prospective_clue_primary_kind, prospective_clue_view, prospective_play_has_unsafe_inference,
+    is_critical_save_identity, is_eventually_useful, is_playable_now, ordered_playable_cards,
+    owner_knowledge_read_model, projected_h_group_replay, prospective_clue_primary_kind,
+    prospective_clue_view, prospective_play_has_unsafe_inference,
     prospective_team_clue_signal_kinds, replay_h_group, rule_enabled, was_clued_before,
 };
 
@@ -131,14 +131,13 @@ pub(super) fn infer_h_group_from_replay(
 
     inferred.connection_promises = replay
         .pending_connections
-        .iter()
+        .active()
         .filter(|pending| {
             pending.actor == view.observer
-                && replay.pending_connections.is_active(pending)
                 && pending.cards.iter().any(|candidate| {
-                    inferred.cards.iter().any(|card| {
-                        card.card == *candidate && card.identities.contains(pending.expected)
-                    })
+                    inferred
+                        .card(*candidate)
+                        .is_some_and(|card| card.identities.contains(pending.expected))
                 })
         })
         .map(|pending| HGroupConnectionPromise {
@@ -166,10 +165,7 @@ pub(super) fn infer_h_group_from_replay(
             deductions
                 .possible_identities(card.card)
                 .is_some_and(|identities| {
-                    !identities.is_empty()
-                        && identities
-                            .iter()
-                            .all(|identity| is_playable_now(view, identity))
+                    identities.all_nonempty(|identity| is_playable_now(view, identity))
                 });
         let fixed_before_identity_became_playable = logically_playable
             && action_schedule.fix_predated_playability(card.card, card.identities);
@@ -182,11 +178,9 @@ pub(super) fn infer_h_group_from_replay(
                 || replay.cards.forced_playable.contains(&card.card))
             && card.identity_status != HGroupIdentityStatus::Provisional
             && (!held_save_collateral.contains(&card.card) || logically_playable)
-            && !card.identities.is_empty()
             && card
                 .identities
-                .iter()
-                .all(|identity| is_playable_now(view, identity))
+                .all_nonempty(|identity| is_playable_now(view, identity))
         {
             inferred.playable_now.push(card.card);
         }
@@ -222,9 +216,7 @@ pub(super) fn infer_h_group_from_replay(
         // Fully protected is not locked when a known-trash discard exists.
         // Do not turn a Trash Chop Move into an invented blind play.
         && convention_known_trash_discard(view, &inferred).is_none()
-        && !replay.pending_connections.iter().any(|connection| {
-            connection.actor == view.observer && replay.pending_connections.is_active(connection)
-        })
+        && !replay.pending_connections.actor_has_active(view.observer)
     {
         let own_hand = &replay.hands[view.observer.index()];
         if !own_hand.is_empty() && own_hand.iter().all(|card| gotten.contains(card)) {
@@ -233,7 +225,7 @@ pub(super) fn infer_h_group_from_replay(
                 if replay.cards.invalidated_focuses.contains(&card) {
                     continue;
                 }
-                let Some(note) = inferred.cards.iter().find(|note| note.card == card) else {
+                let Some(note) = inferred.card(card) else {
                     continue;
                 };
                 let total = note.identities.len();
@@ -269,14 +261,13 @@ pub(super) fn infer_h_group_from_replay(
         .then(|| {
             replay
                 .pending_connections
-                .iter()
+                .active()
                 .filter(|pending| {
                     // A later connection can be established while an earlier card in
                     // the same suit is already promised. It becomes actionable only
                     // after that predecessor reaches the stack; otherwise connection
                     // priority would make the successor misplay first.
                     pending.actor == view.observer
-                        && replay.pending_connections.is_active(pending)
                         && pending.cards.first().is_none_or(|card| {
                             !replay
                                 .cards
@@ -294,7 +285,7 @@ pub(super) fn infer_h_group_from_replay(
                         && pending.kind == HGroupConnectionKind::Finesse
                         && view.history.last().is_some_and(|entry| {
                             matches!(entry.event, ObservedEvent::Clued { giver, .. }
-                                if next_player(giver, view.hands.len()) == view.observer)
+                                if giver.next_player(view.hands.len()) == view.observer)
                                 && replay
                                     .pending_connections
                                     .was_created_on(pending, entry.turn)
@@ -370,11 +361,10 @@ pub(super) fn infer_h_group_from_replay(
             .cloned()
             .collect::<Vec<_>>();
         for clue in unresolved {
-            let waiting_on_other_player = replay.pending_connections.iter().any(|pending| {
-                pending.focus == clue.focus
-                    && pending.actor != view.observer
-                    && replay.pending_connections.is_active(pending)
-            });
+            let waiting_on_other_player = replay
+                .pending_connections
+                .active()
+                .any(|pending| pending.focus == clue.focus && pending.actor != view.observer);
             if waiting_on_other_player {
                 continue;
             }
@@ -408,7 +398,7 @@ pub(super) fn infer_h_group_from_replay(
         .filter(|card| card.classifications.convention_only_trash)
         .count();
     debug_assert!(owner_knowledge.iter().all(|card| {
-        let note = inferred.cards.iter().find(|note| note.card == card.card);
+        let note = inferred.card(card.card);
         note.is_some_and(|note| {
             note.play_obligation == card.play_obligation
                 && note.focused == card.facts.focused
@@ -654,13 +644,8 @@ fn permission_to_discard_target(
     if !replay.early_game || !rule_enabled(profile, HGroupRuleId::Stalling) {
         return None;
     }
-    let player_count = view.hands.len();
-    let previous = PlayerId::from_index((view.observer.index() + player_count - 1) % player_count);
-    let previous_action = view
-        .history
-        .iter()
-        .rev()
-        .find(|entry| !matches!(entry.event, ObservedEvent::Drew { .. }))?;
+    let previous = view.observer.previous_player(view.hands.len());
+    let previous_action = hanabi_core::last_action(&view.history)?;
     match &previous_action.event {
         ObservedEvent::Discarded { player, .. } if *player == previous => Some(previous),
         ObservedEvent::Played { player, card, .. } if *player == previous => {
@@ -691,16 +676,11 @@ fn required_first_five_stall_actions(
     let permission_to_discard_target = permission_to_discard_target(view, replay, profile);
     let actor_has_known_safe_discard = !inferred.discard_now.is_empty()
         || replay.hands[view.observer.index()].iter().any(|card| {
-            inferred
-                .cards
-                .iter()
-                .find(|note| note.card == *card)
-                .is_some_and(|note| {
-                    !note.identities.is_empty()
-                        && note.identities.iter().all(|identity| {
-                            is_convention_trash(view, identity, &gotten, &inferred.cards)
-                        })
+            inferred.card(*card).is_some_and(|note| {
+                note.identities.all_nonempty(|identity| {
+                    is_convention_trash(view, identity, &gotten, &inferred.cards)
                 })
+            })
         });
     let has_normal_play_or_save = clues
         .iter()
@@ -775,11 +755,7 @@ fn no_valid_first_turn_damage(
     let Action::Clue { target, clue } = action else {
         return (usize::MAX, core::cmp::Reverse(0), core::cmp::Reverse(0));
     };
-    let touched = view.hands[target.index()]
-        .iter()
-        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-        .map(|card| card.id)
-        .collect::<Vec<_>>();
+    let touched = super::hand::touched_cards(view, target, clue);
     let after = prospective_clue_view(view, target, clue, &touched);
     let inferred = projected_h_group_replay(&after, profile, target)
         .map(|(deductions, replay)| infer_h_group_from_replay(&deductions, replay, profile));
@@ -941,13 +917,17 @@ fn deferred_early_saves(
     if !productive_play {
         return Vec::new();
     }
-    clues.iter().filter(|candidate| {
-        candidate.is_save()
-            && !candidate.is_urgent_save()
-            && schedule.occupied_after_clue(view, candidate.target())
-            && matches!(candidate.action, Action::Clue { target, clue }
-                if view.hands[target.index()].iter().filter(|card| card.identity.is_some_and(|identity| clue.matches(identity))).count() == 1)
-    }).map(|candidate| candidate.action).collect()
+    clues
+        .iter()
+        .filter(|candidate| {
+            candidate.is_save()
+                && !candidate.is_urgent_save()
+                && schedule.occupied_after_clue(view, candidate.target())
+                && matches!(candidate.action, Action::Clue { target, clue }
+                if super::hand::touched_cards(view, target, clue).len() == 1)
+        })
+        .map(|candidate| candidate.action)
+        .collect()
 }
 
 /// Shared response policy: admission and execution must agree on whether an
@@ -1058,11 +1038,7 @@ pub(crate) fn analyze_h_group_convention(
             return false;
         }
         actions.actions.len() == 1
-            || matches!(action, Action::Play(card) if
-            analysis.inferences.cards.iter().any(|note| {
-                    note.card == *card
-                        && note.play_obligation == Some(HGroupPlayObligation::Forced)
-                }))
+            || matches!(action, Action::Play(card) if analysis.inferences.is_forced_play(*card))
             || actions.actions.iter().any(|candidate| {
                 candidate.action == *action
                     && candidate.preference.policy_tier() == ConventionPolicyTier::Required
@@ -1194,10 +1170,7 @@ fn derive_convention_constraints(
             }),
         );
     }
-    let has_forced_play = inferred.cards.iter().any(|card| {
-        inferred.playable_now.contains(&card.card)
-            && card.play_obligation == Some(HGroupPlayObligation::Forced)
-    });
+    let has_forced_play = inferred.has_forced_play();
     if let Some(urgent) = (!has_forced_play)
         .then(|| {
             clues
@@ -1333,15 +1306,13 @@ pub(super) fn emergency_discard_is_required(
     // https://hanabi.github.io/level-7/#the-scream-discard-chop-move-sdcm
     if inferred.cards.iter().any(|card| {
         inferred.playable_now.contains(&card.card)
-            && !card.identities.is_empty()
-            && card
-                .identities
-                .iter()
-                .all(|identity| identity.rank == Rank::Five && is_playable_now(view, identity))
+            && card.identities.all_nonempty(|identity| {
+                identity.rank == Rank::Five && is_playable_now(view, identity)
+            })
     }) {
         return false;
     }
-    let target = next_player(view.current_player, view.hands.len());
+    let target = view.current_player.next_player(view.hands.len());
     if emergency_chop_needs_protection(view, inferred, replay, profile, target)
         && !known_play_occupies_next_player(view, inferred, profile, target)
     {
@@ -1365,7 +1336,7 @@ pub(super) fn emergency_discard_is_required(
             inferred,
             replay,
             profile,
-            next_player(target, view.hands.len()),
+            target.next_player(view.hands.len()),
         )
 }
 
@@ -1384,9 +1355,7 @@ fn known_play_occupies_next_player(
             .connection
             .filter(|connection| connection.card == note.card)
             .map(|connection| connection.identity);
-        let exact = (note.identities.len() == 1)
-            .then(|| note.identities.iter().next())
-            .flatten();
+        let exact = note.identities.single();
         let Some(identity) = promised.or(exact) else {
             return false;
         };
@@ -1433,9 +1402,9 @@ fn emergency_chop_needs_protection(
     let another_copy = view.hands.iter().flatten().any(|other| {
         other.id != card
             && (other.identity == Some(identity)
-                || inferred.cards.iter().any(|note| {
-                    note.card == other.id && note.identities == IdentitySet::singleton(identity)
-                }))
+                || inferred
+                    .card(other.id)
+                    .is_some_and(|note| note.identities == IdentitySet::singleton(identity)))
     });
     identity.rank == Rank::Five
         || is_critical_save_identity(view, identity)
@@ -1464,16 +1433,8 @@ fn candidate_can_preempt_current_play(
             && candidate.action_coverage() >= 2
             && inferred.playable_now.iter().any(|playable| {
                 inferred
-                    .cards
-                    .iter()
-                    .find(|card| card.card == *playable)
-                    .and_then(|card| {
-                        card.promised_identity.or_else(|| {
-                            (card.identities.len() == 1)
-                                .then(|| card.identities.iter().next())
-                                .flatten()
-                        })
-                    })
+                    .card(*playable)
+                    .and_then(|card| card.promised_identity.or_else(|| card.identities.single()))
                     .is_some_and(|identity| replay.is_exact_transfer(*playable, identity))
             }))
 }
@@ -1486,11 +1447,7 @@ fn candidate_is_lie_component_finesse(
     let Action::Clue { target, clue } = candidate.action else {
         return false;
     };
-    let touched = view.hands[target.index()]
-        .iter()
-        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-        .map(|card| card.id)
-        .collect::<Vec<_>>();
+    let touched = super::hand::touched_cards(view, target, clue);
     prospective_clue_primary_kind(view, profile, target, clue, &touched)
         == Some(HGroupClueKind::Unrecognized)
         && prospective_team_clue_signal_kinds(view, profile, target, clue, &touched)
@@ -1505,11 +1462,7 @@ fn derive_predictable_action(
     clues: &[CompiledClueAction],
 ) -> Option<Action> {
     let view = deductions.view();
-    let has_forced_play = inferred.playable_now.iter().any(|playable| {
-        inferred.cards.iter().any(|card| {
-            card.card == *playable && card.play_obligation == Some(HGroupPlayObligation::Forced)
-        })
-    });
+    let has_forced_play = inferred.has_forced_play();
     let safe_at_last_strike = |action: Action| {
         if view.strikes < 2 {
             return Some(action);
@@ -1518,10 +1471,7 @@ fn derive_predictable_action(
             Action::Play(card) => deductions
                 .possible_identities(card)
                 .is_some_and(|identities| {
-                    !identities.is_empty()
-                        && identities
-                            .iter()
-                            .all(|identity| is_playable_now(view, identity))
+                    identities.all_nonempty(|identity| is_playable_now(view, identity))
                 }),
             Action::Discard(_) | Action::Clue { .. } => true,
         }
@@ -1577,9 +1527,8 @@ fn positional_discard_is_valid_for(view: &PlayerView, player: PlayerId, discard:
         .iter()
         .filter(|candidate| candidate.id.index() < discard.index())
         .count();
-    (1..view.hands.len()).any(|distance| {
-        let target = (player.index() + distance) % view.hands.len();
-        view.hands[target]
+    player.players_after(view.hands.len()).any(|target| {
+        view.hands[target.index()]
             .get(indicated_slot)
             .and_then(|card| card.identity)
             .is_some_and(|identity| is_playable_now(view, identity))
@@ -1670,27 +1619,14 @@ fn gentlemans_discard_candidate(
     let own_hand = &view.hands[view.observer.index()];
     inferred.playable_now.iter().copied().find_map(|candidate| {
         let observed = own_hand.iter().find(|card| card.id == candidate)?;
-        let positively_clued = Suit::ALL
-            .iter()
-            .copied()
-            .any(|suit| observed.clues.has_positive_clue(Clue::Suit(suit)))
-            || Rank::ALL
-                .iter()
-                .copied()
-                .any(|rank| observed.clues.has_positive_clue(Clue::Rank(rank)));
-        if !positively_clued {
+        if observed.clues.is_untouched() {
             return None;
         }
-        let identity = inferred
-            .cards
-            .iter()
-            .find(|note| note.card == candidate)
-            .and_then(|note| (note.identities.len() == 1).then(|| note.identities.iter().next()))
-            .flatten()?;
+        let identity = inferred.card(candidate)?.identities.single()?;
         (1..view.hands.len())
             .any(|distance| {
-                let player = (view.observer.index() + distance) % view.hands.len();
-                finesse_position(&view.hands[player], gotten, 0)
+                let player = view.observer.seat_after(distance, view.hands.len());
+                finesse_position(&view.hands[player.index()], gotten, 0)
                     .is_some_and(|card| card.identity == Some(identity))
                     && !transfer_delays_next_five(view, profile, candidate, identity, distance)
             })
@@ -1713,7 +1649,7 @@ fn transfer_delays_next_five(
     if recipient_distance <= 1 || identity.rank != Rank::Four {
         return false;
     }
-    let next = next_player(view.observer, view.hands.len());
+    let next = view.observer.next_player(view.hands.len());
     let five = Card::new(identity.suit, Rank::Five);
     if !view.hands[next.index()]
         .iter()
@@ -1739,13 +1675,7 @@ pub(super) fn fresh_trash_chop_move_focus(
 ) -> Option<CardId> {
     replay.clues.iter().rev().find_map(|clue| {
         let recipient_has_acted = view.history.iter().any(|entry| {
-            entry.turn > clue.turn
-                && match entry.event {
-                    ObservedEvent::Played { player, .. }
-                    | ObservedEvent::Discarded { player, .. } => player == clue.target,
-                    ObservedEvent::Clued { giver, .. } => giver == clue.target,
-                    ObservedEvent::Drew { .. } => false,
-                }
+            entry.turn > clue.turn && entry.event.acting_player() == Some(clue.target)
         });
         (clue.target == view.observer
             && !recipient_has_acted
@@ -1772,42 +1702,25 @@ pub(super) fn convention_known_trash_discard(
     // exactly identified copies misses ambiguous cards whose entire domain
     // is trash (and can incorrectly force an Anxiety play at zero tokens).
     let is_trash = |card: &hanabi_core::ObservedCard| {
-        inferred
-            .cards
-            .iter()
-            .find(|note| note.card == card.id)
-            .is_some_and(|note| {
-                !note.identities.is_empty()
-                    && note.identities.iter().all(|identity| {
-                        !is_eventually_useful(view, identity)
-                            || view.hands.iter().flatten().any(|other| {
-                                other.id != card.id
-                                    && gotten.contains(&other.id)
-                                    && (other.identity == Some(identity)
-                                        || (other.identity.is_none()
-                                            && independent_duplicate_note(
-                                                inferred, card, other, identity,
-                                            )
-                                            && inferred.cards.iter().any(|other_note| {
-                                                other_note.card == other.id
-                                                    && other_note.identities
-                                                        == IdentitySet::singleton(identity)
-                                            })))
-                            })
+        inferred.card(card.id).is_some_and(|note| {
+            note.identities.all_nonempty(|identity| {
+                !is_eventually_useful(view, identity)
+                    || view.hands.iter().flatten().any(|other| {
+                        other.id != card.id
+                            && gotten.contains(&other.id)
+                            && (other.identity == Some(identity)
+                                || (other.identity.is_none()
+                                    && independent_duplicate_note(inferred, card, other, identity)
+                                    && inferred.card(other.id).is_some_and(|other_note| {
+                                        other_note.identities == IdentitySet::singleton(identity)
+                                    })))
                     })
             })
+        })
     };
     hand.iter()
         .rev()
-        .find(|card| {
-            let positively_clued = Suit::ALL
-                .iter()
-                .any(|suit| card.clues.has_positive_clue(Clue::Suit(*suit)))
-                || Rank::ALL
-                    .iter()
-                    .any(|rank| card.clues.has_positive_clue(Clue::Rank(*rank)));
-            positively_clued && is_trash(card)
-        })
+        .find(|card| !card.clues.is_untouched() && is_trash(card))
         .or_else(|| hand.iter().find(|card| is_trash(card)))
         .map(|card| card.id)
 }
@@ -1825,7 +1738,7 @@ fn independent_duplicate_note(
         clue.new_non_focus.contains(&card.id) && clue.new_non_focus.contains(&other.id)
     });
     shared.is_none_or(|shared| {
-        other.clues.identity_mask() == 1 << identity.index()
+        other.clues.pins(identity)
             || inferred.clues.iter().any(|clue| {
                 clue.turn > shared.turn
                     && clue.focus == other.id
@@ -1865,11 +1778,12 @@ fn endgame_completion_plan<'analysis>(
                                 .filter(move |card| {
                                     card.identity == Some(identity)
                                         || (owner == view.observer.index()
-                                            && analysis.inferences.cards.iter().any(|note| {
-                                                note.card == card.id
-                                                    && note.identities
+                                            && analysis.inferences.card(card.id).is_some_and(
+                                                |note| {
+                                                    note.identities
                                                         == IdentitySet::singleton(identity)
-                                            }))
+                                                },
+                                            ))
                                 })
                                 .map(move |card| (owner, card.id))
                         })
@@ -1881,11 +1795,10 @@ fn endgame_completion_plan<'analysis>(
                         let owner = PlayerId::from_index(*owner);
                         let projection = team.projection(owner)?;
                         let owns_commitment = projection.inferred.playable_now.contains(card)
-                            || projection.inferred.cards.iter().any(|note| {
-                                note.card == *card
-                                    && (note.finessed
-                                        || note.play_obligation.is_some()
-                                        || note.identities == IdentitySet::singleton(identity))
+                            || projection.inferred.card(*card).is_some_and(|note| {
+                                note.finessed
+                                    || note.play_obligation.is_some()
+                                    || note.identities == IdentitySet::singleton(identity)
                             })
                             || projection.inferred.signals.iter().any(|signal| {
                                 signal.target == Some(owner)
@@ -1960,7 +1873,7 @@ pub(super) fn secured_finish_without_discard(view: &PlayerView, replay: &HGroupS
                             })
                             .fold(0, |mask, other| mask | other.clues.identity_mask());
                         card.clues.identity_mask() & live_mask & !accounted == 1 << identity.index()
-                            && (card.clues.identity_mask() == 1 << identity.index()
+                            && (card.clues.pins(*identity)
                                 || replay
                                     .clues
                                     .iter()
@@ -2022,11 +1935,11 @@ fn direct_play_completes_without_extra_token(
     if !analysis.inferences.playable_now.contains(&card) {
         return false;
     }
-    let Some(identity) = analysis.inferences.cards.iter().find_map(|note| {
-        (note.card == card && note.identities.len() == 1)
-            .then(|| note.identities.iter().next())
-            .flatten()
-    }) else {
+    let Some(identity) = analysis
+        .inferences
+        .card(card)
+        .and_then(|note| note.identities.single())
+    else {
         return false;
     };
     let Some(plan) = endgame_completion_plan(deductions, profile, analysis) else {
@@ -2055,7 +1968,7 @@ fn direct_play_completes_without_extra_token(
                     if target.index() == owner && clue.matches(identity)
                         && super::prospective_clue_primary_interpretation(
                             view, profile, target, clue,
-                            &view.hands[owner].iter().filter(|held| held.identity.is_some_and(|card| clue.matches(card))).map(|held| held.id).collect::<Vec<_>>()
+                            &super::hand::touched_cards(view, target, clue)
                         ).is_some_and(|meaning| meaning.focus == *unresolved && meaning.play_identities.contains(identity)))
             });
         if !can_clue {
@@ -2097,7 +2010,7 @@ fn funded_completion_schedule(
                 return true;
             }
             if played.rank == Rank::Five {
-                tokens = (tokens + 1).min(MAX_CLUE_TOKENS);
+                tokens = hanabi_core::refunded_clues(tokens);
             }
             if deck > 0 {
                 deck -= 1;
@@ -2120,7 +2033,7 @@ fn funded_completion_schedule(
         if was_final {
             final_turns = final_turns.map(|turns| turns.saturating_sub(1));
         }
-        actor = next_player(actor, view.hands.len());
+        actor = actor.next_player(view.hands.len());
     }
     false
 }
@@ -2247,10 +2160,7 @@ fn connection_response_allowed(
     action: Action,
 ) -> bool {
     if let Action::Play(card) = action
-        && inferred.cards.iter().any(|inference| {
-            inference.card == card
-                && inference.play_obligation == Some(HGroupPlayObligation::Forced)
-        })
+        && inferred.is_forced_play(card)
     {
         return true;
     }
@@ -2306,10 +2216,7 @@ fn raw_h_group_action_priority(
 ) -> i32 {
     let inferred = &analysis.inferences;
     if let Action::Play(card) = action
-        && inferred.cards.iter().any(|inference| {
-            inference.card == card
-                && inference.play_obligation == Some(HGroupPlayObligation::Forced)
-        })
+        && inferred.is_forced_play(card)
     {
         return 900;
     }
@@ -2396,11 +2303,7 @@ fn adjust_clue_priority(
     clue_priority: i32,
 ) -> i32 {
     let inferred = &analysis.inferences;
-    let has_forced_play = inferred.playable_now.iter().any(|playable| {
-        inferred.cards.iter().any(|card| {
-            card.card == *playable && card.play_obligation == Some(HGroupPlayObligation::Forced)
-        })
-    });
+    let has_forced_play = inferred.has_forced_play();
     if has_forced_play
         && clue_candidate.is_some_and(|candidate| {
             !hard_clue_obligation(
@@ -2494,7 +2397,7 @@ fn play_preserves_clue_for_free_teammate(
     candidate: &CompiledClueAction,
 ) -> bool {
     let source = deductions.view();
-    let next = next_player(source.observer, source.hands.len());
+    let next = source.observer.next_player(source.hands.len());
     if candidate.purpose() != CluePurpose::Play
         || candidate.target() == next
         || hard_clue_obligation(
@@ -2520,10 +2423,12 @@ fn play_preserves_clue_for_free_teammate(
         return false;
     }
     analysis.inferences.cards.iter().any(|card| {
-        if !analysis.inferences.playable_now.contains(&card.card) || card.identities.len() != 1 {
+        if !analysis.inferences.playable_now.contains(&card.card) {
             return false;
         }
-        let identity = card.identities.iter().next().expect("singleton identity");
+        let Some(identity) = card.identities.single() else {
+            return false;
+        };
         if !is_playable_now(source, identity) {
             return false;
         }
@@ -2593,13 +2498,9 @@ pub(super) fn can_park_surplus_five(source: &PlayerView, inferred: &HGroupInfere
     source.clue_tokens >= reserve
         && !inferred.playable_now.is_empty()
         && inferred.playable_now.iter().all(|playable| {
-            inferred.cards.iter().any(|card| {
-                card.card == *playable
-                    && !card.identities.is_empty()
-                    && card
-                        .identities
-                        .iter()
-                        .all(|identity| identity.rank == Rank::Five)
+            inferred.card(*playable).is_some_and(|card| {
+                card.identities
+                    .all_nonempty(|identity| identity.rank == Rank::Five)
             })
         })
 }
@@ -2639,7 +2540,7 @@ fn early_game_clue_handoff_priority(
     let best = candidates
         .iter()
         .max_by_key(|candidate| candidate.score())?;
-    let next = next_player(source.observer, source.hands.len());
+    let next = source.observer.next_player(source.hands.len());
     if best.purpose() != CluePurpose::Play || best.target() == next {
         return None;
     }
@@ -2861,11 +2762,7 @@ pub(super) fn preferred_due_play_card(
         .playable_now
         .iter()
         .copied()
-        .find(|playable| {
-            inferred.cards.iter().any(|card| {
-                card.card == *playable && card.play_obligation == Some(HGroupPlayObligation::Forced)
-            })
-        })
+        .find(|playable| inferred.is_forced_play(*playable))
         .or_else(|| {
             inferred.connection.and_then(|connection| {
                 paused_priority_play(view, inferred, profile, connection).or(Some(connection.card))
@@ -2963,7 +2860,7 @@ fn clue_preempts_play_obligation(
     candidate: &CompiledClueAction,
 ) -> bool {
     hard_clue_obligation(view, replay, inferred, profile, candidate)
-        || (candidate.target() == next_player(view.current_player, view.hands.len())
+        || (candidate.target() == view.current_player.next_player(view.hands.len())
             && candidate.is_urgent_for_next_player()
             && (!candidate.is_urgent_save()
                 || !replay.has_visible_due_play(view, candidate.target())))
@@ -2991,14 +2888,13 @@ fn hard_clue_obligation(
         // Source: https://hanabi.github.io/level-1/#save-principle
         return false;
     }
-    let target_distance =
-        (candidate.target().index() + player_count - view.current_player.index()) % player_count;
+    let target_distance = view
+        .current_player
+        .seat_distance(candidate.target(), player_count);
     let every_intervening_player_is_occupied = (1..target_distance).all(|distance| {
-        let player = PlayerId::from_index((view.current_player.index() + distance) % player_count);
-        replay.pending_connections.iter().any(|connection| {
-            connection.actor == player
-                && replay.pending_connections.is_active(connection)
-                && is_playable_now(view, connection.expected)
+        let player = view.current_player.seat_after(distance, player_count);
+        replay.pending_connections.active().any(|connection| {
+            connection.actor == player && is_playable_now(view, connection.expected)
         })
     });
     // The actor's own due play can be what gives the next player their play.
@@ -3032,10 +2928,7 @@ fn select_h_group_action_from_analysis(
             deductions
                 .possible_identities(*card)
                 .is_some_and(|identities| {
-                    !identities.is_empty()
-                        && identities
-                            .iter()
-                            .all(|identity| is_playable_now(view, identity))
+                    identities.all_nonempty(|identity| is_playable_now(view, identity))
                 })
                 || last_strike_inferences
                     .as_ref()

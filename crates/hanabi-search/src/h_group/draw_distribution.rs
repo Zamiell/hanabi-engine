@@ -7,7 +7,7 @@ use super::{
     Card, CardId, CluePurpose, CompiledClueAction, HGroupInferences, HGroupProfile, HGroupRuleId,
     LogicalDeductions, PerspectiveDepth, PerspectiveProjector, ProspectiveTransition, Rank, Suit,
     h_group_clue_candidates_from_replay, is_critical_save_identity, is_eventually_useful,
-    next_player, rule_enabled,
+    rule_enabled,
 };
 
 /// Conservative preference over a non-urgent direct clue, never a mandatory
@@ -22,7 +22,8 @@ pub(super) fn discard_priority(
 ) -> Option<i32> {
     let view = deductions.view();
     super::ResourceSchedule::discard_then_clue(view.clue_tokens, view.turn)?;
-    let remaining_plays = 25_usize.saturating_sub(view.play_stacks.iter().map(Vec::len).sum());
+    let remaining_plays = usize::from(hanabi_core::MAX_SCORE)
+        .saturating_sub(view.play_stacks.iter().map(Vec::len).sum());
     if !rule_enabled(profile, HGroupRuleId::EndGame)
         || view.deck_size < view.hands.len()
         || view.deck_size + view.hands.len() <= remaining_plays + 1
@@ -34,7 +35,7 @@ pub(super) fn discard_priority(
         || candidates.iter().any(|candidate| {
             candidate.purpose() == CluePurpose::Fix
                 || (candidate.is_urgent_save()
-                    && candidate.target() == next_player(view.observer, view.hands.len()))
+                    && candidate.target() == view.observer.next_player(view.hands.len()))
         })
     {
         return None;
@@ -53,11 +54,11 @@ pub(super) fn discard_priority(
     {
         return Some(101 + i32::from(best.score()));
     }
+    let heights = view.stack_heights();
     let missing = Suit::ALL
         .into_iter()
         .filter_map(|suit| {
-            let rank = Rank::ALL.get(view.play_stacks[suit.index()].len())?;
-            let identity = Card::new(suit, *rank);
+            let identity = Card::new(suit, Rank::from_number(heights[suit.index()] + 1)?);
             let visible = view
                 .hands
                 .iter()
@@ -66,14 +67,14 @@ pub(super) fn discard_priority(
             let known_own = inferred
                 .cards
                 .iter()
-                .any(|card| card.identities.len() == 1 && card.identities.contains(identity));
+                .any(|card| card.identities.single() == Some(identity));
             (!visible && !known_own && is_eventually_useful(view, identity)).then_some(identity)
         })
         .collect::<Vec<_>>();
     if missing.is_empty() {
         return None;
     }
-    let next = next_player(view.observer, view.hands.len());
+    let next = view.observer.next_player(view.hands.len());
     if best.target() == next {
         return None;
     }
@@ -122,7 +123,7 @@ pub(super) fn unloaded_hand_handoff(
     discard: CardId,
 ) -> bool {
     let view = deductions.view();
-    let next = next_player(view.observer, view.hands.len());
+    let next = view.observer.next_player(view.hands.len());
     let clued = inferred.clued_or_promised();
     let own_work = inferred
         .cards
@@ -184,7 +185,7 @@ fn equivalent_clue_handoff(
     domain: crate::IdentitySet,
 ) -> bool {
     let view = deductions.view();
-    let next = next_player(view.observer, view.hands.len());
+    let next = view.observer.next_player(view.hands.len());
     let Some(outcome) = super::clue_outcome::scheduled_clue_outcome(view, profile, best) else {
         return false;
     };
@@ -195,7 +196,7 @@ fn equivalent_clue_handoff(
     let team = super::compiled_baseline_team(view, profile);
     let known = (0..view.hands.len())
         .filter_map(|player| {
-            let owner = super::PlayerId::new(u8::try_from(player).ok()?);
+            let owner = super::PlayerId::from_index(player);
             let projection = team.projection(owner)?;
             Some(
                 projection
@@ -203,9 +204,7 @@ fn equivalent_clue_handoff(
                     .cards
                     .iter()
                     .filter_map(|note| {
-                        let identity = (note.identities.len() == 1)
-                            .then(|| note.identities.iter().next())
-                            .flatten()?;
+                        let identity = note.identities.single()?;
                         is_eventually_useful(view, identity)
                             .then_some(super::ActionCommitment::exact(note.card, owner, identity))
                     })
@@ -291,11 +290,7 @@ pub(super) fn completion_times_after_clue(
         return None;
     };
     let view = deductions.view();
-    let touched = view.hands[target.index()]
-        .iter()
-        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-        .map(|card| card.id)
-        .collect::<Vec<_>>();
+    let touched = super::hand::touched_cards(view, target, clue);
     let mut after = ProspectiveTransition::clue(view, target, clue, &touched);
     // Both alternatives contain one discard and this clue. Their net token
     // change is zero. The reserved offsets in completion_times are unchanged.
@@ -322,8 +317,7 @@ pub(super) fn completion_times(
     let projector = PerspectiveProjector::new(view, profile);
     let mut busy = vec![0, 1];
     for offset in 2..players {
-        let actor =
-            super::PlayerId::new(u8::try_from((view.observer.index() + offset) % players).ok()?);
+        let actor = view.observer.seat_after(offset, players);
         let (d, replay) = projector.project(actor, PerspectiveDepth::NestedRecipients)?;
         let notes = super::decision::infer_h_group_from_replay(&d, replay, profile);
         if !super::ActionWindow::from_inferences(d.view(), &notes).is_free() {
@@ -333,21 +327,18 @@ pub(super) fn completion_times(
     let mut suffix = Vec::new();
     let owner_notes = (0..players)
         .map(|player| {
-            let actor = super::PlayerId::new(u8::try_from(player).ok()?);
+            let actor = super::PlayerId::from_index(player);
             let (d, replay) = projector.project(actor, PerspectiveDepth::NestedRecipients)?;
             Some(super::infer_h_group_from_replay(&d, replay, profile))
         })
         .collect::<Option<Vec<_>>>()?;
-    for rank in Rank::ALL.iter().skip(usize::from(connector.rank.number())) {
-        let identity = Card::new(connector.suit, *rank);
+    for identity in core::iter::successors(connector.successor(), |card| card.successor()) {
         let mut owners = Vec::new();
         for (player, hand) in view.hands.iter().enumerate() {
             for card in hand {
                 let known_own = player == view.observer.index()
                     && inferred.cards.iter().any(|note| {
-                        note.card == card.id
-                            && note.identities.len() == 1
-                            && note.identities.contains(identity)
+                        note.card == card.id && note.identities.single() == Some(identity)
                     });
                 if card.identity == Some(identity) || known_own {
                     let exact_clue = owner_notes[player].cards.iter().any(|note| {
@@ -355,7 +346,9 @@ pub(super) fn completion_times(
                             && note.identities == crate::IdentitySet::singleton(identity)
                     });
                     owners.push(ScheduledCard {
-                        seat: (player + players - view.observer.index()) % players,
+                        seat: view
+                            .observer
+                            .seat_distance(super::PlayerId::from_index(player), players),
                         needs_clue: !known_own && !exact_clue,
                     });
                 }
