@@ -49,8 +49,9 @@ pub(super) fn discard_priority(
     {
         return None;
     }
+    let domain = DiscardDomain::new(deductions, inferred, profile, discard);
     if (best.purpose() == CluePurpose::Save || best.score() < 425)
-        && unloaded_hand_handoff(deductions, inferred, profile, best, discard)
+        && unloaded_hand_handoff_given(deductions, inferred, profile, best, &domain)
     {
         return Some(super::priority::CLUE_TIEBREAK + i32::from(best.score()));
     }
@@ -91,7 +92,7 @@ pub(super) fn discard_priority(
     if !improved {
         return None;
     }
-    let identities = super::chop_safety::discard_domain(deductions, inferred, profile, discard)?;
+    let identities = domain.get()?;
     if identities.is_empty()
         || missing
             .iter()
@@ -111,10 +112,48 @@ pub(super) fn discard_priority(
     Some(super::priority::CLUE_TIEBREAK + i32::from(best.score()))
 }
 
+/// The identities a discard may have, computed on first use.
+struct DiscardDomain<'a> {
+    deductions: &'a LogicalDeductions,
+    inferred: &'a HGroupInferences,
+    profile: HGroupProfile,
+    discard: CardId,
+    domain: std::cell::OnceCell<Option<crate::IdentitySet>>,
+}
+
+impl<'a> DiscardDomain<'a> {
+    const fn new(
+        deductions: &'a LogicalDeductions,
+        inferred: &'a HGroupInferences,
+        profile: HGroupProfile,
+        discard: CardId,
+    ) -> Self {
+        Self {
+            deductions,
+            inferred,
+            profile,
+            discard,
+            domain: std::cell::OnceCell::new(),
+        }
+    }
+
+    fn get(&self) -> Option<crate::IdentitySet> {
+        *self.domain.get_or_init(|| {
+            super::chop_safety::discard_domain(
+                self.deductions,
+                self.inferred,
+                self.profile,
+                self.discard,
+            )
+        })
+    }
+}
+
 /// Prefer drawing into the hand with less known useful work, but only when
 /// the same direct clue can move one seat later without
 /// delaying its recipient. This is a scheduling tiebreak, not a bonus for every
 /// discard or permission to sacrifice a needed card.
+#[cfg(test)]
 pub(super) fn unloaded_hand_handoff(
     deductions: &LogicalDeductions,
     inferred: &HGroupInferences,
@@ -122,6 +161,18 @@ pub(super) fn unloaded_hand_handoff(
     best: &CompiledClueAction,
     discard: CardId,
 ) -> bool {
+    let domain = DiscardDomain::new(deductions, inferred, profile, discard);
+    unloaded_hand_handoff_given(deductions, inferred, profile, best, &domain)
+}
+
+fn unloaded_hand_handoff_given(
+    deductions: &LogicalDeductions,
+    inferred: &HGroupInferences,
+    profile: HGroupProfile,
+    best: &CompiledClueAction,
+    discard_domain: &DiscardDomain<'_>,
+) -> bool {
+    let discard = discard_domain.discard;
     let view = deductions.view();
     let next = view.observer.next_player(view.hands.len());
     let clued = inferred.clued_or_promised();
@@ -158,8 +209,7 @@ pub(super) fn unloaded_hand_handoff(
     if best.target() == next || own_work >= next_work {
         return false;
     }
-    let Some(domain) = super::chop_safety::discard_domain(deductions, inferred, profile, discard)
-    else {
+    let Some(domain) = discard_domain.get() else {
         return false;
     };
     if domain.is_empty()
@@ -306,7 +356,7 @@ pub(super) fn completion_times_after_clue(
 /// draw or a convention inference. Both alternatives reserve turns 0 and 1
 /// for the discard and the interchangeable clue. Unclued visible successors
 /// are eligible, but cost an additional clue turn before they can play.
-pub(super) fn completion_times(
+fn completion_times(
     deductions: &LogicalDeductions,
     inferred: &HGroupInferences,
     profile: HGroupProfile,
@@ -315,23 +365,28 @@ pub(super) fn completion_times(
     let view = deductions.view();
     let players = view.hands.len();
     let projector = PerspectiveProjector::new(view, profile);
+    // Each player's own projection, by seat index.
+    let projections = (0..players)
+        .map(|player| {
+            let actor = super::PlayerId::from_index(player);
+            let (d, replay) = projector.project(actor, PerspectiveDepth::NestedRecipients)?;
+            let notes = super::infer_h_group_from_replay(&d, replay, profile);
+            Some((d, notes))
+        })
+        .collect::<Option<Vec<_>>>()?;
     let mut busy = vec![0, 1];
     for offset in 2..players {
         let actor = view.observer.seat_after(offset, players);
-        let (d, replay) = projector.project(actor, PerspectiveDepth::NestedRecipients)?;
-        let notes = super::decision::infer_h_group_from_replay(&d, replay, profile);
-        if !super::ActionWindow::from_inferences(d.view(), &notes).is_free() {
+        let (d, notes) = &projections[actor.index()];
+        if !super::ActionWindow::from_inferences(d.view(), notes).is_free() {
             busy.push(offset);
         }
     }
     let mut suffix = Vec::new();
-    let owner_notes = (0..players)
-        .map(|player| {
-            let actor = super::PlayerId::from_index(player);
-            let (d, replay) = projector.project(actor, PerspectiveDepth::NestedRecipients)?;
-            Some(super::infer_h_group_from_replay(&d, replay, profile))
-        })
-        .collect::<Option<Vec<_>>>()?;
+    let owner_notes = projections
+        .iter()
+        .map(|(_, notes)| notes)
+        .collect::<Vec<_>>();
     for identity in core::iter::successors(connector.successor(), |card| card.successor()) {
         let mut owners = Vec::new();
         for (player, hand) in view.hands.iter().enumerate() {

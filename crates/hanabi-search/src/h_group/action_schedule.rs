@@ -127,9 +127,8 @@ impl ActionSchedule {
     /// Whether an existing promise gives this player a play on their next
     /// turn when the current actor spends this turn giving a clue.
     pub(super) fn occupied_after_clue(&self, view: &PlayerView, player: PlayerId) -> bool {
-        let mut after_giver = view.clone();
-        after_giver.current_player = view.current_player.next_player(view.hands.len());
-        let heights = self.stack_heights_before(&after_giver, player);
+        let after_giver = view.current_player.next_player(view.hands.len());
+        let heights = self.stack_heights_between(view, after_giver, player);
         self.plays_for(player).any(|obligation| {
             obligation
                 .promised_identity
@@ -204,8 +203,19 @@ impl ActionSchedule {
 
     /// Projects only forced, unambiguous plays before `observer` next acts.
     pub(super) fn stack_heights_before(&self, view: &PlayerView, observer: PlayerId) -> [u8; 5] {
-        let mut heights = StackTimeline::current(view).heights();
-        let mut player = view.current_player;
+        self.stack_heights_between(view, view.current_player, observer)
+    }
+
+    /// Projects only forced, unambiguous plays from `first`'s turn until
+    /// `observer` next acts.
+    fn stack_heights_between(
+        &self,
+        view: &PlayerView,
+        first: PlayerId,
+        observer: PlayerId,
+    ) -> [u8; 5] {
+        let mut heights = view.stack_heights();
+        let mut player = first;
         while player != observer {
             let playable = self
                 .plays_for(player)
@@ -408,33 +418,17 @@ fn owner_of(replay: &HGroupState, card: CardId) -> Option<PlayerId> {
         .map(PlayerId::from_index)
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum StackHorizon {
-    AtClue(u32),
-    Current(u32),
-    BeforePlayerTurn(PlayerId),
-}
-
-/// Stack heights paired with the time at which they are valid.
+/// Stack heights at a point in time. The time itself is never read; this
+/// remains only until its two remaining callers use the heights directly.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct StackTimeline {
     heights: [u8; 5],
-    horizon: StackHorizon,
 }
 
 impl StackTimeline {
-    pub(super) const fn at_clue(turn: u32, heights: [u8; 5]) -> Self {
-        Self {
-            heights,
-            horizon: StackHorizon::AtClue(turn),
-        }
-    }
-
-    pub(super) fn current(view: &PlayerView) -> Self {
-        Self {
-            heights: view.stack_heights(),
-            horizon: StackHorizon::Current(view.turn),
-        }
+    /// The heights recorded with a clue on `_turn`.
+    pub(super) const fn at_clue(_turn: u32, heights: [u8; 5]) -> Self {
+        Self { heights }
     }
 
     pub(super) fn before_player_turn(
@@ -445,7 +439,6 @@ impl StackTimeline {
         let schedule = ActionSchedule::from_replay(view, replay);
         Self {
             heights: schedule.stack_heights_before(view, player),
-            horizon: StackHorizon::BeforePlayerTurn(player),
         }
     }
 
