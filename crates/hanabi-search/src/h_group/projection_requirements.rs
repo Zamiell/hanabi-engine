@@ -7,6 +7,10 @@ use super::{
     HGroupInferences, HGroupMoveKind, HiddenCardCondition, LogicalDeductions, was_clued_before,
 };
 
+/// The 4 Charm promises at least this many blind plays before its focus.
+/// <https://hanabi.github.io/level-23/#the-4-charm>
+const CHARM_MINIMUM_BLIND_PLAYS: usize = 3;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ProjectionRequirementKind {
     /// An unproven principle is retained as a condition, never credited as
@@ -102,7 +106,7 @@ pub(super) fn compile(view: &PlayerView, notes: &HGroupInferences) -> Vec<Projec
                 kind: ProjectionRequirementKind::BlindPlayThreshold {
                     giver: clue.giver,
                     focus: clue.focus,
-                    minimum: 3,
+                    minimum: CHARM_MINIMUM_BLIND_PLAYS,
                     clue_turn: signal.turn,
                     heights: clue.stack_heights,
                 },
@@ -116,11 +120,8 @@ pub(super) fn assess(
     view: &PlayerView,
     requirement: &ProjectionRequirement,
 ) -> DependencyAssessment {
-    let status = if matches!(
-        requirement.kind,
-        ProjectionRequirementKind::ClueAdmission { .. }
-    ) {
-        assess_kind(view, requirement)
+    let status = if let ProjectionRequirementKind::ClueAdmission { checks } = &requirement.kind {
+        admission_status(checks)
     } else if let Action::Play(card) = requirement.action {
         if view.hands[requirement.actor.index()]
             .iter()
@@ -143,26 +144,30 @@ fn all_copies_visible(view: &PlayerView, identity: Card) -> bool {
     view.visible_copies(identity) >= identity.rank.copies()
 }
 
+/// A failed principle contradicts the forecast; an unresolved one leaves it
+/// conditional.
+fn admission_status(checks: &crate::CluePrincipleChecks) -> DependencyStatus {
+    if checks
+        .iter()
+        .any(|check| check.verdict == crate::PrincipleVerdict::Fail)
+    {
+        DependencyStatus::Contradicted
+    } else if checks
+        .iter()
+        .any(|check| check.verdict == crate::PrincipleVerdict::Unresolved)
+    {
+        DependencyStatus::Conditional { witness: None }
+    } else {
+        DependencyStatus::Supported
+    }
+}
+
 fn assess_kind(view: &PlayerView, requirement: &ProjectionRequirement) -> DependencyStatus {
     let Ok(deductions) = LogicalDeductions::new(view.clone()) else {
         return DependencyStatus::Conditional { witness: None };
     };
     match requirement.kind {
-        ProjectionRequirementKind::ClueAdmission { checks } => {
-            return if checks
-                .iter()
-                .any(|check| check.verdict == crate::PrincipleVerdict::Fail)
-            {
-                DependencyStatus::Contradicted
-            } else if checks
-                .iter()
-                .any(|check| check.verdict == crate::PrincipleVerdict::Unresolved)
-            {
-                DependencyStatus::Conditional { witness: None }
-            } else {
-                DependencyStatus::Supported
-            };
-        }
+        ProjectionRequirementKind::ClueAdmission { checks } => return admission_status(&checks),
         ProjectionRequirementKind::NoUnobservedConnector {
             identity,
             signal_turn,
