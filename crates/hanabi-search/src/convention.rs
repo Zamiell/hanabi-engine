@@ -40,6 +40,35 @@ pub enum HGroupLevel {
 }
 
 impl HGroupLevel {
+    /// Every level, in order: `ALL[n - 1]` is level `n`.
+    pub const ALL: [Self; 25] = [
+        Self::Level1,
+        Self::Level2,
+        Self::Level3,
+        Self::Level4,
+        Self::Level5,
+        Self::Level6,
+        Self::Level7,
+        Self::Level8,
+        Self::Level9,
+        Self::Level10,
+        Self::Level11,
+        Self::Level12,
+        Self::Level13,
+        Self::Level14,
+        Self::Level15,
+        Self::Level16,
+        Self::Level17,
+        Self::Level18,
+        Self::Level19,
+        Self::Level20,
+        Self::Level21,
+        Self::Level22,
+        Self::Level23,
+        Self::Level24,
+        Self::Level25,
+    ];
+
     #[must_use]
     pub const fn number(self) -> u8 {
         self as u8
@@ -56,34 +85,11 @@ impl TryFrom<u8> for HGroupLevel {
     type Error = ParseHGroupProfileError;
 
     fn try_from(value: u8) -> Result<Self, Self::Error> {
-        match value {
-            1 => Ok(Self::Level1),
-            2 => Ok(Self::Level2),
-            3 => Ok(Self::Level3),
-            4 => Ok(Self::Level4),
-            5 => Ok(Self::Level5),
-            6 => Ok(Self::Level6),
-            7 => Ok(Self::Level7),
-            8 => Ok(Self::Level8),
-            9 => Ok(Self::Level9),
-            10 => Ok(Self::Level10),
-            11 => Ok(Self::Level11),
-            12 => Ok(Self::Level12),
-            13 => Ok(Self::Level13),
-            14 => Ok(Self::Level14),
-            15 => Ok(Self::Level15),
-            16 => Ok(Self::Level16),
-            17 => Ok(Self::Level17),
-            18 => Ok(Self::Level18),
-            19 => Ok(Self::Level19),
-            20 => Ok(Self::Level20),
-            21 => Ok(Self::Level21),
-            22 => Ok(Self::Level22),
-            23 => Ok(Self::Level23),
-            24 => Ok(Self::Level24),
-            25 => Ok(Self::Level25),
-            _ => Err(ParseHGroupProfileError(value.to_string())),
-        }
+        value
+            .checked_sub(1)
+            .and_then(|index| Self::ALL.get(usize::from(index)))
+            .copied()
+            .ok_or_else(|| ParseHGroupProfileError(value.to_string()))
     }
 }
 
@@ -413,33 +419,7 @@ impl SupportedConvention {
             Self::HGroup(_) => Some(H_GROUP_RULESET_REVISION),
         }
     }
-}
 
-impl fmt::Display for SupportedConvention {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::None => formatter.write_str(self.id()),
-            Self::HGroup(profile) => write!(formatter, "{} ({profile})", self.id()),
-        }
-    }
-}
-
-impl FromStr for SupportedConvention {
-    type Err = ParseConventionError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "none" => Ok(Self::None),
-            value if value.starts_with("h-group:") => value["h-group:".len()..]
-                .parse()
-                .map(Self::HGroup)
-                .map_err(ParseConventionError::InvalidHGroupProfile),
-            _ => Err(ParseConventionError::Unknown(value.to_owned())),
-        }
-    }
-}
-
-impl SupportedConvention {
     /// Interprets one position and constructs the complete convention decision
     /// consumed by deterministic planning and diagnostics.
     #[must_use]
@@ -500,6 +480,30 @@ impl SupportedConvention {
             Self::HGroup(profile) => {
                 crate::h_group::project_h_group_projection(view, profile, root, limit, control)
             }
+        }
+    }
+}
+
+impl fmt::Display for SupportedConvention {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::None => formatter.write_str(self.id()),
+            Self::HGroup(profile) => write!(formatter, "{} ({profile})", self.id()),
+        }
+    }
+}
+
+impl FromStr for SupportedConvention {
+    type Err = ParseConventionError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "none" => Ok(Self::None),
+            value if value.starts_with("h-group:") => value["h-group:".len()..]
+                .parse()
+                .map(Self::HGroup)
+                .map_err(ParseConventionError::InvalidHGroupProfile),
+            _ => Err(ParseConventionError::Unknown(value.to_owned())),
         }
     }
 }

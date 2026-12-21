@@ -1,6 +1,6 @@
 use core::fmt;
 
-use hanabi_core::{Action, CardId, GameStatus, MAX_CLUE_TOKENS, ObservedCard, PlayerId};
+use hanabi_core::{Action, CardId, GameStatus, MAX_CLUE_TOKENS};
 
 use crate::{IdentitySet, LogicalDeductions};
 
@@ -76,55 +76,34 @@ impl ConventionAgnosticPolicy {
             .hands
             .get(view.observer.index())
             .ok_or(PolicyError::MissingOwnHand)?;
+        if view.status != GameStatus::InProgress || view.observer != view.current_player {
+            return Err(PolicyError::NotCurrentPlayer);
+        }
+        let (Some(oldest), Some(newest)) = (hand.first(), hand.last()) else {
+            return Err(PolicyError::EmptyOwnHand);
+        };
+
         let context = AssessmentContext::new(view);
-        select_action_from_knowledge(
-            view.observer,
-            view.current_player,
-            view.status,
-            view.clue_tokens,
-            hand,
-            &context,
-            |card| deductions.possible_identities(card),
-        )
-    }
-}
-
-fn select_action_from_knowledge(
-    observer: PlayerId,
-    current_player: PlayerId,
-    status: GameStatus,
-    clue_tokens: u8,
-    hand: &[ObservedCard],
-    context: &AssessmentContext,
-    possible_identities: impl Fn(CardId) -> Option<IdentitySet>,
-) -> Result<Action, PolicyError> {
-    if status != GameStatus::InProgress || observer != current_player {
-        return Err(PolicyError::NotCurrentPlayer);
-    }
-    if hand.is_empty() {
-        return Err(PolicyError::EmptyOwnHand);
-    }
-
-    let mut first_useless = None;
-    for observed in hand {
-        let possibilities = possible_identities(observed.id)
-            .ok_or(PolicyError::MissingPossibilities(observed.id))?;
-        let assessment = context.assess(possibilities);
-        if assessment.certainly_playable {
-            return Ok(Action::Play(observed.id));
+        let mut first_useless = None;
+        for observed in hand {
+            let possibilities = deductions
+                .possible_identities(observed.id)
+                .ok_or(PolicyError::MissingPossibilities(observed.id))?;
+            let assessment = context.assess(possibilities);
+            if assessment.certainly_playable {
+                return Ok(Action::Play(observed.id));
+            }
+            if first_useless.is_none() && assessment.certainly_useless {
+                first_useless = Some(observed.id);
+            }
         }
-        if first_useless.is_none() && assessment.certainly_useless {
-            first_useless = Some(observed.id);
-        }
-    }
 
-    // Hands are stored oldest-to-newest; a drawn card is appended.
-    if clue_tokens < MAX_CLUE_TOKENS {
-        return Ok(Action::Discard(first_useless.unwrap_or(hand[0].id)));
+        // Hands are stored oldest-to-newest; a drawn card is appended.
+        if view.clue_tokens < MAX_CLUE_TOKENS {
+            return Ok(Action::Discard(first_useless.unwrap_or(oldest.id)));
+        }
+        Ok(Action::Play(newest.id))
     }
-    Ok(Action::Play(
-        hand.last().expect("the hand was checked as nonempty").id,
-    ))
 }
 
 /// Why an action policy could not choose an action.
@@ -134,7 +113,6 @@ pub enum PolicyError {
     MissingOwnHand,
     EmptyOwnHand,
     MissingPossibilities(CardId),
-    NoConventionAction,
 }
 
 impl fmt::Display for PolicyError {
@@ -150,9 +128,6 @@ impl fmt::Display for PolicyError {
                     formatter,
                     "the information set has no possibilities for {card}"
                 )
-            }
-            Self::NoConventionAction => {
-                formatter.write_str("the convention admits no action in this position")
             }
         }
     }
