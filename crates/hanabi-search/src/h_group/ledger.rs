@@ -114,9 +114,7 @@ impl ProvenancedCardSet {
     }
 
     pub(super) fn mask(&self) -> u64 {
-        self.materialized
-            .iter()
-            .fold(0_u64, |mask, card| mask | (1_u64 << card.index()))
+        self.materialized.mask()
     }
 
     /// Bitset counterpart of `reconcile`, used by the hot replay loop. A
@@ -326,9 +324,9 @@ impl DerefMut for ProvenancedCardSet {
     }
 }
 
-impl<'a> IntoIterator for &'a ProvenancedCardSet {
-    type Item = &'a CardId;
-    type IntoIter = std::collections::hash_set::Iter<'a, CardId>;
+impl IntoIterator for &ProvenancedCardSet {
+    type Item = &'static CardId;
+    type IntoIter = super::model::CardSetIter;
 
     fn into_iter(self) -> Self::IntoIter {
         self.materialized.iter()

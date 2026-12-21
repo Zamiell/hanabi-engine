@@ -133,7 +133,7 @@ use ledger::{
 use model::{
     CardSet, ClueConnectionStep, ClueInterpretationHypothesis, CompactIdHasher,
     ConventionCardState, FixCondition, FixObligations, HGroupState, PerspectiveDepth, PlayerSet,
-    RequiredFix, active_invisibly_clued, protected_cards,
+    RequiredFix, active_invisibly_clued, protected_cards, unique_in_order,
 };
 pub use model::{
     HGroupCardInference, HGroupClueInterpretation, HGroupClueKind, HGroupConnection,

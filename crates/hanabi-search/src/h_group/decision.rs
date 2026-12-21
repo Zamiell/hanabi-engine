@@ -29,7 +29,9 @@ pub(crate) struct HGroupAnalysis {
 
 #[derive(Clone, Debug)]
 struct EndgameCompletionPlan {
-    unresolved_cards: CardSet,
+    /// In discovery order, which sets the announcement order of
+    /// `funded_completion_schedule`.
+    unresolved_cards: Vec<CardId>,
     known_plays: Vec<(PlayerId, Card)>,
 }
 
@@ -1760,7 +1762,7 @@ fn endgame_completion_plan<'analysis>(
         .get_or_init(|| {
             let view = deductions.view();
             let team = TeamConventionSnapshot::new(view.clone(), profile);
-            let mut unresolved_cards = CardSet::default();
+            let mut unresolved_cards = Vec::new();
             let mut known_plays = Vec::new();
             for suit in Suit::ALL {
                 let height = view.play_stacks[suit.index()].len();
@@ -1819,7 +1821,10 @@ fn endgame_completion_plan<'analysis>(
                     if let Some(owner) = committed {
                         known_plays.push((owner, identity));
                     } else {
-                        unresolved_cards.insert(visible_copies[0].1);
+                        let card = visible_copies[0].1;
+                        if !unresolved_cards.contains(&card) {
+                            unresolved_cards.push(card);
+                        }
                     }
                 }
             }

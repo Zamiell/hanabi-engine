@@ -7,7 +7,7 @@ use super::{
     same_turn_signal, unassigned_finesse_ranks, was_clued_before,
 };
 use crate::h_group::interpretation_resolution::supersedes;
-use crate::h_group::{FixObligations, ProvenancedCardSet};
+use crate::h_group::{FixObligations, ProvenancedCardSet, unique_in_order};
 use hanabi_core::MAX_CLUE_TOKENS;
 
 #[allow(clippy::too_many_lines)]
@@ -1468,10 +1468,7 @@ pub(in crate::h_group) fn retract_loaded_priority(
                     && claim.cards.iter().all(|card| !touched.contains(card))
             })
             .collect::<Vec<_>>();
-        let canceled = claims
-            .iter()
-            .flat_map(|claim| claim.cards.iter().copied())
-            .collect::<CardSet>();
+        let canceled = unique_in_order(claims.iter().flat_map(|claim| claim.cards.iter().copied()));
         // Read live claims, not old journal entries for a card that may have
         // received a different Priority promise after an earlier retraction.
         let identities = claims
@@ -1488,7 +1485,7 @@ pub(in crate::h_group) fn retract_loaded_priority(
                 *target,
                 Some(*target),
                 HGroupMoveKind::Retraction,
-                canceled.iter().copied().collect(),
+                canceled,
                 None,
             );
         }

@@ -20,7 +20,7 @@ use super::{
     protected_cards, public_layers, push_signal, reconcile_connection_fact_lifecycles,
     record_declined_direct_plays, remove_card, rule_enabled, snapshot_good_touch_identities,
     snapshot_play_identities, snapshot_save_identities, subjective_action_context_before,
-    was_clued_before, was_clued_before_with,
+    unique_in_order, was_clued_before, was_clued_before_with,
 };
 use hanabi_core::{
     EndReason, GameStatus, IDENTITY_COUNT, STANDARD_DECK_SIZE, last_action, record_clue_facts,
@@ -62,8 +62,7 @@ const LOOKAHEAD_ROUNDS: u32 = 2;
 
 /// The first turn whose start view no longer limits what `entry_index` may see.
 fn entry_horizon(view: &PlayerView, entry_index: usize) -> u32 {
-    let players =
-        u32::from(view.player_count());
+    let players = u32::from(view.player_count());
     view.history[entry_index].turn + 1 + LOOKAHEAD_ROUNDS * players
 }
 
@@ -130,15 +129,13 @@ pub(super) fn clear_checkpoints() {
 /// Round boundaries, oldest first, that settle at least one entry and lie
 /// within `view`'s past.
 fn checkpoint_boundaries(view: &PlayerView) -> impl DoubleEndedIterator<Item = u32> {
-    let players =
-        u32::from(view.player_count());
+    let players = u32::from(view.player_count());
     (LOOKAHEAD_ROUNDS + 1..=view.turn / players).map(move |round| round * players)
 }
 
 /// How many entries are reduced only with what was known by `boundary`.
 fn entries_settled_by(view: &PlayerView, boundary: u32) -> usize {
-    let players =
-        u32::from(view.player_count());
+    let players = u32::from(view.player_count());
     view.history
         .partition_point(|entry| entry.turn + 1 + LOOKAHEAD_ROUNDS * players <= boundary)
 }
@@ -462,6 +459,7 @@ impl ReplayReducer {
                     .chain(self.forced_playable.sources(**card))
                     .any(source_predates_preceding_clue)
             })
+            .copied()
             .chain(
                 self.pending_connections
                     .active()
@@ -470,9 +468,8 @@ impl ReplayReducer {
                             .provenance(connection.promise)
                             .is_some_and(|origin| origin.created_turn < preceding_turn)
                     })
-                    .flat_map(|connection| connection.cards.iter()),
+                    .flat_map(|connection| connection.cards.iter().copied()),
             )
-            .copied()
             .collect();
         let before = HGroupTurnSnapshot {
             hands: self.hands.clone(),
@@ -954,7 +951,7 @@ impl ReplayReducer {
                 .filter(|card| face(**card).is_some_and(|identity| clue.matches(identity)))
                 .collect::<Vec<_>>();
             touched.iter().enumerate().all(|(index, card)| {
-                gotten.contains(*card)
+                gotten.contains(card)
                     || face(**card).is_some_and(|identity| {
                         useful(identity)
                             && !gotten_copy(identity, **card)
@@ -3341,15 +3338,15 @@ impl ReplayReducer {
                 .filter(|connection| connection.expected == *identity)
                 .flat_map(|connection| connection.cards.iter().copied())
                 .collect::<CardSet>();
-            let disproved_prompts = self
-                .pending_connections
-                .iter()
-                .filter(|connection| {
-                    connection.expected == *identity
-                        && connection.kind == HGroupConnectionKind::Prompt
-                })
-                .flat_map(|connection| connection.cards.iter().copied())
-                .collect::<CardSet>();
+            let disproved_prompts = unique_in_order(
+                self.pending_connections
+                    .iter()
+                    .filter(|connection| {
+                        connection.expected == *identity
+                            && connection.kind == HGroupConnectionKind::Prompt
+                    })
+                    .flat_map(|connection| connection.cards.iter().copied()),
+            );
             if !disproved_prompts.is_empty() {
                 push_signal(
                     &mut self.signals,
@@ -3357,7 +3354,7 @@ impl ReplayReducer {
                     *player,
                     None,
                     HGroupMoveKind::Retraction,
-                    disproved_prompts.iter().copied().collect(),
+                    disproved_prompts,
                     Some(*identity),
                 );
             }

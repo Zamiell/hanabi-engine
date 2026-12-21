@@ -3303,9 +3303,9 @@ pub(super) fn loaded_connection_plan(
                 .rev()
                 .filter(|card| {
                     **card != focus
-                        && !gotten.contains(*card)
-                        && !already_playing.contains(*card)
-                        && !scheduled.contains(*card)
+                        && !gotten.contains(card)
+                        && !already_playing.contains(card)
+                        && !scheduled.contains(card)
                 })
                 .collect::<Vec<_>>();
             if actor == view.observer && giver != view.observer {

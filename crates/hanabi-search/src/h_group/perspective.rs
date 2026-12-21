@@ -644,9 +644,7 @@ impl ProspectiveTransition {
             });
             after.deck_size -= 1;
             if after.deck_size == 0 {
-                after.final_turns_remaining = Some(
-                    after.player_count(),
-                );
+                after.final_turns_remaining = Some(after.player_count());
             }
         }
         Self::finish_turn(source, &mut after, player);

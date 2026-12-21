@@ -444,9 +444,7 @@ fn continue_plan<const REUSE_SELECTED: bool>(
                         // Branch histories are alternatives, not a fabricated
                         // common public state. Keep every branch for aligned
                         // comparison and expose only their common action prefix.
-                        plan.record_branch_rotation(
-                            source.player_count(),
-                        );
+                        plan.record_branch_rotation(source.player_count());
                         return Ok(plan);
                     }
                     // The face is unknown, but the discard's resource effect
@@ -632,9 +630,7 @@ fn continue_plan<const REUSE_SELECTED: bool>(
                     )?;
                     plan.add_private_branch(public.turn, next, assignments, branch);
                 }
-                plan.record_branch_rotation(
-                    source.player_count(),
-                );
+                plan.record_branch_rotation(source.player_count());
                 return Ok(plan);
             }
         }

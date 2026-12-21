@@ -25,7 +25,171 @@ impl Hasher for CompactIdHasher {
     }
 }
 
-pub(super) type CardSet = HashSet<CardId, BuildHasherDefault<CompactIdHasher>>;
+/// A set of card IDs backed by one machine word. A standard deck has at most
+/// 60 cards (six suits), so every [`CardId`] index fits below 64.
+#[derive(Clone, Default, Eq, PartialEq)]
+pub(super) struct CardSet(u64);
+
+impl CardSet {
+    const fn bit(card: CardId) -> u64 {
+        debug_assert!(card.index() < 64, "card IDs must fit in a 64-bit set");
+        1_u64 << card.index()
+    }
+
+    pub(super) const fn len(&self) -> usize {
+        self.0.count_ones() as usize
+    }
+
+    pub(super) const fn is_empty(&self) -> bool {
+        self.0 == 0
+    }
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "keeps the `HashSet` signature its callers were written against"
+    )]
+    pub(super) const fn contains(&self, card: &CardId) -> bool {
+        self.0 & Self::bit(*card) != 0
+    }
+
+    /// Adds `card`, returning whether it was absent.
+    pub(super) const fn insert(&mut self, card: CardId) -> bool {
+        let absent = !self.contains(&card);
+        self.0 |= Self::bit(card);
+        absent
+    }
+
+    /// Removes `card`, returning whether it was present.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "keeps the `HashSet` signature its callers were written against"
+    )]
+    pub(super) const fn remove(&mut self, card: &CardId) -> bool {
+        let present = self.contains(card);
+        self.0 &= !Self::bit(*card);
+        present
+    }
+
+    /// The set as a bitmask with bit `card.index()` set for each member.
+    pub(super) const fn mask(&self) -> u64 {
+        self.0
+    }
+
+    /// Cards in ascending ID order.
+    pub(super) const fn iter(&self) -> CardSetIter {
+        CardSetIter(self.0)
+    }
+
+    /// Keeps only the cards for which `keep` returns true.
+    pub(super) fn retain(&mut self, mut keep: impl FnMut(&CardId) -> bool) {
+        let mut bits = self.0;
+        while bits != 0 {
+            let card = CardId::new(bits.trailing_zeros() as usize);
+            if !keep(&card) {
+                self.0 &= !Self::bit(card);
+            }
+            bits &= bits - 1;
+        }
+    }
+
+    /// Cards in either set, in ascending ID order.
+    pub(super) fn union(&self, other: &Self) -> CardSetIter {
+        CardSetIter(self.0 | other.0)
+    }
+}
+
+/// Iterates a [`CardSet`] in ascending ID order. Items borrow a static ID
+/// table so the iterator matches the `&CardId` items of a standard set.
+#[derive(Clone)]
+pub(super) struct CardSetIter(u64);
+
+static CARD_IDS: [CardId; 64] = {
+    let mut ids = [CardId::new(0); 64];
+    let mut index = 0;
+    while index < 64 {
+        ids[index] = CardId::new(index);
+        index += 1;
+    }
+    ids
+};
+
+impl Iterator for CardSetIter {
+    type Item = &'static CardId;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.0 == 0 {
+            return None;
+        }
+        let index = self.0.trailing_zeros() as usize;
+        self.0 &= self.0 - 1;
+        Some(&CARD_IDS[index])
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let len = self.0.count_ones() as usize;
+        (len, Some(len))
+    }
+}
+
+impl ExactSizeIterator for CardSetIter {}
+
+impl IntoIterator for &CardSet {
+    type Item = &'static CardId;
+    type IntoIter = CardSetIter;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl IntoIterator for CardSet {
+    type Item = CardId;
+    type IntoIter = std::iter::Copied<CardSetIter>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter().copied()
+    }
+}
+
+/// `cards` without repeats, in first-occurrence order. Use this instead of a
+/// [`CardSet`] where the order is observable, such as a signal's resolution
+/// order or a schedule's announcement order.
+pub(super) fn unique_in_order(cards: impl IntoIterator<Item = CardId>) -> Vec<CardId> {
+    let mut seen = CardSet::default();
+    cards
+        .into_iter()
+        .filter(|card| seen.insert(*card))
+        .collect()
+}
+
+impl std::fmt::Debug for CardSet {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut set = formatter.debug_set();
+        let mut bits = self.0;
+        while bits != 0 {
+            set.entry(&CardId::new(bits.trailing_zeros() as usize));
+            bits &= bits - 1;
+        }
+        set.finish()
+    }
+}
+
+impl Extend<CardId> for CardSet {
+    fn extend<I: IntoIterator<Item = CardId>>(&mut self, cards: I) {
+        for card in cards {
+            self.insert(card);
+        }
+    }
+}
+
+impl FromIterator<CardId> for CardSet {
+    fn from_iter<I: IntoIterator<Item = CardId>>(cards: I) -> Self {
+        let mut set = Self::default();
+        set.extend(cards);
+        set
+    }
+}
+
 pub(super) type PlayerSet = HashSet<PlayerId, BuildHasherDefault<CompactIdHasher>>;
 
 use super::{
