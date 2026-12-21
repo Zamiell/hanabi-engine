@@ -982,6 +982,22 @@ pub(super) struct RequiredFix {
     pub(super) identity: Card,
 }
 
+impl RequiredFix {
+    /// Whether `giver`'s `clue` to `target`, touching `touched`, is this repair.
+    pub(super) fn is_fixed_by(
+        &self,
+        giver: PlayerId,
+        target: PlayerId,
+        clue: Clue,
+        touched: &[CardId],
+    ) -> bool {
+        self.actor == giver
+            && self.target == target
+            && touched.contains(&self.focus)
+            && clue.matches(self.identity)
+    }
+}
+
 /// The interpretation branch under which a repair is required.
 ///
 /// A visible exact focus makes the repair unconditional. When the recipient

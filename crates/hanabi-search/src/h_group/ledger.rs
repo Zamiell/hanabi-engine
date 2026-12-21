@@ -170,6 +170,53 @@ impl ProvenancedCardSet {
     }
 }
 
+/// The provenance-backed convention card sets a replay maintains, captured
+/// and reconciled together at each event boundary.
+#[derive(Clone, Debug, Default)]
+pub(super) struct ConventionCardSets {
+    pub(super) explicitly_clued: ProvenancedCardSet,
+    pub(super) invisibly_clued: ProvenancedCardSet,
+    pub(super) already_playing: ProvenancedCardSet,
+    pub(super) chop_moved: ProvenancedCardSet,
+    pub(super) forced_playable: ProvenancedCardSet,
+}
+
+impl ConventionCardSets {
+    pub(super) fn snapshot(&self) -> ConventionCardSetSnapshot {
+        ConventionCardSetSnapshot::capture(
+            &self.explicitly_clued,
+            &self.invisibly_clued,
+            &self.already_playing,
+            &self.chop_moved,
+            &self.forced_playable,
+        )
+    }
+
+    /// Cards a clue or Chop Move protects, counting every invisible clue.
+    pub(super) fn protected(&self) -> super::CardSet {
+        self.protected_with(&self.invisibly_clued)
+    }
+
+    /// Cards a clue or Chop Move protects, counting only the `invisible`
+    /// clues given.
+    pub(super) fn protected_with(&self, invisible: &super::CardSet) -> super::CardSet {
+        super::protected_cards(&self.explicitly_clued, invisible, &self.chop_moved)
+    }
+
+    /// Attributes every change since `before` to `source`.
+    pub(super) fn reconcile(&mut self, before: &ConventionCardSetSnapshot, source: EffectSource) {
+        self.explicitly_clued
+            .reconcile_mask(before.explicitly_clued, source);
+        self.invisibly_clued
+            .reconcile_mask(before.invisibly_clued, source);
+        self.already_playing
+            .reconcile_mask(before.already_playing, source);
+        self.chop_moved.reconcile_mask(before.chop_moved, source);
+        self.forced_playable
+            .reconcile_mask(before.forced_playable, source);
+    }
+}
+
 /// Exact compact snapshot of every provenance-backed materialized card set.
 /// Standard Hanabi has only 50 card IDs, so each domain fits in one `u64`.
 #[derive(Clone, Debug, Eq, PartialEq)]

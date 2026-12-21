@@ -58,11 +58,16 @@ pub(super) fn sight_of(view: &PlayerView, card: CardId) -> CardSight {
 }
 
 pub(super) fn is_playable_now(view: &PlayerView, identity: Card) -> bool {
-    identity.rank.number() == view.stack_heights()[identity.suit.index()] + 1
+    is_playable_at(view.stack_heights(), identity)
 }
 
 pub(super) fn is_playable_at(stack_heights: [u8; 5], identity: Card) -> bool {
     identity.rank.number() == stack_heights[identity.suit.index()] + 1
+}
+
+/// Needed later but not playable yet: at least two above its stack.
+pub(super) fn is_delayed_at(stack_heights: [u8; 5], identity: Card) -> bool {
+    identity.rank.number() > stack_heights[identity.suit.index()] + 1
 }
 
 /// The identity of one of the reader's own clued cards, when the evidence
@@ -112,7 +117,7 @@ pub(super) fn is_trash_at(stack_heights: [u8; 5], identity: Card) -> bool {
 }
 
 pub(super) fn card_is_trash(view: &PlayerView, identity: Card) -> bool {
-    usize::from(identity.rank.number()) <= view.play_stacks[identity.suit.index()].len()
+    is_trash_at(view.stack_heights(), identity)
 }
 
 pub(super) fn is_eventually_useful(view: &PlayerView, identity: Card) -> bool {
@@ -168,7 +173,7 @@ pub(super) fn is_card_identity_accounted_trash(
     gotten: &CardSet,
     convention_facts: &ConventionFacts,
 ) -> bool {
-    identity.rank.number() <= stack_heights[identity.suit.index()]
+    is_trash_at(stack_heights, identity)
         || gotten.iter().copied().any(|other| {
             other != card
                 && (view.identity(other) == Some(identity)

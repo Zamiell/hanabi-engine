@@ -1,26 +1,28 @@
 //! Event-specific history reduction. One owned state is mutated in the same
 //! order as the public journal; post-event recognizers still receive the
 //! restricted `HGroupRuleEffects` capability, not this reducer.
+use super::identity::{is_delayed_at, is_trash_at};
+use super::ledger::ConventionCardSets;
 use super::{
     ActorBeliefBefore, BluffTargetKind, Card, CardId, CardSet, Clue, ClueConnectionStep, ClueFacts,
     ClueInterpretationHypothesis, ClueInterpretationPlan, ConnectionManager, ConnectionObligation,
-    ConnectionPlanningContext, ConnectionTransitionReason, ConventionCardSetSnapshot,
-    ConventionCardState, ConventionJournal, ConventionKnowledge, ConventionTransitionDelta,
-    ConventionTransitionResult, CurrentClueTouches, DirectPlayDeclines, EffectSource,
-    FixObligations, HGroupClueInterpretation, HGroupClueKind, HGroupConnectionKind, HGroupMoveKind,
-    HGroupProfile, HGroupRuleEffects, HGroupRuleId, HGroupState, HGroupTurnContext,
-    HGroupTurnSnapshot, HGroupTurnView, HistoricalView, IdentitySet, LogicalDeductions,
-    MAX_CLUE_TOKENS, ObservedEvent, ObservedHistoryEntry, PerspectiveDepth, PlayerId, PlayerSet,
-    PlayerView, PrimaryClueInputs, PromiseId, PromptableBeforeClue, ProvenancedCardSet, Rank,
-    RuleExecutionContext, SnapshotContext, SubjectiveReplayRequest, Suit, active_invisibly_clued,
-    apply_post_event_rules, bluff_play_connects, bluff_target_kind_at, bluff_target_order_is_legal,
+    ConnectionPlanningContext, ConnectionTransitionReason, ConventionCardState, ConventionJournal,
+    ConventionKnowledge, ConventionTransitionDelta, ConventionTransitionResult, CurrentClueTouches,
+    DirectPlayDeclines, EffectSource, FixObligations, HGroupClueInterpretation, HGroupClueKind,
+    HGroupConnectionKind, HGroupMoveKind, HGroupProfile, HGroupRuleEffects, HGroupRuleId,
+    HGroupState, HGroupTurnContext, HGroupTurnSnapshot, HGroupTurnView, HistoricalView,
+    IdentitySet, LogicalDeductions, MAX_CLUE_TOKENS, ObservedEvent, ObservedHistoryEntry,
+    PerspectiveDepth, PlayerId, PlayerSet, PlayerView, PrimaryClueInputs, PromiseId,
+    PromptableBeforeClue, Rank, ReplayMemoKey, RuleExecutionContext, SnapshotContext,
+    SubjectiveReplayRequest, Suit, active_invisibly_clued, apply_post_event_rules,
+    bluff_play_connects, bluff_target_kind_at, bluff_target_order_is_legal,
     build_convention_knowledge, chop, claimed_identities_at_clue,
     clue_permits_direct_play_deferral, elimination_finesse_card, finesse_position_id,
     five_chop_moved_card, focus, interpretation, is_playable_at, loaded_connection_plan, primary,
-    protected_cards, public_layers, push_signal, reconcile_connection_fact_lifecycles,
-    record_declined_direct_plays, remove_card, rule_enabled, snapshot_good_touch_identities,
-    snapshot_play_identities, snapshot_save_identities, subjective_action_context_before,
-    unique_in_order, was_clued_before, was_clued_before_with,
+    public_layers, push_signal, reconcile_connection_fact_lifecycles, record_declined_direct_plays,
+    remove_card, rule_enabled, snapshot_good_touch_identities, snapshot_play_identities,
+    snapshot_save_identities, subjective_action_context_before, unique_in_order, was_clued_before,
+    was_clued_before_with,
 };
 use hanabi_core::{
     EndReason, GameStatus, IDENTITY_COUNT, STANDARD_DECK_SIZE, last_action, record_clue_facts,
@@ -29,24 +31,23 @@ use hanabi_core::{
 #[derive(Clone, Debug)]
 struct ReplayReducer {
     hands: Vec<Vec<CardId>>,
-    explicitly_clued: ProvenancedCardSet,
-    invisibly_clued: ProvenancedCardSet,
+    cards: ConventionCardSets,
     clues: Vec<HGroupClueInterpretation>,
+    /// Copies of each identity discarded or misplayed so far.
     public_removed: [u8; IDENTITY_COUNT],
+    /// Whether any rank-5 clue has been given so far.
+    five_clue_seen: bool,
     facts: Vec<ClueFacts>,
     stack_heights: [u8; 5],
     historical_deck_size: usize,
     pending_connections: ConnectionManager,
-    already_playing: ProvenancedCardSet,
     early_game: bool,
     signals: ConventionJournal,
-    chop_moved: ProvenancedCardSet,
     discard_now: Vec<CardId>,
     must_clue: PlayerSet,
     /// 2s a teammate visibly chose not to save because they see the other
     /// copy (see `declined_two_save`).
     unneeded_two_saves: Vec<Card>,
-    forced_playable: ProvenancedCardSet,
     invalidated_focuses: CardSet,
     declined_direct_plays: CardSet,
     declined_direct_play_turns: Vec<(CardId, u32)>,
@@ -66,15 +67,30 @@ fn entry_horizon(view: &PlayerView, entry_index: usize) -> u32 {
     view.history[entry_index].turn + 1 + LOOKAHEAD_ROUNDS * players
 }
 
-/// The state after the entries settled by a round boundary, keyed by the
-/// view truncated there: views that share that past share the state.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-struct CheckpointKey {
-    view: PlayerView,
-    profile: HGroupProfile,
-    perspective_depth: PerspectiveDepth,
-    allow_blind_reverse_empathy: bool,
-    counterfactual: bool,
+/// The state after the entries settled by a round boundary, keyed like a
+/// whole replay by the view truncated there: views that share that past
+/// share the state.
+type CheckpointKey = ReplayMemoKey;
+
+/// What a replay reduction is configured with, beyond the view it reduces.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ReplayConfig {
+    pub(super) profile: HGroupProfile,
+    pub(super) perspective_depth: PerspectiveDepth,
+    pub(super) allow_blind_reverse_empathy: bool,
+}
+
+impl ReplayConfig {
+    /// The key of the state reduced from `view` with this configuration.
+    fn memo_key(self, view: PlayerView) -> ReplayMemoKey {
+        ReplayMemoKey {
+            view,
+            profile: self.profile,
+            perspective_depth: self.perspective_depth,
+            allow_blind_reverse_empathy: self.allow_blind_reverse_empathy,
+            counterfactual: super::inverse_planning::is_active(),
+        }
+    }
 }
 
 /// Two generations of at most `CHECKPOINT_LIMIT` entries each; reaching the
@@ -188,21 +204,46 @@ struct FixPhase {
     out_of_order_repairs: Vec<ConnectionObligation>,
 }
 
+/// A clue's fields, destructured once by the event dispatcher.
+#[derive(Clone, Copy)]
+struct ClueEvent<'a> {
+    giver: PlayerId,
+    target: PlayerId,
+    clue: Clue,
+    touched: &'a [CardId],
+    untouched: &'a [CardId],
+}
+
+/// A play's fields, destructured once by the event dispatcher.
+#[derive(Clone, Copy)]
+struct PlayEvent {
+    player: PlayerId,
+    card: CardId,
+    identity: Card,
+    successful: bool,
+}
+
+/// A discard's fields, destructured once by the event dispatcher.
+#[derive(Clone, Copy)]
+struct DiscardEvent {
+    player: PlayerId,
+    card: CardId,
+    identity: Card,
+}
+
 struct ReplayEvent<'a> {
     event_connection_transition_start: usize,
     view: &'a PlayerView,
-    profile: HGroupProfile,
-    perspective_depth: PerspectiveDepth,
-    allow_blind_reverse_empathy: bool,
+    config: ReplayConfig,
     entry_index: usize,
     entry: &'a ObservedHistoryEntry,
     historical: HistoricalView<'a>,
-    before: &'a HGroupTurnSnapshot,
-    clue_tokens_before: u8,
+    before: HGroupTurnSnapshot,
     action_is_settled: bool,
     outcome: ReplayEventOutcome,
 }
 
+#[derive(Default)]
 struct ReplayEventOutcome {
     actor_saw_normal_discard: bool,
     actor_known_discard_identity: Option<Card>,
@@ -219,9 +260,11 @@ pub(super) fn replay_h_group_inner_uncached(
     debug_assert!(rule_enabled(profile, HGroupRuleId::Basic));
     ReplayReducer::new(deductions.view()).run(
         deductions,
-        profile,
-        perspective_depth,
-        allow_blind_reverse_empathy,
+        ReplayConfig {
+            profile,
+            perspective_depth,
+            allow_blind_reverse_empathy,
+        },
     )
 }
 
@@ -234,86 +277,47 @@ impl ReplayReducer {
                 (first..first + hand_size).map(CardId::new).collect()
             })
             .collect::<Vec<Vec<CardId>>>();
-        let explicitly_clued = ProvenancedCardSet::default();
-        let invisibly_clued = ProvenancedCardSet::default();
-        let clues = Vec::<HGroupClueInterpretation>::new();
-        let public_removed = [0_u8; IDENTITY_COUNT];
-        let facts = vec![ClueFacts::default(); STANDARD_DECK_SIZE];
-        let stack_heights = [0_u8; 5];
         let historical_deck_size = view.deck_size
             + view
                 .history
                 .iter()
                 .filter(|entry| matches!(entry.event, ObservedEvent::Drew { .. }))
                 .count();
-        let pending_connections = ConnectionManager::default();
-        let already_playing = ProvenancedCardSet::default();
-        let early_game = true;
-        let signals = ConventionJournal::default();
-        let chop_moved = ProvenancedCardSet::default();
-        let discard_now = Vec::new();
-        let must_clue = PlayerSet::default();
-        let unneeded_two_saves = Vec::new();
-        let forced_playable = ProvenancedCardSet::default();
-        let invalidated_focuses = CardSet::default();
-        let declined_direct_plays = CardSet::default();
-        let declined_direct_play_turns = Vec::<(CardId, u32)>::new();
-        let implicit_saves = Vec::new();
-        let required_fixes = FixObligations::default();
-        let transitions = Vec::new();
-        let historical_clue_tokens = MAX_CLUE_TOKENS;
-
         Self {
             hands,
-            explicitly_clued,
-            invisibly_clued,
-            clues,
-            public_removed,
-            facts,
-            stack_heights,
+            cards: ConventionCardSets::default(),
+            clues: Vec::new(),
+            public_removed: [0; IDENTITY_COUNT],
+            five_clue_seen: false,
+            facts: vec![ClueFacts::default(); STANDARD_DECK_SIZE],
+            stack_heights: [0; 5],
             historical_deck_size,
-            pending_connections,
-            already_playing,
-            early_game,
-            signals,
-            chop_moved,
-            discard_now,
-            must_clue,
-            unneeded_two_saves,
-            forced_playable,
-            invalidated_focuses,
-            declined_direct_plays,
-            declined_direct_play_turns,
-            implicit_saves,
-            required_fixes,
-            transitions,
-            historical_clue_tokens,
+            pending_connections: ConnectionManager::default(),
+            early_game: true,
+            signals: ConventionJournal::default(),
+            discard_now: Vec::new(),
+            must_clue: PlayerSet::default(),
+            unneeded_two_saves: Vec::new(),
+            invalidated_focuses: CardSet::default(),
+            declined_direct_plays: CardSet::default(),
+            declined_direct_play_turns: Vec::new(),
+            implicit_saves: Vec::new(),
+            required_fixes: FixObligations::default(),
+            transitions: Vec::new(),
+            historical_clue_tokens: MAX_CLUE_TOKENS,
         }
     }
 
     #[allow(clippy::too_many_lines)]
-    fn run(
-        mut self,
-        deductions: &LogicalDeductions,
-        profile: HGroupProfile,
-        perspective_depth: PerspectiveDepth,
-        allow_blind_reverse_empathy: bool,
-    ) -> HGroupState {
+    fn run(mut self, deductions: &LogicalDeductions, config: ReplayConfig) -> HGroupState {
         let view = deductions.view();
-        let checkpoint_key = |known: PlayerView| CheckpointKey {
-            view: known,
-            profile,
-            perspective_depth,
-            allow_blind_reverse_empathy,
-            counterfactual: super::inverse_planning::is_active(),
-        };
         // Resume from the latest checkpoint another view shares, then record
         // the later checkpoints this view passes.
         let mut start = 0;
         let mut pending = Vec::new();
         if checkpoints_enabled() {
             for boundary in checkpoint_boundaries(view).rev() {
-                let key = checkpoint_key(known_before_turn(view, boundary));
+                let key = config.memo_key(known_before_turn(view, boundary));
                 if let Some(state) = CHECKPOINTS.with_borrow_mut(|memo| memo.get(&key)) {
                     self = state;
                     start = entries_settled_by(view, boundary);
@@ -324,25 +328,13 @@ impl ReplayReducer {
         }
         while let Some((boundary, key)) = pending.pop() {
             let end = entries_settled_by(view, boundary);
-            self.reduce_entries(
-                view,
-                profile,
-                perspective_depth,
-                allow_blind_reverse_empathy,
-                start..end,
-            );
+            self.reduce_entries(view, config, start..end);
             start = end;
             let state = self.clone();
             CHECKPOINTS.with_borrow_mut(|memo| memo.insert(key, state));
         }
-        self.reduce_entries(
-            view,
-            profile,
-            perspective_depth,
-            allow_blind_reverse_empathy,
-            start..view.history.len(),
-        );
-        self.finish_events(view, profile);
+        self.reduce_entries(view, config, start..view.history.len());
+        self.finish_events(view, config.profile);
         self.finish(deductions)
     }
 
@@ -354,9 +346,7 @@ impl ReplayReducer {
     fn reduce_entries(
         &mut self,
         view: &PlayerView,
-        profile: HGroupProfile,
-        perspective_depth: PerspectiveDepth,
-        allow_blind_reverse_empathy: bool,
+        config: ReplayConfig,
         entries: std::ops::Range<usize>,
     ) {
         let mut known: Option<(u32, PlayerView)> = None;
@@ -365,18 +355,14 @@ impl ReplayReducer {
             let at_entry = if horizon > view.turn {
                 view
             } else {
-                if known.as_ref().is_none_or(|(turn, _)| *turn != horizon) {
-                    known = Some((horizon, known_before_turn(view, horizon)));
+                if known.as_ref().is_some_and(|(turn, _)| *turn != horizon) {
+                    known = None;
                 }
-                &known.as_ref().expect("set above").1
+                &known
+                    .get_or_insert_with(|| (horizon, known_before_turn(view, horizon)))
+                    .1
             };
-            self.reduce_entry(
-                at_entry,
-                profile,
-                perspective_depth,
-                allow_blind_reverse_empathy,
-                entry_index,
-            );
+            self.reduce_entry(at_entry, config, entry_index);
         }
     }
 
@@ -384,14 +370,8 @@ impl ReplayReducer {
     /// horizon (see `reduce_entries`), so the state after a prefix can be
     /// shared between views with different futures.
     #[allow(clippy::too_many_lines)]
-    fn reduce_entry(
-        &mut self,
-        view: &PlayerView,
-        profile: HGroupProfile,
-        perspective_depth: PerspectiveDepth,
-        allow_blind_reverse_empathy: bool,
-        entry_index: usize,
-    ) {
+    fn reduce_entry(&mut self, view: &PlayerView, config: ReplayConfig, entry_index: usize) {
+        let profile = config.profile;
         crate::budget::checkpoint();
         let entry = &view.history[entry_index];
         self.withdraw_unrevealed_bluffs(entry);
@@ -406,7 +386,7 @@ impl ReplayReducer {
                 successful: true,
                 ..
             } => {
-                self.explicitly_clued.contains(card)
+                self.cards.explicitly_clued.contains(card)
                     && !self.pending_connections.active().any(|connection| {
                         connection.actor == *player
                             && connection.cards.contains(card)
@@ -417,7 +397,7 @@ impl ReplayReducer {
         };
         let played_obligation = match &entry.event {
             ObservedEvent::Played { player, card, .. } => {
-                self.forced_playable.contains(card)
+                self.cards.forced_playable.contains(card)
                     || self
                         .pending_connections
                         .active_starting_with(*player, *card)
@@ -425,18 +405,7 @@ impl ReplayReducer {
             _ => false,
         };
         let event_connection_transition_start = self.pending_connections.transitions().len();
-        let event_card_snapshot = ConventionCardSetSnapshot::capture(
-            &self.explicitly_clued,
-            &self.invisibly_clued,
-            &self.already_playing,
-            &self.chop_moved,
-            &self.forced_playable,
-        );
-        let historical = HistoricalView::new(view, entry.turn);
-        let mut actor_saw_normal_discard = false;
-        let mut actor_known_discard_identity = None;
-        let mut declined_with_clue = None;
-        let mut required_clue_deferral = false;
+        let event_card_snapshot = self.cards.snapshot();
         let action_is_settled = view.history[entry_index + 1..]
             .iter()
             .any(|later| later.turn > entry.turn);
@@ -449,14 +418,16 @@ impl ReplayReducer {
                 .is_some_and(|origin| origin.created_turn < preceding_turn),
         };
         let older_play_obligations = self
+            .cards
             .already_playing
             .iter()
-            .chain(self.forced_playable.iter())
+            .chain(self.cards.forced_playable.iter())
             .filter(|card| {
-                self.already_playing
+                self.cards
+                    .already_playing
                     .sources(**card)
                     .iter()
-                    .chain(self.forced_playable.sources(**card))
+                    .chain(self.cards.forced_playable.sources(**card))
                     .any(source_predates_preceding_clue)
             })
             .copied()
@@ -478,34 +449,21 @@ impl ReplayReducer {
             clue_tokens: self.historical_clue_tokens,
             deck_size: self.historical_deck_size,
             early_game: self.early_game,
-            protected: protected_cards(
-                &self.explicitly_clued,
-                &self.invisibly_clued,
-                &self.chop_moved,
-            ),
-            already_playing: self.already_playing.materialized().clone(),
-            forced_playable: self.forced_playable.materialized().clone(),
+            protected: self.cards.protected(),
+            already_playing: self.cards.already_playing.materialized().clone(),
+            forced_playable: self.cards.forced_playable.materialized().clone(),
             older_play_obligations,
         };
-        let clue_tokens_before = before.clue_tokens;
         let mut frame = ReplayEvent {
             event_connection_transition_start,
             view,
-            profile,
-            perspective_depth,
-            allow_blind_reverse_empathy,
+            config,
             entry_index,
             entry,
-            historical: historical.clone(),
-            before: &before,
-            clue_tokens_before,
+            historical: HistoricalView::new(view, entry.turn),
+            before,
             action_is_settled,
-            outcome: ReplayEventOutcome {
-                actor_saw_normal_discard,
-                actor_known_discard_identity,
-                declined_with_clue,
-                required_clue_deferral,
-            },
+            outcome: ReplayEventOutcome::default(),
         };
         let played = match entry.event {
             ObservedEvent::Played { card, .. } => Some(card),
@@ -519,27 +477,74 @@ impl ReplayReducer {
                 frame_reread_double_finesse(&mut self.signals, &mut self.clues, entry, extension);
             }
             for released in resolution.released {
-                if !self.explicitly_clued.contains(&released)
-                    && !self
-                        .pending_connections
-                        .iter()
-                        .any(|connection| connection.cards.contains(&released))
-                {
-                    self.invisibly_clued.remove(&released);
-                }
+                self.release_invisible(released);
             }
         }
         match &entry.event {
-            ObservedEvent::Clued { .. } => self.reduce_clue(&mut frame),
-            ObservedEvent::Played { .. } => self.reduce_play(&mut frame),
-            ObservedEvent::Discarded { .. } => self.reduce_discard(&mut frame),
-            ObservedEvent::Drew { .. } => self.reduce_draw(&mut frame),
+            ObservedEvent::Clued {
+                giver,
+                target,
+                clue,
+                touched,
+                untouched,
+            } => self.reduce_clue(
+                &mut frame,
+                ClueEvent {
+                    giver: *giver,
+                    target: *target,
+                    clue: *clue,
+                    touched,
+                    untouched,
+                },
+            ),
+            ObservedEvent::Played {
+                player,
+                card,
+                identity,
+                successful,
+            } => self.reduce_play(
+                &frame,
+                PlayEvent {
+                    player: *player,
+                    card: *card,
+                    identity: *identity,
+                    successful: *successful,
+                },
+            ),
+            ObservedEvent::Discarded {
+                player,
+                card,
+                identity,
+            } => self.reduce_discard(
+                &mut frame,
+                DiscardEvent {
+                    player: *player,
+                    card: *card,
+                    identity: *identity,
+                },
+            ),
+            ObservedEvent::Drew { player, card, .. } => self.reduce_draw(*player, *card),
+        }
+        if let ObservedEvent::Clued {
+            clue: Clue::Rank(Rank::Five),
+            ..
+        } = entry.event
+        {
+            self.five_clue_seen = true;
         }
         self.commit_settled_clue_hypotheses(view, entry.turn);
-        actor_saw_normal_discard = frame.outcome.actor_saw_normal_discard;
-        actor_known_discard_identity = frame.outcome.actor_known_discard_identity;
-        declined_with_clue = frame.outcome.declined_with_clue;
-        required_clue_deferral = frame.outcome.required_clue_deferral;
+        let ReplayEvent {
+            historical,
+            before,
+            outcome:
+                ReplayEventOutcome {
+                    actor_saw_normal_discard,
+                    actor_known_discard_identity,
+                    declined_with_clue,
+                    required_clue_deferral,
+                },
+            ..
+        } = frame;
 
         let context = HGroupTurnContext {
             entry,
@@ -561,14 +566,14 @@ impl ReplayReducer {
         };
         debug_assert_eq!(context.after.clue_tokens, self.historical_clue_tokens);
         let mut effects = HGroupRuleEffects {
-            explicitly_clued: &self.explicitly_clued,
-            invisibly_clued: &mut self.invisibly_clued,
+            explicitly_clued: &self.cards.explicitly_clued,
+            invisibly_clued: &mut self.cards.invisibly_clued,
             clues: &self.clues,
-            already_playing: &mut self.already_playing,
+            already_playing: &mut self.cards.already_playing,
             pending: &mut self.pending_connections,
-            chop_moved: &mut self.chop_moved,
+            chop_moved: &mut self.cards.chop_moved,
             must_clue: &mut self.must_clue,
-            forced_playable: &mut self.forced_playable,
+            forced_playable: &mut self.cards.forced_playable,
             discard_now: &mut self.discard_now,
             implicit_saves: &mut self.implicit_saves,
             required_fixes: &mut self.required_fixes,
@@ -605,72 +610,22 @@ impl ReplayReducer {
                 // their focus can wait for an intervening Prompt/Finesse. A
                 // recognized or required Fix is a convention-mandated
                 // deferral rather than evidence against the prior promise.
-                record_declined_direct_plays(
-                    actor,
-                    None,
-                    &self.hands,
-                    &self.clues,
-                    &self.already_playing,
-                    &self.pending_connections,
-                    &mut DirectPlayDeclines {
-                        cards: &mut self.declined_direct_plays,
-                        turns: &mut self.declined_direct_play_turns,
-                        // Choosing a clue does not falsify an already
-                        // exact, playable identity. Preserve the known
-                        // play instead of requiring a redundant re-clue.
-                        known_playable: self.hands[actor.index()]
-                            .iter()
-                            .copied()
-                            .filter(|card| {
-                                self.signals
-                                    .facts()
-                                    .known_identity_before(*card, entry.turn)
-                                    .is_some_and(|identity| {
-                                        super::is_playable_at(self.stack_heights, identity)
-                                    })
-                            })
-                            .collect(),
-                    },
-                );
+                self.decline_direct_plays(actor, entry.turn, None);
             }
         }
         reconcile_connection_fact_lifecycles(
             &self.pending_connections,
             event_connection_transition_start,
-            &mut self.invisibly_clued,
-            &mut self.already_playing,
-            &mut self.forced_playable,
+            &mut self.cards.invisibly_clued,
+            &mut self.cards.already_playing,
+            &mut self.cards.forced_playable,
         );
-        self.explicitly_clued.reconcile_mask(
-            event_card_snapshot.explicitly_clued,
-            EffectSource::Event(entry.turn),
-        );
-        self.invisibly_clued.reconcile_mask(
-            event_card_snapshot.invisibly_clued,
-            EffectSource::Event(entry.turn),
-        );
-        self.already_playing.reconcile_mask(
-            event_card_snapshot.already_playing,
-            EffectSource::Event(entry.turn),
-        );
-        self.chop_moved.reconcile_mask(
-            event_card_snapshot.chop_moved,
-            EffectSource::Event(entry.turn),
-        );
-        self.forced_playable.reconcile_mask(
-            event_card_snapshot.forced_playable,
-            EffectSource::Event(entry.turn),
-        );
+        self.cards
+            .reconcile(&event_card_snapshot, EffectSource::Event(entry.turn));
         if let Some((actor, _)) = permission_to_discard {
             self.apply_permission_to_discard(view, entry_index, actor);
         }
-        let event_after = ConventionCardSetSnapshot::capture(
-            &self.explicitly_clued,
-            &self.invisibly_clued,
-            &self.already_playing,
-            &self.chop_moved,
-            &self.forced_playable,
-        );
+        let event_after = self.cards.snapshot();
         transition.delta = ConventionTransitionDelta {
             card_changes: event_card_snapshot.changes_to(&event_after),
             knowledge_changes: Vec::new(),
@@ -691,7 +646,7 @@ impl ReplayReducer {
                 };
                 let duplicated_in_own_hand = view.hands[view.observer.index()].iter().any(|card| {
                     card.id != *blind
-                        && self.explicitly_clued.contains(&card.id)
+                        && self.cards.explicitly_clued.contains(&card.id)
                         && card.clues.allows(pending.expected)
                 });
                 let bluff = self.signals.iter().any(|signal| {
@@ -711,31 +666,28 @@ impl ReplayReducer {
             self.declined_direct_play_turns
                 .iter()
                 .find_map(|(declined, turn)| (declined == card).then_some(*turn))
-                .is_none_or(|turn| {
-                    view.turn
-                        < turn.saturating_add(
-                            u32::try_from(self.hands.len())
-                                .expect("standard Hanabi has at most five players"),
-                        )
-                })
+                .is_none_or(|turn| view.turn < turn.saturating_add(u32::from(view.player_count())))
         });
     }
 
     fn finish(self, deductions: &LogicalDeductions) -> HGroupState {
         let Self {
             hands,
-            explicitly_clued,
-            invisibly_clued,
+            cards:
+                ConventionCardSets {
+                    explicitly_clued,
+                    invisibly_clued,
+                    already_playing,
+                    chop_moved,
+                    forced_playable,
+                },
             clues,
             pending_connections,
-            already_playing,
             early_game,
             signals,
-            chop_moved,
             discard_now,
             must_clue,
             unneeded_two_saves,
-            forced_playable,
             invalidated_focuses,
             declined_direct_plays,
             implicit_saves,
@@ -784,26 +736,23 @@ impl ReplayReducer {
     /// A newly observed Fix can explain a loaded clue even when the modeled
     /// observer cannot see the repaired card. Reconstruct only the immediate
     /// lie-component repair; do not assign the hypothetical face to knowledge.
-    fn observed_hidden_prefix_fix(&self, frame: &ReplayEvent<'_>) -> bool {
-        if !rule_enabled(frame.profile, HGroupRuleId::Extras) {
+    fn observed_hidden_prefix_fix(&self, frame: &ReplayEvent<'_>, event: ClueEvent<'_>) -> bool {
+        if !rule_enabled(frame.config.profile, HGroupRuleId::Extras) {
             return false;
         }
-        let ObservedEvent::Clued {
+        let ClueEvent {
             giver,
             target,
             clue,
             touched,
             ..
-        } = &frame.entry.event
-        else {
-            return false;
-        };
+        } = event;
         let Some(prior) = self.clues.last() else {
             return false;
         };
         if prior.turn + 1 != frame.entry.turn
-            || *giver != prior.giver.next_player(self.hands.len())
-            || *target == frame.view.observer
+            || giver != prior.giver.next_player(self.hands.len())
+            || target == frame.view.observer
             || !self.pending_connections.actor_had_pending_before(
                 prior.target,
                 prior.turn,
@@ -815,15 +764,21 @@ impl ReplayReducer {
         let Some(focus_identity) = frame.historical.identity(prior.focus) else {
             return false;
         };
-        let gotten = protected_cards(
-            &self.explicitly_clued,
-            &self.invisibly_clued,
-            &self.chop_moved,
-        );
+        let gotten = self.cards.protected();
+        // One copy of the view, with each hidden touched card in turn given
+        // each identity it could have.
+        let mut conditional = frame.view.clone();
         for card in touched
             .iter()
             .filter(|card| frame.historical.identity(**card).is_none())
         {
+            let Some(slot) = conditional.hands[target.index()]
+                .iter()
+                .position(|slot| slot.id == *card)
+            else {
+                continue;
+            };
+            let shown = conditional.hands[target.index()][slot].identity;
             for identity in IdentitySet::from_facts(self.facts[card.index()])
                 .iter()
                 .filter(|identity| {
@@ -832,14 +787,7 @@ impl ReplayReducer {
                         && frame.historical.has_unseen_copy(*identity, &self.hands)
                 })
             {
-                let mut conditional = frame.view.clone();
-                let Some(slot) = conditional.hands[target.index()]
-                    .iter_mut()
-                    .find(|slot| slot.id == *card)
-                else {
-                    continue;
-                };
-                slot.identity = Some(identity);
+                conditional.hands[target.index()][slot].identity = Some(identity);
                 if loaded_connection_plan(
                     &conditional,
                     Some(&self.hands),
@@ -850,29 +798,26 @@ impl ReplayReducer {
                     prior.focus,
                     focus_identity,
                     &gotten,
-                    &self.already_playing,
+                    &self.cards.already_playing,
                     &self.pending_connections,
                     self.stack_heights,
                 )
                 .flatten()
                 .is_some_and(|required| {
-                    required.actor == *giver
-                        && required.target == *target
+                    required.actor == giver
+                        && required.target == target
                         && required.focus == *card
                         && clue.matches(required.identity)
                 }) {
                     return true;
                 }
             }
+            conditional.hands[target.index()][slot].identity = shown;
         }
         false
     }
 
-    /// A Bluff must be revealed by its target's immediate blind-play. If the
-    /// target's next action is anything else, the Bluff reading was wrong:
-    /// cancel its blind-play obligation and withdraw its identity claim.
-    /// The card may still have that identity; nothing is excluded.
-    /// <https://hanabi.github.io/level-11/#lie-principle>
+    /// How many of `player`'s cards have a positive rank-1 clue.
     fn clued_ones(&self, player: PlayerId) -> usize {
         self.hands[player.index()]
             .iter()
@@ -903,9 +848,8 @@ impl ReplayReducer {
     ) {
         let entry = &view.history[entry_index];
         let observer = view.observer;
-        let active_invisible =
-            active_invisibly_clued(&self.invisibly_clued, &self.pending_connections);
-        let gotten = protected_cards(&self.explicitly_clued, &active_invisible, &self.chop_moved);
+        let active_invisible = self.active_invisible();
+        let gotten = self.cards.protected_with(&active_invisible);
         let Some(chop_card) = chop(&self.hands[observer.index()], &gotten) else {
             return;
         };
@@ -915,7 +859,7 @@ impl ReplayReducer {
             return;
         }
         let historical = HistoricalView::new(view, entry.turn + 1);
-        let (discarded, five_stalled) = discards_and_five_stall(&view.history[..=entry_index]);
+        let (discarded, five_stalled) = self.losses_and_five_clue(&view.history[..=entry_index]);
         let stacks = self.stack_heights;
         // Hands both the actor and the observer can see.
         let shared = |player: usize| player != actor.index() && player != observer.index();
@@ -929,7 +873,7 @@ impl ReplayReducer {
                     )
             })
         };
-        let useful = |identity: Card| identity.rank.number() > stacks[identity.suit.index()];
+        let useful = |identity: Card| !is_trash_at(stacks, identity);
         let needs_save = |identity: Card| {
             let rank = identity.rank.number();
             useful(identity)
@@ -943,7 +887,7 @@ impl ReplayReducer {
                                     .is_none_or(|chop| face(chop) != Some(identity))
                         })))
         };
-        let playable = |identity: Card| identity.rank.number() == stacks[identity.suit.index()] + 1;
+        let playable = |identity: Card| is_playable_at(stacks, identity);
         // A clue to `hand` that touches only new useful cards, no duplicate.
         let clean = |hand: &[CardId], clue: Clue| {
             let touched = hand
@@ -1039,6 +983,11 @@ impl ReplayReducer {
             .then_some((actor, previous))
     }
 
+    /// A Bluff must be revealed by its target's immediate blind-play. If the
+    /// target's next action is anything else, the Bluff reading was wrong:
+    /// cancel its blind-play obligation and withdraw its identity claim.
+    /// The card may still have that identity; nothing is excluded.
+    /// <https://hanabi.github.io/level-11/#lie-principle>
     fn withdraw_unrevealed_bluffs(&mut self, entry: &ObservedHistoryEntry) {
         let Some(actor) = entry.event.acting_player() else {
             return;
@@ -1076,10 +1025,12 @@ impl ReplayReducer {
                     .iter()
                     .any(|connection| connection.cards.contains(card))
                 {
-                    self.already_playing
+                    self.cards
+                        .already_playing
                         .retract_card(*card, ConnectionTransitionReason::Superseded);
-                    if !self.explicitly_clued.contains(card) {
-                        self.invisibly_clued
+                    if !self.cards.explicitly_clued.contains(card) {
+                        self.cards
+                            .invisibly_clued
                             .retract_card(*card, ConnectionTransitionReason::Superseded);
                     }
                 }
@@ -1097,36 +1048,32 @@ impl ReplayReducer {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn reduce_clue(&mut self, frame: &mut ReplayEvent<'_>) {
+    fn reduce_clue(&mut self, frame: &mut ReplayEvent<'_>, event: ClueEvent<'_>) {
         let view = frame.view;
-        let profile = frame.profile;
-        let allow_blind_reverse_empathy = frame.allow_blind_reverse_empathy;
+        let profile = frame.config.profile;
+        let allow_blind_reverse_empathy = frame.config.allow_blind_reverse_empathy;
         let entry = frame.entry;
-        let historical = &frame.historical.clone();
-        let before = frame.before;
-        let clue_tokens_before = frame.clue_tokens_before;
-        let ObservedEvent::Clued {
+        let clue_tokens_before = frame.before.clue_tokens;
+        let ClueEvent {
             giver,
             target,
             clue,
             touched,
             untouched,
-        } = &frame.entry.event
-        else {
-            unreachable!("event dispatcher selects its handler")
-        };
+        } = event;
 
         let Some(FixPhase {
             priority_load,
             is_required_fix,
             out_of_order_repairs,
-        }) = self.settle_fix_before_clue(frame)
+        }) = self.settle_fix_before_clue(frame, event)
         else {
             return;
         };
-        let active_invisible =
-            active_invisibly_clued(&self.invisibly_clued, &self.pending_connections);
-        let gotten = protected_cards(&self.explicitly_clued, &active_invisible, &self.chop_moved);
+        let historical = &frame.historical;
+        let before = &frame.before;
+        let active_invisible = self.active_invisible();
+        let gotten = self.cards.protected_with(&active_invisible);
         let old_chop = chop(&self.hands[target.index()], &gotten);
         // Chop movement protects a card but does not give it a Good Touch
         // promise. Its first physical clue must create the same continuing
@@ -1136,28 +1083,25 @@ impl ReplayReducer {
             .iter()
             .copied()
             .filter(|card| {
-                !self.explicitly_clued.contains(card) && !active_invisible.contains(card)
+                !self.cards.explicitly_clued.contains(card) && !active_invisible.contains(card)
             })
             .collect::<Vec<_>>();
         let previously_promptable = self
+            .cards
             .explicitly_clued
             .union(&active_invisible)
             .copied()
             .collect::<CardSet>();
-        self.displace_giver_connections(*giver, touched, historical, entry.turn);
-        let hand = &self.hands[target.index()];
-        if let Some(focus) = focus(hand, touched, old_chop, &gotten) {
+        self.displace_giver_connections(giver, touched, historical, entry.turn);
+        record_clue_facts(&mut self.facts, clue, touched, untouched);
+        self.cards.explicitly_clued.extend(touched.iter().copied());
+        if let Some(focus) = focus(&self.hands[target.index()], touched, old_chop, &gotten) {
             let focus_identity = historical.identity(focus);
             // Save meaning depends on the actual pre-clue chop, not
             // another card that could be a Positional Discard.
             // https://hanabi.github.io/level-1/#the-5-save
             let focus_was_chop = old_chop == Some(focus);
-            record_clue_facts(&mut self.facts, *clue, touched, untouched);
-            self.explicitly_clued.extend(touched.iter().copied());
-            let raw_focus_identities = focus_identity.map_or_else(
-                || IdentitySet::from_facts(self.facts[focus.index()]),
-                IdentitySet::singleton,
-            );
+            let raw_focus_identities = self.identity_domain(historical, focus);
             // The Load Clue relocates the connector promised by Priority.
             // It does not introduce an unrelated delayed rank-clue branch.
             let raw_focus_identities = if priority_load.is_empty() {
@@ -1189,39 +1133,33 @@ impl ReplayReducer {
                 .pending_connections
                 .active()
                 .find(|connection| {
-                    connection.actor == *target
+                    connection.actor == target
                         && connection.cards.first() == Some(&focus)
                         && clue.matches(connection.expected)
                 })
                 .map(|connection| connection.expected);
-            let mut impossible_shorter_readings = IdentitySet::default();
+            let snapshot_context = SnapshotContext {
+                profile,
+                giver,
+                target,
+                focus,
+                view,
+                hands: &self.hands,
+                facts: &self.facts,
+                gotten: &previously_promptable,
+                already_playing: &self.cards.already_playing,
+                pending_connections: &self.pending_connections,
+                convention_facts: self.signals.facts(),
+                chop_moved: &self.cards.chop_moved,
+                stack_heights: self.stack_heights,
+                allow_blind_reverse_empathy,
+            };
             let mut play_identities = active_connector_identity.map_or_else(
-                || {
-                    snapshot_play_identities(
-                        &SnapshotContext {
-                            profile,
-                            giver: *giver,
-                            target: *target,
-                            focus,
-                            view,
-                            hands: &self.hands,
-                            facts: &self.facts,
-                            gotten: &previously_promptable,
-                            already_playing: &self.already_playing,
-                            pending_connections: &self.pending_connections,
-                            convention_facts: self.signals.facts(),
-                            chop_moved: &self.chop_moved,
-                            stack_heights: self.stack_heights,
-                            allow_blind_reverse_empathy,
-                        },
-                        focus_identities,
-                        entry.turn,
-                    )
-                },
+                || snapshot_play_identities(&snapshot_context, focus_identities, entry.turn),
                 IdentitySet::singleton,
             );
             if focus_identity.is_none()
-                && *clue == Clue::Rank(Rank::Two)
+                && clue == Clue::Rank(Rank::Two)
                 && !claimed_identities.is_empty()
             {
                 // Good Touch rejects a duplicated direct play, but it
@@ -1237,47 +1175,28 @@ impl ReplayReducer {
                 let delayed_claimed = raw_focus_identities
                     .intersection(claimed_identities)
                     .iter()
-                    .filter(|identity| {
-                        identity.rank.number() > self.stack_heights[identity.suit.index()] + 1
-                    })
+                    .filter(|identity| is_delayed_at(self.stack_heights, *identity))
                     .collect::<IdentitySet>();
-                let delayed_claimed_plays = snapshot_play_identities(
-                    &SnapshotContext {
-                        profile,
-                        giver: *giver,
-                        target: *target,
-                        focus,
-                        view,
-                        hands: &self.hands,
-                        facts: &self.facts,
-                        gotten: &previously_promptable,
-                        already_playing: &self.already_playing,
-                        pending_connections: &self.pending_connections,
-                        convention_facts: self.signals.facts(),
-                        chop_moved: &self.chop_moved,
-                        stack_heights: self.stack_heights,
-                        allow_blind_reverse_empathy,
-                    },
-                    delayed_claimed,
-                    entry.turn,
-                );
+                let delayed_claimed_plays =
+                    snapshot_play_identities(&snapshot_context, delayed_claimed, entry.turn);
                 focus_identities = focus_identities.union(delayed_claimed_plays);
                 play_identities = play_identities.union(delayed_claimed_plays);
             }
-            // Speculation and commit must both read the same pre-clue
-            // convention snapshot. Pushing the new Play signal may
-            // reactivate a previously fixed card; allowing commit to
-            // observe that mutation made it manufacture a loaded
-            // connection and Fix that simulation never proposed.
+            // Speculation reads this pre-clue convention snapshot. Pushing
+            // the new Play signal may reactivate a previously fixed card,
+            // and commit plans from the facts after that push; so commit
+            // takes its Fix from the speculative hypothesis instead of
+            // recomputing one, which would manufacture a loaded connection
+            // and Fix that simulation never proposed.
             let convention_facts_before_clue = self.signals.facts().clone();
             let connection_context = ConnectionPlanningContext {
                 profile,
                 view,
                 turn: entry.turn,
-                giver: *giver,
-                target: *target,
+                giver,
+                target,
                 focus,
-                clue: *clue,
+                clue,
                 touches: CurrentClueTouches(touched),
                 hands: &self.hands,
                 facts: &self.facts,
@@ -1285,23 +1204,20 @@ impl ReplayReducer {
                 clues: &self.clues,
                 promptable_before: PromptableBeforeClue(&previously_promptable),
                 protected_before: &gotten,
-                already_playing: &self.already_playing,
+                already_playing: &self.cards.already_playing,
                 declined_direct_plays: &self.declined_direct_plays,
                 convention_facts: &convention_facts_before_clue,
-                chop_moved: &self.chop_moved,
+                chop_moved: &self.cards.chop_moved,
                 stack_heights: self.stack_heights,
                 allow_blind_reverse_empathy,
             };
+            let impossible_shorter_readings;
             (play_identities, impossible_shorter_readings) = self.longer_connection_readings(
-                frame,
                 &connection_context,
-                &convention_facts_before_clue,
-                focus,
+                historical,
                 focus_was_chop,
                 focus_identities,
-                &previously_promptable,
                 play_identities,
-                impossible_shorter_readings,
             );
             let three_bluff_targets =
                 self.three_bluff_targets(&connection_context, historical, focus_identities);
@@ -1326,13 +1242,13 @@ impl ReplayReducer {
                 && matches!(clue, Clue::Suit(_))
                 && rule_enabled(profile, HGroupRuleId::BasicMoves)
             {
-                self.visible_finesse_prefix(&connection_context, historical, &previously_promptable)
+                self.visible_finesse_prefix(&connection_context, historical)
             } else {
                 Vec::new()
             };
             play_identities = interpretation_plan.play_identities;
             let save_identities = interpretation_plan.save_identities;
-            let target_already_loaded = self.pending_connections.actor_has_active(*target);
+            let target_already_loaded = self.pending_connections.actor_has_active(target);
             let direct_play = play_identities
                 .iter()
                 .filter(|identity| {
@@ -1346,7 +1262,7 @@ impl ReplayReducer {
                     connection_context.simulate(
                         identity,
                         &self.pending_connections,
-                        &self.invisibly_clued,
+                        &self.cards.invisibly_clued,
                     )
                 })
                 .collect::<Vec<_>>();
@@ -1414,7 +1330,7 @@ impl ReplayReducer {
                 .then(|| play_identities.single())
                 .flatten()
                 .filter(|identity| {
-                    *clue == Clue::Suit(identity.suit)
+                    clue == Clue::Suit(identity.suit)
                         && identity.rank == Rank::Five
                         && is_playable_at(self.stack_heights, *identity)
                 });
@@ -1425,12 +1341,12 @@ impl ReplayReducer {
                 focus_identities,
                 completing_suit.is_some(),
             );
-            self.clues.push(HGroupClueInterpretation {
+            let current_clue = HGroupClueInterpretation {
                 turn: entry.turn,
-                giver: *giver,
-                target: *target,
-                clue: *clue,
-                touched: touched.clone(),
+                giver,
+                target,
+                clue,
+                touched: touched.to_vec(),
                 stack_heights: self.stack_heights,
                 focus,
                 focus_was_chop,
@@ -1448,12 +1364,8 @@ impl ReplayReducer {
                 previously_gotten: previously_promptable.iter().copied().collect(),
                 hypotheses: connection_hypotheses,
                 unresolved_visible_prefix,
-            });
-            let current_clue = self
-                .clues
-                .last()
-                .expect("the current clue was just appended")
-                .clone();
+            };
+            self.clues.push(current_clue.clone());
             let signal_kind = match kind {
                 HGroupClueKind::Play | HGroupClueKind::PlayOrSave => Some(HGroupMoveKind::PlayClue),
                 HGroupClueKind::Save(_) => Some(HGroupMoveKind::SaveClue),
@@ -1468,8 +1380,8 @@ impl ReplayReducer {
                 push_signal(
                     &mut self.signals,
                     entry,
-                    *giver,
-                    Some(*target),
+                    giver,
+                    Some(target),
                     signal_kind,
                     vec![focus],
                     signal_identity,
@@ -1479,6 +1391,7 @@ impl ReplayReducer {
             {
                 self.commit_play_connections(
                     frame,
+                    event,
                     &PlayCommit {
                         focus,
                         gotten: &gotten,
@@ -1492,16 +1405,11 @@ impl ReplayReducer {
             }
             if is_required_fix {
                 self.required_fixes.retain(|obligation| {
-                    let required = obligation.required;
-                    !(required.actor == *giver
-                        && required.target == *target
-                        && touched.contains(&required.focus)
-                        && clue.matches(required.identity))
+                    !obligation
+                        .required
+                        .is_fixed_by(giver, target, clue, touched)
                 });
             }
-        } else {
-            record_clue_facts(&mut self.facts, *clue, touched, untouched);
-            self.explicitly_clued.extend(touched.iter().copied());
         }
         for connection in out_of_order_repairs {
             self.pending_connections.cancel_where(
@@ -1527,8 +1435,8 @@ impl ReplayReducer {
             push_signal(
                 &mut self.signals,
                 entry,
-                *giver,
-                Some(*target),
+                giver,
+                Some(target),
                 HGroupMoveKind::PlayClue,
                 vec![connection.focus],
                 Some(connection.focus_identity),
@@ -1536,15 +1444,16 @@ impl ReplayReducer {
             push_signal(
                 &mut self.signals,
                 entry,
-                *giver,
-                Some(*target),
+                giver,
+                Some(target),
                 HGroupMoveKind::Prompt,
                 connection.cards.clone(),
                 Some(connection.expected),
             );
             let focus = connection.focus;
             let promise = self.pending_connections.start(entry.turn, connection);
-            self.already_playing
+            self.cards
+                .already_playing
                 .insert_from(EffectSource::Promise(promise), focus);
         }
         self.historical_clue_tokens = self.historical_clue_tokens.saturating_sub(1);
@@ -1570,9 +1479,7 @@ impl ReplayReducer {
                 // blind plays can demonstrate and resolve it.
                 let delayed = play_identities
                     .iter()
-                    .filter(|identity| {
-                        identity.rank.number() > self.stack_heights[identity.suit.index()] + 1
-                    })
+                    .filter(|identity| is_delayed_at(self.stack_heights, *identity))
                     .collect::<IdentitySet>();
                 delayed.single()
             })
@@ -1648,10 +1555,7 @@ impl ReplayReducer {
             .iter()
             .copied()
             .map(|card| {
-                let direct = historical.identity(card).map_or_else(
-                    || IdentitySet::from_facts(self.facts[card.index()]),
-                    IdentitySet::singleton,
-                );
+                let direct = self.identity_domain(historical, card);
                 let good_touch = snapshot_good_touch_identities(
                     card,
                     direct,
@@ -1682,10 +1586,7 @@ impl ReplayReducer {
         let non_focus_trash_identities = non_focus_identities
             .iter()
             .filter_map(|(card, good_touch)| {
-                let direct = historical.identity(*card).map_or_else(
-                    || IdentitySet::from_facts(self.facts[card.index()]),
-                    IdentitySet::singleton,
-                );
+                let direct = self.identity_domain(historical, *card);
                 let trash = if completes_suit {
                     direct.without(focus_identities).without(*good_touch)
                 } else if good_touch.is_empty() {
@@ -1771,7 +1672,7 @@ impl ReplayReducer {
         focus_identities
             .iter()
             .filter(|identity| {
-                identity.rank.number() > self.stack_heights[identity.suit.index()]
+                !is_trash_at(self.stack_heights, *identity)
                     && !gotten.iter().copied().any(|other| {
                         if other == focus {
                             return false;
@@ -1797,7 +1698,7 @@ impl ReplayReducer {
         let convention_facts_before_clue = context.convention_facts;
         touched.iter().all(|card| {
             previously_promptable.contains(card)
-                && (self.already_playing.contains(card)
+                && (self.cards.already_playing.contains(card)
                     || primary::prior_play_is_ready(
                         *card,
                         context.facts_before[card.index()],
@@ -1932,7 +1833,6 @@ impl ReplayReducer {
         &self,
         connection_context: &ConnectionPlanningContext<'_>,
         historical: &HistoricalView<'_>,
-        previously_promptable: &CardSet,
     ) -> Vec<ClueConnectionStep> {
         let view = connection_context.view;
         let focus = connection_context.focus;
@@ -1947,23 +1847,12 @@ impl ReplayReducer {
                     allow_blind_reverse_empathy: true,
                     ..*connection_context
                 };
-                let plan =
-                    context.simulate(identity, &self.pending_connections, &self.invisibly_clued);
-                let complete = identity.connectors(height).all(|expected| {
-                    self.pending_connections.identity_is_queued(expected)
-                        || interpretation::snapshot_accounted(
-                            expected,
-                            focus,
-                            view,
-                            &self.hands,
-                            &self.facts,
-                            previously_promptable,
-                        )
-                        || plan
-                            .connection_steps
-                            .iter()
-                            .any(|step| step.expected == expected)
-                });
+                let plan = context.simulate(
+                    identity,
+                    &self.pending_connections,
+                    &self.cards.invisibly_clued,
+                );
+                let complete = self.connection_complete(&context, identity, &plan);
                 let feasible = plan.connection_steps.iter().all(|step| {
                     step.cards.last().is_some_and(|card| {
                         historical.identity(*card) == Some(step.expected)
@@ -2022,22 +1911,20 @@ impl ReplayReducer {
                 },
             );
             for displaced in displaced_connections {
-                self.already_playing.remove(&displaced);
-                if !self.explicitly_clued.contains(&displaced)
-                    && !self
-                        .pending_connections
-                        .iter()
-                        .any(|connection| connection.cards.contains(&displaced))
-                {
-                    self.invisibly_clued.remove(&displaced);
-                }
+                self.cards.already_playing.remove(&displaced);
+                self.release_invisible(displaced);
             }
         }
     }
 
     /// Phase 4 of a clue: commit the chosen Play reading's connections.
     #[allow(clippy::too_many_lines)]
-    fn commit_play_connections(&mut self, frame: &mut ReplayEvent<'_>, chosen: &PlayCommit<'_>) {
+    fn commit_play_connections(
+        &mut self,
+        frame: &ReplayEvent<'_>,
+        event: ClueEvent<'_>,
+        chosen: &PlayCommit<'_>,
+    ) {
         let PlayCommit {
             focus,
             gotten,
@@ -2050,31 +1937,28 @@ impl ReplayReducer {
         let focus_identity = frame.historical.identity(focus);
         let event_connection_transition_start = frame.event_connection_transition_start;
         let view = frame.view;
-        let profile = frame.profile;
-        let allow_blind_reverse_empathy = frame.allow_blind_reverse_empathy;
+        let profile = frame.config.profile;
+        let allow_blind_reverse_empathy = frame.config.allow_blind_reverse_empathy;
         let entry = frame.entry;
         let historical = &frame.historical;
-        let before = frame.before;
-        let ObservedEvent::Clued {
+        let before = &frame.before;
+        let ClueEvent {
             giver,
             target,
             clue,
             touched,
             ..
-        } = &frame.entry.event
-        else {
-            unreachable!("event dispatcher selects its handler")
-        };
+        } = event;
 
         let previous_connections = self.pending_connections.iter().cloned().collect::<Vec<_>>();
         let committed_plan = ConnectionPlanningContext {
             profile,
             view,
             turn: entry.turn,
-            giver: *giver,
-            target: *target,
+            giver,
+            target,
             focus,
-            clue: *clue,
+            clue,
             touches: CurrentClueTouches(touched),
             hands: &self.hands,
             facts: &self.facts,
@@ -2082,42 +1966,42 @@ impl ReplayReducer {
             clues: &self.clues,
             promptable_before: PromptableBeforeClue(previously_promptable),
             protected_before: gotten,
-            already_playing: &self.already_playing,
+            already_playing: &self.cards.already_playing,
             declined_direct_plays: &self.declined_direct_plays,
             convention_facts: self.signals.facts(),
-            chop_moved: &self.chop_moved,
+            chop_moved: &self.cards.chop_moved,
             stack_heights: self.stack_heights,
             allow_blind_reverse_empathy,
         };
         let (new_connections, _recomputed_fix) = committed_plan.commit(
             connection_identity,
             &mut self.pending_connections,
-            &mut self.invisibly_clued,
+            &mut self.cards.invisibly_clued,
         );
         // Anyone who cannot see the focus (the receiver, or a
         // modeled player who shares that blindness) waits for the
         // optional last blind play before settling the reading.
         if focus_identity.is_none()
+            && let Some(reading) = connection_identity
             && let Some(extension) = double_finesse_extension(
-                connection_identity,
-                *clue,
+                reading,
+                clue,
                 focus,
                 &new_connections,
                 &self.hands,
                 gotten,
-                &self.already_playing,
+                &self.cards.already_playing,
                 historical,
                 self.facts[focus.index()],
             )
         {
             // The optional step's card is reserved like any
             // other blind connector until its actor declines it.
-            if let Some(card) = self.pending_connections.start_double_finesse_extension(
-                entry.turn,
-                extension,
-                connection_identity.expect("an extension extends a reading"),
-            ) {
-                self.invisibly_clued.insert(card);
+            if let Some(card) = self
+                .pending_connections
+                .start_double_finesse_extension(entry.turn, extension, reading)
+            {
+                self.cards.invisibly_clued.insert(card);
             }
         }
         // The hypothesis is the canonical speculative result.
@@ -2142,9 +2026,9 @@ impl ReplayReducer {
         reconcile_connection_fact_lifecycles(
             &self.pending_connections,
             event_connection_transition_start,
-            &mut self.invisibly_clued,
-            &mut self.already_playing,
-            &mut self.forced_playable,
+            &mut self.cards.invisibly_clued,
+            &mut self.cards.already_playing,
+            &mut self.cards.forced_playable,
         );
         for connection in &new_connections {
             let elimination_finesse = self.signals.facts().identity_claims().iter().any(|claim| {
@@ -2159,7 +2043,7 @@ impl ReplayReducer {
             push_signal(
                 &mut self.signals,
                 entry,
-                *giver,
+                giver,
                 Some(connection.actor),
                 if elimination_finesse {
                     HGroupMoveKind::EliminationFinesse
@@ -2178,7 +2062,7 @@ impl ReplayReducer {
             );
 
             let player_count = self.hands.len();
-            let target_distance = giver.seat_distance(*target, player_count);
+            let target_distance = giver.seat_distance(target, player_count);
             let actor_distance = giver.seat_distance(connection.actor, player_count);
             if connection.kind == HGroupConnectionKind::Finesse && actor_distance > target_distance
             {
@@ -2191,7 +2075,7 @@ impl ReplayReducer {
                 push_signal(
                     &mut self.signals,
                     entry,
-                    *giver,
+                    giver,
                     Some(connection.actor),
                     HGroupMoveKind::ReverseFinesse,
                     connection.cards.clone(),
@@ -2235,7 +2119,7 @@ impl ReplayReducer {
                 } else if matching_finesse_positions > 1 {
                     Some(HGroupMoveKind::AmbiguousFinesse)
                 } else if connection.cards.len() > 1
-                    && first_actual.is_some_and(|identity| bluff_play_connects(*clue, identity))
+                    && first_actual.is_some_and(|identity| bluff_play_connects(clue, identity))
                 {
                     Some(HGroupMoveKind::ClandestineFinesse)
                 } else if connection.cards.len() > 1 {
@@ -2262,7 +2146,7 @@ impl ReplayReducer {
                     push_signal(
                         &mut self.signals,
                         entry,
-                        *giver,
+                        giver,
                         Some(connection.actor),
                         exact,
                         connection.cards.clone(),
@@ -2282,11 +2166,13 @@ impl ReplayReducer {
             || !new_connections.is_empty()
         {
             if new_connections.is_empty() {
-                self.already_playing
+                self.cards
+                    .already_playing
                     .insert_from(EffectSource::Event(entry.turn), focus);
             } else {
                 for connection in &new_connections {
-                    self.already_playing
+                    self.cards
+                        .already_playing
                         .insert_from(EffectSource::Promise(connection.promise), focus);
                 }
             }
@@ -2298,32 +2184,26 @@ impl ReplayReducer {
     ///
     /// Returns the widened Play identities and the shorter readings the
     /// receiver can rule out because they see every blind connector.
-    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    #[allow(clippy::too_many_lines)]
     fn longer_connection_readings(
         &self,
-        frame: &ReplayEvent<'_>,
         connection_context: &ConnectionPlanningContext<'_>,
-        convention_facts_before_clue: &super::ConventionFacts,
-        focus: CardId,
+        historical: &HistoricalView<'_>,
         focus_was_chop: bool,
         focus_identities: IdentitySet,
-        previously_promptable: &CardSet,
         mut play_identities: IdentitySet,
-        mut impossible_shorter_readings: IdentitySet,
     ) -> (IdentitySet, IdentitySet) {
-        let view = frame.view;
-        let profile = frame.profile;
-        let historical = &frame.historical;
-        let ObservedEvent::Clued {
-            giver,
-            target,
-            clue,
-            ..
-        } = &frame.entry.event
-        else {
-            unreachable!("event dispatcher selects its handler")
-        };
+        let view = connection_context.view;
+        let profile = connection_context.profile;
+        let (giver, target, clue) = (
+            &connection_context.giver,
+            &connection_context.target,
+            &connection_context.clue,
+        );
+        let focus = connection_context.focus;
+        let convention_facts_before_clue = connection_context.convention_facts;
         let focus_identity = historical.identity(focus);
+        let mut impossible_shorter_readings = IdentitySet::default();
 
         // The snapshot shortcut handles one missing connector.
         // An Elimination Finesse can also start a longer sequence:
@@ -2359,23 +2239,9 @@ impl ReplayReducer {
             let hypothesis = connection_context.simulate(
                 identity,
                 &self.pending_connections,
-                &self.invisibly_clued,
+                &self.cards.invisibly_clued,
             );
-            let complete = identity.connectors(height).all(|expected| {
-                self.pending_connections.identity_is_queued(expected)
-                    || interpretation::snapshot_accounted(
-                        expected,
-                        focus,
-                        view,
-                        &self.hands,
-                        &self.facts,
-                        previously_promptable,
-                    )
-                    || hypothesis
-                        .connection_steps
-                        .iter()
-                        .any(|step| step.expected == expected)
-            });
+            let complete = self.connection_complete(connection_context, identity, &hypothesis);
             // Visible connectors must match. The blind reactor,
             // however, learns their own connection from the clue:
             // requiring prior identity knowledge would prevent an
@@ -2410,7 +2276,7 @@ impl ReplayReducer {
                         focus,
                         step.expected,
                         convention_facts_before_clue,
-                        &self.chop_moved,
+                        &self.cards.chop_moved,
                         |card| self.facts[card.index()].allows(step.expected),
                     )
                     .is_some_and(|card| step.cards == [card])
@@ -2493,26 +2359,33 @@ impl ReplayReducer {
     }
 
     /// Record a clue's literal information without any convention promise.
-    fn record_literal_clue(&mut self, frame: &ReplayEvent<'_>, kinds: &[HGroupMoveKind]) {
+    fn record_literal_clue(
+        &mut self,
+        frame: &ReplayEvent<'_>,
+        event: ClueEvent<'_>,
+        kinds: &[HGroupMoveKind],
+    ) {
         let entry = frame.entry;
-        let ObservedEvent::Clued {
+        let ClueEvent {
             giver,
             target,
             clue,
             touched,
             untouched,
-        } = &entry.event
-        else {
-            unreachable!("event dispatcher selects its handler")
-        };
-        let previously_gotten = self.explicitly_clued.iter().copied().collect::<Vec<_>>();
+        } = event;
+        let previously_gotten = self
+            .cards
+            .explicitly_clued
+            .iter()
+            .copied()
+            .collect::<Vec<_>>();
         if let Some(focus) = touched.first().copied() {
             self.clues.push(HGroupClueInterpretation {
                 turn: entry.turn,
-                giver: *giver,
-                target: *target,
-                clue: *clue,
-                touched: touched.clone(),
+                giver,
+                target,
+                clue,
+                touched: touched.to_vec(),
                 stack_heights: self.stack_heights,
                 focus,
                 focus_was_chop: false,
@@ -2529,21 +2402,21 @@ impl ReplayReducer {
             });
         }
         for card in touched {
-            self.facts[card.index()].add_positive_clue(*clue);
-            self.explicitly_clued.insert(*card);
+            self.facts[card.index()].add_positive_clue(clue);
+            self.cards.explicitly_clued.insert(*card);
         }
         for card in untouched {
-            self.facts[card.index()].add_negative_clue(*clue);
+            self.facts[card.index()].add_negative_clue(clue);
         }
         self.historical_clue_tokens = self.historical_clue_tokens.saturating_sub(1);
         for kind in kinds {
             push_signal(
                 &mut self.signals,
                 entry,
-                *giver,
-                Some(*target),
+                giver,
+                Some(target),
                 *kind,
-                touched.clone(),
+                touched.to_vec(),
                 None,
             );
         }
@@ -2574,7 +2447,7 @@ impl ReplayReducer {
         let identity = frame
             .historical
             .identity(chop(&self.hands[previous], gotten)?)?;
-        if identity.rank.number() != 2 || self.stack_heights[identity.suit.index()] >= 2 {
+        if identity.rank != Rank::Two || is_trash_at(self.stack_heights, identity) {
             return None;
         }
         let next_has_known_play = self.hands[next].iter().any(|card| {
@@ -2598,18 +2471,20 @@ impl ReplayReducer {
     /// think that they are just giving a stall clue."
     /// - <https://hanabi.github.io/level-9/#stalling-situations>
     /// - <https://hanabi.github.io/level-9/#double-discard-avoidance-dda>
-    fn stalling_situation_stall(&self, frame: &ReplayEvent<'_>) -> Option<HGroupMoveKind> {
-        let ObservedEvent::Clued {
+    fn stalling_situation_stall(
+        &self,
+        frame: &ReplayEvent<'_>,
+        event: ClueEvent<'_>,
+    ) -> Option<HGroupMoveKind> {
+        let ClueEvent {
             giver,
             clue,
             touched,
             ..
-        } = &frame.entry.event
-        else {
-            return None;
+        } = event;
+        let gotten = |card: &CardId| {
+            self.cards.explicitly_clued.contains(card) || self.cards.chop_moved.contains(card)
         };
-        let gotten =
-            |card: &CardId| self.explicitly_clued.contains(card) || self.chop_moved.contains(card);
         if touched.is_empty() || !touched.iter().all(gotten) {
             return None;
         }
@@ -2621,7 +2496,7 @@ impl ReplayReducer {
             .filter(|card| gotten(card))
             .collect::<CardSet>();
         let history = &frame.view.history[..frame.entry_index];
-        let (discarded, _) = discards_and_five_stall(history);
+        let (discarded, _) = self.losses_and_five_clue(history);
         let locked = self.hands[giver.index()].iter().all(gotten);
         let at_eight = self.historical_clue_tokens == MAX_CLUE_TOKENS && frame.entry.turn > 0;
         // The previous player discarded or misplayed a card, and the giver's
@@ -2629,7 +2504,7 @@ impl ReplayReducer {
         let double_discard = last_action(history)
             .and_then(|prior| prior.event.lost_identity())
             .is_some_and(|identity| {
-                identity.rank.number() > self.stack_heights[identity.suit.index()]
+                !is_trash_at(self.stack_heights, identity)
                     && discarded[identity.index()] + 1 == identity.rank.copies()
                     && chop(&self.hands[giver.index()], &gotten_cards)
                         .is_some_and(|card| self.facts[card.index()].allows(identity))
@@ -2639,7 +2514,7 @@ impl ReplayReducer {
         }
         let adds_information = touched.iter().any(|card| {
             let mut after = self.facts[card.index()];
-            after.add_positive_clue(*clue);
+            after.add_positive_clue(clue);
             after.identity_mask() != self.facts[card.index()].identity_mask()
         });
         let better_clue_is_visible = self.hands.iter().enumerate().any(|(player, hand)| {
@@ -2654,7 +2529,7 @@ impl ReplayReducer {
                 let Some(identity) = frame.historical.identity(*card) else {
                     return false;
                 };
-                let needed = identity.rank.number() > self.stack_heights[identity.suit.index()];
+                let needed = !is_trash_at(self.stack_heights, identity);
                 let on_chop = chop == Some(*card);
                 is_playable_at(self.stack_heights, identity)
                     || (needed
@@ -2675,27 +2550,28 @@ impl ReplayReducer {
     /// clue is a required Fix, repairing the promises it fixes. `None` when
     /// the clue is fully handled here (a fully clued endgame stall).
     #[allow(clippy::too_many_lines)]
-    fn settle_fix_before_clue(&mut self, frame: &mut ReplayEvent<'_>) -> Option<FixPhase> {
+    fn settle_fix_before_clue(
+        &mut self,
+        frame: &mut ReplayEvent<'_>,
+        event: ClueEvent<'_>,
+    ) -> Option<FixPhase> {
         let view = frame.view;
-        let profile = frame.profile;
+        let profile = frame.config.profile;
         let entry = frame.entry;
         let historical = &frame.historical;
-        let ObservedEvent::Clued {
+        let ClueEvent {
             giver,
             target,
             clue,
             touched,
-            untouched: _,
-        } = &frame.entry.event
-        else {
-            unreachable!("event dispatcher selects its handler")
-        };
+            ..
+        } = event;
 
         let priority_load = if rule_enabled(profile, HGroupRuleId::Priority) {
             super::recognition::retract_loaded_priority(
                 entry,
                 &self.hands,
-                &mut self.forced_playable,
+                &mut self.cards.forced_playable,
                 &mut self.signals,
             )
         } else {
@@ -2709,10 +2585,7 @@ impl ReplayReducer {
                 self.historical_deck_size,
                 self.hands.len(),
                 self.hands.iter().flatten().map(|card| {
-                    let identities = historical.identity(*card).map_or_else(
-                        || IdentitySet::from_facts(self.facts[card.index()]),
-                        IdentitySet::singleton,
-                    );
+                    let identities = self.identity_domain(historical, *card);
                     let identities = if historical.identity(*card).is_none() {
                         identities
                             .iter()
@@ -2721,14 +2594,14 @@ impl ReplayReducer {
                     } else {
                         identities
                     };
-                    let identities = if self.explicitly_clued.contains(card)
+                    let identities = if self.cards.explicitly_clued.contains(card)
                         && historical.identity(*card).is_none()
                         && identities.len() != 1
                         // Refining an entirely played domain cannot cover
                         // any missing rank in fully_clued_endgame. Avoid
                         // recursively rebuilding owner knowledge for it.
                         && identities.iter().any(|identity| {
-                            identity.rank.number() > self.stack_heights[identity.suit.index()]
+                            !is_trash_at(self.stack_heights, identity)
                         }) {
                         subjective_action_context_before(
                             SubjectiveReplayRequest {
@@ -2747,19 +2620,19 @@ impl ReplayReducer {
                     } else {
                         identities
                     };
-                    (self.explicitly_clued.contains(card), identities)
+                    (self.cards.explicitly_clued.contains(card), identities)
                 }),
             )
         {
             // Preserve literal information, but do not manufacture a new
             // convention promise after the team's remaining plays are clued.
-            self.record_literal_clue(frame, &[HGroupMoveKind::Burn]);
+            self.record_literal_clue(frame, event, &[HGroupMoveKind::Burn]);
             return None;
         }
 
         if let Some(stall) = (rule_enabled(profile, HGroupRuleId::Stalling)
             && self.required_fixes.iter().next().is_none())
-        .then(|| self.stalling_situation_stall(frame))
+        .then(|| self.stalling_situation_stall(frame, event))
         .flatten()
         {
             // A player in a stalling situation with no better clue to give
@@ -2767,7 +2640,7 @@ impl ReplayReducer {
             // clue adds its literal information only; it is not a Play Clue
             // and starts no Prompt or Finesse.
             // https://hanabi.github.io/level-9/#the-fill-in-clue
-            self.record_literal_clue(frame, &[stall, HGroupMoveKind::Stall]);
+            self.record_literal_clue(frame, event, &[stall, HGroupMoveKind::Stall]);
             return None;
         }
 
@@ -2777,7 +2650,7 @@ impl ReplayReducer {
                 .retain(|(declined, _)| declined != card);
         }
         let promised_card_fix = self.pending_connections.active().any(|connection| {
-            connection.actor == *target
+            connection.actor == target
                 && !clue.matches(connection.expected)
                 && connection
                     .cards
@@ -2797,16 +2670,18 @@ impl ReplayReducer {
                         // An unrelated new layer can include the same physical
                         // card without reviving a cancelled older identity.
                         let live = self.pending_connections.active().any(|connection| {
-                            connection.actor == *target
+                            connection.actor == target
                                 && connection.cards.first() == Some(card)
                                 && connection.expected == claim.identity
-                        }) || self.invisibly_clued.sources(*card).iter().any(|source| {
-                            matches!(source,
+                        }) || self.cards.invisibly_clued.sources(*card).iter().any(
+                            |source| {
+                                matches!(source,
                             EffectSource::Event(turn) | EffectSource::Rule { turn, .. }
                                 if *turn == claim.turn)
-                        });
+                            },
+                        );
                         live && claim.turn < entry.turn
-                            && claim.target == Some(*target)
+                            && claim.target == Some(target)
                             && claim.cards.first() == Some(card)
                             && !clue.matches(claim.identity)
                             && matches!(
@@ -2821,13 +2696,8 @@ impl ReplayReducer {
                             )
                     })
         });
-        let pre_clue_active_invisible =
-            active_invisibly_clued(&self.invisibly_clued, &self.pending_connections);
-        let pre_clue_gotten = protected_cards(
-            &self.explicitly_clued,
-            &pre_clue_active_invisible,
-            &self.chop_moved,
-        );
+        let pre_clue_active_invisible = self.active_invisible();
+        let pre_clue_gotten = self.cards.protected_with(&pre_clue_active_invisible);
         let hypothetical_connection_fix = self.clues.iter().rev().any(|prior| {
             if !self.pending_connections.actor_had_pending_before(
                 prior.target,
@@ -2865,38 +2735,30 @@ impl ReplayReducer {
                     prior.focus,
                     identity,
                     &pre_clue_gotten,
-                    &self.already_playing,
+                    &self.cards.already_playing,
                     &self.pending_connections,
                     self.stack_heights,
                 )
                 .flatten()
-                .is_some_and(|required| {
-                    required.actor == *giver
-                        && required.target == *target
-                        && touched.contains(&required.focus)
-                        && clue.matches(required.identity)
-                })
+                .is_some_and(|required| required.is_fixed_by(giver, target, clue, touched))
             })
         });
         let out_of_order_repairs = if rule_enabled(profile, HGroupRuleId::OutOfOrderPlay) {
-            self.out_of_order_repairs(view, entry, *giver, *target, *clue, touched)
+            self.out_of_order_repairs(view, entry, giver, target, clue, touched)
         } else {
             Vec::new()
         };
-        let is_required_fix = self.observed_hidden_prefix_fix(frame)
+        let is_required_fix = self.observed_hidden_prefix_fix(frame, event)
             || !out_of_order_repairs.is_empty()
             || promised_card_fix
             || signaled_card_fix
             || hypothetical_connection_fix
             || self.required_fixes.iter().any(|obligation| {
                 let required = obligation.required;
-                required.actor == *giver
-                    && required.target == *target
-                    && touched.contains(&required.focus)
-                    && clue.matches(required.identity)
-                    && !was_clued_before_with(view, entry.turn, required.focus, *clue)
+                required.is_fixed_by(giver, target, clue, touched)
+                    && !was_clued_before_with(view, entry.turn, required.focus, clue)
             });
-        frame.outcome.declined_with_clue = Some(*giver);
+        frame.outcome.declined_with_clue = Some(giver);
         frame.outcome.required_clue_deferral = is_required_fix;
         if is_required_fix {
             // https://hanabi.github.io/level-3/#the-fix-clue
@@ -2907,18 +2769,14 @@ impl ReplayReducer {
             push_signal(
                 &mut self.signals,
                 entry,
-                *giver,
-                Some(*target),
+                giver,
+                Some(target),
                 HGroupMoveKind::FixClue,
-                touched.clone(),
+                touched.to_vec(),
                 None,
             );
             let fixed_cards = touched.iter().copied().collect::<CardSet>();
-            let mut occupied = protected_cards(
-                &self.explicitly_clued,
-                &self.invisibly_clued,
-                &self.chop_moved,
-            );
+            let mut occupied = self.cards.protected();
             occupied.extend(
                 self.pending_connections
                     .iter()
@@ -2926,7 +2784,7 @@ impl ReplayReducer {
             );
             self.pending_connections.repair_actor(
                 entry.turn,
-                *target,
+                target,
                 |card| fixed_cards.contains(&card),
                 |_| {
                     let next = self.hands[target.index()]
@@ -2936,13 +2794,13 @@ impl ReplayReducer {
                         .find(|card| !fixed_cards.contains(card) && !occupied.contains(card));
                     if let Some(next) = next {
                         occupied.insert(next);
-                        self.invisibly_clued.insert(next);
+                        self.cards.invisibly_clued.insert(next);
                     }
                     next
                 },
             );
             for fixed in fixed_cards {
-                self.invisibly_clued.remove(&fixed);
+                self.cards.invisibly_clued.remove(&fixed);
             }
         }
         Some(FixPhase {
@@ -3047,7 +2905,7 @@ impl ReplayReducer {
                 continue;
             }
             let stacks = self.stack_heights;
-            let unplayed = |identity: Card| identity.rank.number() > stacks[identity.suit.index()];
+            let unplayed = |identity: Card| !is_trash_at(stacks, identity);
             // Only public facts eliminate a hypothesis: negative clue
             // information, or its identity already being played (Good
             // Touch). A connector card leaving its hand is not proof,
@@ -3101,29 +2959,28 @@ impl ReplayReducer {
                     continue;
                 }
                 if step.kind == HGroupConnectionKind::Finesse {
-                    self.invisibly_clued
+                    self.cards
+                        .invisibly_clued
                         .extend_from(EffectSource::Promise(promise), cards);
                 }
-                self.already_playing
+                self.cards
+                    .already_playing
                     .insert_from(EffectSource::Promise(promise), focus);
             }
         }
     }
 
     #[allow(clippy::too_many_lines)]
-    fn reduce_play(&mut self, frame: &mut ReplayEvent<'_>) {
+    fn reduce_play(&mut self, frame: &ReplayEvent<'_>, event: PlayEvent) {
         let view = frame.view;
-        let profile = frame.profile;
+        let profile = frame.config.profile;
         let entry = frame.entry;
-        let ObservedEvent::Played {
+        let PlayEvent {
             player,
             card,
             identity,
             successful,
-        } = &frame.entry.event
-        else {
-            unreachable!("event dispatcher selects its handler")
-        };
+        } = &event;
 
         if rule_enabled(profile, HGroupRuleId::SpecialFinesses)
             && let Some(proof) = public_layers::demonstrated_hidden_layer(
@@ -3132,8 +2989,8 @@ impl ReplayReducer {
                 &self.hands,
                 &self.clues,
                 &self.facts,
-                &self.explicitly_clued,
-                &self.forced_playable,
+                &self.cards.explicitly_clued,
+                &self.cards.forced_playable,
                 &self.pending_connections,
                 self.stack_heights,
             )
@@ -3186,7 +3043,7 @@ impl ReplayReducer {
                     step: 0,
                 },
             );
-            self.invisibly_clued.extend_from(
+            self.cards.invisibly_clued.extend_from(
                 EffectSource::Promise(promise),
                 proof
                     .cards
@@ -3264,11 +3121,9 @@ impl ReplayReducer {
         })
         .flatten();
         if let Some(prior) = demonstrated_layer {
-            let active_invisible =
-                active_invisibly_clued(&self.invisibly_clued, &self.pending_connections);
-            let mut gotten =
-                protected_cards(&self.explicitly_clued, &active_invisible, &self.chop_moved);
-            gotten.extend(self.already_playing.iter().copied());
+            let active_invisible = self.active_invisible();
+            let mut gotten = self.cards.protected_with(&active_invisible);
+            gotten.extend(self.cards.already_playing.iter().copied());
             if let Some(next_card) =
                 finesse_position_id(&self.hands[view.observer.index()], &gotten, 0)
             {
@@ -3286,7 +3141,8 @@ impl ReplayReducer {
                     },
                 );
                 if promise != PromiseId::UNASSIGNED {
-                    self.invisibly_clued
+                    self.cards
+                        .invisibly_clued
                         .insert_from(EffectSource::Promise(promise), next_card);
                 }
             }
@@ -3300,32 +3156,20 @@ impl ReplayReducer {
         );
         self.pending_connections
             .prioritize_active_prompts(entry.turn, |connection, candidate| {
-                self.explicitly_clued.contains(&candidate)
+                self.cards.explicitly_clued.contains(&candidate)
                     && self.facts[candidate.index()].allows(connection.expected)
             });
         let failed_connections = advance.failed_focuses;
         let released_candidates = advance.released_candidates;
         for focus in failed_connections {
-            self.already_playing.remove(&focus);
-            self.forced_playable.remove(&focus);
+            self.cards.already_playing.remove(&focus);
+            self.cards.forced_playable.remove(&focus);
             self.invalidated_focuses.insert(focus);
         }
         for released in released_candidates {
-            if !self.explicitly_clued.contains(&released)
-                && !self
-                    .pending_connections
-                    .iter()
-                    .any(|connection| connection.cards.contains(&released))
-            {
-                self.invisibly_clued.remove(&released);
-            }
+            self.release_invisible(released);
         }
-        remove_card(&mut self.hands[player.index()], *card);
-        // A card that left the hand cannot still require a repair, nor
-        // sustain a conditional repair of another card.
-        self.required_fixes.remove_card(*card);
-        self.invisibly_clued.remove(card);
-        self.already_playing.remove(card);
+        self.remove_from_hand(*player, *card);
         if *successful {
             self.stack_heights[identity.suit.index()] = identity.rank.number();
             if identity.rank == Rank::Five {
@@ -3364,16 +3208,9 @@ impl ReplayReducer {
                 |connection| connection.expected == *identity,
             );
             for satisfied in satisfied_elsewhere {
-                self.already_playing.remove(&satisfied);
-                self.forced_playable.remove(&satisfied);
-                if !self.explicitly_clued.contains(&satisfied)
-                    && !self
-                        .pending_connections
-                        .iter()
-                        .any(|connection| connection.cards.contains(&satisfied))
-                {
-                    self.invisibly_clued.remove(&satisfied);
-                }
+                self.cards.already_playing.remove(&satisfied);
+                self.cards.forced_playable.remove(&satisfied);
+                self.release_invisible(satisfied);
             }
         } else {
             self.public_removed[identity.index()] += 1;
@@ -3382,21 +3219,18 @@ impl ReplayReducer {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn reduce_discard(&mut self, frame: &mut ReplayEvent<'_>) {
+    fn reduce_discard(&mut self, frame: &mut ReplayEvent<'_>, event: DiscardEvent) {
         let view = frame.view;
-        let profile = frame.profile;
-        let perspective_depth = frame.perspective_depth;
+        let profile = frame.config.profile;
+        let perspective_depth = frame.config.perspective_depth;
         let entry_index = frame.entry_index;
         let entry = frame.entry;
         let action_is_settled = frame.action_is_settled;
-        let ObservedEvent::Discarded {
+        let DiscardEvent {
             player,
             card,
             identity,
-        } = &frame.entry.event
-        else {
-            unreachable!("event dispatcher selects its handler")
-        };
+        } = &event;
 
         let physically_clued = was_clued_before(view, entry.turn, *card);
         let needs_actor_projection = physically_clued
@@ -3422,30 +3256,7 @@ impl ReplayReducer {
                 subjective.and_then(|context| context.known_identity);
         }
         if action_is_settled && !self.discard_now.contains(card) {
-            record_declined_direct_plays(
-                *player,
-                Some(entry.turn),
-                &self.hands,
-                &self.clues,
-                &self.already_playing,
-                &self.pending_connections,
-                &mut DirectPlayDeclines {
-                    cards: &mut self.declined_direct_plays,
-                    turns: &mut self.declined_direct_play_turns,
-                    known_playable: self.hands[player.index()]
-                        .iter()
-                        .copied()
-                        .filter(|card| {
-                            self.signals
-                                .facts()
-                                .known_identity_before(*card, entry.turn)
-                                .is_some_and(|identity| {
-                                    super::is_playable_at(self.stack_heights, identity)
-                                })
-                        })
-                        .collect(),
-                },
-            );
+            self.decline_direct_plays(*player, entry.turn, Some(entry.turn));
         }
         // A discard declines every currently actionable blind-play
         // promise in the actor's hand. Keeping those one-turn
@@ -3456,11 +3267,10 @@ impl ReplayReducer {
         // graph rather than `forced_playable`, so clearing this set
         // does not erase a downstream obligation that is not due yet.
         for declined in &self.hands[player.index()] {
-            self.forced_playable.remove(declined);
+            self.cards.forced_playable.remove(declined);
         }
-        let active_invisible =
-            active_invisibly_clued(&self.invisibly_clued, &self.pending_connections);
-        let gotten = protected_cards(&self.explicitly_clued, &active_invisible, &self.chop_moved);
+        let active_invisible = self.active_invisible();
+        let gotten = self.cards.protected_with(&active_invisible);
         frame.outcome.actor_saw_normal_discard = chop(&self.hands[player.index()], &gotten)
             == Some(*card)
             || (perspective_depth.models_other_players()
@@ -3468,7 +3278,7 @@ impl ReplayReducer {
                 && subjective.and_then(|context| context.chop) == Some(*card));
         if chop(&self.hands[player.index()], &gotten) == Some(*card) {
             if self.early_game
-                && frame.clue_tokens_before > 0
+                && frame.before.clue_tokens > 0
                 && let Some(two) = self
                     .declined_two_save(frame, *player, &gotten)
                     .filter(|two| !self.unneeded_two_saves.contains(two))
@@ -3481,7 +3291,7 @@ impl ReplayReducer {
         // connectors after one copy is discarded: the other copy takes over
         // as the focus (p4v0s2 #41: Cathy's 4 touched both of Alice's green
         // 4s as a Finesse on Bob's green 3, and Alice discards one of them).
-        let historical = HistoricalView::new(view, entry.turn);
+        let historical = &frame.historical;
         let surviving_copy = self
             .clues
             .iter()
@@ -3499,24 +3309,126 @@ impl ReplayReducer {
             });
         self.pending_connections
             .discard(entry.turn, *player, *card, surviving_copy);
-        remove_card(&mut self.hands[player.index()], *card);
-        // A card that left the hand cannot still require a repair, nor
-        // sustain a conditional repair of another card.
-        self.required_fixes.remove_card(*card);
-        self.invisibly_clued.remove(card);
-        self.already_playing.remove(card);
+        self.remove_from_hand(*player, *card);
         self.public_removed[identity.index()] += 1;
         self.must_clue.remove(player);
         self.historical_clue_tokens = hanabi_core::refunded_clues(self.historical_clue_tokens);
     }
 
-    #[allow(clippy::too_many_lines)]
-    fn reduce_draw(&mut self, frame: &mut ReplayEvent<'_>) {
-        let ObservedEvent::Drew { player, card, .. } = &frame.entry.event else {
-            unreachable!("event dispatcher selects its handler")
-        };
+    /// `actor` acted at `turn` instead of making the direct plays promised in
+    /// their hand. `temporary_from_turn` is set for a discard, a one-round
+    /// hesitation; a clue declines until a later clue retouches the card.
+    fn decline_direct_plays(
+        &mut self,
+        actor: PlayerId,
+        turn: u32,
+        temporary_from_turn: Option<u32>,
+    ) {
+        // Declining does not falsify an already exact, playable identity.
+        // Preserve the known play instead of requiring a redundant re-clue.
+        let known_playable = self.hands[actor.index()]
+            .iter()
+            .copied()
+            .filter(|card| {
+                self.signals
+                    .facts()
+                    .known_identity_before(*card, turn)
+                    .is_some_and(|identity| is_playable_at(self.stack_heights, identity))
+            })
+            .collect();
+        record_declined_direct_plays(
+            actor,
+            temporary_from_turn,
+            &self.hands,
+            &self.clues,
+            &self.cards.already_playing,
+            &self.pending_connections,
+            &mut DirectPlayDeclines {
+                cards: &mut self.declined_direct_plays,
+                turns: &mut self.declined_direct_play_turns,
+                known_playable,
+            },
+        );
+    }
 
-        self.hands[player.index()].push(*card);
+    /// The invisibly clued cards a pending connection still holds.
+    fn active_invisible(&self) -> CardSet {
+        active_invisibly_clued(&self.cards.invisibly_clued, &self.pending_connections)
+    }
+
+    /// Copies of each identity lost so far, and whether any rank-5 clue has
+    /// been given, when `history` holds exactly the entries reduced so far.
+    fn losses_and_five_clue(
+        &self,
+        history: &[ObservedHistoryEntry],
+    ) -> ([u8; IDENTITY_COUNT], bool) {
+        let tracked = (self.public_removed, self.five_clue_seen);
+        debug_assert_eq!(tracked, discards_and_five_stall(history));
+        tracked
+    }
+
+    /// Drops `card`'s invisible clue once nothing holds it: no physical clue
+    /// and no pending connection.
+    fn release_invisible(&mut self, card: CardId) {
+        if !self.cards.explicitly_clued.contains(&card)
+            && !self
+                .pending_connections
+                .iter()
+                .any(|connection| connection.cards.contains(&card))
+        {
+            self.cards.invisibly_clued.remove(&card);
+        }
+    }
+
+    /// Takes a played or discarded card out of `player`'s hand and out of
+    /// the promises that only a held card can carry.
+    fn remove_from_hand(&mut self, player: PlayerId, card: CardId) {
+        remove_card(&mut self.hands[player.index()], card);
+        // A card that left the hand cannot still require a repair, nor
+        // sustain a conditional repair of another card.
+        self.required_fixes.remove_card(card);
+        self.cards.invisibly_clued.remove(&card);
+        self.cards.already_playing.remove(&card);
+    }
+
+    /// What `card` may be: its identity when `historical` shows it, else
+    /// what its clues allow.
+    fn identity_domain(&self, historical: &HistoricalView<'_>, card: CardId) -> IdentitySet {
+        historical.identity(card).map_or_else(
+            || IdentitySet::from_facts(self.facts[card.index()]),
+            IdentitySet::singleton,
+        )
+    }
+
+    /// Whether every connector between the stack and `identity` is already
+    /// queued, accounted for before the clue, or a step of `plan`.
+    fn connection_complete(
+        &self,
+        context: &ConnectionPlanningContext<'_>,
+        identity: Card,
+        plan: &ClueInterpretationHypothesis,
+    ) -> bool {
+        identity
+            .connectors(self.stack_heights[identity.suit.index()])
+            .all(|expected| {
+                self.pending_connections.identity_is_queued(expected)
+                    || interpretation::snapshot_accounted(
+                        expected,
+                        context.focus,
+                        context.view,
+                        &self.hands,
+                        &self.facts,
+                        context.promptable_before.0,
+                    )
+                    || plan
+                        .connection_steps
+                        .iter()
+                        .any(|step| step.expected == expected)
+            })
+    }
+
+    fn reduce_draw(&mut self, player: PlayerId, card: CardId) {
+        self.hands[player.index()].push(card);
         self.historical_deck_size = self.historical_deck_size.saturating_sub(1);
     }
 }
@@ -3529,7 +3441,7 @@ impl ReplayReducer {
 /// <https://hanabi.github.io/level-2/#the-double-finesse--triple-finesse--quadruple-finesse>
 #[allow(clippy::too_many_arguments)]
 fn double_finesse_extension(
-    reading: Option<Card>,
+    reading: Card,
     clue: Clue,
     focus: CardId,
     chain: &[ConnectionObligation],
@@ -3539,7 +3451,6 @@ fn double_finesse_extension(
     historical: &HistoricalView<'_>,
     focus_facts: hanabi_core::ClueFacts,
 ) -> Option<ConnectionObligation> {
-    let reading = reading?;
     let last_blind = chain
         .iter()
         .filter(|step| step.focus == focus && step.kind == HGroupConnectionKind::Finesse)
@@ -3630,9 +3541,9 @@ fn frame_reread_double_finesse(
     clue.hypotheses = extended.into_iter().collect();
 }
 
-/// Checks for bounded lookahead and prefix reuse on the expert replays.
-/// Copies of each identity lost so far, and whether anyone has given a 5
-/// Stall, in `history`.
+/// Copies of each identity lost so far, and whether anyone has given a rank-5
+/// clue, in `history`. Recounts what the reducer tracks incrementally, to check
+/// it in debug builds.
 fn discards_and_five_stall(history: &[ObservedHistoryEntry]) -> ([u8; IDENTITY_COUNT], bool) {
     let mut discarded = [0_u8; IDENTITY_COUNT];
     let mut five_stalled = false;
@@ -3650,6 +3561,7 @@ fn discards_and_five_stall(history: &[ObservedHistoryEntry]) -> ([u8; IDENTITY_C
     (discarded, five_stalled)
 }
 
+/// Checks for bounded lookahead and prefix reuse on the expert replays.
 #[cfg(test)]
 mod prefix_reuse {
     use super::*;
