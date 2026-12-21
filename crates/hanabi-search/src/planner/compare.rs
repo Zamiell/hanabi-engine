@@ -359,7 +359,7 @@ pub(super) fn compare_priority_refund_timing(
 
 /// Compares two forecasts at the last checkpoint both reach: scheduled play
 /// refunds first, then the clue cost each line still owes.
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(super) fn compare_at_common_horizon(
     left: &PlannerActionEvaluation,
     right: &PlannerActionEvaluation,
@@ -570,7 +570,7 @@ pub(super) fn compare_at_common_horizon(
     None
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(super) fn compare_endpoint_evidence(
     left: &PlannerActionEvaluation,
     right: &PlannerActionEvaluation,
@@ -1019,7 +1019,7 @@ pub(super) fn compare_exposed_bottom_deck_chops(
     }
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(super) fn symbolic_fallback_comparison(
     left: &PlannerActionEvaluation,
     right: &PlannerActionEvaluation,

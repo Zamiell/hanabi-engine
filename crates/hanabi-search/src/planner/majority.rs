@@ -593,7 +593,7 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::too_many_lines)]
+    #[expect(clippy::too_many_lines)]
     fn reviewed_visible_coverage_applies_to_root_and_forecast() {
         // p4v0s9 turn7: Cathy sees Bob's touched r3. The reviewed conditional
         // policy says to play p1 in this covered world, as well as when Bob's

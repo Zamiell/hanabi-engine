@@ -585,7 +585,7 @@ fn reviewed_endgame_followup_stops_at_a_certified_perfect_finish() {
 
 // Reuse the expensive reviewed analysis for the endpoint and ablation checks.
 #[test]
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 fn reviewed_turn_forty_four_prefers_a_demonstrated_perfect_finish() {
     let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
         "../h_group/tests/fixtures/game-p4v0s1-before-turn19-revision.json"
@@ -2044,7 +2044,7 @@ fn held_card_development_cannot_buy_away_realized_progress() {
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 fn delayed_known_bdr_is_not_avoidance_at_the_shared_cutoff() {
     // Comparison invariant, not an invented convention/strategy history.
     let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(

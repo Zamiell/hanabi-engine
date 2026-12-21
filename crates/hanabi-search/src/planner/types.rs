@@ -147,7 +147,7 @@ impl ExactActionValue {
 
 /// Deterministic evidence for one root candidate.
 #[derive(Clone, Debug, PartialEq)]
-#[allow(clippy::struct_excessive_bools)] // Independent card facts and evaluation availability.
+#[expect(clippy::struct_excessive_bools)] // Independent card facts and evaluation availability.
 pub struct PlannerActionEvaluation {
     /// A complete projection computation (which may itself stop at uncertainty).
     /// False for unevaluated or interrupted roots; never treat them as zero-value lines.
@@ -484,7 +484,7 @@ pub struct ComparisonBasis {
     pub coverage_probability: Option<(hanabi_core::Card, u64, u64)>,
 }
 
-#[allow(clippy::cast_precision_loss)]
+#[expect(clippy::cast_precision_loss)]
 pub(super) fn ratio(numerator: u64, denominator: u64) -> f64 {
     if denominator == 0 {
         0.0
