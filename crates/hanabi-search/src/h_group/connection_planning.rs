@@ -23,34 +23,14 @@ use super::{
 };
 use crate::{HGroupProfile, IdentitySet};
 
-/// Builds the shared ordered connection graph used by the named Prompt and
-/// Finesse forms. A named form is represented by the graph shape (actor order,
-/// Prompt versus blind connection, ambiguity, and layering), rather than by a
-/// second bespoke transition system.
-///
-/// Sources:
-/// - <https://hanabi.github.io/level-1/#the-prompt>
-/// - <https://hanabi.github.io/level-1/#the-finesse>
-/// - <https://hanabi.github.io/level-2/#the-double-prompt--triple-prompt--quadruple-prompt>
-/// - <https://hanabi.github.io/level-2/#the-double-finesse--triple-finesse--quadruple-finesse>
-/// - <https://hanabi.github.io/level-2/#the-prompt--finesse>
-/// - <https://hanabi.github.io/level-2/#the-reverse-finesse>
-/// - <https://hanabi.github.io/level-2/#the-self-finesse>
-/// - <https://hanabi.github.io/level-5/#the-hidden-finesse>
-/// - <https://hanabi.github.io/level-5/#the-layered-finesse>
-/// - <https://hanabi.github.io/level-5/#the-clandestine-finesse>
-/// - <https://hanabi.github.io/level-5/#the-queued-finesse>
-/// - <https://hanabi.github.io/level-5/#the-ambiguous-finesse>
+/// Cards that were already promptable before the clue being read.
 #[derive(Clone, Copy)]
 pub(super) struct PromptableBeforeClue<'a>(pub(super) &'a CardSet);
 
+/// Cards the clue being read touches.
 #[derive(Clone, Copy)]
 pub(super) struct CurrentClueTouches<'a>(pub(super) &'a [CardId]);
 
-/// Immutable inputs shared by speculative connection planning and the single
-/// canonical commit. Keeping pre-clue promptability and current-clue touches
-/// in distinct types prevents a newly touched card from becoming its own
-/// historical Prompt.
 /// What the reverse stage of the connection search needs from the loop.
 #[derive(Clone, Copy)]
 struct ReverseConnectionQuery<'a> {
@@ -78,6 +58,29 @@ struct FoundConnectionStep {
     recipient_has_direct_play: bool,
 }
 
+/// Builds the shared ordered connection graph used by the named Prompt and
+/// Finesse forms. A named form is represented by the graph shape (actor order,
+/// Prompt versus blind connection, ambiguity, and layering), rather than by a
+/// second bespoke transition system.
+///
+/// These immutable inputs are shared by speculative connection planning and
+/// the single canonical commit. Keeping pre-clue promptability and
+/// current-clue touches in distinct types prevents a newly touched card from
+/// becoming its own historical Prompt.
+///
+/// Sources:
+/// - <https://hanabi.github.io/level-1/#the-prompt>
+/// - <https://hanabi.github.io/level-1/#the-finesse>
+/// - <https://hanabi.github.io/level-2/#the-double-prompt--triple-prompt--quadruple-prompt>
+/// - <https://hanabi.github.io/level-2/#the-double-finesse--triple-finesse--quadruple-finesse>
+/// - <https://hanabi.github.io/level-2/#the-prompt--finesse>
+/// - <https://hanabi.github.io/level-2/#the-reverse-finesse>
+/// - <https://hanabi.github.io/level-2/#the-self-finesse>
+/// - <https://hanabi.github.io/level-5/#the-hidden-finesse>
+/// - <https://hanabi.github.io/level-5/#the-layered-finesse>
+/// - <https://hanabi.github.io/level-5/#the-clandestine-finesse>
+/// - <https://hanabi.github.io/level-5/#the-queued-finesse>
+/// - <https://hanabi.github.io/level-5/#the-ambiguous-finesse>
 pub(super) struct ConnectionPlanningContext<'a> {
     pub(super) profile: HGroupProfile,
     pub(super) view: &'a PlayerView,
@@ -161,6 +164,54 @@ impl ConnectionPlanningContext<'_> {
     }
 }
 
+impl ConnectionPlanningContext<'_> {
+    /// The card Elimination makes `actor`'s Finesse Position for `expected`,
+    /// when that level is enabled.
+    fn elimination_card_for(&self, actor: PlayerId, expected: Card) -> Option<CardId> {
+        rule_enabled(self.profile, HGroupRuleId::Elimination)
+            .then(|| {
+                elimination_finesse_card(
+                    actor,
+                    &self.hands[actor.index()],
+                    self.focus,
+                    expected,
+                    self.convention_facts,
+                    self.chop_moved,
+                    |card| self.facts[card.index()].allows(expected),
+                )
+            })
+            .flatten()
+    }
+
+    /// Cards before the clue: promptable ones plus those already invisibly
+    /// clued, which a Finesse Position skips.
+    fn gotten(&self, invisibly_clued: &ProvenancedCardSet) -> CardSet {
+        self.promptable_before
+            .0
+            .union(invisibly_clued)
+            .copied()
+            .collect()
+    }
+
+    /// The cards of `hands[player_index]`, newest first, a new blind
+    /// connector could use: not yet gotten, scheduled, or the focus itself.
+    fn unclued_candidates(
+        &self,
+        player_index: usize,
+        gotten: &CardSet,
+        scheduled_cards: &CardSet,
+    ) -> Vec<CardId> {
+        self.hands[player_index]
+            .iter()
+            .rev()
+            .copied()
+            .filter(|card| {
+                !gotten.contains(card) && !scheduled_cards.contains(card) && *card != self.focus
+            })
+            .collect()
+    }
+}
+
 /// Search for the connectors a focus identity needs, in convention order.
 impl ConnectionPlanningContext<'_> {
     #[allow(clippy::too_many_lines)]
@@ -171,24 +222,27 @@ impl ConnectionPlanningContext<'_> {
         pending: &mut ConnectionManager,
         required_fix: &mut Option<RequiredFix>,
     ) -> Vec<ConnectionObligation> {
-        let profile = self.profile;
-        let view = self.view;
-        let turn = self.turn;
-        let giver = self.giver;
-        let target = self.target;
-        let focus = self.focus;
-        let clue = self.clue;
-        let same_clue_touched = self.touches.0;
-        let hands = self.hands;
-        let facts = self.facts;
-        let facts_before = self.facts_before;
-        let clues = self.clues;
-        let promptable_before_clue = self.promptable_before.0;
-        let already_playing = self.already_playing;
-        let declined_direct_plays = self.declined_direct_plays;
-        let convention_facts = self.convention_facts;
-        let chop_moved = self.chop_moved;
-        let stack_heights = self.stack_heights;
+        let &Self {
+            profile,
+            view,
+            turn,
+            giver,
+            target,
+            focus,
+            clue,
+            touches: CurrentClueTouches(same_clue_touched),
+            hands,
+            facts,
+            facts_before,
+            clues,
+            promptable_before: PromptableBeforeClue(promptable_before_clue),
+            already_playing,
+            declined_direct_plays,
+            convention_facts,
+            chop_moved,
+            stack_heights,
+            ..
+        } = self;
         let mut scheduled_connections = Vec::new();
         let Some(focus_identity) = focus_identity else {
             return scheduled_connections;
@@ -253,11 +307,7 @@ impl ConnectionPlanningContext<'_> {
             let expected_rank = usize::from(height + offset);
             let expected = Card::new(focus_identity.suit, Rank::ALL[expected_rank]);
             let matches_expected = |card: CardId| {
-                view.identity(card) == Some(expected)
-                    || clues.iter().rev().any(|clue| {
-                        clue.focus == card
-                            && clue.focus_identities == IdentitySet::singleton(expected)
-                    })
+                view.identity(card) == Some(expected) || clue_focus_pins(clues, card, expected)
             };
             // Level1: already-known connectors are not new Prompts. Literal
             // identity can be established on collateral without an already_playing
@@ -319,21 +369,6 @@ impl ConnectionPlanningContext<'_> {
             if expected_is_already_playing {
                 continue;
             }
-            let elimination_card_for = |actor: PlayerId| {
-                rule_enabled(profile, HGroupRuleId::Elimination)
-                    .then(|| {
-                        elimination_finesse_card(
-                            actor,
-                            &hands[actor.index()],
-                            focus,
-                            expected,
-                            convention_facts,
-                            chop_moved,
-                            |card| facts[card.index()].allows(expected),
-                        )
-                    })
-                    .flatten()
-            };
             let mut found = None;
             let ordinary_search_len = if rule_enabled(profile, HGroupRuleId::BasicMoves) {
                 (target.index() + hands.len() - actor_index) % hands.len() + 1
@@ -342,19 +377,16 @@ impl ConnectionPlanningContext<'_> {
             };
             let direct_reverse_connection = rule_enabled(profile, HGroupRuleId::BasicMoves)
                 && !target_loaded
-                && self.reverse_connection_available(
-                    &ReverseConnectionQuery {
-                        actor_index,
-                        ordinary_search_len,
-                        expected,
-                        focus_identity,
-                        invisibly_clued,
-                        scheduled_cards: &scheduled_cards,
-                        scheduled_connections: &scheduled_connections,
-                        pending,
-                    },
-                    &elimination_card_for,
-                );
+                && self.reverse_connection_available(&ReverseConnectionQuery {
+                    actor_index,
+                    ordinary_search_len,
+                    expected,
+                    focus_identity,
+                    invisibly_clued,
+                    scheduled_cards: &scheduled_cards,
+                    scheduled_connections: &scheduled_connections,
+                    pending,
+                });
             if direct_reverse_connection {
                 reverse_cycle_started = true;
             }
@@ -619,11 +651,7 @@ impl ConnectionPlanningContext<'_> {
     /// visible Finesse, or the observer's own unseen Finesse Position.
     /// <https://hanabi.github.io/level-2/#the-reverse-finesse>
     #[allow(clippy::too_many_lines)]
-    fn reverse_connection_available(
-        &self,
-        query: &ReverseConnectionQuery<'_>,
-        elimination_card_for: &dyn Fn(PlayerId) -> Option<CardId>,
-    ) -> bool {
+    fn reverse_connection_available(&self, query: &ReverseConnectionQuery<'_>) -> bool {
         let ReverseConnectionQuery {
             actor_index,
             ordinary_search_len,
@@ -634,22 +662,25 @@ impl ConnectionPlanningContext<'_> {
             scheduled_connections,
             pending,
         } = *query;
-        let (profile, view, turn, giver, target, focus, hands, facts) = (
-            self.profile,
-            self.view,
-            self.turn,
-            self.giver,
-            self.target,
-            self.focus,
-            self.hands,
-            self.facts,
-        );
-        let promptable_before_clue = self.promptable_before.0;
-        let already_playing = self.already_playing;
-        let convention_facts = self.convention_facts;
-        let chop_moved = self.chop_moved;
-        let stack_heights = self.stack_heights;
-        let allow_blind_reverse_empathy = self.allow_blind_reverse_empathy;
+        let &Self {
+            profile,
+            view,
+            turn,
+            giver,
+            target,
+            focus,
+            hands,
+            facts,
+            promptable_before: PromptableBeforeClue(promptable_before_clue),
+            already_playing,
+            convention_facts,
+            chop_moved,
+            stack_heights,
+            allow_blind_reverse_empathy,
+            ..
+        } = self;
+        let elimination_card_for = |actor| self.elimination_card_for(actor, expected);
+        let gotten = self.gotten(invisibly_clued);
         let reverse_finesse_positions = (ordinary_search_len..hands.len())
             .filter_map(|distance| {
                 let candidate_index = (actor_index + distance) % hands.len();
@@ -692,20 +723,8 @@ impl ConnectionPlanningContext<'_> {
                             return false;
                         }
                         let actor = PlayerId::from_index(candidate_index);
-                        let gotten = promptable_before_clue
-                            .union(invisibly_clued)
-                            .copied()
-                            .collect::<CardSet>();
-                        let unclued = hands[candidate_index]
-                            .iter()
-                            .rev()
-                            .copied()
-                            .filter(|card| {
-                                !gotten.contains(card)
-                                    && !scheduled_cards.contains(card)
-                                    && *card != focus
-                            })
-                            .collect::<Vec<_>>();
+                        let unclued =
+                            self.unclued_candidates(candidate_index, &gotten, scheduled_cards);
                         unclued
                             .iter()
                             .position(|card| {
@@ -815,17 +834,18 @@ impl ConnectionPlanningContext<'_> {
             deferred_prompt,
             recipient_has_direct_play,
         } = step;
-        let (view, turn, giver, target, focus, hands, facts) = (
-            self.view,
-            self.turn,
-            self.giver,
-            self.target,
-            self.focus,
-            self.hands,
-            self.facts,
-        );
-        let same_clue_touched = self.touches.0;
-        let promptable_before_clue = self.promptable_before.0;
+        let &Self {
+            view,
+            turn,
+            giver,
+            target,
+            focus,
+            hands,
+            facts,
+            touches: CurrentClueTouches(same_clue_touched),
+            promptable_before: PromptableBeforeClue(promptable_before_clue),
+            ..
+        } = self;
         scheduled_cards.extend(cards.iter().copied());
         let connection_cards = cards.clone();
         let promise = pending.start(
@@ -926,34 +946,21 @@ impl ConnectionPlanningContext<'_> {
         invisibly_clued: &ProvenancedCardSet,
         required_fix: Option<RequiredFix>,
     ) -> Option<(PlayerId, Vec<CardId>, HGroupConnectionKind)> {
-        let profile = self.profile;
-        let view = self.view;
-        let turn = self.turn;
-        let giver = self.giver;
-        let target = self.target;
-        let focus = self.focus;
-        let hands = self.hands;
-        let facts = self.facts;
-        let promptable_before_clue = self.promptable_before.0;
-        let convention_facts = self.convention_facts;
-        let chop_moved = self.chop_moved;
-        let stack_heights = self.stack_heights;
-        let allow_blind_reverse_empathy = self.allow_blind_reverse_empathy;
-        let elimination_card_for = |actor: PlayerId| {
-            rule_enabled(profile, HGroupRuleId::Elimination)
-                .then(|| {
-                    elimination_finesse_card(
-                        actor,
-                        &hands[actor.index()],
-                        focus,
-                        expected,
-                        convention_facts,
-                        chop_moved,
-                        |card| facts[card.index()].allows(expected),
-                    )
-                })
-                .flatten()
-        };
+        let &Self {
+            profile,
+            view,
+            turn,
+            giver,
+            target,
+            focus,
+            hands,
+            facts,
+            promptable_before: PromptableBeforeClue(promptable_before_clue),
+            stack_heights,
+            allow_blind_reverse_empathy,
+            ..
+        } = self;
+        let gotten = self.gotten(invisibly_clued);
         let mut unknown_observer_fallback = None;
         let mut found = None;
         // A visible recipient connector can resolve the ambiguity only
@@ -1005,18 +1012,7 @@ impl ConnectionPlanningContext<'_> {
             if (target == actor && !recipient_can_self_finesse) || giver == actor {
                 continue;
             }
-            let gotten = promptable_before_clue
-                .union(invisibly_clued)
-                .copied()
-                .collect::<CardSet>();
-            let unclued = hands[candidate_index]
-                .iter()
-                .rev()
-                .copied()
-                .filter(|card| {
-                    !gotten.contains(card) && !scheduled_cards.contains(card) && *card != focus
-                })
-                .collect::<Vec<_>>();
+            let unclued = self.unclued_candidates(candidate_index, &gotten, scheduled_cards);
             if unclued.first().is_some_and(|card| {
                 visible_reverse_candidate_was_just_declined(
                     view,
@@ -1029,7 +1025,7 @@ impl ConnectionPlanningContext<'_> {
             }) {
                 continue;
             }
-            let cards = if let Some(card) = elimination_card_for(actor) {
+            let cards = if let Some(card) = self.elimination_card_for(actor, expected) {
                 // Elimination changes this actor's Finesse position, not
                 // the validity of the whole clue. Select before checking
                 // visibility so a wrong selected card cannot be skipped.
@@ -1390,9 +1386,7 @@ pub(super) fn replay_identity_is_queued(
     replay.pending_connections.identity_is_queued(identity)
         || replay.cards.already_playing.iter().any(|card| {
             view.identity(*card) == Some(identity)
-                || replay.clues.iter().rev().any(|clue| {
-                    clue.focus == *card && clue.focus_identities == IdentitySet::singleton(identity)
-                })
+                || clue_focus_pins(&replay.clues, *card, identity)
         })
         || (identity_is_still_useful
             && replay.clues.iter().any(|clue| {
@@ -1400,4 +1394,11 @@ pub(super) fn replay_identity_is_queued(
                     card_is_still_held(*card) && *identities == IdentitySet::singleton(identity)
                 })
             }))
+}
+
+/// Whether some clue focused `card` and pinned its focus to `identity`.
+fn clue_focus_pins(clues: &[HGroupClueInterpretation], card: CardId, identity: Card) -> bool {
+    clues
+        .iter()
+        .any(|clue| clue.focus == card && clue.focus_identities == IdentitySet::singleton(identity))
 }
