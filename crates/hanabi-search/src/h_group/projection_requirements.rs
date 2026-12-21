@@ -121,7 +121,12 @@ pub(super) fn assess(
     requirement: &ProjectionRequirement,
 ) -> DependencyAssessment {
     let status = if let ProjectionRequirementKind::ClueAdmission { checks } = &requirement.kind {
-        admission_status(checks)
+        // An undeducible view leaves every requirement conditional.
+        if LogicalDeductions::new(view.clone()).is_err() {
+            DependencyStatus::Conditional { witness: None }
+        } else {
+            admission_status(checks)
+        }
     } else if let Action::Play(card) = requirement.action {
         if view.hands[requirement.actor.index()]
             .iter()
