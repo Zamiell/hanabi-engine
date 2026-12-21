@@ -35,7 +35,7 @@ fn every_semantic_move_links_to_its_documented_rule() {
 fn documentation_urls_match_the_variant_doc_links() {
     // The variant's doc comment is the readable source; `documentation_url`
     // must link the same section.
-    let source = include_str!("../../h_group.rs");
+    let source = include_str!("../move_kind.rs");
     let enum_body = source
         .split_once("pub enum HGroupMoveKind {")
         .expect("move-kind enum exists")
