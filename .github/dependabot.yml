@@ -1,0 +1,16 @@
+# Weekly update PRs for the pinned GitHub Actions (SHA-pinned) and the exact
+# development dependency pins. Rust crates are upgraded deliberately instead.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /scripts
+    schedule:
+      interval: weekly

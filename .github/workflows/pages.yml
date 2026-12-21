@@ -1,17 +1,14 @@
 name: Web page
 
 # Publishes the browser page (web/), with the engine compiled to WebAssembly,
-# to GitHub Pages. Hanab Live links to it at hanab.live/engine.
+# to GitHub Pages. Hanab Live links to it at hanab.live/engine. It deploys
+# only after CI passes on main, so a failing commit is never published.
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
-    paths:
-      - "crates/**"
-      - "web/**"
-      - "scripts/build-web.sh"
-      - "Cargo.*"
-      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -26,14 +23,25 @@ env:
 
 jobs:
   build:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: |
+      - name: Check out the commit CI tested
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Install stable Rust with the WASI target
+        run: |
           rustup toolchain install stable --profile minimal --target wasm32-wasip1
           rustup default stable
-      - run: scripts/build-web.sh
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build the page
+        run: scripts/build-web.sh
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: target/web

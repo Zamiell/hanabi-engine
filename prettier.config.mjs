@@ -6,7 +6,7 @@ const config = {
   overrides: [
     // Allow proper formatting of JSONC files that have JSON file extensions.
     {
-      files: ["**/.vscode/*.json", "**/tsconfig.*.json", "**/tsconfig.json"],
+      files: ["**/.vscode/*.json"],
       options: {
         parser: "jsonc",
       },

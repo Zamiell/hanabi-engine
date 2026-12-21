@@ -16,6 +16,8 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Play 200 seeds and compare baseline
         run: |
           if [[ ! -f crates/hanabi-search/tests/fixtures/h_group_max_self_play_200.json ]]; then

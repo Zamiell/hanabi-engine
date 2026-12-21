@@ -14,14 +14,32 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
+# Tool versions come from .config/tool-versions.env, which scripts/check.sh
+# also reads. Each job loads it into the environment first. Rust jobs cache
+# their builds per job with rust-cache.
 jobs:
   msrv:
+    # The version in this name is .config/tool-versions.env's MSRV_TOOLCHAIN
+    # (job names cannot read step environment).
     name: Minimum supported Rust (1.100)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - run: rustup toolchain install 1.100.0 --profile minimal
-      - run: cargo +1.100.0 check --workspace --all-targets --all-features --locked
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Load pinned tool versions
+        run: grep -v '^#' .config/tool-versions.env >> "$GITHUB_ENV"
+
+      - name: Install the minimum supported Rust
+        run: rustup toolchain install "$MSRV_TOOLCHAIN" --profile minimal
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Check the workspace
+        run: cargo +"$MSRV_TOOLCHAIN" check --workspace --all-targets --all-features --locked
 
   quality:
     name: Build, test, and lint
@@ -32,10 +50,16 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Load pinned tool versions
+        run: grep -v '^#' .config/tool-versions.env >> "$GITHUB_ENV"
+
       - name: Install stable Rust with lint tools
         run: |
           rustup toolchain install stable --profile minimal --component clippy,rustfmt
           rustup default stable
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Install Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -49,7 +73,14 @@ jobs:
       - name: Install cargo-nextest
         uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
-          tool: nextest@0.9.152
+          tool: nextest@${{ env.NEXTEST_VERSION }}
+
+      - name: Install Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.x"
+          cache: pip
+          cache-dependency-path: scripts/requirements*.txt
 
       - name: Install Python development dependencies
         run: |
@@ -57,12 +88,12 @@ jobs:
           .venv/bin/python -m pip install --requirement scripts/requirements-dev.txt
 
       - name: Install Hawk toolchain
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install "$HAWK_TOOLCHAIN" --profile minimal
 
-      - name: Install cargo-hawk 0.1.18
+      - name: Install cargo-hawk
         run: |
           curl --proto '=https' --tlsv1.2 -LsSf \
-            https://github.com/astral-sh/hawk/releases/download/0.1.18/cargo-hawk-installer.sh \
+            "https://github.com/astral-sh/hawk/releases/download/$HAWK_VERSION/cargo-hawk-installer.sh" \
             | sh
 
       - name: Build, test, and lint
@@ -79,29 +110,57 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Load pinned tool versions
+        run: grep -v '^#' .config/tool-versions.env >> "$GITHUB_ENV"
+
       - name: Install stable Rust
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
 
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
       - name: Install cargo-nextest
         uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
-          tool: nextest@0.9.152
+          tool: nextest@${{ env.NEXTEST_VERSION }}
 
-      # TODO: remove this exclusion once the engine matches the fixtures. The
-      # whole-replay tests compare the engine's move with the fixture's at
-      # every turn, and they fail while fixture disagreements are still under
-      # review. They still run locally in `scripts/check.sh --full`.
+      # Excludes .config/known-failures.txt, which the next job runs.
       - name: Run the slow tier
-        run: >-
-          cargo nextest run --profile slow --workspace --all-targets
-          --all-features --locked --no-fail-fast
-          -E 'all()
-          - test(=h_group::tests::replay::first_expert_replay_reviewed_prefix_matches_engine)
-          - test(=h_group::tests::replay::second_expert_replay_matches_engine)
-          - test(=h_group::tests::replay::third_expert_replay_matches_engine)
-          - test(=h_group::tests::replay::fourth_expert_replay_matches_engine)'
+        run: scripts/check.sh --slow
+
+  known-failures:
+    name: Known whole-replay failures
+    runs-on: ubuntu-latest
+    # The whole-replay parity tests in .config/known-failures.txt fail while
+    # fixture disagreements are under review. Running them here, without
+    # failing the workflow, lets `scripts/workflow.py ci` report them.
+    continue-on-error: true
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Load pinned tool versions
+        run: grep -v '^#' .config/tool-versions.env >> "$GITHUB_ENV"
+
+      - name: Install stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+        with:
+          tool: nextest@${{ env.NEXTEST_VERSION }}
+
+      - name: Run the known failures
+        run: scripts/check.sh --known-failures
 
   exhaustive-h-group-profiles:
     name: Exhaustive H-Group profile matrix
@@ -117,5 +176,38 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
 
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
       - name: Test every cumulative H-Group profile
         run: scripts/check-exhaustive.sh
+
+  web:
+    name: WebAssembly page
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install stable Rust with the WASI target
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-wasip1
+          rustup default stable
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Build the page
+        run: scripts/build-web.sh
+
+      # Unit tests for the page's helpers, and one engine analysis run through
+      # the page's own WASI host (web/tests/smoke.test.js).
+      - name: Test the page
+        run: node --test web/tests/*.test.js
