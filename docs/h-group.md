@@ -42,8 +42,8 @@ finesse resolution.
 | max (26) | Max                      | the uncommon extensions collected in the H-Group extras chapters           |
 
 This is the source list of level titles; `H_GROUP_LEVELS` in
-`crates/hanabi-search/src/h_group/levels.rs` is its machine-readable version. The
-[documentation coverage](h-group-coverage.md) inventory counts each level's
+`crates/hanabi-search/src/h_group/levels.rs` is its machine-readable version.
+The [documentation coverage](h-group-coverage.md) inventory counts each level's
 documentation sections.
 
 ## Algorithm
