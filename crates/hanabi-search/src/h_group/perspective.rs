@@ -80,7 +80,27 @@ impl<'a> PerspectiveProjector<'a> {
         Some((projected.deductions, projected.replay))
     }
 
-    #[allow(clippy::too_many_lines)]
+    /// The source's knowledge of its own hand, computed on first use.
+    fn source_knowledge(&self) -> &SourceKnowledge {
+        self.source_known_cards
+            .get_or_init(|| self.inferred_source_cards())
+    }
+
+    /// Whether `observer`'s projection must model the source's own hidden
+    /// hand from the source's reading of it.
+    fn models_source(&self, observer: PlayerId, depth: PerspectiveDepth) -> bool {
+        depth.models_other_players()
+            && observer != self.source.observer
+            && !self.source.hands[self.source.observer.index()]
+                .iter()
+                .all(|card| card.identity.is_some())
+    }
+
+    /// Whether any recorded clue touched the card.
+    fn ever_clued(&self, card: CardId) -> bool {
+        super::was_clued_before(self.source, u32::MAX, card)
+    }
+
     fn inferred_source_cards(&self) -> SourceKnowledge {
         // Hypothesize what another player sees if our convention
         // promises are right. This map must not become observed truth.
@@ -104,12 +124,7 @@ impl<'a> PerspectiveProjector<'a> {
         let notes = convention_card_inferences(&source_deductions, &source_replay);
         let ambiguous: Vec<(CardId, crate::IdentitySet)> = notes
             .iter()
-            .filter(|note| {
-                note.identities.len() > 1
-                    && self.source.history.iter().any(|entry| {
-                        matches!(&entry.event, ObservedEvent::Clued { touched, .. } if touched.contains(&note.card))
-                    })
-            })
+            .filter(|note| note.identities.len() > 1 && self.ever_clued(note.card))
             .map(|note| (note.card, note.identities))
             .collect();
         let mut known = notes
@@ -137,14 +152,34 @@ impl<'a> PerspectiveProjector<'a> {
                 ))
             })
             .collect::<HashMap<_, _>>();
-        // The source's own pending connection names the clued card it will
-        // play for that identity, such as the leftmost clued 3 a Prompt
-        // selects, even when the card's note alone still has alternatives.
-        // Every teammate sees that face, so under the same hypothesis they
-        // see the connector rather than a blank card. Unclued Finesse slots
-        // are left to the notes above: a forecast's blank draws can occupy
-        // them, so naming a slot is not evidence of its face.
-        // <https://hanabi.github.io/level-2/#the-prompt>
+        let own_finesses =
+            self.assume_own_connectors(&source_deductions, &source_replay, &mut known);
+        let ambiguous = ambiguous
+            .into_iter()
+            .filter(|(card, _)| !known.contains_key(card))
+            .collect();
+        SourceKnowledge {
+            known,
+            own_finesses,
+            ambiguous,
+        }
+    }
+
+    /// The source's own pending connection names the clued card it will
+    /// play for that identity, such as the leftmost clued 3 a Prompt
+    /// selects, even when the card's note alone still has alternatives.
+    /// Every teammate sees that face, so under the same hypothesis they
+    /// see the connector rather than a blank card: such clued cards join
+    /// `known`. Unclued Finesse slots are left to the notes: a forecast's
+    /// blank draws can occupy them, so naming a slot is not evidence of its
+    /// face. Those are returned as own Finesses instead.
+    /// <https://hanabi.github.io/level-2/#the-prompt>
+    fn assume_own_connectors(
+        &self,
+        source_deductions: &LogicalDeductions,
+        source_replay: &HGroupState,
+        known: &mut HashMap<CardId, AssumedIdentity>,
+    ) -> Vec<OwnFinesse> {
         let own_hand = &self.source.hands[self.source.observer.index()];
         let mut own_finesses = Vec::new();
         for connection in source_replay.pending_connections.iter() {
@@ -156,9 +191,7 @@ impl<'a> PerspectiveProjector<'a> {
             let Some(&card) = connection.cards.first() else {
                 continue;
             };
-            let clued = self.source.history.iter().any(|entry| {
-                matches!(&entry.event, ObservedEvent::Clued { touched, .. } if touched.contains(&card))
-            });
+            let clued = self.ever_clued(card);
             if known.contains_key(&card)
                 || own_hand.iter().all(|observed| observed.id != card)
                 || known
@@ -175,7 +208,7 @@ impl<'a> PerspectiveProjector<'a> {
                 literal: false,
                 dependencies: super::hypothesis::identity_dependencies(
                     self.source,
-                    &source_replay,
+                    source_replay,
                     card,
                 ),
             };
@@ -195,15 +228,7 @@ impl<'a> PerspectiveProjector<'a> {
                 });
             }
         }
-        let ambiguous = ambiguous
-            .into_iter()
-            .filter(|(card, _)| !known.contains_key(card))
-            .collect();
-        SourceKnowledge {
-            known,
-            own_finesses,
-            ambiguous,
-        }
+        own_finesses
     }
 
     /// Whether the source could see every other player's card that was in
@@ -252,18 +277,11 @@ impl<'a> PerspectiveProjector<'a> {
         depth: PerspectiveDepth,
     ) -> Option<ConditionalObserverProjection> {
         let first = self.project_given(observer, depth, &[])?;
-        let source_hand_is_resolved = self.source.hands[self.source.observer.index()]
-            .iter()
-            .all(|card| card.identity.is_some());
-        if !depth.models_other_players()
-            || observer == self.source.observer
-            || source_hand_is_resolved
-        {
+        if !self.models_source(observer, depth) {
             return Some(first);
         }
         let misplaced = self
-            .source_known_cards
-            .get_or_init(|| self.inferred_source_cards())
+            .source_knowledge()
             .own_finesses
             .iter()
             .filter(|own| {
@@ -288,78 +306,50 @@ impl<'a> PerspectiveProjector<'a> {
         depth: PerspectiveDepth,
         own_finesses: &[OwnFinesse],
     ) -> Option<ConditionalObserverProjection> {
-        let source_hand_is_resolved = self.source.hands[self.source.observer.index()]
-            .iter()
-            .all(|card| card.identity.is_some());
-        let models_source = depth.models_other_players()
-            && observer != self.source.observer
-            && !source_hand_is_resolved;
-        let source_ambiguous = if models_source {
-            self.source_known_cards
-                .get_or_init(|| self.inferred_source_cards())
-                .ambiguous
-                .clone()
-        } else {
-            Vec::new()
-        };
-        let source_known_cards = if models_source {
-            &self
-                .source_known_cards
-                .get_or_init(|| self.inferred_source_cards())
-                .known
-        } else {
-            static EMPTY: OnceLock<HashMap<CardId, AssumedIdentity>> = OnceLock::new();
-            EMPTY.get_or_init(HashMap::new)
-        };
+        let source_knowledge = self
+            .models_source(observer, depth)
+            .then(|| self.source_knowledge());
+        let source_ambiguous =
+            source_knowledge.map_or_else(Vec::new, |knowledge| knowledge.ambiguous.clone());
         let mut view = self.source.clone();
         let mut assumptions = Vec::new();
-        view.observer = observer;
-        for (player, hand) in view.hands.iter_mut().enumerate() {
-            for card in hand {
-                card.identity = (player != observer.index())
-                    .then(|| {
-                        self.source.identity(card.id).or_else(|| {
-                            let inferred = source_known_cards.get(&card.id).or_else(|| {
-                                own_finesses
-                                    .iter()
-                                    .find(|own| own.card == card.id)
-                                    .map(|own| &own.assumed)
-                            })?;
-                            if inferred.dependencies.iter().any(|dependency| {
-                                dependency.would_prove_itself(observer, self.source.turn)
-                            }) {
-                                return None;
-                            }
-                            let identity = inferred.identity;
-                            if inferred.literal {
-                                return Some(identity);
-                            }
-                            assumptions.push(super::PerspectiveAssumption {
-                                turn: self.source.turn,
-                                source_observer: self.source.observer,
-                                modeled_observer: observer,
-                                card: card.id,
-                                identity,
-                                dependencies: inferred.dependencies.clone(),
-                            });
-                            Some(identity)
-                        })
-                    })
-                    .flatten();
-            }
-        }
-        for entry in &mut view.history {
-            if let ObservedEvent::Drew {
-                player,
-                card,
-                identity,
-            } = &mut entry.event
-            {
-                *identity = (*player != observer)
-                    .then(|| self.source.identity(*card))
-                    .flatten();
-            }
-        }
+        reobserve(
+            &mut view,
+            observer,
+            |card| {
+                self.source.identity(card).or_else(|| {
+                    let inferred = source_knowledge
+                        .and_then(|knowledge| knowledge.known.get(&card))
+                        .or_else(|| {
+                            own_finesses
+                                .iter()
+                                .find(|own| own.card == card)
+                                .map(|own| &own.assumed)
+                        })?;
+                    if inferred
+                        .dependencies
+                        .iter()
+                        .any(|dependency| dependency.would_prove_itself(observer, self.source.turn))
+                    {
+                        return None;
+                    }
+                    let identity = inferred.identity;
+                    if inferred.literal {
+                        return Some(identity);
+                    }
+                    assumptions.push(super::PerspectiveAssumption {
+                        turn: self.source.turn,
+                        source_observer: self.source.observer,
+                        modeled_observer: observer,
+                        card,
+                        identity,
+                        dependencies: inferred.dependencies.clone(),
+                    });
+                    Some(identity)
+                })
+            },
+            |card| self.source.identity(card),
+        );
         let deductions = LogicalDeductions::new(view).ok()?;
         // Preserve an actor's pre-existing reverse-finesse obligation when
         // projecting a later clue. Do not promote a newly imagined empathy
@@ -413,26 +403,12 @@ impl<'a> PerspectiveProjector<'a> {
         }
         let identities: [Option<Card>; hanabi_core::STANDARD_DECK_SIZE] =
             core::array::from_fn(|index| view.identity(CardId::new(index)));
-        view.observer = observer;
-        for (player, hand) in view.hands.iter_mut().enumerate() {
-            for card in hand {
-                card.identity = (player != observer.index())
-                    .then(|| identities[card.id.index()])
-                    .flatten();
-            }
-        }
-        for entry in &mut view.history {
-            if let ObservedEvent::Drew {
-                player,
-                card,
-                identity,
-            } = &mut entry.event
-            {
-                *identity = (*player != observer)
-                    .then(|| identities[card.index()])
-                    .flatten();
-            }
-        }
+        reobserve(
+            &mut view,
+            observer,
+            |card| identities[card.index()],
+            |card| identities[card.index()],
+        );
         let deductions = LogicalDeductions::new(view).ok()?;
         let replay = replay_h_group_inner(
             &deductions,
@@ -464,6 +440,45 @@ impl<'a> PerspectiveProjector<'a> {
             visitor(&world)
         }))
     }
+}
+
+/// Re-observes `view` as `observer`: their own hand and draws become
+/// hidden, and every other hand card and draw shows the identity
+/// `hand_identity` or `drawn_identity` gives it.
+fn reobserve(
+    view: &mut PlayerView,
+    observer: PlayerId,
+    mut hand_identity: impl FnMut(CardId) -> Option<Card>,
+    drawn_identity: impl Fn(CardId) -> Option<Card>,
+) {
+    view.observer = observer;
+    for (player, hand) in view.hands.iter_mut().enumerate() {
+        for card in hand {
+            card.identity = (player != observer.index())
+                .then(|| hand_identity(card.id))
+                .flatten();
+        }
+    }
+    for entry in &mut view.history {
+        if let ObservedEvent::Drew {
+            player,
+            card,
+            identity,
+        } = &mut entry.event
+        {
+            *identity = (*player != observer)
+                .then(|| drawn_identity(*card))
+                .flatten();
+        }
+    }
+}
+
+/// How a card leaves its owner's hand.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum CardOutcome {
+    Play,
+    Misplay,
+    Discard,
 }
 
 /// Applies public hypothetical transitions without consulting simulator truth.
@@ -562,7 +577,7 @@ impl ProspectiveTransition {
         card: CardId,
         identity: Card,
     ) -> PlayerView {
-        Self::card_action(source, player, card, identity, true, true)
+        Self::card_action(source, player, card, identity, CardOutcome::Play)
     }
 
     pub(super) fn discard(
@@ -571,7 +586,7 @@ impl ProspectiveTransition {
         card: CardId,
         identity: Card,
     ) -> PlayerView {
-        Self::card_action(source, player, card, identity, false, true)
+        Self::card_action(source, player, card, identity, CardOutcome::Discard)
     }
 
     pub(super) fn play(
@@ -581,7 +596,12 @@ impl ProspectiveTransition {
         identity: Card,
         successful: bool,
     ) -> PlayerView {
-        Self::card_action(source, player, card, identity, true, successful)
+        let outcome = if successful {
+            CardOutcome::Play
+        } else {
+            CardOutcome::Misplay
+        };
+        Self::card_action(source, player, card, identity, outcome)
     }
 
     fn card_action(
@@ -589,39 +609,42 @@ impl ProspectiveTransition {
         player: PlayerId,
         card: CardId,
         identity: Card,
-        play: bool,
-        successful: bool,
+        outcome: CardOutcome,
     ) -> PlayerView {
         let mut after = source.clone();
-        let event = if play {
-            ObservedEvent::Played {
+        let event = match outcome {
+            CardOutcome::Play | CardOutcome::Misplay => ObservedEvent::Played {
                 player,
                 card,
                 identity,
-                successful,
-            }
-        } else {
-            ObservedEvent::Discarded {
+                successful: outcome == CardOutcome::Play,
+            },
+            CardOutcome::Discard => ObservedEvent::Discarded {
                 player,
                 card,
                 identity,
-            }
+            },
         };
         after.history.push(ObservedHistoryEntry {
             turn: source.turn,
             event,
         });
         after.hands[player.index()].retain(|candidate| candidate.id != card);
-        if play && successful {
-            after.play_stacks[identity.suit.index()].push((card, identity));
-        } else {
-            after.discard_pile.push((card, identity));
-        }
-        if play && !successful {
-            after.strikes = after.strikes.saturating_add(1);
-        }
-        if !play || successful && identity.rank == Rank::Five {
-            after.clue_tokens = hanabi_core::refunded_clues(after.clue_tokens);
+        match outcome {
+            CardOutcome::Play => {
+                after.play_stacks[identity.suit.index()].push((card, identity));
+                if identity.rank == Rank::Five {
+                    after.clue_tokens = hanabi_core::refunded_clues(after.clue_tokens);
+                }
+            }
+            CardOutcome::Misplay => {
+                after.discard_pile.push((card, identity));
+                after.strikes = after.strikes.saturating_add(1);
+            }
+            CardOutcome::Discard => {
+                after.discard_pile.push((card, identity));
+                after.clue_tokens = hanabi_core::refunded_clues(after.clue_tokens);
+            }
         }
         after.status = hanabi_core::status_after_play(
             after.play_stacks.iter().map(Vec::len).sum(),
