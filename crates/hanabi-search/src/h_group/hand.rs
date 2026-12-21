@@ -1,4 +1,4 @@
-use hanabi_core::{Card, CardId, Clue, ObservedCard, ObservedEvent, PlayerId, PlayerView, Rank};
+use hanabi_core::{Card, CardId, Clue, ObservedCard, PlayerId, PlayerView, Rank, last_action};
 
 use super::CardSet;
 
@@ -123,14 +123,7 @@ pub(super) fn focus(
 /// This does not check chop position or clue legality. Unlike a physical
 /// last-copy predicate, it deliberately excludes 5s, which use 5 Saves.
 pub(super) fn is_critical_save_identity(view: &PlayerView, identity: Card) -> bool {
-    identity.rank != Rank::Five
-        && view
-            .discard_pile
-            .iter()
-            .filter(|(_, discarded)| *discarded == identity)
-            .count()
-            + 1
-            == usize::from(identity.rank.copies())
+    identity.rank != Rank::Five && view.discarded_copies(identity) + 1 == identity.rank.copies()
 }
 
 pub(super) fn remove_card(hand: &mut Vec<CardId>, card: CardId) {
@@ -147,25 +140,11 @@ pub(super) fn remove_card(hand: &mut Vec<CardId>, card: CardId) {
 /// <https://hanabi.github.io/level-9/#double-discard-situations--double-discard-avoidance-dda-severity-2-stalling>
 /// Clue recognition applies the same test to the giver's chop.
 pub(super) fn double_discard_identity(view: &PlayerView, chop: Option<CardId>) -> Option<Card> {
-    let removed_identity = |event: &ObservedEvent| match *event {
-        ObservedEvent::Discarded { identity, .. }
-        | ObservedEvent::Played {
-            identity,
-            successful: false,
-            ..
-        } => Some(identity),
-        _ => None,
-    };
-    let previous = view
-        .history
-        .iter()
-        .rev()
-        .find(|entry| !matches!(entry.event, ObservedEvent::Drew { .. }))?;
-    let identity = removed_identity(&previous.event)?;
+    let identity = last_action(&view.history)?.event.lost_identity()?;
     let removed = view
         .history
         .iter()
-        .filter(|entry| removed_identity(&entry.event) == Some(identity))
+        .filter(|entry| entry.event.lost_identity() == Some(identity))
         .count();
     let chop = view.hands[view.observer.index()]
         .iter()

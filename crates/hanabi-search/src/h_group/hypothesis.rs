@@ -115,7 +115,7 @@ pub(super) fn identity_dependencies(
                     _ => None,
                 }
             })?;
-            let reactor = super::next_player(giver, source.hands.len());
+            let reactor = giver.next_player(source.hands.len());
             (connection.actor != reactor).then_some(AssumptionDependency {
                 origin_turn: origin.created_turn,
                 focus: origin.focus,

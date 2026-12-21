@@ -69,7 +69,7 @@ fn direct_card_inferences(source: &PlayerView, target: PlayerId) -> Vec<HGroupCa
         .iter()
         .map(|card| HGroupCardInference {
             card: card.id,
-            identities: IdentitySet::from_mask(card.clues.identity_mask()),
+            identities: IdentitySet::from_facts(card.clues),
             promised_identity: None,
             identity_status: HGroupIdentityStatus::Settled,
             focused: false,
@@ -83,10 +83,8 @@ fn direct_card_inferences(source: &PlayerView, target: PlayerId) -> Vec<HGroupCa
 fn promised_cards(replay: &HGroupState, target: PlayerId) -> CardSet {
     replay
         .pending_connections
-        .iter()
-        .filter(|connection| {
-            connection.actor == target && replay.pending_connections.is_active(connection)
-        })
+        .active()
+        .filter(|connection| connection.actor == target)
         .flat_map(|connection| connection.cards.iter().copied())
         .chain(replay.cards.forced_playable.iter().copied())
         .chain(replay.cards.already_playing.iter().copied())
@@ -159,8 +157,7 @@ fn description_certainty(identities: IdentitySet) -> u16 {
 }
 
 fn identity_relevance(source: &PlayerView, identity: Card) -> u16 {
-    let stack = u8::try_from(source.play_stacks[identity.suit.index()].len())
-        .expect("a standard Hanabi stack has at most five cards");
+    let stack = source.stack_heights()[identity.suit.index()];
     let timing = if identity.rank.number() <= stack {
         1
     } else {

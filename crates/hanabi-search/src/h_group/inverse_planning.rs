@@ -20,7 +20,10 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use hanabi_core::{Action, Card, CardId, ClueFacts, ObservedEvent, PlayerView};
+use hanabi_core::{
+    Action, Card, CardId, ClueFacts, ObservedEvent, PlayerView, STANDARD_DECK_SIZE,
+    record_clue_facts,
+};
 
 use crate::{
     IdentitySet, LogicalDeductions, ProjectedPositionValue, ProjectionEvidence,
@@ -380,7 +383,7 @@ struct HistoricalChoice {
 
 impl HistoricalChoice {
     fn new(source: &PlayerView, turn: u32, chosen: Action) -> Option<Self> {
-        let hand_size = if source.hands.len() <= 3 { 5 } else { 4 };
+        let hand_size = super::hand::hand_size_for(source.hands.len());
         let mut hands = (0..source.hands.len())
             .map(|player| {
                 (player * hand_size..(player + 1) * hand_size)
@@ -388,8 +391,8 @@ impl HistoricalChoice {
                     .collect::<Vec<_>>()
             })
             .collect::<Vec<_>>();
-        let mut facts = vec![ClueFacts::default(); 50];
-        let mut deck_size = 50 - source.hands.len() * hand_size;
+        let mut facts = vec![ClueFacts::default(); STANDARD_DECK_SIZE];
+        let mut deck_size = STANDARD_DECK_SIZE - source.hands.len() * hand_size;
         for (index, entry) in source.history.iter().enumerate() {
             if entry.turn == turn
                 && let ObservedEvent::Clued { giver, .. } = entry.event
@@ -410,14 +413,7 @@ impl HistoricalChoice {
                     touched,
                     untouched,
                     ..
-                } => {
-                    for card in touched {
-                        facts[card.index()].add_positive_clue(*clue);
-                    }
-                    for card in untouched {
-                        facts[card.index()].add_negative_clue(*clue);
-                    }
-                }
+                } => record_clue_facts(&mut facts, *clue, touched, untouched),
                 ObservedEvent::Played { player, card, .. }
                 | ObservedEvent::Discarded { player, card, .. } => {
                     hands[player.index()].retain(|held| held != card);

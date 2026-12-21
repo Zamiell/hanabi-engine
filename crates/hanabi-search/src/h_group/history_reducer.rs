@@ -16,13 +16,15 @@ use super::{
     apply_post_event_rules, bluff_play_connects, bluff_target_kind_at, bluff_target_order_is_legal,
     build_convention_knowledge, chop, claimed_identities_at_clue,
     clue_permits_direct_play_deferral, elimination_finesse_card, finesse_position_id,
-    five_chop_moved_card, focus, interpretation, is_playable_at, loaded_connection_plan,
-    next_player, primary, protected_cards, public_layers, push_signal,
-    reconcile_connection_fact_lifecycles, record_declined_direct_plays, remove_card, rule_enabled,
-    snapshot_good_touch_identities, snapshot_play_identities, snapshot_save_identities,
-    subjective_action_context_before, was_clued_before, was_clued_before_with,
+    five_chop_moved_card, focus, interpretation, is_playable_at, loaded_connection_plan, primary,
+    protected_cards, public_layers, push_signal, reconcile_connection_fact_lifecycles,
+    record_declined_direct_plays, remove_card, rule_enabled, snapshot_good_touch_identities,
+    snapshot_play_identities, snapshot_save_identities, subjective_action_context_before,
+    was_clued_before, was_clued_before_with,
 };
-use hanabi_core::{EndReason, GameStatus};
+use hanabi_core::{
+    EndReason, GameStatus, IDENTITY_COUNT, STANDARD_DECK_SIZE, last_action, record_clue_facts,
+};
 
 #[derive(Clone, Debug)]
 struct ReplayReducer {
@@ -30,7 +32,7 @@ struct ReplayReducer {
     explicitly_clued: ProvenancedCardSet,
     invisibly_clued: ProvenancedCardSet,
     clues: Vec<HGroupClueInterpretation>,
-    public_removed: [u8; 25],
+    public_removed: [u8; IDENTITY_COUNT],
     facts: Vec<ClueFacts>,
     stack_heights: [u8; 5],
     historical_deck_size: usize,
@@ -146,16 +148,11 @@ fn entries_settled_by(view: &PlayerView, boundary: u32) -> usize {
 fn known_before_turn(view: &PlayerView, turn: u32) -> PlayerView {
     let mut known = super::chop_safety::before_historical_turn(view, turn);
     // The player to act then is whoever acted at that turn.
-    known.current_player =
-        view.history
-            .iter()
-            .find(|entry| entry.turn == turn)
-            .map_or(view.current_player, |entry| match entry.event {
-                ObservedEvent::Clued { giver: player, .. }
-                | ObservedEvent::Played { player, .. }
-                | ObservedEvent::Discarded { player, .. }
-                | ObservedEvent::Drew { player, .. } => player,
-            });
+    known.current_player = view
+        .history
+        .iter()
+        .find(|entry| entry.turn == turn)
+        .map_or(view.current_player, |entry| entry.event.actor());
     // Once the deck is empty, each later turn counted the final round down by
     // one, except a last action that ended the game another way.
     let ended_otherwise = matches!(view.status, GameStatus::Finished(reason) if reason != EndReason::FinalRoundComplete);
@@ -233,7 +230,7 @@ pub(super) fn replay_h_group_inner_uncached(
 
 impl ReplayReducer {
     fn new(view: &PlayerView) -> Self {
-        let hand_size = if view.hands.len() <= 3 { 5 } else { 4 };
+        let hand_size = super::hand::hand_size_for(view.hands.len());
         let hands = (0..view.hands.len())
             .map(|player| {
                 let first = player * hand_size;
@@ -243,8 +240,8 @@ impl ReplayReducer {
         let explicitly_clued = ProvenancedCardSet::default();
         let invisibly_clued = ProvenancedCardSet::default();
         let clues = Vec::<HGroupClueInterpretation>::new();
-        let public_removed = [0_u8; 25];
-        let facts = vec![ClueFacts::default(); 50];
+        let public_removed = [0_u8; IDENTITY_COUNT];
+        let facts = vec![ClueFacts::default(); STANDARD_DECK_SIZE];
         let stack_heights = [0_u8; 5];
         let historical_deck_size = view.deck_size
             + view
@@ -413,11 +410,10 @@ impl ReplayReducer {
                 ..
             } => {
                 self.explicitly_clued.contains(card)
-                    && !self.pending_connections.iter().any(|connection| {
+                    && !self.pending_connections.active().any(|connection| {
                         connection.actor == *player
                             && connection.cards.contains(card)
                             && connection.kind == HGroupConnectionKind::Finesse
-                            && self.pending_connections.is_active(connection)
                     })
             }
             _ => false,
@@ -425,11 +421,9 @@ impl ReplayReducer {
         let played_obligation = match &entry.event {
             ObservedEvent::Played { player, card, .. } => {
                 self.forced_playable.contains(card)
-                    || self.pending_connections.iter().any(|connection| {
-                        connection.actor == *player
-                            && connection.cards.first() == Some(card)
-                            && self.pending_connections.is_active(connection)
-                    })
+                    || self
+                        .pending_connections
+                        .active_starting_with(*player, *card)
             }
             _ => false,
         };
@@ -470,13 +464,11 @@ impl ReplayReducer {
             })
             .chain(
                 self.pending_connections
-                    .iter()
+                    .active()
                     .filter(|connection| {
-                        self.pending_connections.is_active(connection)
-                            && self
-                                .pending_connections
-                                .provenance(connection.promise)
-                                .is_some_and(|origin| origin.created_turn < preceding_turn)
+                        self.pending_connections
+                            .provenance(connection.promise)
+                            .is_some_and(|origin| origin.created_turn < preceding_turn)
                     })
                     .flat_map(|connection| connection.cards.iter()),
             )
@@ -518,13 +510,11 @@ impl ReplayReducer {
                 required_clue_deferral,
             },
         };
-        let (event_actor, played) = match &entry.event {
-            ObservedEvent::Clued { giver, .. } => (Some(*giver), None),
-            ObservedEvent::Played { player, card, .. } => (Some(*player), Some(*card)),
-            ObservedEvent::Discarded { player, .. } => (Some(*player), None),
-            ObservedEvent::Drew { .. } => (None, None),
+        let played = match entry.event {
+            ObservedEvent::Played { card, .. } => Some(card),
+            _ => None,
         };
-        if let Some(actor) = event_actor {
+        if let Some(actor) = entry.event.acting_player() {
             let resolution = self
                 .pending_connections
                 .resolve_double_finesse_extensions(entry.turn, actor, played);
@@ -696,10 +686,8 @@ impl ReplayReducer {
     /// End-of-history steps that depend on the present view.
     fn finish_events(&mut self, view: &PlayerView, profile: HGroupProfile) {
         if rule_enabled(profile, HGroupRuleId::SpecialDiscards) {
-            for pending in self.pending_connections.iter().filter(|pending| {
-                pending.actor == view.observer
-                    && pending.kind == HGroupConnectionKind::Finesse
-                    && self.pending_connections.is_active(pending)
+            for pending in self.pending_connections.active().filter(|pending| {
+                pending.actor == view.observer && pending.kind == HGroupConnectionKind::Finesse
             }) {
                 let Some(blind) = pending.cards.first() else {
                     continue;
@@ -817,7 +805,7 @@ impl ReplayReducer {
             return false;
         };
         if prior.turn + 1 != frame.entry.turn
-            || *giver != next_player(prior.giver, self.hands.len())
+            || *giver != prior.giver.next_player(self.hands.len())
             || *target == frame.view.observer
             || !self.pending_connections.actor_had_pending_before(
                 prior.target,
@@ -839,7 +827,7 @@ impl ReplayReducer {
             .iter()
             .filter(|card| frame.historical.identity(**card).is_none())
         {
-            for identity in IdentitySet::from_mask(self.facts[card.index()].identity_mask())
+            for identity in IdentitySet::from_facts(self.facts[card.index()])
                 .iter()
                 .filter(|identity| {
                     clue.matches(*identity)
@@ -1002,9 +990,8 @@ impl ReplayReducer {
         if clue_to_give {
             return;
         }
-        let excluded = Suit::ALL
-            .into_iter()
-            .flat_map(|suit| Rank::ALL.into_iter().map(move |rank| Card::new(suit, rank)))
+        let excluded = IdentitySet::all()
+            .iter()
             .filter(|identity| {
                 (playable(*identity) && !gotten_copy(*identity, chop_card)) || needs_save(*identity)
             })
@@ -1037,7 +1024,7 @@ impl ReplayReducer {
             _ => return None,
         };
         let player_count = self.hands.len();
-        let previous = PlayerId::from_index((actor.index() + player_count - 1) % player_count);
+        let previous = actor.previous_player(player_count);
         let guided = played.is_some_and(|card| {
             rule_enabled(profile, HGroupRuleId::Bluffs)
                 && !was_clued_before(view, entry.turn, card)
@@ -1050,17 +1037,18 @@ impl ReplayReducer {
         (self.early_game
             && rule_enabled(profile, HGroupRuleId::Stalling)
             && self.historical_clue_tokens > 0
-            && view.observer == next_player(actor, player_count)
+            && view.observer == actor.next_player(player_count)
             && !guided)
             .then_some((actor, previous))
     }
 
     fn withdraw_unrevealed_bluffs(&mut self, entry: &ObservedHistoryEntry) {
-        let (actor, played) = match &entry.event {
-            ObservedEvent::Clued { giver, .. } => (*giver, None),
-            ObservedEvent::Played { player, card, .. } => (*player, Some(*card)),
-            ObservedEvent::Discarded { player, .. } => (*player, None),
-            ObservedEvent::Drew { .. } => return,
+        let Some(actor) = entry.event.acting_player() else {
+            return;
+        };
+        let played = match entry.event {
+            ObservedEvent::Played { card, .. } => Some(card),
+            _ => None,
         };
         let unrevealed = self
             .signals
@@ -1167,15 +1155,10 @@ impl ReplayReducer {
             // another card that could be a Positional Discard.
             // https://hanabi.github.io/level-1/#the-5-save
             let focus_was_chop = old_chop == Some(focus);
-            for card in touched {
-                self.facts[card.index()].add_positive_clue(*clue);
-            }
-            for card in untouched {
-                self.facts[card.index()].add_negative_clue(*clue);
-            }
+            record_clue_facts(&mut self.facts, *clue, touched, untouched);
             self.explicitly_clued.extend(touched.iter().copied());
             let raw_focus_identities = focus_identity.map_or_else(
-                || IdentitySet::from_mask(self.facts[focus.index()].identity_mask()),
+                || IdentitySet::from_facts(self.facts[focus.index()]),
                 IdentitySet::singleton,
             );
             // The Load Clue relocates the connector promised by Priority.
@@ -1207,15 +1190,14 @@ impl ReplayReducer {
             }
             let active_connector_identity = self
                 .pending_connections
-                .iter()
+                .active()
                 .find(|connection| {
                     connection.actor == *target
                         && connection.cards.first() == Some(&focus)
                         && clue.matches(connection.expected)
-                        && self.pending_connections.is_active(connection)
                 })
                 .map(|connection| connection.expected);
-            let mut impossible_shorter_readings = IdentitySet::from_mask(0);
+            let mut impossible_shorter_readings = IdentitySet::default();
             let mut play_identities = active_connector_identity.map_or_else(
                 || {
                     snapshot_play_identities(
@@ -1353,9 +1335,7 @@ impl ReplayReducer {
             };
             play_identities = interpretation_plan.play_identities;
             let save_identities = interpretation_plan.save_identities;
-            let target_already_loaded = self.pending_connections.iter().any(|connection| {
-                connection.actor == *target && self.pending_connections.is_active(connection)
-            });
+            let target_already_loaded = self.pending_connections.actor_has_active(*target);
             let direct_play = play_identities
                 .iter()
                 .filter(|identity| {
@@ -1433,9 +1413,8 @@ impl ReplayReducer {
                 .copied()
                 .filter(|card| *card != focus)
                 .collect::<Vec<_>>();
-            let completing_suit = (matches!(kind, HGroupClueKind::Play)
-                && play_identities.len() == 1)
-                .then(|| play_identities.iter().next())
+            let completing_suit = matches!(kind, HGroupClueKind::Play)
+                .then(|| play_identities.single())
                 .flatten()
                 .filter(|identity| {
                     *clue == Clue::Suit(identity.suit)
@@ -1524,12 +1503,7 @@ impl ReplayReducer {
                 });
             }
         } else {
-            for card in touched {
-                self.facts[card.index()].add_positive_clue(*clue);
-            }
-            for card in untouched {
-                self.facts[card.index()].add_negative_clue(*clue);
-            }
+            record_clue_facts(&mut self.facts, *clue, touched, untouched);
             self.explicitly_clued.extend(touched.iter().copied());
         }
         for connection in out_of_order_repairs {
@@ -1591,11 +1565,7 @@ impl ReplayReducer {
         direct_play_to_loaded_target: bool,
     ) -> Option<Card> {
         let inferred_connection_identity = focus_identity
-            .or_else(|| {
-                (play_identities.len() == 1)
-                    .then(|| play_identities.iter().next())
-                    .flatten()
-            })
+            .or_else(|| play_identities.single())
             .or_else(|| {
                 // The recipient can initially have both a direct
                 // and a delayed identity in their note. Preserve a
@@ -1607,9 +1577,7 @@ impl ReplayReducer {
                         identity.rank.number() > self.stack_heights[identity.suit.index()] + 1
                     })
                     .collect::<IdentitySet>();
-                (delayed.len() == 1)
-                    .then(|| delayed.iter().next())
-                    .flatten()
+                delayed.single()
             })
             .or_else(|| {
                 // A loaded clue can leave the recipient with
@@ -1684,7 +1652,7 @@ impl ReplayReducer {
             .copied()
             .map(|card| {
                 let direct = historical.identity(card).map_or_else(
-                    || IdentitySet::from_mask(self.facts[card.index()].identity_mask()),
+                    || IdentitySet::from_facts(self.facts[card.index()]),
                     IdentitySet::singleton,
                 );
                 let good_touch = snapshot_good_touch_identities(
@@ -1718,7 +1686,7 @@ impl ReplayReducer {
             .iter()
             .filter_map(|(card, good_touch)| {
                 let direct = historical.identity(*card).map_or_else(
-                    || IdentitySet::from_mask(self.facts[card.index()].identity_mask()),
+                    || IdentitySet::from_facts(self.facts[card.index()]),
                     IdentitySet::singleton,
                 );
                 let trash = if completes_suit {
@@ -1768,7 +1736,7 @@ impl ReplayReducer {
         {
             return IdentitySet::default();
         }
-        let actor = next_player(context.giver, self.hands.len());
+        let actor = context.giver.next_player(self.hands.len());
         let bluff_card =
             finesse_position_id(&self.hands[actor.index()], context.protected_before, 0);
         let bluff_is_credible = bluff_card.is_some_and(|card| {
@@ -1984,8 +1952,7 @@ impl ReplayReducer {
                 };
                 let plan =
                     context.simulate(identity, &self.pending_connections, &self.invisibly_clued);
-                let complete = ((height + 1)..identity.rank.number()).all(|rank| {
-                    let expected = Card::new(identity.suit, Rank::ALL[usize::from(rank - 1)]);
+                let complete = identity.connectors(height).all(|expected| {
                     self.pending_connections.identity_is_queued(expected)
                         || interpretation::snapshot_accounted(
                             expected,
@@ -2214,9 +2181,8 @@ impl ReplayReducer {
             );
 
             let player_count = self.hands.len();
-            let target_distance = (target.index() + player_count - giver.index()) % player_count;
-            let actor_distance =
-                (connection.actor.index() + player_count - giver.index()) % player_count;
+            let target_distance = giver.seat_distance(*target, player_count);
+            let actor_distance = giver.seat_distance(connection.actor, player_count);
             if connection.kind == HGroupConnectionKind::Finesse && actor_distance > target_distance
             {
                 // The executable graph is also the source of
@@ -2398,8 +2364,7 @@ impl ReplayReducer {
                 &self.pending_connections,
                 &self.invisibly_clued,
             );
-            let complete = ((height + 1)..identity.rank.number()).all(|rank| {
-                let expected = Card::new(identity.suit, Rank::ALL[usize::from(rank - 1)]);
+            let complete = identity.connectors(height).all(|expected| {
                 self.pending_connections.identity_is_queued(expected)
                     || interpretation::snapshot_accounted(
                         expected,
@@ -2423,7 +2388,7 @@ impl ReplayReducer {
             let evidenced = hypothesis.connection_steps.iter().all(|step| {
                 step.cards.last().is_some_and(|card| {
                     historical.identity(*card) == Some(step.expected)
-                        || self.facts[card.index()].identity_mask() == 1 << step.expected.index()
+                        || self.facts[card.index()].pins(step.expected)
                         || convention_facts_before_clue.known_identity(*card) == Some(step.expected)
                         || (step.actor == view.observer
                             && *giver != view.observer
@@ -2497,7 +2462,7 @@ impl ReplayReducer {
             // (three or more on a 4). Prompts do not count.
             // https://hanabi.github.io/level-16/#the-5-color-ejection-5ce
             // https://hanabi.github.io/level-23/#the-4-charm
-            let reactor = next_player(*giver, self.hands.len());
+            let reactor = giver.next_player(self.hands.len());
             let reactor_blind_steps = hypothesis
                 .connection_steps
                 .iter()
@@ -2518,13 +2483,12 @@ impl ReplayReducer {
                         && !ejects
                         && self_contained))
             {
-                play_identities = play_identities.union(IdentitySet::singleton(identity));
+                play_identities.insert(identity);
                 if receiver_sees_every_blind_connector
                     && focus_identity != Some(identity)
                     && let Some(shorter) = shorter
                 {
-                    impossible_shorter_readings =
-                        impossible_shorter_readings.union(IdentitySet::singleton(shorter));
+                    impossible_shorter_readings.insert(shorter);
                 }
             }
         }
@@ -2605,8 +2569,8 @@ impl ReplayReducer {
         gotten: &CardSet,
     ) -> Option<Card> {
         let players = self.hands.len();
-        let previous = (discarder.index() + players - 1) % players;
-        let next = (discarder.index() + 1) % players;
+        let previous = discarder.previous_player(players).index();
+        let next = discarder.next_player(players).index();
         if players < 3 {
             return None;
         }
@@ -2617,14 +2581,12 @@ impl ReplayReducer {
             return None;
         }
         let next_has_known_play = self.hands[next].iter().any(|card| {
-            let literal = crate::IdentitySet::from_mask(self.facts[card.index()].identity_mask());
-            let known = if literal.len() == 1 {
-                literal.iter().next()
-            } else {
+            let literal = crate::IdentitySet::from_facts(self.facts[card.index()]);
+            let known = literal.single().or_else(|| {
                 self.signals
                     .facts()
                     .known_identity_before(*card, frame.entry.turn)
-            };
+            });
             known.is_some_and(|known| super::is_playable_at(self.stack_heights, known))
         });
         next_has_known_play.then_some(identity)
@@ -2667,19 +2629,8 @@ impl ReplayReducer {
         let at_eight = self.historical_clue_tokens == MAX_CLUE_TOKENS && frame.entry.turn > 0;
         // The previous player discarded or misplayed a card, and the giver's
         // own chop could be its last copy.
-        let double_discard = history
-            .iter()
-            .rev()
-            .find(|prior| !matches!(prior.event, ObservedEvent::Drew { .. }))
-            .and_then(|prior| match prior.event {
-                ObservedEvent::Discarded { identity, .. }
-                | ObservedEvent::Played {
-                    identity,
-                    successful: false,
-                    ..
-                } => Some(identity),
-                _ => None,
-            })
+        let double_discard = last_action(history)
+            .and_then(|prior| prior.event.lost_identity())
             .is_some_and(|identity| {
                 identity.rank.number() > self.stack_heights[identity.suit.index()]
                     && discarded[identity.index()] + 1 == identity.rank.copies()
@@ -2762,7 +2713,7 @@ impl ReplayReducer {
                 self.hands.len(),
                 self.hands.iter().flatten().map(|card| {
                     let identities = historical.identity(*card).map_or_else(
-                        || IdentitySet::from_mask(self.facts[card.index()].identity_mask()),
+                        || IdentitySet::from_facts(self.facts[card.index()]),
                         IdentitySet::singleton,
                     );
                     let identities = if historical.identity(*card).is_none() {
@@ -2828,9 +2779,8 @@ impl ReplayReducer {
             self.declined_direct_play_turns
                 .retain(|(declined, _)| declined != card);
         }
-        let promised_card_fix = self.pending_connections.iter().any(|connection| {
+        let promised_card_fix = self.pending_connections.active().any(|connection| {
             connection.actor == *target
-                && self.pending_connections.is_active(connection)
                 && !clue.matches(connection.expected)
                 && connection
                     .cards
@@ -2892,7 +2842,8 @@ impl ReplayReducer {
             prior.play_identities.iter().any(|identity| {
                 let first_connector = Card::new(
                     identity.suit,
-                    Rank::ALL[usize::from(prior.stack_heights[identity.suit.index()])],
+                    Rank::from_number(prior.stack_heights[identity.suit.index()] + 1)
+                        .expect("a played identity's stack is below 5"),
                 );
                 if matches!(prior.clue, Clue::Rank(_))
                     && !self
@@ -3017,12 +2968,11 @@ impl ReplayReducer {
         touched: &[CardId],
     ) -> Vec<ConnectionObligation> {
         self.pending_connections
-            .iter()
+            .active()
             .filter_map(|connection| {
                 if connection.actor != giver
                     || !touched.contains(&connection.focus)
                     || connection.kind != HGroupConnectionKind::Finesse
-                    || !self.pending_connections.is_active(connection)
                     || !clue.matches(connection.focus_identity)
                     || was_clued_before_with(view, entry.turn, connection.focus, clue)
                 {
@@ -3036,7 +2986,7 @@ impl ReplayReducer {
                 })?;
                 let mut focus_facts = self.facts[connection.focus.index()];
                 focus_facts.add_positive_clue(clue);
-                if focus_facts.identity_mask() != 1 << connection.focus_identity.index() {
+                if !focus_facts.pins(connection.focus_identity) {
                     return None;
                 }
                 // Public response supplies the convention evidence; no hidden
@@ -3284,21 +3234,19 @@ impl ReplayReducer {
         // purple 4 must not put Cathy's red 3 Finesse on her own hand).
         let answered_clue = self.clues.last().filter(|clue| {
             clue.turn + 1 == entry.turn
-                && next_player(clue.giver, self.hands.len()) == *player
+                && clue.giver.next_player(self.hands.len()) == *player
                 && clue.target != *player
         });
         let demonstrated_layer = (*successful
             && rule_enabled(profile, HGroupRuleId::SpecialFinesses)
-            && next_player(*player, self.hands.len()) == view.observer
+            && player.next_player(self.hands.len()) == view.observer
             && !was_clued_before(view, entry.turn, *card)
-            && !self.pending_connections.iter().any(|connection| {
-                connection.actor == *player
-                    && connection.cards.first() == Some(card)
-                    && self.pending_connections.is_active(connection)
-            }))
+            && !self
+                .pending_connections
+                .active_starting_with(*player, *card))
         .then(|| {
             self.pending_connections
-                .iter()
+                .active()
                 .find(|connection| {
                     connection.kind == HGroupConnectionKind::Finesse
                         // Transfers share the scheduling kind, but are not
@@ -3311,10 +3259,9 @@ impl ReplayReducer {
                         })
                         && connection.actor != *player
                         && connection.actor != view.observer
-                        && connection.actor == next_player(view.observer, self.hands.len())
+                        && connection.actor == view.observer.next_player(self.hands.len())
                         && connection.expected != *identity
                         && answered_clue.is_none_or(|clue| clue.focus == connection.focus)
-                        && self.pending_connections.is_active(connection)
                 })
                 .cloned()
         })
@@ -3385,10 +3332,8 @@ impl ReplayReducer {
         if *successful {
             self.stack_heights[identity.suit.index()] = identity.rank.number();
             if identity.rank == Rank::Five {
-                self.historical_clue_tokens = self
-                    .historical_clue_tokens
-                    .saturating_add(1)
-                    .min(MAX_CLUE_TOKENS);
+                self.historical_clue_tokens =
+                    hanabi_core::refunded_clues(self.historical_clue_tokens);
             }
             let satisfied_elsewhere = self
                 .pending_connections
@@ -3565,10 +3510,7 @@ impl ReplayReducer {
         self.already_playing.remove(card);
         self.public_removed[identity.index()] += 1;
         self.must_clue.remove(player);
-        self.historical_clue_tokens = self
-            .historical_clue_tokens
-            .saturating_add(1)
-            .min(MAX_CLUE_TOKENS);
+        self.historical_clue_tokens = hanabi_core::refunded_clues(self.historical_clue_tokens);
     }
 
     #[allow(clippy::too_many_lines)]
@@ -3605,8 +3547,7 @@ fn double_finesse_extension(
         .iter()
         .filter(|step| step.focus == focus && step.kind == HGroupConnectionKind::Finesse)
         .max_by_key(|step| step.step)?;
-    let rank = Rank::ALL.get(usize::from(reading.rank.number()))?;
-    let extended = Card::new(reading.suit, *rank);
+    let extended = reading.successor()?;
     if !clue.matches(extended) || !focus_facts.allows(extended) {
         return None;
     }
@@ -3695,22 +3636,18 @@ fn frame_reread_double_finesse(
 /// Checks for bounded lookahead and prefix reuse on the expert replays.
 /// Copies of each identity lost so far, and whether anyone has given a 5
 /// Stall, in `history`.
-fn discards_and_five_stall(history: &[ObservedHistoryEntry]) -> ([u8; 25], bool) {
-    let mut discarded = [0_u8; 25];
+fn discards_and_five_stall(history: &[ObservedHistoryEntry]) -> ([u8; IDENTITY_COUNT], bool) {
+    let mut discarded = [0_u8; IDENTITY_COUNT];
     let mut five_stalled = false;
     for earlier in history {
-        match &earlier.event {
-            ObservedEvent::Discarded { identity, .. }
-            | ObservedEvent::Played {
-                identity,
-                successful: false,
-                ..
-            } => discarded[identity.index()] += 1,
-            ObservedEvent::Clued {
-                clue: Clue::Rank(Rank::Five),
-                ..
-            } => five_stalled = true,
-            _ => {}
+        if let Some(identity) = earlier.event.lost_identity() {
+            discarded[identity.index()] += 1;
+        } else if let ObservedEvent::Clued {
+            clue: Clue::Rank(Rank::Five),
+            ..
+        } = earlier.event
+        {
+            five_stalled = true;
         }
     }
     (discarded, five_stalled)

@@ -17,7 +17,7 @@ pub(super) fn ordered_playable_cards(
         return cards;
     }
     let own_hand = &view.hands[view.observer.index()];
-    let initial_hand_size = if view.hands.len() <= 3 { 5 } else { 4 };
+    let initial_hand_size = super::hand::hand_size_for(view.hands.len());
     let initial_cards = initial_hand_size * view.hands.len();
     let gotten = inferred.gotten();
     let ordering = PlayableOrderContext {
@@ -49,7 +49,7 @@ pub(super) fn has_teammate_play_priority(
         inferred,
         profile,
         own_hand: &view.hands[view.observer.index()],
-        initial_cards: (if view.hands.len() <= 3 { 5 } else { 4 }) * view.hands.len(),
+        initial_cards: super::hand::hand_size_for(view.hands.len()) * view.hands.len(),
         gotten: &gotten,
     };
     let key = playable_order_key(&context, card);
@@ -83,17 +83,13 @@ fn playable_order_key(context: &PlayableOrderContext<'_>, card: CardId) -> Playa
         .iter()
         .position(|candidate| candidate.id == card)
         .unwrap_or(0);
-    let note = context.inferred.cards.iter().find(|note| note.card == card);
-    let convention_singleton = note
-        .filter(|note| note.identities.len() == 1)
-        .and_then(|note| note.identities.iter().next());
+    let note = context.inferred.card(card);
+    let convention_singleton = note.and_then(|note| note.identities.single());
     let logical_singleton = context
         .own_hand
         .iter()
         .find(|candidate| candidate.id == card)
-        .map(|candidate| IdentitySet::from_mask(candidate.clues.identity_mask()))
-        .filter(|identities| identities.len() == 1)
-        .and_then(|identities| identities.iter().next());
+        .and_then(|candidate| IdentitySet::from_facts(candidate.clues).single());
     let singleton = convention_singleton.or(logical_singleton);
     let rank = singleton.map_or(6, |identity| identity.rank.number());
     let fresh_one = rank == 1 && card.index() >= context.initial_cards;
@@ -156,32 +152,24 @@ fn priority_playable_order_key(
         rank,
         position,
     } = traits;
-    let leads_other = singleton.is_some_and(|identity| {
-        let next = Card::new(
-            identity.suit,
-            Rank::ALL
-                .get(identity.rank.index() + 1)
-                .copied()
-                .unwrap_or(Rank::Five),
-        );
+    let leads_other = singleton.and_then(Card::successor).is_some_and(|next| {
         let clued = context.inferred.clued_or_promised();
-        identity.rank != Rank::Five
-            && context
-                .view
-                .hands
-                .iter()
-                .enumerate()
-                .filter(|(player, _)| *player != context.view.observer.index())
-                .any(|(_, hand)| {
-                    hand.iter().any(|candidate| {
-                        candidate.identity == Some(next) && clued.contains(&candidate.id)
-                    })
+        context
+            .view
+            .hands
+            .iter()
+            .enumerate()
+            .filter(|(player, _)| *player != context.view.observer.index())
+            .any(|(_, hand)| {
+                hand.iter().any(|candidate| {
+                    candidate.identity == Some(next) && clued.contains(&candidate.id)
                 })
+            })
     });
     let leads_self = singleton.is_some_and(|identity| {
-        if identity.rank == Rank::Five {
+        let Some(next) = identity.successor() else {
             return false;
-        }
+        };
         let known_playable_five = context.inferred.cards.iter().any(|candidate| {
             context.inferred.playable_now.contains(&candidate.card)
                 && candidate.identities.len() == 1
@@ -200,7 +188,6 @@ fn priority_playable_order_key(
         {
             return false;
         }
-        let next = Card::new(identity.suit, Rank::ALL[identity.rank.index() + 1]);
         context.inferred.cards.iter().any(|candidate| {
             candidate.card != card
                 && context.gotten.contains(&candidate.card)

@@ -393,9 +393,7 @@ impl HGroupInferences {
 
     #[must_use]
     pub fn is_saved(&self, card: CardId) -> bool {
-        self.cards
-            .iter()
-            .any(|inference| inference.card == card && inference.saved)
+        self.card(card).is_some_and(|inference| inference.saved)
     }
 
     pub fn saved_cards(&self) -> impl Iterator<Item = CardId> + '_ {
@@ -493,22 +491,20 @@ impl HGroupState {
     /// is the one definition of "occupied"; callers add only what they need
     /// to see (see `has_visible_due_play`).
     pub(super) fn has_due_play(&self, player: PlayerId) -> bool {
-        self.pending_connections.iter().any(|connection| {
-            connection.actor == player && self.pending_connections.is_active(connection)
-        }) || self.hands[player.index()]
-            .iter()
-            .any(|card| self.cards.owes_play(*card))
+        self.pending_connections.actor_has_active(player)
+            || self.hands[player.index()]
+                .iter()
+                .any(|card| self.cards.owes_play(*card))
     }
 
     /// The card is one `player` is already due to play: an explicit play, a
     /// forced play, or a card of an active connection step.
     pub(super) fn is_due_play_card(&self, player: PlayerId, card: CardId) -> bool {
         self.cards.owes_play(card)
-            || self.pending_connections.iter().any(|connection| {
-                connection.actor == player
-                    && connection.cards.contains(&card)
-                    && self.pending_connections.is_active(connection)
-            })
+            || self
+                .pending_connections
+                .active()
+                .any(|connection| connection.actor == player && connection.cards.contains(&card))
     }
 
     /// `player` holds a due play that `view`'s observer sees is playable now.

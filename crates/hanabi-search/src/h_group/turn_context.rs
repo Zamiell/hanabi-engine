@@ -19,7 +19,7 @@ impl<'a> HistoricalView<'a> {
     }
 
     pub(super) fn identity(self, card: CardId) -> Option<Card> {
-        let hand_size = if self.source.hands.len() <= 3 { 5 } else { 4 };
+        let hand_size = super::hand::hand_size_for(self.source.hands.len());
         let initial_cards = hand_size * self.source.hands.len();
         let draw = self
             .source

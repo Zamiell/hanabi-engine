@@ -6,7 +6,9 @@
 //! Unlike general inverse planning, the witness is a mandatory protection duty,
 //! not a comparison between heuristic scores.
 
-use hanabi_core::{CardId, ClueFacts, ObservedCard, ObservedEvent, PlayerView};
+use hanabi_core::{
+    CardId, ObservedCard, ObservedEvent, PlayerView, card_clue_facts, clue_facts_from, last_action,
+};
 
 use super::{
     HGroupInferences, HGroupProfile, HGroupRuleId, LogicalDeductions, PerspectiveDepth,
@@ -145,7 +147,7 @@ fn declined_protection_domain(
         return domain;
     }
 
-    let mut allowed = IdentitySet::from_mask(0);
+    let mut allowed = IdentitySet::default();
     for candidate in domain.iter() {
         let replacement = before
             .hands
@@ -159,7 +161,7 @@ fn declined_protection_domain(
                 || is_playable_now(before, candidate)
                 || candidate.rank == Rank::Two);
         if !required {
-            allowed = allowed.union(IdentitySet::singleton(candidate));
+            allowed.insert(candidate);
         }
     }
     allowed
@@ -195,35 +197,15 @@ pub(super) fn before_historical_turn(source: &PlayerView, turn: u32) -> PlayerVi
     }
     let end = source.history.partition_point(|entry| entry.turn < turn);
     let history = &source.history[..end];
-    let mut facts = vec![
-        ClueFacts::default();
+    let facts = clue_facts_from(
+        history,
         hands
             .iter()
             .flatten()
             .map(|card| card.index() + 1)
             .max()
-            .unwrap_or(0)
-    ];
-    for entry in history {
-        if let ObservedEvent::Clued {
-            clue,
-            touched,
-            untouched,
-            ..
-        } = &entry.event
-        {
-            for card in touched {
-                if let Some(fact) = facts.get_mut(card.index()) {
-                    fact.add_positive_clue(*clue);
-                }
-            }
-            for card in untouched {
-                if let Some(fact) = facts.get_mut(card.index()) {
-                    fact.add_negative_clue(*clue);
-                }
-            }
-        }
-    }
+            .unwrap_or(0),
+    );
     super::prospective::subjective_view_before_action(
         source,
         source.observer,
@@ -235,11 +217,7 @@ pub(super) fn before_historical_turn(source: &PlayerView, turn: u32) -> PlayerVi
 }
 
 fn before_ordinary_play(view: &PlayerView) -> Option<PlayerView> {
-    let last = view
-        .history
-        .iter()
-        .rev()
-        .find(|entry| !matches!(entry.event, ObservedEvent::Drew { .. }))?;
+    let last = last_action(&view.history)?;
     let ObservedEvent::Played {
         player,
         card: played,
@@ -273,25 +251,9 @@ fn before_ordinary_play(view: &PlayerView) -> Option<PlayerView> {
         }
     }
     before.history.retain(|entry| entry.turn < last.turn);
-    let mut clues = ClueFacts::default();
-    for entry in &before.history {
-        if let ObservedEvent::Clued {
-            clue,
-            touched,
-            untouched,
-            ..
-        } = &entry.event
-        {
-            if touched.contains(&played) {
-                clues.add_positive_clue(*clue);
-            }
-            if untouched.contains(&played) {
-                clues.add_negative_clue(*clue);
-            }
-        }
-    }
+    let clues = card_clue_facts(&before.history, played);
     // A blind response is not an ordinary declined protection opportunity.
-    if !positively_clued(clues) {
+    if clues.is_untouched() {
         return None;
     }
     before.hands[player.index()].push(ObservedCard {
@@ -301,13 +263,4 @@ fn before_ordinary_play(view: &PlayerView) -> Option<PlayerView> {
     });
     before.hands[player.index()].sort_by_key(|held| held.id);
     Some(before)
-}
-
-fn positively_clued(clues: ClueFacts) -> bool {
-    super::Suit::ALL
-        .into_iter()
-        .any(|suit| clues.has_positive_clue(super::Clue::Suit(suit)))
-        || Rank::ALL
-            .into_iter()
-            .any(|rank| clues.has_positive_clue(super::Clue::Rank(rank)))
 }

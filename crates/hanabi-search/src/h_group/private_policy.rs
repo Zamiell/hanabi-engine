@@ -22,7 +22,7 @@ pub(super) fn threatened_chop(
         return Ok(Split::Unneeded);
     }
     let actor = public.current_player;
-    let target = super::next_player(actor, public.hands.len());
+    let target = actor.next_player(public.hands.len());
     let Some((d, r)) = PerspectiveProjector::new(public, profile)
         .project(target, PerspectiveDepth::NestedRecipients)
     else {
@@ -63,11 +63,8 @@ pub(super) fn threatened_chop(
             let domain = notes
                 .iter()
                 .find(|n| n.card == held.id)
-                .map_or_else(
-                    || IdentitySet::from_mask(held.clues.identity_mask()),
-                    |n| n.identities,
-                )
-                .intersection(IdentitySet::from_mask(held.clues.identity_mask()));
+                .map_or_else(|| IdentitySet::from_facts(held.clues), |n| n.identities)
+                .intersection(IdentitySet::from_facts(held.clues));
             if domain.contains(identity) {
                 domains.push((held.id, domain));
             }
@@ -114,22 +111,9 @@ fn enumerate(
             pairs
         })
         .collect();
-    let mut counts = [0_u8; 25];
-    for suit in hanabi_core::Suit::ALL {
-        for rank in hanabi_core::Rank::ALL {
-            counts[Card::new(suit, rank).index()] = rank.copies();
-        }
-    }
-    for id in public
-        .hands
-        .iter()
-        .flatten()
-        .filter_map(|c| c.identity)
-        .chain(public.play_stacks.iter().flatten().map(|(_, c)| *c))
-        .chain(public.discard_pile.iter().map(|(_, c)| *c))
-    {
-        counts[id.index()] = counts[id.index()].saturating_sub(1);
-    }
+    let counts: [u8; hanabi_core::IDENTITY_COUNT] = core::array::from_fn(|index| {
+        Card::from_index(index).map_or(0, |identity| public.unseen_copies(identity))
+    });
     let mut worlds = vec![Vec::new()];
     for (id, domain) in domains {
         let mut next = Vec::new();

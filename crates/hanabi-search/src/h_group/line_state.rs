@@ -1,7 +1,7 @@
 //! Pure observer-relative read model shared by line compilation and scoring.
 use super::{
     Card, CardId, CompiledObserverProjection, EpistemicState, HGroupConnection, IdentitySet,
-    PlayerId, PlayerView, Rank, is_eventually_useful, is_playable_now,
+    PlayerId, PlayerView, is_eventually_useful, is_playable_now,
 };
 
 pub(super) fn card_owner(source: &PlayerView, card: CardId) -> Option<PlayerId> {
@@ -40,15 +40,9 @@ impl ProjectedLineState {
                 if closed.iter().any(|(known, _)| known == card) {
                     continue;
                 }
-                let stack_height = source.play_stacks[identity.suit.index()].len();
-                let lower_promises_are_secured = Rank::ALL.iter().copied().all(|rank| {
-                    let number = usize::from(rank.number());
-                    number <= stack_height
-                        || number >= usize::from(identity.rank.number())
-                        || closed.iter().any(|(_, secured)| {
-                            secured.suit == identity.suit && secured.rank == rank
-                        })
-                });
+                let lower_promises_are_secured = identity
+                    .connectors(source.stack_heights()[identity.suit.index()])
+                    .all(|lower| closed.iter().any(|(_, secured)| *secured == lower));
                 if lower_promises_are_secured {
                     closed.push((*card, *identity));
                     changed = true;
@@ -92,25 +86,15 @@ impl ProjectedLineState {
                 // are scheduled to play.
                 let claimed = closed
                     .iter()
-                    .fold(IdentitySet::default(), |set, (_, identity)| {
-                        set.union(IdentitySet::singleton(*identity))
-                    });
+                    .map(|(_, identity)| *identity)
+                    .collect::<IdentitySet>();
                 let remaining = identities.without(claimed);
-                let Some(identity) = (remaining.len() == 1)
-                    .then(|| remaining.iter().next())
-                    .flatten()
-                else {
+                let Some(identity) = remaining.single() else {
                     continue;
                 };
-                let stack_height = source.play_stacks[identity.suit.index()].len();
-                let lower_promises_are_secured = Rank::ALL.iter().copied().all(|rank| {
-                    let number = usize::from(rank.number());
-                    number <= stack_height
-                        || number >= usize::from(identity.rank.number())
-                        || closed.iter().any(|(_, secured)| {
-                            secured.suit == identity.suit && secured.rank == rank
-                        })
-                });
+                let lower_promises_are_secured = identity
+                    .connectors(source.stack_heights()[identity.suit.index()])
+                    .all(|lower| closed.iter().any(|(_, secured)| *secured == lower));
                 if lower_promises_are_secured {
                     closed.push((*card, identity));
                     changed = true;
@@ -190,9 +174,7 @@ pub(super) fn projected_line_state(
         .filter(|note| !unsupported(note.card))
         .filter_map(|note| {
             note.identities
-                .iter()
-                .next()
-                .filter(|_| note.identities.len() == 1)
+                .single()
                 .filter(|identity| {
                     super::sight_of(source, note.card).may_be(|actual| actual == *identity)
                 })
@@ -224,10 +206,8 @@ pub(super) fn projected_line_state(
                 .identity(card)
                 .or_else(|| {
                     inferred
-                        .cards
-                        .iter()
-                        .find(|note| note.card == card && note.identities.len() == 1)
-                        .and_then(|note| note.identities.iter().next())
+                        .card(card)
+                        .and_then(|note| note.identities.single())
                 })
                 .filter(|identity| is_eventually_useful(source, *identity))
                 // Invisible alternative slots promise the connection's
@@ -236,14 +216,12 @@ pub(super) fn projected_line_state(
                 // an unrelated red-4 play once the lower stack is secured.
                 .filter(|identity| {
                     replay.cards.explicitly_clued.contains(&card)
-                        || !replay.pending_connections.iter().any(|connection| {
-                            replay.pending_connections.is_active(connection)
-                                && connection.cards.contains(&card)
-                        })
-                        || replay.pending_connections.iter().any(|connection| {
-                            replay.pending_connections.is_active(connection)
-                                && connection.cards.contains(&card)
-                                && connection.expected == *identity
+                        || !replay
+                            .pending_connections
+                            .active()
+                            .any(|connection| connection.cards.contains(&card))
+                        || replay.pending_connections.active().any(|connection| {
+                            connection.cards.contains(&card) && connection.expected == *identity
                         })
                 })
                 .map(|identity| (card, identity))

@@ -370,9 +370,8 @@ impl<'a> PerspectiveProjector<'a> {
             && !ordinary.pending_connections.actor_has_active(observer)
         {
             let resolved = super::replay_h_group_at_depth(&deductions, self.profile, depth);
-            let established = resolved.pending_connections.iter().any(|connection| {
+            let established = resolved.pending_connections.active().any(|connection| {
                 connection.actor == observer
-                    && resolved.pending_connections.is_active(connection)
                     && resolved
                         .pending_connections
                         .provenance(connection.promise)
@@ -412,7 +411,7 @@ impl<'a> PerspectiveProjector<'a> {
             // continuation into the complete sampled world required here.
             return None;
         }
-        let identities: [Option<Card>; 50] =
+        let identities: [Option<Card>; hanabi_core::STANDARD_DECK_SIZE] =
             core::array::from_fn(|index| view.identity(CardId::new(index)));
         view.observer = observer;
         for (player, hand) in view.hands.iter_mut().enumerate() {
@@ -530,7 +529,7 @@ impl ProspectiveTransition {
                 if card.identity.is_some() {
                     return false;
                 }
-                let domain = crate::IdentitySet::from_mask(card.clues.identity_mask());
+                let domain = crate::IdentitySet::from_facts(card.clues);
                 domain.iter().any(|identity| clue.matches(identity))
                     && domain.iter().any(|identity| !clue.matches(identity))
             })
@@ -629,7 +628,7 @@ impl ProspectiveTransition {
             after.strikes,
         );
         if source.deck_size > 0 && after.status == GameStatus::InProgress {
-            let drawn = CardId::new(50 - source.deck_size);
+            let drawn = CardId::new(hanabi_core::STANDARD_DECK_SIZE - source.deck_size);
             after.hands[player.index()].push(ObservedCard {
                 id: drawn,
                 identity: None,

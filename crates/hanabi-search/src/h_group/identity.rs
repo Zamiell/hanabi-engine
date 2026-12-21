@@ -1,4 +1,4 @@
-use hanabi_core::{Card, CardId, PlayerView, Rank};
+use hanabi_core::{Card, CardId, PlayerView};
 
 use super::{CardSet, ConventionFacts, HGroupCardInference};
 
@@ -58,10 +58,7 @@ pub(super) fn sight_of(view: &PlayerView, card: CardId) -> CardSight {
 }
 
 pub(super) fn is_playable_now(view: &PlayerView, identity: Card) -> bool {
-    identity.rank.number()
-        == u8::try_from(view.play_stacks[identity.suit.index()].len())
-            .expect("a standard stack has at most five cards")
-            + 1
+    identity.rank.number() == view.stack_heights()[identity.suit.index()] + 1
 }
 
 pub(super) fn is_playable_at(stack_heights: [u8; 5], identity: Card) -> bool {
@@ -95,24 +92,11 @@ pub(super) fn settled_own_identity_before(
     if own.identity.is_some() || own.clues.is_untouched() {
         return None;
     }
-    let mut candidates = crate::IdentitySet::from_mask(own.clues.identity_mask())
+    let mut candidates = crate::IdentitySet::from_facts(own.clues)
         .iter()
         .filter(|identity| {
-            let seen_elsewhere = view
-                .hands
-                .iter()
-                .flatten()
-                .filter(|held| held.identity == Some(*identity))
-                .count()
-                + view
-                    .play_stacks
-                    .iter()
-                    .flatten()
-                    .chain(view.discard_pile.iter())
-                    .filter(|(_, seen)| seen == identity)
-                    .count();
             !card_is_trash(view, *identity)
-                && seen_elsewhere < usize::from(identity.rank.copies())
+                && view.visible_copies(*identity) < identity.rank.copies()
                 && !view
                     .hands
                     .iter()
@@ -132,24 +116,11 @@ pub(super) fn card_is_trash(view: &PlayerView, identity: Card) -> bool {
 }
 
 pub(super) fn is_eventually_useful(view: &PlayerView, identity: Card) -> bool {
-    let stack_height = view.play_stacks[identity.suit.index()].len();
-    if usize::from(identity.rank.number()) <= stack_height {
-        return false;
-    }
-    Rank::ALL
-        .iter()
-        .copied()
-        .filter(|rank| {
-            usize::from(rank.number()) > stack_height && rank.number() < identity.rank.number()
-        })
-        .all(|rank| {
-            let lower = Card::new(identity.suit, rank);
-            view.discard_pile
-                .iter()
-                .filter(|(_, card)| *card == lower)
-                .count()
-                < usize::from(rank.copies())
-        })
+    let stack_height = view.stack_heights()[identity.suit.index()];
+    identity.rank.number() > stack_height
+        && identity
+            .connectors(stack_height)
+            .all(|lower| view.discarded_copies(lower) < lower.rank.copies())
 }
 
 /// Duplicate accounting requires clued or promised copies, not merely protected
