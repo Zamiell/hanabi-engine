@@ -152,7 +152,7 @@ if [[ -d "$HOME/.cargo/bin" ]]; then
   export PATH="$HOME/.cargo/bin:$PATH"
 fi
 
-if [[ ! -x .venv/bin/python || ! -x .venv/bin/ty ]]; then
+if [[ ! -x .venv/bin/python || ! -x .venv/bin/ty || ! -x .venv/bin/ruff ]]; then
   cat >&2 <<'EOF'
 Python development dependencies are missing. Set them up with:
 
@@ -225,15 +225,12 @@ run_check 'Rust documentation' env RUSTDOCFLAGS='-D warnings' \
 echo 'Type-checking Python...'
 run_check 'Python types' .venv/bin/ty check
 
+echo 'Checking Python formatting and lint (Ruff)...'
+run_check 'Python formatting' .venv/bin/ruff format --check
+run_check 'Python lint' .venv/bin/ruff check
+
 echo 'Compiling Python sources...'
-run_check 'Python compilation' .venv/bin/python -m py_compile \
-  scripts/hanabi_live_bot.py \
-  scripts/hanabi_live_engine.py \
-  scripts/hanabi_live_game.py \
-  scripts/hanabi_live_trace.py \
-  scripts/workflow.py \
-  scripts/replay_scan.py \
-  scripts/tests/test_hanabi_live_bot.py
+run_check 'Python compilation' .venv/bin/python -m compileall -q scripts
 
 echo 'Running Python tests...'
 run_check 'Python tests' .venv/bin/python -W error::ResourceWarning -m unittest discover -s scripts/tests -v

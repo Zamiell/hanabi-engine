@@ -1,0 +1,10 @@
+# Python lint and format settings for scripts/ (`scripts/check.sh` runs both).
+target-version = "py310"
+line-length = 100
+include = ["scripts/**/*.py"]
+
+[lint]
+# ANN requires complete annotations on every function, which ty then checks.
+select = ["E", "F", "W", "I", "B", "UP", "ANN"]
+# `Any` is the honest type for JSON payloads.
+ignore = ["ANN401"]

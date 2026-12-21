@@ -51,12 +51,8 @@ class TurnResult:
 
 def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument(
-        "fixture", help="seed such as p4v0s3, or a path to a replay JSON file"
-    )
-    parser.add_argument(
-        "--from", dest="first", type=int, default=1, help="first Hanab Live turn"
-    )
+    parser.add_argument("fixture", help="seed such as p4v0s3, or a path to a replay JSON file")
+    parser.add_argument("--from", dest="first", type=int, default=1, help="first Hanab Live turn")
     parser.add_argument(
         "--through",
         type=int,
@@ -207,9 +203,7 @@ def main() -> int:
     failures: list[TurnResult] = []
     slowest = 0.0
     with ThreadPoolExecutor(max_workers=max(1, arguments.jobs)) as pool:
-        futures: list[Future[TurnResult]] = [
-            pool.submit(scanner.analyze, turn) for turn in turns
-        ]
+        futures: list[Future[TurnResult]] = [pool.submit(scanner.analyze, turn) for turn in turns]
         try:
             for future in futures:
                 result = future.result()

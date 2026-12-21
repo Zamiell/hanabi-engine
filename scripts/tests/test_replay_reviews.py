@@ -1,8 +1,8 @@
 """Position-key invariants, not invented convention expectations."""
 
 import sys
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from replay_reviews import anchor_status, position_key
@@ -21,7 +21,9 @@ class ReviewAnchorTests(unittest.TestCase):
         game = {"seed": "example", "actions": [1]}
         entry = {"turn": 1, "positionKey": position_key(game, 1)}
         self.assertEqual(anchor_status(entry, game), "MATCH")
-        self.assertTrue(anchor_status({**entry, "positionKey": None}, game).startswith("UNANCHORED"))
+        self.assertTrue(
+            anchor_status({**entry, "positionKey": None}, game).startswith("UNANCHORED")
+        )
         self.assertTrue(anchor_status({**entry, "positionKey": "old"}, game).startswith("STALE"))
         self.assertTrue(anchor_status({**entry, "turn": 5}, game).startswith("STALE"))
 

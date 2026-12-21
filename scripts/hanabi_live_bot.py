@@ -8,14 +8,14 @@ import http.cookies
 import json
 import os
 import signal
-import sys
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from hanabi_live_engine import (
     EngineProcessError,
@@ -173,9 +173,7 @@ class HanabiEngineBot:
                 finally:
                     with self.lock:
                         opened_at = self.opened_at
-                    connected_seconds = (
-                        0.0 if opened_at is None else time.monotonic() - opened_at
-                    )
+                    connected_seconds = 0.0 if opened_at is None else time.monotonic() - opened_at
                     self._reset_connection()
 
                 if self.stop_event.is_set():
@@ -741,17 +739,13 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--exact-world-limit",
         type=int,
-        default=int(
-            os.getenv("HANABI_ENGINE_EXACT_WORLD_LIMIT", DEFAULT_EXACT_WORLD_LIMIT)
-        ),
+        default=int(os.getenv("HANABI_ENGINE_EXACT_WORLD_LIMIT", DEFAULT_EXACT_WORLD_LIMIT)),
         help=f"worlds allowed in exact endgame planning (default: {DEFAULT_EXACT_WORLD_LIMIT})",
     )
     parser.add_argument(
         "--exact-node-limit",
         type=int,
-        default=int(
-            os.getenv("HANABI_ENGINE_EXACT_NODE_LIMIT", DEFAULT_EXACT_NODE_LIMIT)
-        ),
+        default=int(os.getenv("HANABI_ENGINE_EXACT_NODE_LIMIT", DEFAULT_EXACT_NODE_LIMIT)),
         help=f"nodes allowed in exact endgame planning (default: {DEFAULT_EXACT_NODE_LIMIT})",
     )
     parser.add_argument(
@@ -821,20 +815,14 @@ def main() -> int:
         return 2
     engine = arguments.engine.expanduser().resolve()
     if not engine.is_file():
-        log(
-            f"error: engine binary not found at {engine}; "
-            "run 'cargo build --release --locked'"
-        )
+        log(f"error: engine binary not found at {engine}; run 'cargo build --release --locked'")
         return 2
     try:
         validate_engine_binary(engine)
     except EngineProcessError as error:
         log(f"error: {error}")
         return 2
-    if (
-        arguments.exact_world_limit <= 0
-        or arguments.exact_node_limit <= 0
-    ):
+    if arguments.exact_world_limit <= 0 or arguments.exact_node_limit <= 0:
         log("error: planning budgets must be positive")
         return 2
     if arguments.engine_timeout <= 0:

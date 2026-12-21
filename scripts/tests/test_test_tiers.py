@@ -1,8 +1,8 @@
 """Keep the nextest tiers complementary so every test runs in some CI job."""
 
-from pathlib import Path
 import re
 import unittest
+from pathlib import Path
 
 CONFIG = Path(__file__).resolve().parents[2] / ".config/nextest.toml"
 

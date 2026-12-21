@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 import re
 import subprocess
 import sys
 import time
-from typing import Any
 import uuid
+from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 STORE = ROOT / "target" / "workflow"
@@ -42,8 +42,11 @@ def identity() -> dict[str, str]:
     diff = subprocess.check_output(["git", "diff", "HEAD", "--binary"], cwd=ROOT)
     import hashlib
 
-    return {"commit": git("rev-parse", "HEAD"), "diff_sha256": hashlib.sha256(diff).hexdigest(),
-            "status": git("status", "--short")}
+    return {
+        "commit": git("rev-parse", "HEAD"),
+        "diff_sha256": hashlib.sha256(diff).hexdigest(),
+        "status": git("status", "--short"),
+    }
 
 
 def parse_log(text: str) -> tuple[list[str], dict[str, dict[str, int]]]:
@@ -77,18 +80,35 @@ def parse_ci_log(text: str) -> list[str]:
 def ci_status() -> int:
     """Compare the latest finished CI run on this branch with the recorded
     baseline. Returns 1 when it reports anything the baseline does not explain."""
+
     def gh(*args: str) -> str:
-        return subprocess.check_output(["gh", *args], cwd=ROOT, text=True, stderr=subprocess.DEVNULL)
+        return subprocess.check_output(
+            ["gh", *args], cwd=ROOT, text=True, stderr=subprocess.DEVNULL
+        )
 
     try:
         branch = git("rev-parse", "--abbrev-ref", "HEAD")
-        runs = json.loads(gh("run", "list", "--branch", branch, "--workflow", "CI", "--limit", "20",
-                             "--json", "databaseId,status,conclusion,headSha,url"))
+        runs = json.loads(
+            gh(
+                "run",
+                "list",
+                "--branch",
+                branch,
+                "--workflow",
+                "CI",
+                "--limit",
+                "20",
+                "--json",
+                "databaseId,status,conclusion,headSha,url",
+            )
+        )
     except (OSError, subprocess.CalledProcessError, json.JSONDecodeError):
         print("CI: status unavailable (gh failed); check GitHub Actions manually.")
         return 0
     pending = [run for run in runs if run["status"] != "completed"]
-    finished = [run for run in runs if run["status"] == "completed" and run["conclusion"] != "cancelled"]
+    finished = [
+        run for run in runs if run["status"] == "completed" and run["conclusion"] != "cancelled"
+    ]
     if pending:
         print(f"CI: run in progress for {pending[0]['headSha'][:7]}: {pending[0]['url']}")
     if not finished:
@@ -100,7 +120,9 @@ def ci_status() -> int:
         print(f"CI: passed at {where}.")
         return 0
     path = STORE / "failure-baseline.json"
-    baseline = {name.split(" ", 1)[-1] for name in read_json(path)["failures"]} if path.exists() else set()
+    baseline = (
+        {name.split(" ", 1)[-1] for name in read_json(path)["failures"]} if path.exists() else set()
+    )
     run_id = str(run["databaseId"])
     jobs = json.loads(gh("run", "view", run_id, "--json", "jobs"))["jobs"]
     failed_jobs = [job["name"] for job in jobs if job["conclusion"] == "failure"]
@@ -118,9 +140,11 @@ def ci_status() -> int:
 
 
 def failure_delta(current: list[str], baseline: list[str]) -> dict[str, list[str]]:
-    return {"new": sorted(set(current) - set(baseline)),
-            "still_failing": sorted(set(current) & set(baseline)),
-            "no_longer_reported": sorted(set(baseline) - set(current))}
+    return {
+        "new": sorted(set(current) - set(baseline)),
+        "still_failing": sorted(set(current) & set(baseline)),
+        "no_longer_reported": sorted(set(baseline) - set(current)),
+    }
 
 
 def active_task() -> dict[str, Any] | None:
@@ -136,16 +160,28 @@ def run_command(label: str, command: list[str]) -> int:
     STORE.mkdir(parents=True, exist_ok=True)
     run_id = uuid.uuid4().hex
     task = active_task()
-    record: dict[str, Any] = {"kind": "command", "id": run_id, "label": label,
-                              "task_id": task["id"] if task else None,
-                              "command": command, "started": time.time(), **identity()}
+    record: dict[str, Any] = {
+        "kind": "command",
+        "id": run_id,
+        "label": label,
+        "task_id": task["id"] if task else None,
+        "command": command,
+        "started": time.time(),
+        **identity(),
+    }
     log_path = STORE / f"{run_id}.log"
     started = time.monotonic()
     code = 127
     try:
         with log_path.open("w") as log:
-            with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE,
-                                  stderr=subprocess.STDOUT, text=True, errors="replace") as process:
+            with subprocess.Popen(
+                command,
+                cwd=ROOT,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                errors="replace",
+            ) as process:
                 assert process.stdout is not None
                 try:
                     for line in process.stdout:
@@ -162,8 +198,12 @@ def run_command(label: str, command: list[str]) -> int:
                         process.wait()
                     code = 130
     finally:
-        record.update(seconds=time.monotonic() - started, finished=time.time(), exit_code=code,
-                      log=str(log_path))
+        record.update(
+            seconds=time.monotonic() - started,
+            finished=time.time(),
+            exit_code=code,
+            log=str(log_path),
+        )
         failures, stages = parse_log(log_path.read_text() if log_path.exists() else "")
         record.update(failures=failures, stages=stages)
         baseline = STORE / "failure-baseline.json"
@@ -172,7 +212,9 @@ def run_command(label: str, command: list[str]) -> int:
         complete = "Final ownership" in stages and "Rust tests" in stages
         if label == "check-full" and complete and baseline.exists():
             record["failure_delta"] = failure_delta(failures, read_json(baseline)["failures"])
-            print("Failure comparison (does not waive failures):", json.dumps(record["failure_delta"]))
+            print(
+                "Failure comparison (does not waive failures):", json.dumps(record["failure_delta"])
+            )
         write_json(STORE / f"{run_id}.json", record)
         print(f"WORKFLOW: {label}: {record['seconds']:.2f}s; exit {code}; record {run_id}")
     return code if code >= 0 else 128 - code
@@ -199,19 +241,32 @@ def union_seconds(intervals: list[tuple[float, float]]) -> float:
 
 
 def report() -> None:
-    records = [read_json(path) for path in STORE.glob("*.json")
-               if path.name not in {"active.json", "failure-baseline.json"}]
+    records = [
+        read_json(path)
+        for path in STORE.glob("*.json")
+        if path.name not in {"active.json", "failure-baseline.json"}
+    ]
     for task in sorted((r for r in records if r.get("kind") == "task"), key=lambda r: r["started"]):
         runs = [r for r in records if r.get("kind") == "command" and r.get("task_id") == task["id"]]
         command_time = union_seconds([(r["started"], r["finished"]) for r in runs])
         waits = task.get("waits", [])
-        print(json.dumps({"task": task["label"], "id": task["id"],
-                          "started": task["started"], "elapsed_seconds": task["finished"] - task["started"],
-                          "command_wall_seconds": command_time,
-                          "recorded_wait_seconds": union_seconds([tuple(w) for w in waits]),
-                          "full_runs": sum(r["label"] == "check-full" for r in runs),
-                          "commands": [{"label": r["label"], "seconds": r["seconds"],
-                                        "exit_code": r["exit_code"]} for r in runs]}))
+        print(
+            json.dumps(
+                {
+                    "task": task["label"],
+                    "id": task["id"],
+                    "started": task["started"],
+                    "elapsed_seconds": task["finished"] - task["started"],
+                    "command_wall_seconds": command_time,
+                    "recorded_wait_seconds": union_seconds([tuple(w) for w in waits]),
+                    "full_runs": sum(r["label"] == "check-full" for r in runs),
+                    "commands": [
+                        {"label": r["label"], "seconds": r["seconds"], "exit_code": r["exit_code"]}
+                        for r in runs
+                    ],
+                }
+            )
+        )
 
 
 def main() -> int:
@@ -220,11 +275,17 @@ def main() -> int:
     commands.add_parser("start").add_argument("label")
     for name in ("finish", "wait-start", "wait-end", "report"):
         commands.add_parser(name)
-    baseline = commands.add_parser("baseline", help="Explicitly record failures from a completed full-check log")
+    baseline = commands.add_parser(
+        "baseline", help="Explicitly record failures from a completed full-check log"
+    )
     baseline.add_argument("log", type=Path)
     baseline.add_argument("--revision", required=True, help="Revision that produced the log")
-    commands.add_parser("known-filter", help="Print a nextest filterset matching the baseline's failing tests")
-    commands.add_parser("ci", help="Compare the latest finished CI run on this branch with the baseline")
+    commands.add_parser(
+        "known-filter", help="Print a nextest filterset matching the baseline's failing tests"
+    )
+    commands.add_parser(
+        "ci", help="Compare the latest finished CI run on this branch with the baseline"
+    )
     run = commands.add_parser("run")
     run.add_argument("--label", required=True)
     run.add_argument("command", nargs=argparse.REMAINDER)
@@ -243,16 +304,31 @@ def main() -> int:
         failures, stages = parse_log(args.log.read_text())
         if "Final ownership" not in stages or "Rust tests" not in stages:
             raise ValueError("baseline requires a completed full-check log")
-        write_json(STORE / "failure-baseline.json", {"revision": args.revision,
-                   "log": str(args.log.resolve()), "failures": failures, "stages": stages})
-        print(f"Recorded {len(failures)} failing tests; this does not change any check exit status.")
+        write_json(
+            STORE / "failure-baseline.json",
+            {
+                "revision": args.revision,
+                "log": str(args.log.resolve()),
+                "failures": failures,
+                "stages": stages,
+            },
+        )
+        print(
+            f"Recorded {len(failures)} failing tests; this does not change any check exit status."
+        )
         return 0
     task = active_task()
     if args.operation == "start":
         if task:
             raise ValueError("a task is already active; finish it before starting another")
-        task = {"kind": "task", "id": uuid.uuid4().hex, "label": args.label,
-                "started": time.time(), "waits": [], **identity()}
+        task = {
+            "kind": "task",
+            "id": uuid.uuid4().hex,
+            "label": args.label,
+            "started": time.time(),
+            "waits": [],
+            **identity(),
+        }
         # The slow tier runs only in CI; surface what the last push broke.
         ci_status()
     else:

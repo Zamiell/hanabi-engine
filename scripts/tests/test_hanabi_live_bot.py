@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ast
 import json
 import signal
 import sys
@@ -10,43 +9,17 @@ import time
 import types
 import unittest
 import urllib.parse
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from unittest import mock
-
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 
 import hanabi_live_bot as bridge  # noqa: E402
 import hanabi_live_engine as engine_process  # noqa: E402
-
-
-class AnnotationTests(unittest.TestCase):
-    def test_every_python_function_has_complete_annotations(self) -> None:
-        missing: list[str] = []
-        for path in SCRIPTS.rglob("*.py"):
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-            for node in ast.walk(tree):
-                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    continue
-                location = f"{path.relative_to(SCRIPTS)}:{node.lineno}:{node.name}"
-                if node.returns is None:
-                    missing.append(f"{location}:return")
-                parameters = (
-                    node.args.posonlyargs + node.args.args + node.args.kwonlyargs
-                )
-                missing.extend(
-                    f"{location}:{parameter.arg}"
-                    for parameter in parameters
-                    if parameter.arg not in {"self", "cls"}
-                    and parameter.annotation is None
-                )
-                for parameter in (node.args.vararg, node.args.kwarg):
-                    if parameter is not None and parameter.annotation is None:
-                        missing.append(f"{location}:{parameter.arg}")
-        self.assertEqual(missing, [])
 
 
 class FakeWebSocket:
@@ -176,10 +149,17 @@ def make_bot(
 class PersistentEngineTests(unittest.TestCase):
     def test_versioned_handshake_accepts_only_supported_protocol(self) -> None:
         for version, accepted in [(1, True), (2, False), (True, False)]:
-            response = mock.Mock(returncode=0, stderr="", stdout=json.dumps({
-                "protocol": "hanabi-live-session", "version": version,
-                "capabilities": ["planning-details", "exact-budgets"],
-            }))
+            response = mock.Mock(
+                returncode=0,
+                stderr="",
+                stdout=json.dumps(
+                    {
+                        "protocol": "hanabi-live-session",
+                        "version": version,
+                        "capabilities": ["planning-details", "exact-budgets"],
+                    }
+                ),
+            )
             with mock.patch.object(engine_process.subprocess, "run", return_value=response) as run:
                 if accepted:
                     bridge.validate_engine_binary(Path("engine"))
@@ -223,9 +203,7 @@ class PersistentEngineTests(unittest.TestCase):
         )
         engine = bridge.PersistentEngine([sys.executable, "-u", "-c", program], 2)
         try:
-            first = engine.request(
-                {"kind": "initialize", "snapshot": {"tableID": 7}}
-            )
+            first = engine.request({"kind": "initialize", "snapshot": {"tableID": 7}})
             assert engine.process is not None
             process_id = engine.process.pid
             second = engine.request({"kind": "append", "tableID": 7, "actions": []})
@@ -387,7 +365,9 @@ class BotConcurrencyTests(unittest.TestCase):
 
             action = {"tableID": 7, "type": 0, "target": 0}
             with mock.patch.object(socket, "send", side_effect=send):
-                self.assertFalse(bot._send_current_action(7, game.turn, game.generation - 1, action))
+                self.assertFalse(
+                    bot._send_current_action(7, game.turn, game.generation - 1, action)
+                )
                 self.assertTrue(bot._send_current_action(7, game.turn, game.generation, action))
                 self.assertFalse(bot._send_current_action(7, game.turn, game.generation, action))
             self.assertEqual(acquired, [False])
@@ -442,9 +422,7 @@ class BotConcurrencyTests(unittest.TestCase):
         )
         try:
             bot.handle_init(init_message(7))
-            bot.handle_chat(
-                {"recipient": "Bot", "who": "Alice", "msg": "/level 3"}
-            )
+            bot.handle_chat({"recipient": "Bot", "who": "Alice", "msg": "/level 3"})
             self.assertEqual(bot.games[7].h_group_level, "3")
             self.assertEqual(
                 socket.private_messages()[-1]["msg"],
@@ -491,9 +469,7 @@ class BotConcurrencyTests(unittest.TestCase):
             wait_until(lambda: len(socket.actions()) == 1)
             original = RecordingEngine.instances[0]
 
-            bot.handle_chat(
-                {"recipient": "Bot", "who": "Alice", "msg": "/level 3"}
-            )
+            bot.handle_chat({"recipient": "Bot", "who": "Alice", "msg": "/level 3"})
             self.assertTrue(original.closed)
             bot.handle_game_action(
                 {
@@ -522,16 +498,12 @@ class BotConcurrencyTests(unittest.TestCase):
         bot, socket = make_bot(RecordingEngine)
         try:
             bot.handle_init(init_message(7))
-            bot.handle_chat(
-                {"recipient": "Bot", "who": "Alice", "msg": "/level 26"}
-            )
+            bot.handle_chat({"recipient": "Bot", "who": "Alice", "msg": "/level 26"})
             self.assertEqual(
                 socket.private_messages()[-1]["msg"],
                 "Level must be 1 through 25, or max.",
             )
-            bot.handle_chat(
-                {"recipient": "Bot", "who": "Alice", "msg": "/level 3"}
-            )
+            bot.handle_chat({"recipient": "Bot", "who": "Alice", "msg": "/level 3"})
             self.assertEqual(
                 socket.private_messages()[-1]["msg"],
                 "This bot is not running the H-Group convention.",
@@ -569,9 +541,7 @@ class BotConcurrencyTests(unittest.TestCase):
             bot.handle_game_action_list(
                 {
                     "tableID": 7,
-                    "list": [
-                        {"type": "turn", "num": 0, "currentPlayerIndex": 0}
-                    ],
+                    "list": [{"type": "turn", "num": 0, "currentPlayerIndex": 0}],
                 }
             )
             wait_until(lambda: len(socket.actions()) == 1)
@@ -637,8 +607,10 @@ class BotConcurrencyTests(unittest.TestCase):
                 # The result file is written just before its decisionFinished
                 # event, so wait for the event rather than the file.
                 wait_until(
-                    lambda: events_path.exists()
-                    and "decisionFinished" in events_path.read_text(encoding="utf-8")
+                    lambda: (
+                        events_path.exists()
+                        and "decisionFinished" in events_path.read_text(encoding="utf-8")
+                    )
                 )
                 snapshot_path = next(table_directory.glob("*.snapshot.json"))
                 request_path = next(table_directory.glob("*.request.json"))
@@ -718,9 +690,7 @@ class BotConcurrencyTests(unittest.TestCase):
             bot.handle_game_action_list(
                 {
                     "tableID": 7,
-                    "list": [
-                        {"type": "turn", "num": 0, "currentPlayerIndex": 0}
-                    ],
+                    "list": [{"type": "turn", "num": 0, "currentPlayerIndex": 0}],
                 }
             )
             wait_until(lambda: len(socket.actions()) == 1)
@@ -744,17 +714,13 @@ class BotConcurrencyTests(unittest.TestCase):
                 bot.handle_game_action_list(
                     {
                         "tableID": 7,
-                        "list": [
-                            {"type": "turn", "num": 0, "currentPlayerIndex": 0}
-                        ],
+                        "list": [{"type": "turn", "num": 0, "currentPlayerIndex": 0}],
                     }
                 )
                 wait_until(lambda: len(socket.actions()) == 1)
 
                 table_directory = recorder.run_directory / "tables" / "7"
-                wait_until(
-                    lambda: len(list(table_directory.glob("*.result.json"))) == 1
-                )
+                wait_until(lambda: len(list(table_directory.glob("*.result.json"))) == 1)
                 self.assertEqual(len(list(table_directory.glob("*.request.json"))), 2)
                 self.assertEqual(len(list(table_directory.glob("*.error.json"))), 1)
                 self.assertEqual(len(list(table_directory.glob("*.response.json"))), 1)

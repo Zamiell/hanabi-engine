@@ -22,7 +22,7 @@ def position_key(game: dict[str, Any], turn: int) -> str:
         raise ValueError("turn must identify a position in the replay")
     # Card notes are player annotations, not game setup.
     setup = {key: value for key, value in game.items() if key != "notes"}
-    position = {**setup, "actions": actions[:turn - 1]}
+    position = {**setup, "actions": actions[: turn - 1]}
     canonical = json.dumps(position, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
 
@@ -54,7 +54,9 @@ def main() -> int:
         print("Position match is not approval or proof of regression coverage.")
         matching = [entry for entry in entries if entry["turn"] == args.turn]
         if not matching:
-            print("No recorded review for this turn. Search the ledger/history before asking again.")
+            print(
+                "No recorded review for this turn. Search the ledger/history before asking again."
+            )
         for entry in matching:
             print(f"\n{entry['id']}: {anchor_status(entry, game)}")
             print(json.dumps(entry, indent=2))

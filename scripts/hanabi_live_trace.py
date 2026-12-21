@@ -52,9 +52,7 @@ class TraceRecorder:
 
     def __init__(self, root: Path, metadata: dict[str, Any]) -> None:
         root.mkdir(parents=True, exist_ok=True)
-        timestamp = datetime.datetime.now(datetime.timezone.utc).strftime(
-            "%Y%m%dT%H%M%S.%fZ"
-        )
+        timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
         candidate = root / f"{timestamp}-{os.getpid()}"
         suffix = 1
         while candidate.exists():
@@ -193,9 +191,7 @@ class TraceRecorder:
 
     @staticmethod
     def _write_json(path: Path, value: Any) -> None:
-        temporary = path.with_name(
-            f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp"
-        )
+        temporary = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
         try:
             with temporary.open("w", encoding="utf-8") as stream:
                 json.dump(value, stream, indent=2, ensure_ascii=False)
@@ -206,4 +202,3 @@ class TraceRecorder:
                 temporary.unlink()
             except FileNotFoundError:
                 pass
-

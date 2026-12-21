@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import os
 import json
+import os
 import queue
 import subprocess
 import threading
@@ -16,6 +16,7 @@ class EngineSession(Protocol):
     def request(self, payload: dict[str, Any]) -> dict[str, Any]: ...
 
     def close(self) -> None: ...
+
 
 def engine_environment() -> dict[str, str]:
     return {

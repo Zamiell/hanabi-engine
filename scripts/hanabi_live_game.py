@@ -5,6 +5,7 @@ from typing import Any
 
 from hanabi_live_engine import EngineSession
 
+
 @dataclass
 class LiveGame:
     """Typed mutable state for one attended Hanabi Live game."""
