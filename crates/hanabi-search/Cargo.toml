@@ -1,16 +1,17 @@
 [package]
 name = "hanabi-search"
-version = "0.1.0"
+version.workspace = true
 description = "Belief-state planning and convention inference for Hanabi Engine"
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-hanabi-core = { path = "../hanabi-core" }
+hanabi-core.workspace = true
 
 [dev-dependencies]
-hanabi-protocol = { path = "../hanabi-protocol" }
+hanabi-protocol.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
