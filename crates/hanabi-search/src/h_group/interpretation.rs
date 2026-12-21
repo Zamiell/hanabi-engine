@@ -25,10 +25,10 @@ use super::{
     prospective_clue_marks_focus_saved, prospective_clue_primary_interpretation,
     prospective_clue_signal_kinds, prospective_clue_view, prospective_play_view,
     prospective_team_clue_signal_kinds, replay_identity_is_queued, rule_enabled,
-    subjective_convention_cards, subjective_playable_cards, was_clued_before,
-    with_prospective_analysis_cache,
+    subjective_playable_cards, was_clued_before, with_prospective_analysis_cache,
 };
 
+use core::cell::OnceCell;
 use core::ops::{Bound, RangeBounds};
 
 mod candidate_validation;
@@ -207,18 +207,19 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
         .flat_map(|connection| connection.cards.iter().skip(1).copied())
         .collect::<CardSet>();
     baseline_playing.extend(active_connection_cards.iter().copied());
+    let subjective = SubjectiveProjections::new(view, profile);
     let mut giver_has_playable_now = false;
     let mut players_with_current_play = PlayerSet::default();
     for player in 0..view.hands.len() {
         let observer = PlayerId::from_index(player);
-        if let Some(cards) = subjective_playable_cards(view, profile, observer) {
+        if let Some(cards) = subjective.playable(observer) {
             if !cards.is_empty() {
                 players_with_current_play.insert(observer);
             }
             if observer == view.current_player && !cards.is_empty() {
                 giver_has_playable_now = true;
             }
-            baseline_playing.extend(cards);
+            baseline_playing.extend(cards.iter().copied());
         }
     }
     // Save urgency is measured at the recipient's next turn, not at the
@@ -250,6 +251,7 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
         promised_play_cards,
         conditional_connection_cards,
         occupied_on_arrival,
+        subjective,
     };
     let mut candidates = view
         .legal_actions()
@@ -260,6 +262,7 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
         gotten,
         convention_cards,
         occupied_on_arrival,
+        subjective,
         ..
     } = context;
 
@@ -302,6 +305,7 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
             giver_has_playable_now,
             &convention_cards,
             profile,
+            &subjective,
         ) {
             candidates.push(candidate);
         }
@@ -330,6 +334,66 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
     candidates
 }
 
+/// Each player's own reading of one position, projected at most once and only
+/// when asked for.
+struct SubjectiveProjections<'a> {
+    view: &'a PlayerView,
+    profile: HGroupProfile,
+    players: Vec<SubjectiveProjection>,
+}
+
+#[derive(Default)]
+struct SubjectiveProjection {
+    replay: OnceCell<Option<(LogicalDeductions, HGroupState)>>,
+    convention_cards: OnceCell<Option<Vec<HGroupCardInference>>>,
+    playable: OnceCell<Option<Vec<CardId>>>,
+}
+
+impl<'a> SubjectiveProjections<'a> {
+    fn new(view: &'a PlayerView, profile: HGroupProfile) -> Self {
+        Self {
+            view,
+            profile,
+            players: (0..view.hands.len())
+                .map(|_| SubjectiveProjection::default())
+                .collect(),
+        }
+    }
+
+    fn replay(&self, player: PlayerId) -> Option<&(LogicalDeductions, HGroupState)> {
+        self.players[player.index()]
+            .replay
+            .get_or_init(|| projected_h_group_replay(self.view, self.profile, player))
+            .as_ref()
+    }
+
+    /// The player's own convention notes.
+    fn convention_cards(&self, player: PlayerId) -> Option<&[HGroupCardInference]> {
+        self.players[player.index()]
+            .convention_cards
+            .get_or_init(|| {
+                let (deductions, replay) = self.replay(player)?;
+                Some(convention_card_inferences(deductions, replay))
+            })
+            .as_deref()
+    }
+
+    /// The cards the player is already convention-bound to play from their
+    /// own information.
+    fn playable(&self, player: PlayerId) -> Option<&[CardId]> {
+        self.players[player.index()]
+            .playable
+            .get_or_init(|| {
+                let (deductions, replay) = self.replay(player)?;
+                Some(
+                    infer_h_group_from_replay(deductions, replay.clone(), self.profile)
+                        .playable_now,
+                )
+            })
+            .as_deref()
+    }
+}
+
 /// What the basic clue generator works out once per position; each legal
 /// clue is then judged against it.
 struct BasicClueContext<'a> {
@@ -346,6 +410,7 @@ struct BasicClueContext<'a> {
     promised_play_cards: CardSet,
     conditional_connection_cards: CardSet,
     occupied_on_arrival: PlayerSet,
+    subjective: SubjectiveProjections<'a>,
 }
 
 impl BasicClueContext<'_> {
@@ -362,6 +427,7 @@ impl BasicClueContext<'_> {
             promised_play_cards,
             conditional_connection_cards,
             occupied_on_arrival,
+            subjective,
             ..
         } = self;
         let (view, profile, replay, fixed_cards, next_player) = (
@@ -437,7 +503,7 @@ impl BasicClueContext<'_> {
         });
         let recipient_knows_exact_clued_playable = was_clued_before(view, view.turn, focus)
             && is_playable_now(view, focus_identity)
-            && subjective_convention_cards(view, profile, target).is_some_and(|cards| {
+            && subjective.convention_cards(target).is_some_and(|cards| {
                 cards.iter().any(|card| {
                     card.card == focus && card.identities == IdentitySet::singleton(focus_identity)
                 })
@@ -456,14 +522,12 @@ impl BasicClueContext<'_> {
                 || baseline_playing.contains(&focus)
                     && (replay.pending_connections.iter().any(|pending| {
                         pending.focus == focus && pending.focus_identity == focus_identity
-                    }) || subjective_convention_cards(view, profile, target).is_some_and(
-                        |cards| {
-                            cards.iter().any(|card| {
-                                card.card == focus
-                                    && card.identities == IdentitySet::singleton(focus_identity)
-                            })
-                        },
-                    )))
+                    }) || subjective.convention_cards(target).is_some_and(|cards| {
+                        cards.iter().any(|card| {
+                            card.card == focus
+                                && card.identities == IdentitySet::singleton(focus_identity)
+                        })
+                    })))
         {
             // Adding a direct clue fact that merely repeats an identity the
             // recipient already knows by convention is not Minimum Clue
@@ -1228,6 +1292,8 @@ fn required_fix_candidates(
 /// giver's safety checks and the clue's value.
 struct ClueReading {
     compiled: Option<super::prospective::CompiledProspectiveClue>,
+    /// Each reader's signal kinds, read from their projection on first use.
+    kinds: Vec<OnceCell<Vec<HGroupMoveKind>>>,
 }
 
 impl ClueReading {
@@ -1242,6 +1308,7 @@ impl ClueReading {
             compiled: super::prospective::compiled_prospective_clue(
                 view, profile, target, clue, touched,
             ),
+            kinds: (0..view.hands.len()).map(|_| OnceCell::new()).collect(),
         }
     }
 
@@ -1252,18 +1319,17 @@ impl ClueReading {
 
     /// True when `reader` records a signal of `kind` for this clue.
     fn reads(&self, reader: PlayerId, kind: HGroupMoveKind) -> bool {
-        self.compiled
-            .as_ref()
-            .and_then(|compiled| compiled.signal_kinds(reader))
-            .is_some_and(|kinds| kinds.contains(&kind))
+        self.kinds(reader).contains(&kind)
     }
 
     /// Every signal `reader` records for this clue.
-    fn kinds(&self, reader: PlayerId) -> Vec<HGroupMoveKind> {
-        self.compiled
-            .as_ref()
-            .and_then(|compiled| compiled.signal_kinds(reader))
-            .unwrap_or_default()
+    fn kinds(&self, reader: PlayerId) -> &[HGroupMoveKind] {
+        self.kinds[reader.index()].get_or_init(|| {
+            self.compiled
+                .as_ref()
+                .and_then(|compiled| compiled.signal_kinds(reader))
+                .unwrap_or_default()
+        })
     }
 
     /// Every signal any player records for this clue, without repeats.
@@ -1272,8 +1338,8 @@ impl ClueReading {
         for player in 0..view.hands.len() {
             let reader = PlayerId::from_index(player);
             for kind in self.kinds(reader) {
-                if !kinds.contains(&kind) {
-                    kinds.push(kind);
+                if !kinds.contains(kind) {
+                    kinds.push(*kind);
                 }
             }
         }
@@ -1298,13 +1364,14 @@ impl ClueReading {
 }
 
 #[allow(clippy::too_many_lines)]
-pub(super) fn advanced_clue_candidates(
+fn advanced_clue_candidates(
     view: &PlayerView,
     replay: &HGroupState,
     gotten: &CardSet,
     giver_has_playable_now: bool,
     convention_cards: &[HGroupCardInference],
     profile: HGroupProfile,
+    subjective: &SubjectiveProjections<'_>,
 ) -> Vec<ClueProposal> {
     if view.clue_tokens == 0 {
         return Vec::new();
@@ -1381,9 +1448,12 @@ pub(super) fn advanced_clue_candidates(
             && clue == Clue::Rank(Rank::Five))
         .then(|| five_chop_moved_card(layout, &touched, gotten))
         .flatten();
-        let five_chop_move = five_chop_moved.is_some()
-            && !stalling
-            && reading.anyone_reads(view, HGroupMoveKind::FiveChopMove);
+        // The classification below asks for the readings it reaches.
+        let five_chop_move = || {
+            five_chop_moved.is_some()
+                && !stalling
+                && reading.anyone_reads(view, HGroupMoveKind::FiveChopMove)
+        };
         let five_chop_move_has_value = five_chop_moved
             .and_then(|moved| view.identity(moved).map(|identity| (moved, identity)))
             .is_some_and(|(moved, identity)| {
@@ -1403,7 +1473,8 @@ pub(super) fn advanced_clue_candidates(
         // Recognition decides which 5 technique an off-chop 5 clue is; the
         // generator only nominates the clue and scores it.
         // https://hanabi.github.io/level-19/
-        let five_tech_kind = five_pulled.and_then(|_| {
+        let five_tech_kind = || {
+            five_pulled?;
             [
                 HGroupMoveKind::FiveNumberDischarge,
                 HGroupMoveKind::FivePull,
@@ -1411,25 +1482,27 @@ pub(super) fn advanced_clue_candidates(
             ]
             .into_iter()
             .find(|kind| reading.anyone_reads(view, *kind))
-        });
+        };
         let clue_focus = focus(layout, &touched, chop(layout, gotten), gotten);
-        let recipient_known_playable = subjective_convention_cards(view, profile, target)
-            .map_or_else(CardSet::default, |cards| {
-                cards
-                    .into_iter()
-                    .filter(|card| {
-                        !card.identities.is_empty()
-                            && card
-                                .identities
-                                .iter()
-                                .all(|identity| is_playable_now(view, identity))
-                    })
-                    .map(|card| card.card)
-                    .collect()
-            });
-        let mut recipient_playing = subjective_playable_cards(view, profile, target).map_or_else(
+        let recipient_known_playable =
+            subjective
+                .convention_cards(target)
+                .map_or_else(CardSet::default, |cards| {
+                    cards
+                        .iter()
+                        .filter(|card| {
+                            !card.identities.is_empty()
+                                && card
+                                    .identities
+                                    .iter()
+                                    .all(|identity| is_playable_now(view, identity))
+                        })
+                        .map(|card| card.card)
+                        .collect()
+                });
+        let mut recipient_playing = subjective.playable(target).map_or_else(
             || replay.cards.already_playing.materialized().clone(),
-            |cards| cards.into_iter().collect::<CardSet>(),
+            |cards| cards.iter().copied().collect::<CardSet>(),
         );
         recipient_playing.extend(replay.clues.iter().filter_map(|prior| {
             (prior.target == target
@@ -1513,12 +1586,14 @@ pub(super) fn advanced_clue_candidates(
             // must not send this signal when it is still useful.
             continue;
         }
-        let fix = newly_touched.is_empty()
-            && touched
-                .iter()
-                .all(|card| replay.cards.explicitly_clued.contains(card))
-            // Recognition names a Fix.
-            && reading.anyone_reads(view, HGroupMoveKind::FixClue);
+        let fix = || {
+            newly_touched.is_empty()
+                && touched
+                    .iter()
+                    .all(|card| replay.cards.explicitly_clued.contains(card))
+                // Recognition names a Fix.
+                && reading.anyone_reads(view, HGroupMoveKind::FixClue)
+        };
         // The reactor, not the giver, counts their own assigned blind steps.
         // Use the same owner projection as execution rather than counting
         // missing ranks across the team a second time here.
@@ -1672,7 +1747,7 @@ pub(super) fn advanced_clue_candidates(
         // The Charmed player's reading names a 4 Charm; the giver adds only
         // that their Fourth Finesse Position card really plays.
         // <https://hanabi.github.io/level-23/#the-4-charm>
-        let charm = {
+        let charm = || {
             let actor = view.current_player.next_player(view.hands.len());
             rule_enabled(profile, HGroupRuleId::Charms)
                 && reading.reads(actor, HGroupMoveKind::Charm)
@@ -1683,9 +1758,11 @@ pub(super) fn advanced_clue_candidates(
         // Recognition decides whether this is an 8 Clue Save; the generator
         // keeps no test of its own.
         // <https://hanabi.github.io/level-9/#the-8-clue-save-8cs>
-        let eight_clue_save = reading.anyone_reads(view, HGroupMoveKind::EightClueSave);
-        let trash_chop_move = rule_enabled(profile, HGroupRuleId::ChopMoves)
-            && reading.reads(target, HGroupMoveKind::TrashChopMove);
+        let eight_clue_save = || reading.anyone_reads(view, HGroupMoveKind::EightClueSave);
+        let trash_chop_move = || {
+            rule_enabled(profile, HGroupRuleId::ChopMoves)
+                && reading.reads(target, HGroupMoveKind::TrashChopMove)
+        };
         let max_signal = named_extra_signal(view, profile, &reading, target);
 
         if max_signal == Some(HGroupMoveKind::TrashPushDischarge) {
@@ -1731,17 +1808,23 @@ pub(super) fn advanced_clue_candidates(
         let all_previously_touched = newly_touched.is_empty();
         // The shape tests below only nominate; a Double Ignition is one only
         // when a player reads it.
-        let replay_ignition = all_previously_touched
-            && every_touched_card_is_playable
-            && !stalling
-            && reading.anyone_reads(view, HGroupMoveKind::ReplayDoubleIgnition);
-        let poke_ignition = all_previously_touched
-            && all_touched_trash
-            && !stalling
-            && reading.anyone_reads(view, HGroupMoveKind::PokeDoubleIgnition);
-        let distribution = rule_enabled(profile, HGroupRuleId::EndGame)
-            && view.deck_size <= view.hands.len()
-            && reading.reads(view.observer, HGroupMoveKind::DistributionClue);
+        let replay_ignition = || {
+            all_previously_touched
+                && every_touched_card_is_playable
+                && !stalling
+                && reading.anyone_reads(view, HGroupMoveKind::ReplayDoubleIgnition)
+        };
+        let poke_ignition = || {
+            all_previously_touched
+                && all_touched_trash
+                && !stalling
+                && reading.anyone_reads(view, HGroupMoveKind::PokeDoubleIgnition)
+        };
+        let distribution = || {
+            rule_enabled(profile, HGroupRuleId::EndGame)
+                && view.deck_size <= view.hands.len()
+                && reading.reads(view.observer, HGroupMoveKind::DistributionClue)
+        };
         let double_bluff = double_bluff_is_safe(view, replay, profile, &reading);
         // A Chop Move Ignition is read by the giver's next player, who sees
         // that the Chop Moved card was playable and could have been Play
@@ -1761,23 +1844,23 @@ pub(super) fn advanced_clue_candidates(
         } else if unnecessary_ignition {
             Some((HGroupMoveKind::UnnecessaryIgnition, 360))
         } else if rule_enabled(profile, HGroupRuleId::Ignition)
-            && (replay_ignition
-                || poke_ignition
+            && (replay_ignition()
+                || poke_ignition()
                 || (trash_ignition
                     && reading.anyone_reads(view, HGroupMoveKind::TrashDoubleIgnition)))
             && double_ignition_available
         {
             Some((
-                if replay_ignition {
+                if replay_ignition() {
                     HGroupMoveKind::ReplayDoubleIgnition
-                } else if poke_ignition {
+                } else if poke_ignition() {
                     HGroupMoveKind::PokeDoubleIgnition
                 } else {
                     HGroupMoveKind::TrashDoubleIgnition
                 },
                 360,
             ))
-        } else if distribution {
+        } else if distribution() {
             Some((HGroupMoveKind::DistributionClue, 350))
         } else if max_signal == Some(HGroupMoveKind::JustInTimeFix) {
             Some((HGroupMoveKind::JustInTimeFix, 500))
@@ -1789,7 +1872,7 @@ pub(super) fn advanced_clue_candidates(
             // beat an unrelated one-for-one play.
             // Source: https://hanabi.github.io/extras/special-finesses/#finesses-with-a-lie-component
             Some((HGroupMoveKind::LieComponentFinesse, 300))
-        } else if rule_enabled(profile, HGroupRuleId::BasicStrategy) && fix {
+        } else if rule_enabled(profile, HGroupRuleId::BasicStrategy) && fix() {
             Some((HGroupMoveKind::FixClue, 500))
         } else if rule_enabled(profile, HGroupRuleId::EjectionsAndDischarges) && five_ejection {
             Some((HGroupMoveKind::Ejection, clue_score::EJECTION))
@@ -1828,7 +1911,7 @@ pub(super) fn advanced_clue_candidates(
                     (HGroupMoveKind::TempoClueChopMove, 180)
                 }
             })
-        } else if trash_chop_move
+        } else if trash_chop_move()
             && !trash_chop_move_saves_a_needed_card(
                 view,
                 layout,
@@ -1840,7 +1923,7 @@ pub(super) fn advanced_clue_candidates(
             // A TCM that pseudo-saves nothing has no Minimum Clue Value
             // (user ruling, p4v0s415 reviewed branch #32).
             None
-        } else if trash_chop_move {
+        } else if trash_chop_move() {
             // https://hanabi.github.io/level-4/#the-trash-chop-move-tcm
             // A TCM both protects the cards to the right of its trash focus
             // and gives the recipient a demonstrated safe discard. Spending
@@ -1850,13 +1933,14 @@ pub(super) fn advanced_clue_candidates(
                 HGroupMoveKind::TrashChopMove,
                 trash_chop_move_score(view, replay, gotten, convention_cards, target),
             ))
-        } else if five_chop_move {
+        } else if five_chop_move() {
             // A Chop Move on an identity already secured elsewhere protects
             // only convention trash and has no Minimum Clue Value. Do not let
             // the same physical clue fall through to 5 Pull or Play meaning.
             five_chop_move_has_value.then_some((HGroupMoveKind::FiveChopMove, 210))
-        } else if let Some(kind) =
-            five_tech_kind.filter(|_| rule_enabled(profile, HGroupRuleId::FiveTech))
+        } else if let Some(kind) = rule_enabled(profile, HGroupRuleId::FiveTech)
+            .then(five_tech_kind)
+            .flatten()
         {
             Some((kind, 150))
         } else if rule_enabled(profile, HGroupRuleId::Extras)
@@ -1874,14 +1958,14 @@ pub(super) fn advanced_clue_candidates(
             && reading.anyone_reads(view, HGroupMoveKind::FiveStall)
         {
             Some((HGroupMoveKind::FiveStall, 80))
-        } else if charm {
+        } else if charm() {
             // A 4 Charm is still a Play Clue on the focused 4, while also
             // producing the next player's Fourth-Finesse-Position play.
             // Value it like an ordinary Play Clue; its named two-action line
             // supplies the efficiency comparison.
             // Source: https://hanabi.github.io/level-23/#the-4-charm
             Some((HGroupMoveKind::Charm, 400))
-        } else if eight_clue_save {
+        } else if eight_clue_save() {
             Some((HGroupMoveKind::EightClueSave, 50))
         } else if rule_enabled(profile, HGroupRuleId::Stalling)
             && newly_touched.is_empty()
@@ -1940,6 +2024,7 @@ pub(super) fn advanced_clue_candidates(
             safe_generic_play,
             playable,
             five_pulled,
+            subjective,
         };
         candidates.extend(
             classifications
@@ -2121,7 +2206,7 @@ fn double_bluff_is_safe(
     reading: &ClueReading,
 ) -> bool {
     rule_enabled(profile, HGroupRuleId::DoubleBluffs)
-        && reading.compiled().is_some_and(|compiled| {
+        && reading.compiled().is_some_and(|_| {
             // Receiver recognition alone is not giver-side safety:
             // the first reactor cannot see their own finesse card.
             // Both immediate blind plays must work in the giver's
@@ -2144,9 +2229,7 @@ fn double_bluff_is_safe(
                 }
                 heights[identity.suit.index()] = identity.rank.number();
                 true
-            }) && compiled
-                .signal_kinds(first)
-                .is_some_and(|kinds| kinds.contains(&HGroupMoveKind::DoubleBluff))
+            }) && reading.reads(first, HGroupMoveKind::DoubleBluff)
         })
 }
 
@@ -2269,6 +2352,7 @@ struct AdvancedProposalInputs<'a> {
     safe_generic_play: bool,
     playable: usize,
     five_pulled: Option<CardId>,
+    subjective: &'a SubjectiveProjections<'a>,
 }
 
 /// Applies the giver-side safety checks to one classified clue and builds its
@@ -2297,6 +2381,7 @@ fn advanced_proposal(
         safe_generic_play,
         playable,
         five_pulled,
+        subjective,
     } = *inputs;
     let layout = &replay.hands[target.index()];
     let ejection_actor = view.current_player.next_player(view.hands.len());
@@ -2333,7 +2418,8 @@ fn advanced_proposal(
             .is_some_and(|identity| {
                 identity.rank == Rank::Five || is_critical_save_identity(view, identity)
             });
-    let target_already_has_a_play = subjective_playable_cards(view, profile, target)
+    let target_already_has_a_play = subjective
+        .playable(target)
         .is_some_and(|cards| !cards.is_empty())
         || replay.has_visible_due_play(view, target);
     let ejection_actor_already_has_a_play = replay.has_visible_due_play(view, ejection_actor);
