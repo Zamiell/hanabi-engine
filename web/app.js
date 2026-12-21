@@ -1,9 +1,12 @@
 // The page: reads a game, runs the engine in a worker, and shows its move and
-// the projected lines from its explanation.
+// the projected lines from its JSON report.
 
-const SITE = "https://hanab.live";
-const LINE_HEADER =
-  /^(\S.*?) \(selected=(true|false), fixture=(true|false), forced root=(true|false)\)$/u;
+import {
+  actionName,
+  decodeLinkedReplay,
+  lineSections,
+  parseGame,
+} from "./replay.js";
 
 const element = (id) => document.getElementById(id);
 const form = element("form");
@@ -16,61 +19,23 @@ const stopButton = element("stop");
 const status = element("status");
 const result = element("result");
 
+const SITE = "https://hanab.live";
+
 let worker;
 let timer;
 
-/** The game ID in a game ID or a Hanab Live replay link, and the turn after its "#", if any. */
-function parseGame(text) {
-  const trimmed = text.trim();
-  if (/^\d+$/u.test(trimmed)) {
-    return { id: trimmed };
-  }
-  const match = /\/(?:shared-)?replay\/(\d+)(?:\/(\d+))?(?:#(\d+))?/u.exec(
-    trimmed,
-  );
-  if (match !== null) {
-    return { id: match[1], turn: match[3] ?? match[2] };
-  }
-  if (trimmed.includes("replay-json")) {
-    throw new Error(
-      "A replay-json link holds the game itself. Paste its game's JSON instead, or use the game's ID.",
-    );
-  }
-  throw new Error(
-    "Enter a game ID, such as 1234567, or a Hanab Live replay link.",
-  );
-}
-
-/**
- * The game that a Hanab Live replay sent in the link: gzipped JSON in base64url after "#game=".
- * The link holds the game itself, so it works for any replay, including a hypothetical.
- */
-async function linkedReplay() {
-  const encoded = new URLSearchParams(location.hash.slice(1)).get("game");
-  if (encoded === null) {
-    return undefined;
-  }
-  const base64 = encoded.replaceAll("-", "+").replaceAll("_", "/");
-  const bytes = Uint8Array.from(atob(base64), (character) =>
-    character.charCodeAt(0),
-  );
-  const stream = new Blob([bytes])
-    .stream()
-    .pipeThrough(new DecompressionStream("gzip"));
-  return new Response(stream).text();
-}
-
+/** The replay to analyze, and the Hanab Live game ID when it was fetched by ID. */
 async function readReplay() {
-  const linked = await linkedReplay();
+  const linked = await decodeLinkedReplay(location.hash);
   if (linked !== undefined) {
-    return linked;
+    return { replay: linked };
   }
   const file = fileInput.files?.[0];
   if (file !== undefined) {
-    return file.text();
+    return { replay: await file.text() };
   }
   if (jsonInput.value.trim() !== "") {
-    return jsonInput.value;
+    return { replay: jsonInput.value };
   }
   const game = parseGame(gameInput.value);
   if (game.turn !== undefined && turnInput.value === "") {
@@ -82,7 +47,7 @@ async function readReplay() {
       `Hanab Live could not send game ${game.id} (${response.status}).`,
     );
   }
-  return response.text();
+  return { replay: await response.text(), gameId: game.id };
 }
 
 function startTimer() {
@@ -103,9 +68,13 @@ function finish(message) {
   stopButton.hidden = true;
 }
 
-function stop() {
+function discardWorker() {
   worker?.terminate();
   worker = undefined;
+}
+
+function stop() {
+  discardWorker();
   finish("Stopped.");
 }
 
@@ -115,8 +84,9 @@ async function analyze(event) {
   analyzeButton.disabled = true;
   status.textContent = "Loading the game…";
   let replay;
+  let gameId;
   try {
-    replay = await readReplay();
+    ({ replay, gameId } = await readReplay());
   } catch (error) {
     finish(error.message);
     return;
@@ -126,14 +96,9 @@ async function analyze(event) {
     finish("Enter the turn to analyze. Turn 1 is the first move of the game.");
     return;
   }
-  if (
-    !gameInput.disabled &&
-    gameInput.value.trim() !== "" &&
-    fileInput.files?.length === 0 &&
-    jsonInput.value.trim() === ""
-  ) {
+  if (gameId !== undefined) {
     const url = new URL(location.href);
-    url.searchParams.set("game", parseGame(gameInput.value).id);
+    url.searchParams.set("game", gameId);
     url.searchParams.set("turn", String(turn));
     history.replaceState(null, "", url);
   }
@@ -151,65 +116,28 @@ async function analyze(event) {
           : message.replace(/^error: /u, "") ||
               "The engine could not analyze this position.",
       );
-      worker.terminate();
-      worker = undefined;
+      discardWorker();
       return;
     }
     finish("");
-    show(data.stdout);
+    show(JSON.parse(data.stdout));
   };
   worker.postMessage({ replay, turn });
 }
 
-function actionName(label) {
-  return label.replace(/ \(P\d\)$/u, "");
-}
-
-/** Splits the explanation into its projected lines. */
-function parseLines(lines) {
-  const start = lines.findIndex((line) => line.startsWith("Line order:"));
-  const blocks = [];
-  let current;
-  for (const line of lines.slice(start + 1)) {
-    const header = LINE_HEADER.exec(line);
-    if (header !== null) {
-      current = {
-        action: actionName(header[1]),
-        selected: header[2] === "true",
-        fixture: header[3] === "true",
-        moves: [],
-        end: "",
-      };
-      blocks.push(current);
-    } else if (current !== undefined && /^ {2}#\d+: /u.test(line)) {
-      current.moves.push(line.trim());
-    } else if (
-      current !== undefined &&
-      line.startsWith("  The forecast stops")
-    ) {
-      current.end = line.trim();
-    }
-  }
-  return blocks;
-}
-
-function show(text) {
-  const lines = text.split("\n");
-  const value = (prefix) =>
-    actionName(
-      lines.find((line) => line.startsWith(prefix))?.slice(prefix.length) ?? "",
-    );
-  element("best").textContent = value("Best: ");
+function show(report) {
+  element("best").textContent = actionName(report.bestLabel);
   element("played").textContent =
-    value("Fixture: ") || "No move (the game ended)";
-  element("explanation").textContent = text;
+    report.fixtureLabel === null
+      ? "No move (the game ended)"
+      : actionName(report.fixtureLabel);
+  element("explanation").textContent = JSON.stringify(report, null, 2);
 
   const position = element("position");
   position.replaceChildren();
-  const link = lines.find((line) => line.startsWith(`${SITE}/`));
-  if (link !== undefined) {
+  if (report.replayLink !== null) {
     const anchor = document.createElement("a");
-    anchor.href = link;
+    anchor.href = report.replayLink;
     anchor.target = "_blank";
     anchor.rel = "noopener";
     anchor.textContent = "Open this position on Hanab Live";
@@ -218,28 +146,21 @@ function show(text) {
 
   const container = element("lines");
   container.replaceChildren();
-  for (const block of parseLines(lines).filter(
-    (line) => line.selected || line.fixture,
-  )) {
+  for (const { heading, moves, end } of lineSections(report)) {
     const section = document.createElement("section");
     section.className = "line";
-    const heading = document.createElement("h2");
-    heading.textContent =
-      block.selected && block.fixture
-        ? `The engine's line, also played in the game: ${block.action}`
-        : block.selected
-          ? `The engine's line: ${block.action}`
-          : `The game's line: ${block.action}`;
+    const title = document.createElement("h2");
+    title.textContent = heading;
     const list = document.createElement("ol");
-    for (const move of block.moves) {
+    for (const move of moves) {
       const item = document.createElement("li");
       item.textContent = move;
       list.append(item);
     }
-    const end = document.createElement("p");
-    end.className = "end";
-    end.textContent = block.end;
-    section.append(heading, list, end);
+    const ending = document.createElement("p");
+    ending.className = "end";
+    ending.textContent = end;
+    section.append(title, list, ending);
     container.append(section);
   }
   result.hidden = false;

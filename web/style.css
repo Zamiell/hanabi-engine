@@ -62,13 +62,19 @@ h1 {
   background: var(--warning);
 }
 
-form {
-  display: grid;
-  gap: 1rem;
+/* Panels: the form, each projected line, and the full report. */
+form,
+.line,
+pre {
   padding: 1rem;
   border: 1px solid var(--border);
   border-radius: 0.5rem;
   background: var(--surface);
+}
+
+form {
+  display: grid;
+  gap: 1rem;
 }
 
 label {
@@ -153,10 +159,6 @@ a {
 
 .line {
   margin: 1rem 0;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: var(--surface);
 }
 
 .line h2 {
@@ -181,10 +183,6 @@ a {
 
 pre {
   overflow-x: auto;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: var(--surface);
   font-size: 0.8rem;
 }
 

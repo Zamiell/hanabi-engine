@@ -34,6 +34,15 @@ export async function runWasi(module, args, stdin, onOutput) {
 
   const view = () => new DataView(memory.buffer);
   const bytes = () => new Uint8Array(memory.buffer);
+  // Each I/O vector is a (pointer, length) pair of 32-bit values.
+  function* iovecs(pointer, count) {
+    for (let index = 0; index < count; index++) {
+      yield [
+        view().getUint32(pointer + index * 8, true),
+        view().getUint32(pointer + index * 8 + 4, true),
+      ];
+    }
+  }
 
   const wasi = {
     args_sizes_get(countPointer, sizePointer) {
@@ -64,9 +73,7 @@ export async function runWasi(module, args, stdin, onOutput) {
         return BAD_FILE;
       }
       let written = 0;
-      for (let index = 0; index < iovsLength; index++) {
-        const pointer = view().getUint32(iovs + index * 8, true);
-        const length = view().getUint32(iovs + index * 8 + 4, true);
+      for (const [pointer, length] of iovecs(iovs, iovsLength)) {
         const chunk = bytes().slice(pointer, pointer + length);
         onOutput(fd, decoders[fd].decode(chunk, { stream: true }));
         written += length;
@@ -79,9 +86,7 @@ export async function runWasi(module, args, stdin, onOutput) {
         return BAD_FILE;
       }
       let read = 0;
-      for (let index = 0; index < iovsLength; index++) {
-        const pointer = view().getUint32(iovs + index * 8, true);
-        const length = view().getUint32(iovs + index * 8 + 4, true);
+      for (const [pointer, length] of iovecs(iovs, iovsLength)) {
         const chunk = input.subarray(inputOffset, inputOffset + length);
         bytes().set(chunk, pointer);
         inputOffset += chunk.length;

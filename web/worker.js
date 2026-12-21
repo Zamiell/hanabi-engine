@@ -1,6 +1,7 @@
 // Runs one engine analysis off the page's main thread. The page ends a run
 // that it no longer wants by terminating this worker.
 
+import { analysisArguments } from "./replay.js";
 import { runWasi } from "./wasi.js";
 
 let module;
@@ -8,36 +9,16 @@ let module;
 self.onmessage = async ({ data: { replay, turn } }) => {
   try {
     module ??= await compile(new URL("hanabi-engine.wasm", import.meta.url));
-    let stdout = "";
-    let stderr = "";
+    const output = { 1: "", 2: "" };
     const code = await runWasi(
       module,
-      [
-        "hanabi-engine",
-        "analyze",
-        "-",
-        "--live-turn",
-        String(turn),
-        "--convention",
-        "h-group",
-        "--h-group-level",
-        "max",
-        "--objective",
-        "perfect-score",
-        "--explain",
-        "--lines",
-        "2",
-      ],
+      analysisArguments(turn),
       replay,
       (fd, text) => {
-        if (fd === 1) {
-          stdout += text;
-        } else {
-          stderr += text;
-        }
+        output[fd] += text;
       },
     );
-    self.postMessage({ code, stdout, stderr });
+    self.postMessage({ code, stdout: output[1], stderr: output[2] });
   } catch (error) {
     // A WebAssembly panic aborts the engine.
     self.postMessage({ code: -1, stdout: "", stderr: String(error) });
