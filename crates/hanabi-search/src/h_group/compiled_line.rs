@@ -30,26 +30,25 @@ pub(super) fn compile(
     team: &CompiledProspectiveClue,
     kind: Option<HGroupMoveKind>,
 ) -> Option<CompiledLineEvidence> {
-    let named = compile_named_line_metrics(source, team, kind).map(
-        |(secured_actions, connection_steps, playable_cards)| NamedLineEvidence {
-            secured_actions,
-            connection_steps,
-            blind_play_cards: if matches!(
-                kind,
-                Some(HGroupMoveKind::Bluff | HGroupMoveKind::DoubleBluff)
-            ) {
-                playable_cards
-                    .iter()
-                    .flatten()
-                    .copied()
-                    .take(connection_steps)
-                    .collect()
-            } else {
-                Vec::new()
-            },
-            playable_cards,
+    let named = named_line_metrics(source, team, kind).map(|metrics| NamedLineEvidence {
+        secured_actions: metrics.secured_actions,
+        connection_steps: metrics.connection_steps,
+        blind_play_cards: if matches!(
+            kind,
+            Some(HGroupMoveKind::Bluff | HGroupMoveKind::DoubleBluff)
+        ) {
+            metrics
+                .playable_cards
+                .iter()
+                .flatten()
+                .copied()
+                .take(metrics.connection_steps)
+                .collect()
+        } else {
+            Vec::new()
         },
-    );
+        playable_cards: metrics.playable_cards,
+    });
     let giver = team.projection(source.observer)?;
     let ignition_cards = giver
         .replay
@@ -121,19 +120,30 @@ pub(super) fn compile(
     })
 }
 
-/// Returns the action count and blind-play depth of the canonical named line.
+/// The action count, blind-play depth, and (for Bluffs and Clandestine
+/// Finesses) the playable cards of the canonical named line.
+struct NamedLineMetrics {
+    secured_actions: usize,
+    connection_steps: usize,
+    playable_cards: Option<Vec<CardId>>,
+}
+
+/// Returns the metrics of the canonical named line.
 ///
 /// Different observers can retain provisional alternatives for the same
 /// clue. In Bluff Seat, a recognized Bluff takes precedence over an apparent
 /// Layered Finesse. A Clandestine Finesse, meanwhile, includes every layered
 /// blind play plus the clued focus. Keeping this precedence here prevents the
 /// outcome comparison from adding mutually exclusive observer projections.
-#[allow(clippy::too_many_lines)]
-pub(super) fn compile_named_line_metrics(
+#[expect(clippy::too_many_lines, reason = "one match arm per named line family")]
+fn named_line_metrics(
     source: &PlayerView,
     team: &CompiledProspectiveClue,
     canonical_kind: Option<HGroupMoveKind>,
-) -> Option<(usize, usize, Option<Vec<CardId>>)> {
+) -> Option<NamedLineMetrics> {
+    let giver = team.projection(source.observer)?;
+    // Computed on the first Ejection signal only.
+    let mut giver_commitments = None;
     let mut bluff = None;
     let mut clandestine = None;
     let mut bluff_cards = Vec::new();
@@ -144,6 +154,11 @@ pub(super) fn compile_named_line_metrics(
     for player in 0..source.hands.len() {
         let observer = PlayerId::from_index(player);
         let projection = team.projection(observer)?;
+        let current_clue = projection
+            .replay
+            .clues
+            .iter()
+            .find(|clue| clue.turn == source.turn);
         for signal in projection
             .replay
             .signals
@@ -159,12 +174,7 @@ pub(super) fn compile_named_line_metrics(
                     // Efficiency includes the protected focus even for a 3
                     // Bluff. It is not a claim that the 3 can play yet.
                     let mut secured_cards = signal.cards.clone();
-                    if let Some(clue) = projection
-                        .replay
-                        .clues
-                        .iter()
-                        .find(|clue| clue.turn == source.turn)
-                    {
+                    if let Some(clue) = current_clue {
                         secured_cards.extend(clue.new_non_focus.iter().copied().filter(|card| {
                             super::sight_of(source, *card)
                                 .is_seen_as(|identity| is_eventually_useful(source, identity))
@@ -191,12 +201,7 @@ pub(super) fn compile_named_line_metrics(
                     }
                     clandestine = Some((signal.cards.len() + 1, signal.cards.len()));
                     clandestine_cards.clone_from(&signal.cards);
-                    if let Some(clue) = projection
-                        .replay
-                        .clues
-                        .iter()
-                        .find(|clue| clue.turn == source.turn)
-                    {
+                    if let Some(clue) = current_clue {
                         clandestine_cards.push(clue.focus);
                     }
                 }
@@ -230,14 +235,11 @@ pub(super) fn compile_named_line_metrics(
                     if signal.cards.len() < 2 {
                         continue;
                     }
-                    let commitments =
-                        projected_line_state(source, team.projection(source.observer)?.as_ref())
-                            .closed_public_commitments(source);
-                    let focus_is_secured = projection
-                        .replay
-                        .clues
-                        .iter()
-                        .find(|clue| clue.turn == source.turn)
+                    let commitments = giver_commitments.get_or_insert_with(|| {
+                        projected_line_state(source, giver.as_ref())
+                            .closed_public_commitments(source)
+                    });
+                    let focus_is_secured = current_clue
                         .and_then(|clue| source.identity(clue.focus))
                         .is_some_and(|focus| {
                             is_eventually_useful(source, focus)
@@ -296,12 +298,17 @@ pub(super) fn compile_named_line_metrics(
             }
         }
     }
+    let metrics = |(secured_actions, connection_steps), playable_cards| NamedLineMetrics {
+        secured_actions,
+        connection_steps,
+        playable_cards,
+    };
     ignition
         .or(ejection)
-        .map(|(count, depth)| (count, depth, None))
-        .or_else(|| bluff.map(|(count, depth)| (count, depth, Some(bluff_cards))))
-        .or_else(|| clandestine.map(|(count, depth)| (count, depth, Some(clandestine_cards))))
-        .or_else(|| layered.map(|(count, depth)| (count, depth, None)))
+        .map(|line| metrics(line, None))
+        .or_else(|| bluff.map(|line| metrics(line, Some(bluff_cards))))
+        .or_else(|| clandestine.map(|line| metrics(line, Some(clandestine_cards))))
+        .or_else(|| layered.map(|line| metrics(line, None)))
 }
 
 fn view_distance_from_playable(source: &PlayerView, identity: Card) -> usize {
