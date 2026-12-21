@@ -108,7 +108,6 @@ use hand::{
     chop, double_discard_identity, finesse_position, finesse_position_id, five_chop_moved_card,
     five_pulled_card, focus, is_critical_save_identity, remove_card,
 };
-use hypothesis::{InterpretationHypotheses, InterpretationSource};
 use identity::{
     card_is_trash, is_card_identity_accounted_trash, is_convention_trash, is_playable_at,
     is_playable_now, is_trash_at, sight_of,
@@ -207,15 +206,20 @@ fn replay_h_group_at_depth(
     depth: PerspectiveDepth,
 ) -> HGroupState {
     with_replay_memo(|| {
+        // The ordinary and Blind Reverse Empathy readings are whole-history
+        // alternatives, never merged card by card. Empathy wins only when it
+        // creates the acting player's otherwise-missing obligation.
         let ordinary = replay_h_group_inner(deductions, profile, depth, false);
         let current = deductions.view().current_player;
-        let mut hypotheses = InterpretationHypotheses::ordinary(ordinary);
-        if hypotheses.ordinary_gives_actor_a_live_connection(current) {
-            return hypotheses.resolve_for_actor(current);
+        if ordinary.pending_connections.actor_has_active(current) {
+            return ordinary;
         }
         let empathetic = replay_h_group_inner(deductions, profile, depth, true);
-        hypotheses.add(InterpretationSource::BlindReverseEmpathy, empathetic);
-        hypotheses.resolve_for_actor(current)
+        if empathetic.pending_connections.actor_has_active(current) {
+            empathetic
+        } else {
+            ordinary
+        }
     })
 }
 
