@@ -4,9 +4,9 @@
 use super::{
     CardId, CardSet, ConventionJournal, HGroupMoveKind, HGroupPhase, HGroupRuleEffects,
     HGroupTurnContext, IdentitySet, ObservedEvent, ObservedHistoryEntry, PlayerView,
-    finesse_position_id, h_group_phase_at, has_higher_basic_priority, is_playable_at, is_trash_at,
-    push_signal,
+    finesse_position_id, h_group_phase_at, is_playable_at, is_trash_at, push_signal,
 };
+use crate::h_group::play_order::BasicPriorityContext;
 use crate::h_group::unique_in_order;
 
 /// Load Clues rewind provisional Priority notes before ordinary clue meaning
@@ -157,6 +157,17 @@ pub(in crate::h_group) fn apply_priority_effects(
     }
 
     let actor_hand = &hands[player.index()];
+    let priority = BasicPriorityContext {
+        view,
+        hands,
+        facts,
+        forced_playable,
+        explicitly_clued,
+        convention_facts,
+        stack_heights,
+        actor: *player,
+        hand: actor_hand,
+    };
     let declined_priority = actor_hand.iter().copied().find(|candidate| {
         if *candidate == *card || fixed_cards.contains(candidate) {
             return false;
@@ -167,21 +178,8 @@ pub(in crate::h_group) fn apply_priority_effects(
             .map_or(clue_possibilities, IdentitySet::singleton);
         possibilities.all_nonempty(|candidate_identity| {
             is_playable_at(stack_heights, candidate_identity)
-                && has_higher_basic_priority(
-                    view,
-                    hands,
-                    facts,
-                    forced_playable,
-                    explicitly_clued,
-                    convention_facts,
-                    stack_heights,
-                    *player,
-                    actor_hand,
-                    *candidate,
-                    candidate_identity,
-                    *card,
-                    *identity,
-                )
+                && priority
+                    .has_higher_priority((*candidate, candidate_identity), (*card, *identity))
         })
     });
 

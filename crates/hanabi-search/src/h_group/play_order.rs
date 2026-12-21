@@ -222,23 +222,49 @@ pub(super) fn completes_own_terminal_chain(
             .all(|rank| owns_known(Card::new(identity.suit, *rank)))
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn has_higher_basic_priority(
-    view: &PlayerView,
-    hands: &[Vec<CardId>],
-    facts: &[ClueFacts],
-    forced_playable: &CardSet,
-    explicitly_clued: &CardSet,
-    convention_facts: &ConventionFacts,
-    stack_heights: [u8; 5],
-    actor: PlayerId,
-    hand: &[CardId],
-    candidate: CardId,
-    candidate_identity: Card,
-    played: CardId,
-    played_identity: Card,
-) -> bool {
-    let priority_features = |card: CardId, identity: Card| {
+/// The position a Level 25 Priority comparison is read from: the cards
+/// every player holds before `actor` plays from `hand`.
+pub(super) struct BasicPriorityContext<'a> {
+    pub(super) view: &'a PlayerView,
+    pub(super) hands: &'a [Vec<CardId>],
+    pub(super) facts: &'a [ClueFacts],
+    pub(super) forced_playable: &'a CardSet,
+    pub(super) explicitly_clued: &'a CardSet,
+    pub(super) convention_facts: &'a ConventionFacts,
+    pub(super) stack_heights: [u8; 5],
+    pub(super) actor: PlayerId,
+    pub(super) hand: &'a [CardId],
+}
+
+/// What ranks one playable card against another under basic Priority.
+struct PriorityFeatures {
+    /// A blind play from a Finesse rather than an exactly known card.
+    blind: bool,
+    /// The card leads into a Finessed or known clued card in another hand.
+    leads_other: bool,
+    /// The card leads into a known card in the actor's own hand.
+    leads_self: bool,
+    position: usize,
+}
+
+impl BasicPriorityContext<'_> {
+    fn features(
+        &self,
+        card: CardId,
+        identity: Card,
+        terminal_chain_possible: bool,
+    ) -> PriorityFeatures {
+        let &Self {
+            view,
+            hands,
+            facts,
+            forced_playable,
+            explicitly_clued,
+            convention_facts,
+            stack_heights,
+            actor,
+            hand,
+        } = self;
         let exact = facts[card.index()].pins(identity);
         let blind = forced_playable.contains(&card) && !exact;
         let next = identity.successor();
@@ -256,12 +282,11 @@ pub(super) fn has_higher_basic_priority(
                                     || IdentitySet::from_facts(facts[other.index()])
                                         .iter()
                                         .filter(|id| !is_trash_at(stack_heights, *id))
-                                        .collect::<Vec<_>>()
-                                        == [next])))
+                                        .collect::<IdentitySet>()
+                                        == IdentitySet::singleton(next))))
                 })
         });
-        let terminal_chain = (candidate_identity.rank == Rank::Five
-            || played_identity.rank == Rank::Five)
+        let terminal_chain = terminal_chain_possible
             && completes_own_terminal_chain(identity, |successor| {
                 hand.iter()
                     .any(|other| facts[other.index()].pins(successor))
@@ -278,48 +303,62 @@ pub(super) fn has_higher_basic_priority(
             .iter()
             .position(|in_hand| *in_hand == card)
             .unwrap_or(0);
-        (blind, leads_other, leads_self, position)
-    };
+        PriorityFeatures {
+            blind,
+            leads_other,
+            leads_self,
+            position,
+        }
+    }
 
-    let (candidate_blind, candidate_leads_other, candidate_leads_self, candidate_position) =
-        priority_features(candidate, candidate_identity);
-    let (played_blind, played_leads_other, played_leads_self, played_position) =
-        priority_features(played, played_identity);
-    if candidate_blind != played_blind {
-        return candidate_blind;
-    }
-    if candidate_blind {
-        // The ordering between multiple unresolved blind plays depends on the
-        // order of their originating Finesses. Do not invent a Priority signal
-        // when replay does not have enough evidence to distinguish them.
-        return false;
-    }
-    if candidate_leads_other != played_leads_other {
-        return candidate_leads_other;
-    }
-    if candidate_leads_other {
-        // The Level 25 flowchart explicitly gives equal Priority when both
-        // cards lead into Finessed or known clued cards in other hands.
-        return false;
-    }
-    if candidate_leads_self != played_leads_self {
-        return candidate_leads_self;
-    }
-    match (
-        candidate_identity.rank == Rank::Five,
-        played_identity.rank == Rank::Five,
-    ) {
-        (true, false) => return true,
-        (false, true) => return false,
-        _ => {}
-    }
-    match candidate_identity
-        .rank
-        .number()
-        .cmp(&played_identity.rank.number())
-    {
-        std::cmp::Ordering::Less => true,
-        std::cmp::Ordering::Greater => false,
-        std::cmp::Ordering::Equal => candidate_position > played_position,
+    /// Whether the actor should have played `candidate` before `played`
+    /// under the Level 25 Priority flowchart.
+    pub(super) fn has_higher_priority(
+        &self,
+        (candidate, candidate_identity): (CardId, Card),
+        (played, played_identity): (CardId, Card),
+    ) -> bool {
+        let terminal_chain_possible =
+            candidate_identity.rank == Rank::Five || played_identity.rank == Rank::Five;
+        let candidate_features =
+            self.features(candidate, candidate_identity, terminal_chain_possible);
+        let played_features = self.features(played, played_identity, terminal_chain_possible);
+        if candidate_features.blind != played_features.blind {
+            return candidate_features.blind;
+        }
+        if candidate_features.blind {
+            // The ordering between multiple unresolved blind plays depends on the
+            // order of their originating Finesses. Do not invent a Priority signal
+            // when replay does not have enough evidence to distinguish them.
+            return false;
+        }
+        if candidate_features.leads_other != played_features.leads_other {
+            return candidate_features.leads_other;
+        }
+        if candidate_features.leads_other {
+            // The Level 25 flowchart explicitly gives equal Priority when both
+            // cards lead into Finessed or known clued cards in other hands.
+            return false;
+        }
+        if candidate_features.leads_self != played_features.leads_self {
+            return candidate_features.leads_self;
+        }
+        match (
+            candidate_identity.rank == Rank::Five,
+            played_identity.rank == Rank::Five,
+        ) {
+            (true, false) => return true,
+            (false, true) => return false,
+            _ => {}
+        }
+        match candidate_identity
+            .rank
+            .number()
+            .cmp(&played_identity.rank.number())
+        {
+            std::cmp::Ordering::Less => true,
+            std::cmp::Ordering::Greater => false,
+            std::cmp::Ordering::Equal => candidate_features.position > played_features.position,
+        }
     }
 }

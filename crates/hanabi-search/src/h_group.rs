@@ -197,7 +197,6 @@ use connection_planning::{
 pub(crate) use identity::is_eventually_useful;
 pub use levels::{H_GROUP_LEVELS, HGroupLevelDescriptor};
 pub use move_kind::HGroupMoveKind;
-use play_order::has_higher_basic_priority;
 pub(crate) use replay_memo::{ReplayMemoKey, begin_analysis_replay_memo};
 use replay_memo::{replay_h_group_inner, replay_memo_active, with_replay_memo};
 
