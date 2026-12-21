@@ -1,7 +1,7 @@
 use super::{
-    CardSet, ConnectionManager, ConnectionObligation, ConventionJournal, HGroupConnectionKind,
-    HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, ObservedEvent, PlayerView, PromiseId,
-    is_playable_at, is_trash_at, push_signal, same_turn_signal, was_clued_before,
+    CardId, CardSet, ConnectionObligation, HGroupConnectionKind, HGroupMoveKind, HGroupRuleEffects,
+    HGroupTurnContext, ObservedEvent, PlayerView, PromiseId, is_playable_at, is_trash_at,
+    push_signal, same_turn_signal, was_clued_before,
 };
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -13,17 +13,15 @@ pub(in crate::h_group) fn apply_transfer_effects(
     let explicitly_clued: &CardSet = effects.explicitly_clued;
     let invisibly_clued: &mut CardSet = effects.invisibly_clued;
     let already_playing: &mut CardSet = effects.already_playing;
-    let pending: &mut ConnectionManager = effects.pending;
-    let signals: &mut ConventionJournal = effects.signals;
+    let pending = &mut *effects.pending;
+    let signals = &mut *effects.signals;
     let entry = context.entry;
     let stack_heights = context.before.stack_heights;
     let hands = context.after.hands;
     // Sources: https://hanabi.github.io/level-10/#the-gentlemans-discard-gd
     // https://hanabi.github.io/level-10/#the-layered-gentlemans-discard
     // https://hanabi.github.io/level-10/#the-baton-discard-bd
-    // https://hanabi.github.io/level-10/#the-sarcastic-finesse
-    // https://hanabi.github.io/level-10/#the-certain-finesse--the-certain-discard
-    // https://hanabi.github.io/level-10/#the-composition-finesse
+    // https://hanabi.github.io/level-3/#the-sarcastic-discard-sd
     let ObservedEvent::Discarded {
         player,
         card,
@@ -228,8 +226,8 @@ pub(in crate::h_group) fn apply_transfer_effects(
 fn transfer_was_clued_after_visible_touch(
     view: &PlayerView,
     turn: u32,
-    transferred: hanabi_core::CardId,
-    candidate: hanabi_core::CardId,
+    transferred: CardId,
+    candidate: CardId,
 ) -> bool {
     view.history.iter().any(|entry| {
         let ObservedEvent::Clued { giver, touched, .. } = &entry.event else {
@@ -301,48 +299,27 @@ pub(in crate::h_group) fn apply_special_finesse_discard_effects(
     {
         effects.discard_now.push(card);
     }
-    for (recognized, kind, cards) in [
-        (
-            sarcastic,
-            HGroupMoveKind::SarcasticFinesse,
-            vec![meaning.focus],
-        ),
-        (
-            certain,
-            HGroupMoveKind::CertainFinesse,
-            connection.map_or_else(Vec::new, |connection| connection.cards.clone()),
-        ),
-        (
-            certain,
-            HGroupMoveKind::CertainDiscard,
-            connection.map_or_else(Vec::new, |connection| connection.cards.clone()),
-        ),
-        (
-            sarcastic && certain,
-            HGroupMoveKind::CompositionFinesse,
-            connection.map_or_else(
-                || vec![meaning.focus],
-                |connection| {
-                    connection
-                        .cards
-                        .iter()
-                        .copied()
-                        .chain(core::iter::once(meaning.focus))
-                        .collect()
-                },
-            ),
-        ),
-    ] {
-        if recognized {
-            push_signal(
-                effects.signals,
-                entry,
-                giver,
-                Some(target),
-                kind,
-                cards,
-                None,
-            );
-        }
+    let connection_cards =
+        || connection.map_or_else(Vec::new, |connection| connection.cards.clone());
+    let recognized = [
+        sarcastic.then(|| (HGroupMoveKind::SarcasticFinesse, vec![meaning.focus])),
+        certain.then(|| (HGroupMoveKind::CertainFinesse, connection_cards())),
+        certain.then(|| (HGroupMoveKind::CertainDiscard, connection_cards())),
+        (sarcastic && certain).then(|| {
+            let mut cards = connection_cards();
+            cards.push(meaning.focus);
+            (HGroupMoveKind::CompositionFinesse, cards)
+        }),
+    ];
+    for (kind, cards) in recognized.into_iter().flatten() {
+        push_signal(
+            effects.signals,
+            entry,
+            giver,
+            Some(target),
+            kind,
+            cards,
+            None,
+        );
     }
 }

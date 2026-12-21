@@ -4,7 +4,8 @@
 use super::{
     Clue, ConnectionTransitionReason, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext,
     ObservedEvent, PlayerView, Rank, bluff_play_connects, bluff_target_kind_at,
-    finesse_position_id, is_playable_at, is_trash_at, push_signal, was_clued_before,
+    bluff_through_clued_cards, connector_identity_before, finesse_position_id, is_playable_at,
+    is_trash_at, push_signal, was_clued_before,
 };
 
 pub(in crate::h_group) fn apply_double_bluff_effects(
@@ -49,13 +50,13 @@ pub(in crate::h_group) fn apply_double_bluff_effects(
     // 5 Color Ejection. A Double Bluff need not already be an ordinary Bluff:
     // its defining case is precisely a non-ordinary Bluff target.
     if bluff_target_kind_at(context.after.stack_heights, *clue, identity).is_some()
-        || super::super::bluff::bluff_through_clued_cards(
+        || bluff_through_clued_cards(
             usize::from(context.after.stack_heights[identity.suit.index()]),
             identity,
             |needed| {
                 hands.iter().flatten().any(|card| {
                     effects.explicitly_clued.contains(card)
-                        && super::super::bluff::connector_identity_before(
+                        && connector_identity_before(
                             view,
                             effects.signals.facts(),
                             *card,
@@ -118,7 +119,7 @@ pub(in crate::h_group) fn apply_double_bluff_effects(
                 *giver,
                 Some(*target),
                 HGroupMoveKind::HardDoubleBluff,
-                cards.clone(),
+                cards,
                 None,
             );
         }
@@ -177,15 +178,14 @@ fn apply_demonstrated_double_bluff(
         if is_trash_at(clue.stack_heights, focus_identity)
             || is_playable_at(clue.stack_heights, focus_identity)
             || bluff_target_kind_at(clue.stack_heights, clue.clue, focus_identity).is_some()
-            || super::super::bluff::bluff_through_clued_cards(
+            || bluff_through_clued_cards(
                 usize::from(clue.stack_heights[focus_identity.suit.index()]),
                 focus_identity,
                 |needed| {
                     context.before.hands.iter().flatten().any(|candidate| {
                         was_clued_before(view, clue.turn, *candidate)
-                            && super::super::bluff::connector_identity_before(
-                                view, facts, *candidate, clue.turn,
-                            ) == Some(needed)
+                            && connector_identity_before(view, facts, *candidate, clue.turn)
+                                == Some(needed)
                     })
                 },
             )

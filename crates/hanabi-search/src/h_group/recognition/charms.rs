@@ -3,13 +3,11 @@
 
 use super::extras::lie_component_fix_connection;
 use super::{
-    Card, CardId, CardSet, Clue, ConnectionManager, ConnectionTransitionReason, ConventionJournal,
-    HGroupClueInterpretation, HGroupClueKind, HGroupConnectionKind, HGroupMoveKind,
-    HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent, ObservedHistoryEntry,
-    PlayerView, Rank, card_is_trash, finesse_position_id, is_playable_at, protected_cards,
-    push_signal, same_turn_signal, unassigned_finesse_ranks, was_clued_before,
+    Card, CardSet, Clue, ConnectionTransitionReason, HGroupClueKind, HGroupConnectionKind,
+    HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent, PlayerView,
+    Rank, card_is_trash, finesse_position_id, is_playable_at, protected_cards, push_signal,
+    same_turn_signal, unassigned_finesse_ranks, was_clued_before,
 };
-use crate::h_group::{FixObligations, ProvenancedCardSet};
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_charm_effects(
@@ -29,19 +27,19 @@ pub(in crate::h_group) fn apply_charm_effects(
             .is_some(),
         _ => false,
     };
-    let entry: &ObservedHistoryEntry = context.entry;
-    let hands_before: &[Vec<CardId>] = &context.before.hands;
-    let hands: &[Vec<CardId>] = context.after.hands;
-    let clues: &[HGroupClueInterpretation] = effects.clues;
-    let stack_heights: [u8; 5] = context.after.stack_heights;
+    let entry = context.entry;
+    let hands_before = &context.before.hands;
+    let hands = context.after.hands;
+    let clues = effects.clues;
+    let stack_heights = context.after.stack_heights;
     let explicitly_clued: &CardSet = effects.explicitly_clued;
     let invisibly_clued: &CardSet = effects.invisibly_clued;
     let chop_moved: &CardSet = effects.chop_moved;
-    let required_fixes: &FixObligations = effects.required_fixes;
-    let already_playing: &mut ProvenancedCardSet = effects.already_playing;
-    let pending: &mut ConnectionManager = effects.pending;
+    let required_fixes = &*effects.required_fixes;
+    let already_playing = &mut *effects.already_playing;
+    let pending = &mut *effects.pending;
     let forced_playable: &mut CardSet = effects.forced_playable;
-    let signals: &mut ConventionJournal = effects.signals;
+    let signals = &mut *effects.signals;
     // Sources: https://hanabi.github.io/level-23/#the-4-charm
     // https://hanabi.github.io/level-23/#the-blaze-discard
     // https://hanabi.github.io/level-23/#the-hesitation-blind-play
@@ -139,7 +137,6 @@ pub(in crate::h_group) fn apply_charm_effects(
                     );
                 }
             }
-            let _ = touched;
         }
         ObservedEvent::Played {
             player,
@@ -398,12 +395,8 @@ pub(in crate::h_group) fn apply_charm_effects(
                     }
                 }
             }
-            if let Some((_owner, matching, position)) = matching {
+            if let Some((matching_owner, matching, position)) = matching {
                 let actor = player.next_player(hands.len());
-                let matching_owner = hands
-                    .iter()
-                    .position(|hand| hand.contains(&matching))
-                    .expect("matching Blaze card remains in a hand");
                 let holder_has_layer = (0..position).any(|earlier| {
                     finesse_position_id(&hands[matching_owner], &gotten, earlier)
                         .and_then(|card| view.identity(card))

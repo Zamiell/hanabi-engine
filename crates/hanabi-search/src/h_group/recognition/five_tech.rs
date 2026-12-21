@@ -2,11 +2,10 @@
 //! <https://hanabi.github.io/level-19/>
 
 use super::{
-    CardId, CardSet, Clue, ConnectionManager, ConnectionObligation, ConnectionTransitionReason,
-    ConventionJournal, HGroupClueInterpretation, HGroupConnectionKind, HGroupMoveKind,
-    HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent, ObservedHistoryEntry,
-    PlayerView, PromiseId, Rank, chop, finesse_position_id, five_pulled_card, is_playable_at,
-    protected_cards, push_signal, same_turn_signal, was_clued_before,
+    CardSet, Clue, ConnectionObligation, ConnectionTransitionReason, HGroupConnectionKind,
+    HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent, PlayerView,
+    PromiseId, Rank, chop, finesse_position_id, five_pulled_card, is_playable_at, protected_cards,
+    push_signal, same_turn_signal, was_clued_before,
 };
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -15,17 +14,17 @@ pub(in crate::h_group) fn apply_five_tech_effects(
     view: &PlayerView,
     effects: &mut HGroupRuleEffects<'_>,
 ) {
-    let entry: &ObservedHistoryEntry = context.entry;
-    let hands: &[Vec<CardId>] = context.after.hands;
-    let clues: &[HGroupClueInterpretation] = effects.clues;
-    let stack_heights: [u8; 5] = context.after.stack_heights;
+    let entry = context.entry;
+    let hands = context.after.hands;
+    let clues = effects.clues;
+    let stack_heights = context.after.stack_heights;
     let explicitly_clued: &CardSet = effects.explicitly_clued;
     let invisibly_clued: &CardSet = effects.invisibly_clued;
     let chop_moved: &mut CardSet = effects.chop_moved;
-    let pending: &mut ConnectionManager = effects.pending;
+    let pending = &mut *effects.pending;
     let forced_playable: &mut CardSet = effects.forced_playable;
-    let implicit_saves: &mut Vec<(CardId, IdentitySet)> = effects.implicit_saves;
-    let signals: &mut ConventionJournal = effects.signals;
+    let implicit_saves = &mut *effects.implicit_saves;
+    let signals = &mut *effects.signals;
     // Sources: https://hanabi.github.io/level-19/#the-early-5s-chop-move
     // https://hanabi.github.io/level-19/#the-5-pull
     // https://hanabi.github.io/level-19/#the-5-number-ejection-5ne

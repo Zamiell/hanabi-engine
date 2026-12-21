@@ -25,102 +25,32 @@ pub(in crate::h_group) fn apply_ignition_effects(
     // - https://hanabi.github.io/level-21/#bomb-double-ignition
     // - https://hanabi.github.io/level-21/#bomb-triple-ignition
     let entry = context.entry;
-    if let ObservedEvent::Played {
-        player,
-        card,
-        identity,
-        successful: true,
-    } = &entry.event
-    {
-        apply_chop_move_ignition_response(context, view, effects, *player, *card, *identity);
-        return;
-    }
-    if let ObservedEvent::Played {
-        player,
-        card,
-        identity,
-        successful: false,
-    } = &entry.event
-    {
-        let globally_known_trash = is_trash_at(context.before.stack_heights, *identity)
-            && (effects.explicitly_clued.contains(card) || effects.invisibly_clued.contains(card));
-        // Positional Misplays are the ordinary end-game meaning. A known-trash
-        // bomb while cards remain in the deck is instead the explicit
-        // Double/Triple Ignition message.
-        if !globally_known_trash || context.before.deck_size == 0 {
+    let (giver, target, touched) = match &entry.event {
+        ObservedEvent::Played {
+            player,
+            card,
+            identity,
+            successful: true,
+        } => {
+            apply_chop_move_ignition_response(context, view, effects, *player, *card, *identity);
             return;
         }
-        let gotten = protected_cards(
-            effects.explicitly_clued,
-            effects.invisibly_clued,
-            effects.chop_moved,
-        );
-        let clue_form_available = context.before.clue_tokens > 0
-            && context
-                .before
-                .hands
-                .iter()
-                .flatten()
-                .copied()
-                .any(|candidate| {
-                    candidate != *card
-                        && effects.explicitly_clued.contains(&candidate)
-                        && context.historical.identity(candidate).is_some_and(|known| {
-                            is_playable_at(context.before.stack_heights, known)
-                                || is_trash_at(context.before.stack_heights, known)
-                        })
-                });
-        let requested = if clue_form_available { 3 } else { 2 };
-        let mut ignited = player
-            .players_after(context.after.hands.len())
-            .filter_map(|target| {
-                let candidate =
-                    finesse_position_id(&context.after.hands[target.index()], &gotten, 0)?;
-                context
-                    .historical
-                    .identity(candidate)
-                    .is_some_and(|known| is_playable_at(context.before.stack_heights, known))
-                    .then_some(candidate)
-            })
-            .collect::<Vec<_>>();
-        if ignited.len() < requested {
+        ObservedEvent::Played {
+            player,
+            card,
+            identity,
+            successful: false,
+        } => {
+            apply_bomb_ignition(context, effects, *player, *card, *identity);
             return;
         }
-        ignited.truncate(requested);
-        effects.forced_playable.extend(ignited.iter().copied());
-        let exact = if requested == 3 {
-            HGroupMoveKind::BombTripleIgnition
-        } else {
-            HGroupMoveKind::BombDoubleIgnition
-        };
-        push_signal(
-            effects.signals,
-            entry,
-            *player,
-            None,
-            exact,
-            ignited.clone(),
-            None,
-        );
-        push_signal(
-            effects.signals,
-            entry,
-            *player,
-            None,
-            HGroupMoveKind::Ignition,
-            ignited,
-            None,
-        );
-        return;
-    }
-    let ObservedEvent::Clued {
-        giver,
-        target,
-        touched,
-        ..
-    } = &entry.event
-    else {
-        return;
+        ObservedEvent::Clued {
+            giver,
+            target,
+            touched,
+            ..
+        } => (giver, target, touched),
+        ObservedEvent::Discarded { .. } | ObservedEvent::Drew { .. } => return,
     };
     if touched.is_empty() {
         return;
@@ -422,6 +352,88 @@ fn apply_chop_move_ignition_response(
         Some(*target),
         HGroupMoveKind::ChopMoveIgnition,
         vec![card, moved],
+        None,
+    );
+}
+
+/// A bomb of globally known trash while cards remain in the deck is a
+/// Bomb Double or Triple Ignition.
+/// <https://hanabi.github.io/level-21/#bomb-double-ignition>
+/// <https://hanabi.github.io/level-21/#bomb-triple-ignition>
+fn apply_bomb_ignition(
+    context: &HGroupTurnContext<'_>,
+    effects: &mut HGroupRuleEffects<'_>,
+    player: PlayerId,
+    card: CardId,
+    identity: Card,
+) {
+    let entry = context.entry;
+    let globally_known_trash = is_trash_at(context.before.stack_heights, identity)
+        && (effects.explicitly_clued.contains(&card) || effects.invisibly_clued.contains(&card));
+    // Positional Misplays are the ordinary end-game meaning. A known-trash
+    // bomb while cards remain in the deck is instead the explicit
+    // Double/Triple Ignition message.
+    if !globally_known_trash || context.before.deck_size == 0 {
+        return;
+    }
+    let gotten = protected_cards(
+        effects.explicitly_clued,
+        effects.invisibly_clued,
+        effects.chop_moved,
+    );
+    let clue_form_available = context.before.clue_tokens > 0
+        && context
+            .before
+            .hands
+            .iter()
+            .flatten()
+            .copied()
+            .any(|candidate| {
+                candidate != card
+                    && effects.explicitly_clued.contains(&candidate)
+                    && context.historical.identity(candidate).is_some_and(|known| {
+                        is_playable_at(context.before.stack_heights, known)
+                            || is_trash_at(context.before.stack_heights, known)
+                    })
+            });
+    let requested = if clue_form_available { 3 } else { 2 };
+    let mut ignited = player
+        .players_after(context.after.hands.len())
+        .filter_map(|target| {
+            let candidate = finesse_position_id(&context.after.hands[target.index()], &gotten, 0)?;
+            context
+                .historical
+                .identity(candidate)
+                .is_some_and(|known| is_playable_at(context.before.stack_heights, known))
+                .then_some(candidate)
+        })
+        .collect::<Vec<_>>();
+    if ignited.len() < requested {
+        return;
+    }
+    ignited.truncate(requested);
+    effects.forced_playable.extend(ignited.iter().copied());
+    let exact = if requested == 3 {
+        HGroupMoveKind::BombTripleIgnition
+    } else {
+        HGroupMoveKind::BombDoubleIgnition
+    };
+    push_signal(
+        effects.signals,
+        entry,
+        player,
+        None,
+        exact,
+        ignited.clone(),
+        None,
+    );
+    push_signal(
+        effects.signals,
+        entry,
+        player,
+        None,
+        HGroupMoveKind::Ignition,
+        ignited,
         None,
     );
 }

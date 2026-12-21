@@ -4,17 +4,24 @@
 //! the shared reducer state. Replay orchestration and shared card semantics
 //! remain in the parent module.
 
+use super::bluff::{
+    bluff_connector_is_promised, bluff_is_queued, bluff_through_clued_cards,
+    connector_identity_before, literal_identity_through,
+};
+use super::primary::{
+    prior_play_is_ready, prior_superposition, protected_identity_from_clues, strictly_narrows,
+};
 use super::{
-    BluffTargetKind, Card, CardId, CardSet, Clue, ClueFacts, ConnectionManager,
-    ConnectionObligation, ConnectionTransitionReason, ConventionJournal, HGroupClueInterpretation,
-    HGroupClueKind, HGroupConnectionKind, HGroupMoveKind, HGroupPhase, HGroupProfile,
-    HGroupRuleEffects, HGroupRuleId, HGroupSaveKind, HGroupTurnContext, HGroupTurnSnapshot,
-    IdentitySet, MAX_CLUE_TOKENS, ObservedEvent, ObservedHistoryEntry, PlayerId, PlayerView,
-    PromiseId, Rank, RequiredFix, bluff_play_connects, bluff_target_kind_at,
-    bluff_target_order_is_legal, card_is_trash, chop, finesse_position_id, five_chop_moved_card,
-    five_pulled_card, focus, h_group_phase_at, has_higher_basic_priority,
-    is_card_identity_accounted_trash, is_critical_save_identity, is_playable_at, is_playable_now,
-    is_trash_at, protected_cards, push_signal, rule_enabled, was_clued_before,
+    BluffTargetKind, Card, CardId, CardSet, Clue, ConnectionManager, ConnectionObligation,
+    ConnectionTransitionReason, ConventionJournal, HGroupClueInterpretation, HGroupClueKind,
+    HGroupConnectionKind, HGroupMoveKind, HGroupPhase, HGroupProfile, HGroupRuleEffects,
+    HGroupRuleId, HGroupSaveKind, HGroupTurnContext, HGroupTurnSnapshot, IdentitySet,
+    MAX_CLUE_TOKENS, ObservedEvent, ObservedHistoryEntry, PlayerId, PlayerView, PromiseId, Rank,
+    RequiredFix, bluff_play_connects, bluff_target_kind_at, bluff_target_order_is_legal,
+    card_is_trash, chop, finesse_position_id, five_chop_moved_card, five_pulled_card, focus,
+    h_group_phase_at, has_higher_basic_priority, is_card_identity_accounted_trash,
+    is_critical_save_identity, is_playable_at, is_playable_now, is_trash_at, protected_cards,
+    push_signal, rule_enabled, was_clued_before,
 };
 
 mod basic;

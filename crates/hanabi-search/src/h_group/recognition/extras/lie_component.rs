@@ -269,7 +269,7 @@ pub(super) fn extended_finesse_plan(
 }
 
 #[allow(clippy::too_many_lines)]
-pub(in crate::h_group) fn lie_component_fix_connection(
+pub(in crate::h_group::recognition) fn lie_component_fix_connection(
     context: &HGroupTurnContext<'_>,
     effects: &HGroupRuleEffects<'_>,
     giver: PlayerId,

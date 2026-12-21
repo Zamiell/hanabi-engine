@@ -74,7 +74,7 @@ pub(in crate::h_group) fn apply_max_special_effects(
                 }
             }
 
-            if matches!(clue, Clue::Rank(_)) {
+            if let Clue::Rank(clue_rank) = clue {
                 // Only a blind-play can catch later non-connecting cards up
                 // in the Finesse; a Prompted (already-clued) connector
                 // cannot. https://hanabi.github.io/extras/special-finesses/#the-surreptitious-finesse
@@ -101,11 +101,7 @@ pub(in crate::h_group) fn apply_max_special_effects(
                         .filter(|card| !gotten.contains(card))
                         .filter(|card| {
                             context.historical.identity(*card).is_some_and(|identity| {
-                                identity.rank.number()
-                                    < match clue {
-                                        Clue::Rank(rank) => rank.number(),
-                                        Clue::Suit(_) => unreachable!("rank clue checked above"),
-                                    }
+                                identity.rank < *clue_rank
                                     && is_playable_at(context.before.stack_heights, identity)
                             })
                         })

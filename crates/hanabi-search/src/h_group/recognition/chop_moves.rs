@@ -2,7 +2,7 @@ use super::{
     Clue, ConventionJournal, HGroupMoveKind, HGroupPhase, HGroupProfile, HGroupRuleEffects,
     HGroupRuleId, HGroupTurnContext, IdentitySet, ObservedEvent, PlayerId, PlayerView, Rank,
     five_chop_moved_card, h_group_phase_at, is_card_identity_accounted_trash, protected_cards,
-    push_signal, rule_enabled,
+    protected_identity_from_clues, push_signal, rule_enabled,
 };
 
 fn same_turn_signal_blocks_chop_move(
@@ -69,7 +69,7 @@ fn card_is_accounted_trash(
                 return false;
             }
             let facts = context.before.facts[other.index()];
-            super::super::primary::protected_identity_from_clues(
+            protected_identity_from_clues(
                 other,
                 facts,
                 context.before.stack_heights,

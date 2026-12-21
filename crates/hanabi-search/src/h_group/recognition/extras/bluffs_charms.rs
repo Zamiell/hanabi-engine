@@ -90,16 +90,16 @@ pub(super) fn apply_bluff_and_charm_extras(
                     && !effects.pending.iter().any(|connection| {
                         connection.focus == meaning.focus && connection.actor != *target
                     }))
-                .then_some((blind, distance))
+                .then_some((meaning.focus, blind, distance))
             })
     } else {
         None
     };
-    if let Some((blind, distance)) = self_color_bluff {
+    if let Some((focus, blind, distance)) = self_color_bluff {
         effects.pending.cancel_where(
             entry.turn,
             ConnectionTransitionReason::Superseded,
-            |connection| connection.focus == current_interpretation.expect("checked").focus,
+            |connection| connection.focus == focus,
         );
         effects.forced_playable.insert(blind);
         let mut cards = vec![blind];

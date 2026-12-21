@@ -2,9 +2,9 @@
 //! <https://hanabi.github.io/level-12/>
 
 use super::{
-    CardSet, Clue, ConnectionTransitionReason, HGroupClueKind, HGroupMoveKind, HGroupRuleEffects,
-    HGroupTurnContext, IdentitySet, ObservedEvent, PlayerView, Rank, chop, focus, is_playable_at,
-    is_trash_at, push_signal, same_turn_signal, was_clued_before,
+    CardId, CardSet, Clue, ConnectionTransitionReason, HGroupClueKind, HGroupMoveKind,
+    HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent, PlayerView, Rank, chop,
+    focus, is_playable_at, is_trash_at, push_signal, same_turn_signal, was_clued_before,
 };
 
 #[allow(clippy::too_many_lines)]
@@ -83,13 +83,17 @@ pub(in crate::h_group) fn apply_context_effects(
                 .identity(card)
                 .is_some_and(|identity| is_playable_at(context.before.stack_heights, identity))
         });
-    let directly_impossible_focus = old_focus.is_some_and(|old_focus| {
-        !IdentitySet::all().iter().any(|identity| {
+    // Whether the card's facts before the clue allow an identity that this
+    // clue touches and that is directly playable.
+    let could_be_directly_playable = |card: CardId| {
+        IdentitySet::all().iter().any(|identity| {
             clue.matches(identity)
-                && context.before.facts[old_focus.index()].allows(identity)
+                && context.before.facts[card.index()].allows(identity)
                 && is_playable_at(context.before.stack_heights, identity)
         })
-    });
+    };
+    let directly_impossible_focus =
+        old_focus.is_some_and(|old_focus| !could_be_directly_playable(old_focus));
     // https://hanabi.github.io/level-12/#focus-inversion
     // A physically playable newly touched card does not invert focus when the
     // ordinary focus already has a valid Prompt/Finesse chain. For example,
@@ -119,13 +123,7 @@ pub(in crate::h_group) fn apply_context_effects(
         && old_focus != newest_touched
         && directly_impossible_focus
         && !old_focus_has_executable_connection
-        && newest_touched.is_some_and(|card| {
-            IdentitySet::all().iter().any(|identity| {
-                clue.matches(identity)
-                    && context.before.facts[card.index()].allows(identity)
-                    && is_playable_at(context.before.stack_heights, identity)
-            })
-        });
+        && newest_touched.is_some_and(could_be_directly_playable);
     if let (true, Some(old_focus), Some(new_focus)) =
         (stale_ones || focus_inversion, old_focus, newest_touched)
     {

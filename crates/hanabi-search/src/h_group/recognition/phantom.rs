@@ -110,9 +110,9 @@ pub(in crate::h_group) fn apply_phantom_effects(
         let next = player.next_player(hands.len());
         let after_next = next.next_player(hands.len());
         let after_next_chop = chop(&hands[after_next.index()], &gotten);
-        if safe_action(next) && !safe_action(after_next) && after_next_chop.is_some_and(&important)
+        if let Some(bounced) = after_next_chop
+            .filter(|chop| safe_action(next) && !safe_action(after_next) && important(*chop))
         {
-            let bounced = after_next_chop.expect("checked above");
             effects.chop_moved.insert(bounced);
             effects.must_clue.insert(after_next);
             push_signal(

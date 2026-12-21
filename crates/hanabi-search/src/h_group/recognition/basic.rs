@@ -132,7 +132,7 @@ pub(in crate::h_group) fn apply_level_three_effects(
     }
 }
 
-pub(super) fn apply_repeated_one_fix(
+fn apply_repeated_one_fix(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,
     effects: &mut HGroupRuleEffects<'_>,
@@ -212,7 +212,7 @@ pub(super) fn apply_repeated_one_fix(
     true
 }
 
-pub(super) fn apply_fill_in_fix(
+fn apply_fill_in_fix(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,
     effects: &mut HGroupRuleEffects<'_>,
@@ -308,7 +308,7 @@ pub(super) fn apply_fill_in_fix(
     true
 }
 
-pub(super) fn apply_sarcastic_discard(
+fn apply_sarcastic_discard(
     entry: &ObservedHistoryEntry,
     view: &PlayerView,
     signals: &mut ConventionJournal,

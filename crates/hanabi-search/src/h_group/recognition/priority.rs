@@ -4,7 +4,8 @@
 use super::{
     CardId, CardSet, ConventionJournal, HGroupMoveKind, HGroupPhase, HGroupRuleEffects,
     HGroupTurnContext, IdentitySet, ObservedEvent, ObservedHistoryEntry, PlayerView,
-    h_group_phase_at, has_higher_basic_priority, is_playable_at, is_trash_at, push_signal,
+    finesse_position_id, h_group_phase_at, has_higher_basic_priority, is_playable_at, is_trash_at,
+    push_signal,
 };
 use crate::h_group::unique_in_order;
 
@@ -213,11 +214,7 @@ pub(in crate::h_group) fn apply_priority_effects(
                     .map(|candidate| (*target, candidate))
             });
             let visible_finesse = visible_connector.and_then(|(target, connector_card)| {
-                hands[target.index()]
-                    .iter()
-                    .rev()
-                    .copied()
-                    .find(|candidate| !explicitly_clued.contains(candidate))
+                finesse_position_id(&hands[target.index()], explicitly_clued, 0)
                     .filter(|finesse_position| *finesse_position == connector_card)
                     .map(|candidate| (target, candidate))
             });
@@ -239,26 +236,20 @@ pub(in crate::h_group) fn apply_priority_effects(
                 .flatten();
             let subjective_finesse = (visible_connector.is_none() && view.observer != *player)
                 .then(|| {
-                    hands[view.observer.index()]
-                        .iter()
-                        .rev()
-                        .copied()
-                        .find(|candidate| !explicitly_clued.contains(candidate))
+                    finesse_position_id(&hands[view.observer.index()], explicitly_clued, 0)
                         .map(|candidate| (view.observer, candidate))
                 })
                 .flatten();
             priority_connection = prompt
                 .or(visible_finesse)
                 .or(subjective_prompt)
-                .or(subjective_finesse);
-            if let Some((_, connection)) = priority_connection {
+                .or(subjective_finesse)
+                .map(|(target, connection)| (target, connection, connector));
+            if let Some((_, connection, _)) = priority_connection {
                 forced_playable.insert(connection);
             }
         }
-        if let Some((target, connection)) = priority_connection {
-            let connector = identity
-                .successor()
-                .expect("a priority connection follows a lower rank");
+        if let Some((target, connection, connector)) = priority_connection {
             push_signal(
                 signals,
                 entry,

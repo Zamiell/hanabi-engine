@@ -1,7 +1,7 @@
 use super::{
     CardId, CardSet, HGroupConnectionKind, HGroupMoveKind, HGroupProfile, HGroupRuleEffects,
     HGroupRuleId, HGroupTurnContext, IdentitySet, MAX_CLUE_TOKENS, ObservedEvent, PlayerView, Rank,
-    chop, focus, is_playable_at, push_signal, rule_enabled, was_clued_before,
+    chop, focus, is_playable_at, prior_play_is_ready, push_signal, rule_enabled, was_clued_before,
 };
 
 /// Whether the holder already knew this card was playable before the clue:
@@ -10,7 +10,7 @@ use super::{
 /// card was not known playable) from a Burn or a Replay Double Ignition (it
 /// was). <https://hanabi.github.io/level-6/#the-tempo-clue>
 /// <https://hanabi.github.io/level-21/#the-replay-double-ignition-rdi>
-pub(in crate::h_group) fn holder_knew_playable(
+pub(super) fn holder_knew_playable(
     context: &HGroupTurnContext<'_>,
     effects: &HGroupRuleEffects<'_>,
     card: CardId,
@@ -107,7 +107,7 @@ pub(in crate::h_group) fn apply_tempo_effects(
     let focus_possibilities = IdentitySet::from_facts(context.after.facts[tempo_focus.index()]);
     let recipient_already_knew_playable = holder_knew_playable(context, effects, tempo_focus);
     if recipient_already_knew_playable
-        || super::super::primary::prior_play_is_ready(
+        || prior_play_is_ready(
             tempo_focus,
             context.before.facts[tempo_focus.index()],
             context.before.stack_heights,

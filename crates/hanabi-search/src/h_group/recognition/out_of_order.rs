@@ -2,13 +2,11 @@
 //! <https://hanabi.github.io/level-20/>
 
 use super::{
-    CardId, CardSet, ConnectionManager, ConventionJournal, HGroupClueInterpretation,
-    HGroupClueKind, HGroupConnectionKind, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext,
-    ObservedEvent, ObservedHistoryEntry, PlayerView, Rank, RequiredFix, finesse_position_id,
+    CardSet, HGroupClueKind, HGroupConnectionKind, HGroupMoveKind, HGroupRuleEffects,
+    HGroupTurnContext, ObservedEvent, PlayerView, Rank, RequiredFix, finesse_position_id,
     is_playable_at, protected_cards, push_signal, same_turn_signal, unassigned_finesse_ranks,
     was_clued_before,
 };
-use crate::h_group::model::FixObligations;
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_out_of_order_effects(
@@ -16,16 +14,16 @@ pub(in crate::h_group) fn apply_out_of_order_effects(
     view: &PlayerView,
     effects: &mut HGroupRuleEffects<'_>,
 ) {
-    let entry: &ObservedHistoryEntry = context.entry;
-    let hands: &[Vec<CardId>] = context.after.hands;
-    let clues: &[HGroupClueInterpretation] = effects.clues;
-    let stack_heights: [u8; 5] = context.after.stack_heights;
+    let entry = context.entry;
+    let hands = context.after.hands;
+    let clues = effects.clues;
+    let stack_heights = context.after.stack_heights;
     let explicitly_clued: &CardSet = effects.explicitly_clued;
     let invisibly_clued: &CardSet = effects.invisibly_clued;
     let chop_moved: &CardSet = effects.chop_moved;
-    let pending: &mut ConnectionManager = effects.pending;
-    let required_fixes: &mut FixObligations = effects.required_fixes;
-    let signals: &mut ConventionJournal = effects.signals;
+    let pending = &mut *effects.pending;
+    let required_fixes = &mut *effects.required_fixes;
+    let signals = &mut *effects.signals;
     // Sources: https://hanabi.github.io/level-20/#the-occupied-play-clue--the-occupied-finesse-opc
     // https://hanabi.github.io/level-20/#the-out-of-order-play-clue-triple-o--ooo
     // https://hanabi.github.io/level-20/#the-out-of-order-finesse

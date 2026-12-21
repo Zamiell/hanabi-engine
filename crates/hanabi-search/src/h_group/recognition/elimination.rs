@@ -2,9 +2,8 @@
 //! <https://hanabi.github.io/level-18/>
 
 use super::{
-    Card, CardId, ConventionJournal, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext,
-    ObservedEvent, ObservedHistoryEntry, PlayerView, Rank, chop, is_playable_at, is_trash_at,
-    push_signal, was_clued_before,
+    Card, CardId, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, ObservedEvent, PlayerView,
+    Rank, chop, is_playable_at, is_trash_at, push_signal, was_clued_before,
 };
 
 pub(in crate::h_group) fn apply_elimination_effects(
@@ -12,20 +11,18 @@ pub(in crate::h_group) fn apply_elimination_effects(
     view: &PlayerView,
     effects: &mut HGroupRuleEffects<'_>,
 ) {
-    let entry: &ObservedHistoryEntry = context.entry;
-    let hands: &[Vec<CardId>] = context.after.hands;
-    let stack_heights: [u8; 5] = context.after.stack_heights;
-    let clue_tokens: u8 = context.before.clue_tokens;
-    let signals: &mut ConventionJournal = effects.signals;
+    let entry = context.entry;
+    let hands = context.after.hands;
+    let stack_heights = context.after.stack_heights;
+    let clue_tokens = context.before.clue_tokens;
+    let signals = &mut *effects.signals;
     // Sources: https://hanabi.github.io/level-18/#elimination--elimination-notes
     // https://hanabi.github.io/level-18/#the-elimination-blind-play
     // https://hanabi.github.io/level-18/#the-elimination-play-clue
     // https://hanabi.github.io/level-18/#the-elimination-finesse
     match &entry.event {
         ObservedEvent::Discarded {
-            player,
-            card,
-            identity,
+            player, identity, ..
         } if clue_tokens > 0
             && !is_trash_at(stack_heights, *identity)
             && (identity.rank == Rank::Two || is_playable_at(stack_heights, *identity))
@@ -50,7 +47,6 @@ pub(in crate::h_group) fn apply_elimination_effects(
                 hands[player.index()].clone(),
                 Some(*identity),
             );
-            let _ = card;
         }
         ObservedEvent::Clued {
             giver,
@@ -129,19 +125,15 @@ pub(in crate::h_group) fn apply_elimination_resolution_effects(
         .facts()
         .identity_claims()
         .iter()
-        .filter(|claim| claim.target.is_some())
         .filter(|claim| {
             matches!(
                 claim.source,
                 HGroupMoveKind::Elimination | HGroupMoveKind::EliminationRewrite
             )
         })
-        .cloned()
+        .filter_map(|claim| Some((claim.target?, claim.clone())))
         .collect::<Vec<_>>();
-    for claim in claims {
-        let target = claim
-            .target
-            .expect("only targeted Elimination claims are selected");
+    for (target, claim) in claims {
         let candidates_after =
             remaining_elimination_candidates(context, view, target, &claim.cards, claim.identity);
         // Elimination is an inference about the remaining hand, not a rule

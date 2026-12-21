@@ -3,8 +3,8 @@
 
 use super::{
     CardSet, HGroupClueKind, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet,
-    MAX_CLUE_TOKENS, ObservedEvent, PlayerView, chop, focus, is_trash_at, push_signal,
-    same_turn_signal, was_clued_before,
+    MAX_CLUE_TOKENS, ObservedEvent, PlayerView, chop, focus, is_trash_at, prior_superposition,
+    push_signal, same_turn_signal, strictly_narrows, was_clued_before,
 };
 
 #[allow(clippy::too_many_lines)]
@@ -142,14 +142,14 @@ pub(in crate::h_group) fn apply_stall_effects(
 
     let all_previously_gotten = touched.iter().all(|card| prior_gotten.contains(card));
     let adds_information = touched.iter().any(|card| {
-        let before = super::super::primary::prior_superposition(
+        let before = prior_superposition(
             *card,
             context.before.facts[card.index()],
             context.before.stack_heights,
             effects.clues.iter().filter(|prior| prior.turn < entry.turn),
         );
         let after = before.intersection(IdentitySet::from_facts(context.after.facts[card.index()]));
-        super::super::primary::strictly_narrows(before, after)
+        strictly_narrows(before, after)
     });
     let fill_in = all_previously_gotten && adds_information;
     let burn = all_previously_gotten && !adds_information;

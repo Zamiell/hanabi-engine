@@ -2,11 +2,11 @@
 //! <https://hanabi.github.io/level-16/>
 
 use super::{
-    Card, CardId, CardSet, Clue, ClueFacts, ConnectionManager, ConnectionObligation,
-    ConnectionTransitionReason, ConventionJournal, HGroupClueInterpretation, HGroupMoveKind,
-    HGroupProfile, HGroupRuleEffects, HGroupRuleId, HGroupTurnContext, IdentitySet, ObservedEvent,
-    ObservedHistoryEntry, PlayerId, PlayerView, Rank, finesse_position_id, is_playable_at,
-    is_trash_at, protected_cards, push_signal, rule_enabled, same_turn_signal, was_clued_before,
+    Card, CardSet, Clue, ConnectionManager, ConnectionObligation, ConnectionTransitionReason,
+    ConventionJournal, HGroupMoveKind, HGroupProfile, HGroupRuleEffects, HGroupRuleId,
+    HGroupTurnContext, IdentitySet, ObservedEvent, ObservedHistoryEntry, PlayerId, PlayerView,
+    Rank, finesse_position_id, is_playable_at, is_trash_at, protected_cards, push_signal,
+    rule_enabled, same_turn_signal, was_clued_before,
 };
 use crate::h_group::{EffectSource, ProvenancedCardSet};
 
@@ -18,20 +18,20 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
     profile: HGroupProfile,
 ) {
     let extras_enabled = rule_enabled(profile, HGroupRuleId::Extras);
-    let entry: &ObservedHistoryEntry = context.entry;
-    let hands_before: &[Vec<CardId>] = &context.before.hands;
-    let older_play_obligations: &CardSet = &context.before.older_play_obligations;
-    let hands: &[Vec<CardId>] = context.after.hands;
-    let facts: &[ClueFacts] = context.after.facts;
-    let clues: &[HGroupClueInterpretation] = effects.clues;
-    let stack_heights: [u8; 5] = context.after.stack_heights;
+    let entry = context.entry;
+    let hands_before = &context.before.hands;
+    let older_play_obligations = &context.before.older_play_obligations;
+    let hands = context.after.hands;
+    let facts = context.after.facts;
+    let clues = effects.clues;
+    let stack_heights = context.after.stack_heights;
     let explicitly_clued: &CardSet = effects.explicitly_clued;
-    let invisibly_clued: &mut ProvenancedCardSet = effects.invisibly_clued;
+    let invisibly_clued = &mut *effects.invisibly_clued;
     let chop_moved: &CardSet = effects.chop_moved;
-    let pending: &mut ConnectionManager = effects.pending;
+    let pending = &mut *effects.pending;
     let forced_playable: &mut CardSet = effects.forced_playable;
-    let discard_now: &mut Vec<CardId> = effects.discard_now;
-    let signals: &mut ConventionJournal = effects.signals;
+    let discard_now = &mut *effects.discard_now;
+    let signals = &mut *effects.signals;
     // Sources:
     // - https://hanabi.github.io/level-16/#the-5-color-ejection-5ce
     // - https://hanabi.github.io/level-16/#the-unknown-trash-discharge-1-for-1-form-utd
@@ -122,16 +122,15 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
             };
             let played_from_ejection_position =
                 finesse_position_id(&hands_before[player.index()], &gotten, 1) == Some(*card);
-            if played_from_ejection_position
-                && identity.suit != suit
-                && prior_interpretation.is_some_and(|interpretation| {
-                    !was_clued_before(view, prior.turn, interpretation.focus)
+            if let Some(focus) = prior_interpretation
+                .map(|interpretation| interpretation.focus)
+                .filter(|focus| {
+                    played_from_ejection_position
+                        && identity.suit != suit
+                        && !was_clued_before(view, prior.turn, *focus)
                         && stack_heights[suit.index()] <= 3
                 })
             {
-                let focus = prior_interpretation
-                    .expect("the Ejection position check requires a clue interpretation")
-                    .focus;
                 let connections = pending
                     .iter()
                     .filter(|connection| connection.focus == focus)
@@ -297,12 +296,12 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
                 }
             }
         }
+        let is_loaded = |connection: &ConnectionObligation| {
+            connection.actor == ejection_actor && !pending.was_created_on(connection, entry.turn)
+        };
         let loaded_connections = pending
             .active()
-            .filter(|connection| {
-                connection.actor == ejection_actor
-                    && !pending.was_created_on(connection, entry.turn)
-            })
+            .filter(|connection| is_loaded(connection))
             .filter_map(|connection| connection.cards.first().copied())
             .collect::<CardSet>()
             .len();
@@ -315,17 +314,13 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
             && blind_plays + loaded_connections > available;
         let requested_position = if stacked { 0 } else { position };
         let mut actor = ejection_actor;
-        let loaded_connection = stacked.then(|| {
-            pending.active().find(|connection| {
-                connection.actor == ejection_actor
-                    && !pending.was_created_on(connection, entry.turn)
-            })
-        });
+        let loaded_connection = stacked
+            .then(|| pending.active().find(|connection| is_loaded(connection)))
+            .flatten();
         let mut card = loaded_connection
-            .flatten()
             .and_then(|connection| connection.cards.get(1).copied())
             .or_else(|| {
-                loaded_connection.flatten().and_then(|connection| {
+                loaded_connection.and_then(|connection| {
                     let anchor = *connection.cards.first()?;
                     let anchor_position = hands[actor.index()]
                         .iter()
@@ -358,6 +353,10 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
             return;
         };
         let apparent_focus = interpretation.map(|interpretation| interpretation.focus);
+        let discharge = matches!(
+            kind,
+            HGroupMoveKind::UnknownTrashDischarge | HGroupMoveKind::UnknownDupeDischarge
+        );
         let same_turn_connections = pending
             .iter()
             .filter(|connection| {
@@ -375,20 +374,15 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
             signals,
         );
         forced_playable.insert(card);
-        if matches!(
-            kind,
-            HGroupMoveKind::UnknownTrashDischarge | HGroupMoveKind::UnknownDupeDischarge
-        ) && let Some(focus) = interpretation.map(|interpretation| interpretation.focus)
+        if discharge
+            && let Some(focus) = apparent_focus
             && !discard_now.contains(&focus)
         {
             discard_now.push(focus);
         }
         if kind == HGroupMoveKind::FiveColorEjection
             && focus_identity.is_some()
-            && let (Some(focus), Clue::Suit(suit)) = (
-                interpretation.map(|interpretation| interpretation.focus),
-                clue,
-            )
+            && let (Some(focus), Clue::Suit(suit)) = (apparent_focus, clue)
         {
             // The Ejection meaning proves that the color-clued focus is
             // the 5, replacing its apparent ordinary Play interpretation.
@@ -411,26 +405,12 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
             entry,
             *giver,
             Some(actor),
-            if stacked {
-                if matches!(
-                    kind,
-                    HGroupMoveKind::UnknownTrashDischarge | HGroupMoveKind::UnknownDupeDischarge
-                ) {
-                    HGroupMoveKind::StackedDischarge
-                } else {
-                    HGroupMoveKind::StackedEjection
-                }
-            } else if out_of_position {
-                if matches!(
-                    kind,
-                    HGroupMoveKind::UnknownTrashDischarge | HGroupMoveKind::UnknownDupeDischarge
-                ) {
-                    HGroupMoveKind::OutOfPositionDischarge
-                } else {
-                    HGroupMoveKind::OutOfPositionEjection
-                }
-            } else {
-                kind
+            match (stacked, out_of_position, discharge) {
+                (true, _, true) => HGroupMoveKind::StackedDischarge,
+                (true, _, false) => HGroupMoveKind::StackedEjection,
+                (false, true, true) => HGroupMoveKind::OutOfPositionDischarge,
+                (false, true, false) => HGroupMoveKind::OutOfPositionEjection,
+                (false, false, _) => kind,
             },
             affected,
             None,
