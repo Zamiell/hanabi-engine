@@ -14,6 +14,8 @@
 //! red 2 as a Queued Finesse on Alice's red 1. Red also tells her green 4 it is
 //! not red, which makes it strictly better.
 
+use std::cell::OnceCell;
+
 use super::decision::{HGroupAnalysis, analysis_clue_candidates};
 use super::{
     Action, CardId, Clue, HGroupProfile, LogicalDeductions, PlayerView, compiled_prospective_clue,
@@ -76,9 +78,23 @@ pub(super) fn same_move_preferences(
             Some((candidate.action, candidate.move_kind(), touched))
         })
         .collect::<Vec<_>>();
+    // Each candidate's line is compiled at most once, and only when some
+    // other candidate matches its target, touched cards and move kind.
+    let signatures = candidates
+        .iter()
+        .map(|_| OnceCell::new())
+        .collect::<Vec<OnceCell<Option<LineSignature>>>>();
+    let signature = |index: usize| {
+        signatures[index].get_or_init(|| {
+            let (action, kind, touched) = &candidates[index];
+            line_signature(view, profile, *action, touched, *kind)
+        })
+    };
     let mut preferences = Vec::new();
     for (index, (left, left_kind, left_touched)) in candidates.iter().enumerate() {
-        for (right, right_kind, right_touched) in candidates.iter().skip(index + 1) {
+        for (right_index, (right, right_kind, right_touched)) in
+            candidates.iter().enumerate().skip(index + 1)
+        {
             let (
                 Action::Clue {
                     target: left_target,
@@ -99,10 +115,8 @@ pub(super) fn same_move_preferences(
             {
                 continue;
             }
-            let (Some(left_line), Some(right_line)) = (
-                line_signature(view, profile, *left, left_touched, *left_kind),
-                line_signature(view, profile, *right, right_touched, *right_kind),
-            ) else {
+            let (Some(left_line), Some(right_line)) = (signature(index), signature(right_index))
+            else {
                 continue;
             };
             if left_line != right_line {

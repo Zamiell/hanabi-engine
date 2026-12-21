@@ -15,7 +15,17 @@ thread_local! {
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Marks a duplicate-touch proof as active until dropped, so the proof does
+/// not recursively assume another future-repair exception.
 struct ProofGuard;
+
+impl ProofGuard {
+    fn enter() -> Self {
+        ACTIVE.set(true);
+        Self
+    }
+}
+
 impl Drop for ProofGuard {
     fn drop(&mut self) {
         ACTIVE.set(false);
@@ -102,8 +112,7 @@ fn prove_continuation(
     collateral: &[CardId],
     successor: Card,
 ) -> Option<crate::ClueSafetyContinuation> {
-    ACTIVE.set(true);
-    let _guard = ProofGuard;
+    let _guard = ProofGuard::enter();
     super::inverse_planning::baseline(|| {
         let mut public = after.clone();
         let mut actions = vec![super::ProjectedAction {
@@ -184,11 +193,17 @@ fn safe_successor(
     }
     let mut established = IdentitySet::default();
     for player in 0..public.hands.len() {
-        let (d, replay) = PerspectiveProjector::new(public, profile).project(
-            PlayerId::from_index(player),
-            PerspectiveDepth::NestedRecipients,
-        )?;
-        let notes = infer_h_group_from_replay(&d, replay, profile);
+        let player = PlayerId::from_index(player);
+        let projected;
+        // The target's projection is the one already inferred above.
+        let notes = if player == target {
+            &inferred
+        } else {
+            let (d, replay) = PerspectiveProjector::new(public, profile)
+                .project(player, PerspectiveDepth::NestedRecipients)?;
+            projected = infer_h_group_from_replay(&d, replay, profile);
+            &projected
+        };
         for note in &notes.cards {
             if let Some(identity) = note.identities.single()
                 && super::sight_of(public, note.card).may_be(|actual| actual == identity)

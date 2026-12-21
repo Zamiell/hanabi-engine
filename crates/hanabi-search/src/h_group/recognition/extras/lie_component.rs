@@ -17,6 +17,22 @@ pub(super) struct ExtendedFinessePlan {
     pub(super) needs_fix: bool,
 }
 
+/// One player's candidate layer for the next connector of an extended
+/// Finesse.
+struct FinesseChoice {
+    /// Whether the layer needs a Fix to remove intervening cards.
+    needs_fix: bool,
+    /// How many intervening cards the Fix resolves.
+    fixed_layers: usize,
+    /// Seat offset from the player after the previous actor.
+    distance: usize,
+    actor: PlayerId,
+    cards: Vec<CardId>,
+    /// Stack heights once this layer's blind plays resolve.
+    stack_heights: [u8; 5],
+    fix: Option<RequiredFix>,
+}
+
 fn fix_clue_for_blockers(
     context: &HGroupTurnContext<'_>,
     hand: &[CardId],
@@ -209,25 +225,35 @@ pub(super) fn extended_finesse_plan(
                                 identity,
                             })
                     });
-                    choices.push((
-                        !blockers.is_empty(),
-                        std::cmp::Reverse(blockers.len()),
+                    choices.push(FinesseChoice {
+                        needs_fix: !blockers.is_empty(),
+                        fixed_layers: blockers.len(),
                         distance,
                         actor,
                         cards,
-                        local,
+                        stack_heights: local,
                         fix,
-                    ));
+                    });
                 }
             }
             // Prefer a clean line. If every line needs a Fix, prefer the Fix
             // that resolves the most intervening cards before using turn
             // order as the tie-breaker. One red Fix covering two layers is
             // stronger than a one-card Fix on an earlier player.
-            choices.sort_by_key(|(needs_fix, fixed_layers, distance, ..)| {
-                (*needs_fix, *fixed_layers, *distance)
-            });
-            let Some((needs_fix, _, _, actor, cards, local, fix)) = choices.into_iter().next()
+            let Some(FinesseChoice {
+                needs_fix,
+                actor,
+                cards,
+                stack_heights: local,
+                fix,
+                ..
+            }) = choices.into_iter().min_by_key(|choice| {
+                (
+                    choice.needs_fix,
+                    std::cmp::Reverse(choice.fixed_layers),
+                    choice.distance,
+                )
+            })
             else {
                 failed = true;
                 break;
