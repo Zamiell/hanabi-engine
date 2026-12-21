@@ -29,6 +29,8 @@ use super::{
     with_prospective_analysis_cache,
 };
 
+use core::ops::{Bound, RangeBounds};
+
 mod candidate_validation;
 mod knowledge;
 pub(super) use candidate_validation::{
@@ -64,6 +66,91 @@ fn burn_clue_score(view: &PlayerView, target: PlayerId, clue: Clue, playable: bo
             })
     });
     (if playable { 25 } else { 20 }) + u16::from(fill_in)
+}
+
+/// The proposal shapes the clue generators build.
+impl ClueProposal {
+    /// A Fix Clue: it repairs a promise and may make the fixed card playable.
+    fn fix(action: Action, score: u16, immediate_play: bool) -> Self {
+        Self::new(
+            action,
+            Some(HGroupMoveKind::FixClue),
+            ClueValue::new(score),
+            CluePurpose::Fix,
+            ClueSchedule::new(false, immediate_play),
+            0,
+        )
+    }
+
+    /// A Play Clue whose focus waits behind `connection_steps` connectors.
+    fn play(
+        action: Action,
+        kind: HGroupMoveKind,
+        score: u16,
+        immediate_play: bool,
+        connection_steps: u8,
+    ) -> Self {
+        Self::new(
+            action,
+            Some(kind),
+            ClueValue::new(score),
+            CluePurpose::Play,
+            ClueSchedule::new(false, immediate_play),
+            connection_steps,
+        )
+    }
+
+    /// A Save Clue, `urgent` when it must preempt a promised play.
+    fn save(action: Action, score: u16, urgent: bool) -> Self {
+        Self::new(
+            action,
+            Some(HGroupMoveKind::SaveClue),
+            ClueValue::new(score),
+            CluePurpose::Save,
+            ClueSchedule::new(urgent, false),
+            0,
+        )
+    }
+
+    /// An advanced convention that schedules no play of its own.
+    fn advanced(action: Action, kind: HGroupMoveKind, score: u16) -> Self {
+        Self::new(
+            action,
+            Some(kind),
+            ClueValue::new(score),
+            CluePurpose::Advanced,
+            ClueSchedule::new(false, false),
+            0,
+        )
+    }
+}
+
+/// Whether `identity` reached its stack during `turns`.
+fn played_during(view: &PlayerView, turns: impl RangeBounds<u32>, identity: Card) -> bool {
+    view.history.iter().any(|entry| {
+        turns.contains(&entry.turn)
+            && matches!(
+                entry.event,
+                ObservedEvent::Played {
+                    identity: played,
+                    successful: true,
+                    ..
+                } if played == identity
+            )
+    })
+}
+
+/// Whether `identity` reached its stack after `turn`.
+fn played_after(view: &PlayerView, turn: u32, identity: Card) -> bool {
+    played_during(view, (Bound::Excluded(turn), Bound::Unbounded), identity)
+}
+
+/// How many connectors must play before `identity` is playable.
+fn connection_steps_to(view: &PlayerView, identity: Card) -> u8 {
+    identity
+        .rank
+        .number()
+        .saturating_sub(view.stack_heights()[identity.suit.index()] + 1)
 }
 
 pub(super) fn h_group_clue_candidates_from_replay(
@@ -399,13 +486,10 @@ impl BasicClueContext<'_> {
             // for creating a brand-new Play Clue: successor fill-in,
             // self-prompt, and anxiety checks answer different questions and
             // can incorrectly erase the mandatory repair.
-            return Some(ClueProposal::new(
+            return Some(ClueProposal::fix(
                 action,
-                Some(HGroupMoveKind::FixClue),
-                ClueValue::new(650),
-                CluePurpose::Fix,
-                ClueSchedule::new(false, is_playable_now(view, focus_identity)),
-                0,
+                650,
+                is_playable_now(view, focus_identity),
             ));
         }
         let redundant_delayed_successor_fill_in = gotten.contains(&focus)
@@ -517,15 +601,9 @@ impl BasicClueContext<'_> {
         }
         let mut play_score = play_clue_score(
             &ConnectionScoreContext {
-                view,
-                profile,
-                fixed_cards,
                 explicitly_clued: promptable,
                 already_playing: baseline_playing,
-                pending_connections: &replay.pending_connections,
-                convention_facts: &replay.cards.facts,
-                chop_moved: &replay.cards.chop_moved,
-                convention_cards,
+                ..ConnectionScoreContext::from_replay(view, profile, replay, convention_cards)
             },
             target,
             focus,
@@ -736,24 +814,17 @@ impl BasicClueContext<'_> {
                 // Level-25 "leads another play" priority rule.
                 score += 85;
             }
-            Some(ClueProposal::new(
+            Some(ClueProposal::play(
                 action,
-                Some(HGroupMoveKind::PlayClue),
-                ClueValue::new(score),
-                CluePurpose::Play,
+                HGroupMoveKind::PlayClue,
+                score,
                 // A Continuation Clue can focus an already-playable card while
                 // Information Lock still requires the recipient to finish the
                 // pre-existing layer first. The clue is a valid Play Clue, but
                 // its focus is not the recipient's immediate action.
                 // https://hanabi.github.io/extras/play-clues/#the-continuation-clue-touching-both-inside-and-outside-a-layer
-                ClueSchedule::new(
-                    false,
-                    is_playable_now(view, focus_identity) && !is_continuation_clue,
-                ),
-                focus_identity
-                    .rank
-                    .number()
-                    .saturating_sub(view.stack_heights()[focus_identity.suit.index()] + 1),
+                is_playable_now(view, focus_identity) && !is_continuation_clue,
+                connection_steps_to(view, focus_identity),
             ))
         } else if save_score.is_none()
             && view.clue_tokens == 1
@@ -767,15 +838,12 @@ impl BasicClueContext<'_> {
             // The play comes from the locked hand, not necessarily a touched
             // card. Do not manufacture a focus identity or a Finesse promise.
             // https://hanabi.github.io/level-9/#the-anxiety-play-forcing-a-locked-player-to-play
-            Some(ClueProposal::new(
+            Some(ClueProposal::advanced(
                 action,
-                Some(HGroupMoveKind::AnxietyPlay),
+                HGroupMoveKind::AnxietyPlay,
                 // Same base as one directly established play; let projected
                 // outcomes value the additionally protected/touched cards.
-                ClueValue::new(clue_score::DIRECT_PLAY + u16::from(matches!(clue, Clue::Suit(_)))),
-                CluePurpose::Advanced,
-                ClueSchedule::new(false, false),
-                0,
+                clue_score::DIRECT_PLAY + u16::from(matches!(clue, Clue::Suit(_))),
             ))
         } else if let Some(score) = save_score
             && !prospective_clue_has_unsafe_connection(
@@ -783,18 +851,12 @@ impl BasicClueContext<'_> {
             )
             && prospective_clue_marks_focus_saved(view, profile, target, focus, clue, &touched)
         {
-            Some(ClueProposal::new(
+            Some(ClueProposal::save(
                 action,
-                Some(HGroupMoveKind::SaveClue),
-                ClueValue::new(score),
-                CluePurpose::Save,
-                ClueSchedule::new(
-                    !occupied_on_arrival.contains(&target)
-                        && (focus_identity.rank == Rank::Five
-                            || is_critical_save_identity(view, focus_identity)),
-                    false,
-                ),
-                0,
+                score,
+                !occupied_on_arrival.contains(&target)
+                    && (focus_identity.rank == Rank::Five
+                        || is_critical_save_identity(view, focus_identity)),
             ))
         } else {
             None
@@ -1007,13 +1069,10 @@ fn fully_clued_endgame_burns(
                                 clue.matches(identity) && is_playable_now(view, identity)
                             })
                     });
-                    Some(ClueProposal::new(
+                    Some(ClueProposal::advanced(
                         action,
-                        Some(HGroupMoveKind::Burn),
-                        ClueValue::new(burn_clue_score(view, target, clue, playable)),
-                        CluePurpose::Advanced,
-                        ClueSchedule::new(false, false),
-                        0,
+                        HGroupMoveKind::Burn,
+                        burn_clue_score(view, target, clue, playable),
                     ))
                 })
                 .collect(),
@@ -1088,18 +1147,7 @@ fn required_fix_candidates(
                 .then(|| {
                     let information =
                         convention_information_value(view, profile, replay, target, clue, &touched);
-                    (
-                        ClueProposal::new(
-                            action,
-                            Some(HGroupMoveKind::FixClue),
-                            ClueValue::new(600),
-                            CluePurpose::Fix,
-                            ClueSchedule::new(false, false),
-                            0,
-                        ),
-                        touched,
-                        information,
-                    )
+                    (ClueProposal::fix(action, 600, false), touched, information)
                 })
             })
             .collect::<Vec<_>>();
@@ -2173,17 +2221,7 @@ fn generic_play_is_safe(
             let height = view.play_stacks[identity.suit.index()].len();
             usize::from(identity.rank.number()) == height + 1
                 || delayed_connection_score(
-                    &ConnectionScoreContext {
-                        view,
-                        profile,
-                        fixed_cards: previously_fixed,
-                        explicitly_clued: &replay.cards.explicitly_clued,
-                        already_playing: &replay.cards.already_playing,
-                        pending_connections: &replay.pending_connections,
-                        convention_facts: &replay.cards.facts,
-                        chop_moved: &replay.cards.chop_moved,
-                        convention_cards,
-                    },
+                    &ConnectionScoreContext::from_replay(view, profile, replay, convention_cards),
                     target,
                     focus,
                     identity,
@@ -2431,12 +2469,7 @@ fn advanced_proposal(
         if kind == HGroupMoveKind::LieComponentFinesse {
             clue_focus
                 .and_then(|focus| view.identity(focus))
-                .map_or(0, |identity| {
-                    identity
-                        .rank
-                        .number()
-                        .saturating_sub(view.stack_heights()[identity.suit.index()] + 1)
-                })
+                .map_or(0, |identity| connection_steps_to(view, identity))
         } else {
             0
         },
@@ -2656,6 +2689,29 @@ pub(super) struct ConnectionScoreContext<'a> {
     pub(super) convention_facts: &'a ConventionFacts,
     pub(super) chop_moved: &'a CardSet,
     pub(super) convention_cards: &'a [HGroupCardInference],
+}
+
+impl<'a> ConnectionScoreContext<'a> {
+    /// The replay's own promises: its explicitly clued and already-playing
+    /// cards, fixes, connections and notes.
+    fn from_replay(
+        view: &'a PlayerView,
+        profile: HGroupProfile,
+        replay: &'a HGroupState,
+        convention_cards: &'a [HGroupCardInference],
+    ) -> Self {
+        Self {
+            view,
+            profile,
+            fixed_cards: replay.cards.facts.fixed_cards(),
+            explicitly_clued: &replay.cards.explicitly_clued,
+            already_playing: &replay.cards.already_playing,
+            pending_connections: &replay.pending_connections,
+            convention_facts: &replay.cards.facts,
+            chop_moved: &replay.cards.chop_moved,
+            convention_cards,
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3667,20 +3723,9 @@ pub(super) fn infer_clue_to_self(
         .collect::<IdentitySet>();
     let all_possibilities_completed = demonstrated_focus == focus_possibilities
         && demonstrated_focus.iter().all(|identity| {
-            let Some(connector) = identity.predecessor() else {
-                return false;
-            };
-            view.history.iter().any(|entry| {
-                entry.turn > clue.turn
-                    && matches!(
-                        entry.event,
-                        ObservedEvent::Played {
-                            identity: played,
-                            successful: true,
-                            ..
-                        } if played == connector
-                    )
-            })
+            identity
+                .predecessor()
+                .is_some_and(|connector| played_after(view, clue.turn, connector))
         });
     let completed_good_touch_chain = matches!(clue.clue, Clue::Suit(_))
         && focus_possibilities.iter().next().is_some_and(|first| {
@@ -3702,19 +3747,9 @@ pub(super) fn infer_clue_to_self(
                     .map(|candidate| candidate.rank.index())
                     .min()
                     .expect("focus possibilities are non-empty")
-                && identity.predecessor().is_some_and(|connector| {
-                    view.history.iter().any(|entry| {
-                        entry.turn > clue.turn
-                            && matches!(
-                                entry.event,
-                                ObservedEvent::Played {
-                                    identity: played,
-                                    successful: true,
-                                    ..
-                                } if played == connector
-                            )
-                    })
-                })
+                && identity
+                    .predecessor()
+                    .is_some_and(|connector| played_after(view, clue.turn, connector))
         });
     // https://hanabi.github.io/level-1/#good-touch-principle
     // A same-suit clue can correlate two previously gotten cards as the next

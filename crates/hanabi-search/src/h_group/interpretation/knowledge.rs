@@ -13,6 +13,7 @@ use super::{
 use crate::h_group::knowledge_effects::{
     CardKnowledgeEffect, KnowledgeSource, effects_between, initial_card_inferences,
 };
+use core::ops::Bound;
 use hanabi_core::IDENTITY_COUNT;
 
 /// Event-sourced compiler for one observer's card knowledge.
@@ -122,19 +123,11 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
             let target_turn = clue.turn + u32::try_from(target_distance).unwrap_or(u32::MAX);
             let first_missing = clue.stack_heights[identity.suit.index()] + 1;
             Rank::from_number(first_missing).is_some_and(|rank| {
-                let connector = Card::new(identity.suit, rank);
-                view.history.iter().any(|entry| {
-                    entry.turn > clue.turn
-                        && entry.turn < target_turn
-                        && matches!(
-                            entry.event,
-                            ObservedEvent::Played {
-                                identity,
-                                successful: true,
-                                ..
-                            } if identity == connector
-                        )
-                })
+                super::played_during(
+                    view,
+                    (Bound::Excluded(clue.turn), Bound::Excluded(target_turn)),
+                    Card::new(identity.suit, rank),
+                )
             })
         };
         let has_existing_prompt_for_delayed_identity = clue.clue == Clue::Rank(Rank::Two)
@@ -1932,9 +1925,9 @@ pub(in crate::h_group) fn snapshot_save_identities(
             }
             match clue {
                 Clue::Rank(Rank::Five) => identity.rank == Rank::Five,
+                // The rank is above its stack, checked above.
                 Clue::Rank(Rank::Two) if identity.rank == Rank::Two => {
-                    identity.rank.number() > stack_heights[identity.suit.index()]
-                        && snapshot_two_save_allowed(view, hands, giver, focus, *identity, &chops)
+                    snapshot_two_save_allowed(view, hands, giver, focus, *identity, &chops)
                 }
                 _ => {
                     identity.rank != Rank::Five
