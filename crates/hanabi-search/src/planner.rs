@@ -99,7 +99,7 @@ pub enum PlannerPhase {
 }
 
 /// Exact outcome distribution for one root action.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ExactActionValue {
     pub worlds: u64,
     pub perfect_worlds: u64,
@@ -1237,17 +1237,13 @@ fn run_exact_search(
                 .ok_or(PlannerError::NoCandidateActions)?;
             return Ok((Some(best), budget.used, ExactSearchStatus::Completed));
         }
-        Err(ExactAbort::BudgetExceeded) => ExactSearchStatus::NodeLimit,
-        Err(ExactAbort::DepthExceeded) => ExactSearchStatus::DepthLimit,
-        Err(ExactAbort::InvalidCurrentPlayer | ExactAbort::NoCandidateActions) => {
-            return Err(PlannerError::NoCandidateActions);
-        }
-        Err(ExactAbort::InformationSet(error)) => return Err(PlannerError::InformationSet(error)),
-        Err(ExactAbort::Rule(error)) => return Err(PlannerError::Rule(error)),
-        Err(ExactAbort::Stopped(error)) => return Err(PlannerError::Stopped(error)),
+        Err(abort) => abort.limit_status()?,
     };
     Ok((None, budget.used, status))
 }
+
+/// The most actions a root candidate's symbolic forecast projects.
+const ROOT_PROJECTION_ACTIONS: u8 = 32;
 
 fn project_symbolic_roots(
     deductions: &LogicalDeductions,
@@ -1273,7 +1269,12 @@ fn project_symbolic_roots(
         let evaluation = &mut evaluations[index];
         control.checkpoint().map_err(PlannerError::Stopped)?;
         (evaluation.symbolic_line, evaluation.projection) = convention
-            .project_symbolic_projection(deductions.view(), evaluation.action, 32, control)
+            .project_symbolic_projection(
+                deductions.view(),
+                evaluation.action,
+                ROOT_PROJECTION_ACTIONS,
+                control,
+            )
             .map_err(PlannerError::Stopped)?;
         evaluation.projection_evaluated = true;
     }
@@ -1436,14 +1437,17 @@ fn planning_candidates(analysis: &ConventionAnalysis) -> Cow<'_, [ConventionActi
     )
 }
 
+/// The branching factor assumed at every exact-search node, at least. A
+/// forced root can reveal several legal continuations. Eight is a
+/// conservative floor without forbidding every tractable final-round solve.
+const MIN_EXACT_BRANCHING: usize = 8;
+
 fn exact_preflight(view: &PlayerView, worlds: u64, root_actions: usize, node_limit: u64) -> bool {
     let remaining_turns = view.final_turns_remaining.map_or_else(
         || view.hands.len().saturating_add(view.deck_size),
         usize::from,
     );
-    // A forced root can reveal several legal continuations. Eight is a
-    // conservative floor without forbidding every tractable final-round solve.
-    let branching = u64::try_from(root_actions.max(8)).unwrap_or(u64::MAX);
+    let branching = u64::try_from(root_actions.max(MIN_EXACT_BRANCHING)).unwrap_or(u64::MAX);
     let mut estimate = worlds;
     let mut frontier = worlds;
     for _ in 0..remaining_turns {
@@ -1468,19 +1472,13 @@ fn prove_unanimous_terminal_perfect(
     preferred: Option<Action>,
 ) -> Result<Option<(usize, u64)>, RuleError> {
     let mut tested_actions = 0_u64;
-    let mut best: Option<(usize, crate::ActionPreference, bool)> = None;
+    let mut best = None;
     for (index, evaluation) in evaluations.iter_mut().enumerate() {
         if !matches!(evaluation.action, Action::Play(_)) {
             continue;
         }
         tested_actions += 1;
-        let mut value = ExactActionValue {
-            worlds: 0,
-            perfect_worlds: 0,
-            score_sum: 0,
-            strikeout_worlds: 0,
-            score_ceiling_sum: 0,
-        };
+        let mut value = ExactActionValue::default();
         let mut unanimous = true;
         for world in worlds {
             crate::budget::checkpoint();
@@ -1496,22 +1494,12 @@ fn prove_unanimous_terminal_perfect(
             continue;
         }
         evaluation.exact = Some(value);
-        let priority = evaluation.preference;
-        let is_preferred = preferred == Some(evaluation.action);
-        let replace =
-            best.as_ref()
-                .is_none_or(|(current_index, current_priority, current_preferred)| {
-                    priority
-                        .cmp(current_priority)
-                        .then_with(|| is_preferred.cmp(current_preferred))
-                        .then_with(|| current_index.cmp(&index))
-                        == Ordering::Greater
-                });
-        if replace {
-            best = Some((index, priority, is_preferred));
+        let key = tie_key(evaluation.preference, evaluation.action, preferred, index);
+        if best.is_none_or(|(_, current)| key > current) {
+            best = Some((index, key));
         }
     }
-    Ok(best.map(|(index, _, _)| (index, tested_actions)))
+    Ok(best.map(|(index, _)| (index, tested_actions)))
 }
 
 #[allow(clippy::cast_precision_loss)]
@@ -1533,11 +1521,10 @@ fn symbolic_evaluation(
         Action::Play(card) | Action::Discard(card) => assess_card(deductions, card),
         Action::Clue { .. } => None,
     };
-    let (newly_touched, immediately_playable_touched, critical_touched, oldest_card_touched) =
-        match action {
-            Action::Clue { target, clue } => clue_effects(view, target.index(), clue),
-            Action::Play(_) | Action::Discard(_) => (0, 0, 0, false),
-        };
+    let touch = match action {
+        Action::Clue { target, clue } => clue_effects(view, target.index(), clue),
+        Action::Play(_) | Action::Discard(_) => ClueTouchSummary::default(),
+    };
     PlannerActionEvaluation {
         projection_evaluated: false,
         action,
@@ -1545,10 +1532,10 @@ fn symbolic_evaluation(
         certainly_playable: assessment.is_some_and(|value| value.certainly_playable),
         certainly_useless: assessment.is_some_and(|value| value.certainly_useless),
         draws_card: view.deck_size > 0 && matches!(action, Action::Play(_) | Action::Discard(_)),
-        newly_touched,
-        immediately_playable_touched,
-        critical_touched,
-        oldest_card_touched,
+        newly_touched: touch.newly_touched,
+        immediately_playable_touched: touch.immediately_playable,
+        critical_touched: touch.critical,
+        oldest_card_touched: touch.oldest,
         symbolic_line: SymbolicLineOutcome::default(),
         projection: crate::ProjectionEvidence::default(),
         exact: None,
@@ -1572,25 +1559,35 @@ fn with_same_move_preferences(
     evaluation
 }
 
-fn clue_effects(view: &PlayerView, target: usize, clue: Clue) -> (u8, u8, u8, bool) {
+/// The visible cards a clue touches in its target's hand.
+#[derive(Clone, Copy, Default)]
+struct ClueTouchSummary {
+    /// Touched cards without an earlier positive clue of this kind.
+    newly_touched: u8,
+    immediately_playable: u8,
+    critical: u8,
+    /// Whether the clue touches the target's oldest card.
+    oldest: bool,
+}
+
+fn clue_effects(view: &PlayerView, target: usize, clue: Clue) -> ClueTouchSummary {
+    let mut summary = ClueTouchSummary::default();
     let Some(hand) = view.hands.get(target) else {
-        return (0, 0, 0, false);
+        return summary;
     };
     let oldest = hand.first().map(|card| card.id);
     let stack_heights = view.stack_heights();
-    hand.iter()
-        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-        .fold((0_u8, 0_u8, 0_u8, false), |value, card| {
-            let (new, playable, critical, touched_oldest) = value;
-            let identity = card.identity.expect("another player's hand is visible");
-            (
-                new + u8::from(!card.clues.has_positive_clue(clue)),
-                playable
-                    + u8::from(identity.rank.number() == stack_heights[identity.suit.index()] + 1),
-                critical + u8::from(is_publicly_critical(view, identity)),
-                touched_oldest || oldest == Some(card.id),
-            )
-        })
+    for card in hand {
+        let Some(identity) = card.identity.filter(|identity| clue.matches(*identity)) else {
+            continue;
+        };
+        summary.newly_touched += u8::from(!card.clues.has_positive_clue(clue));
+        summary.immediately_playable +=
+            u8::from(identity.rank.number() == stack_heights[identity.suit.index()] + 1);
+        summary.critical += u8::from(is_publicly_critical(view, identity));
+        summary.oldest |= oldest == Some(card.id);
+    }
+    summary
 }
 
 fn is_publicly_critical(view: &PlayerView, identity: hanabi_core::Card) -> bool {
@@ -2690,6 +2687,10 @@ fn has_productive_teammate_handoff(candidate: &PlannerActionEvaluation) -> bool 
 /// touched cards. Compare the immediate three-action handoff, before subsequent
 /// scheduling diverges, and require no greater clue expenditure. Include realized
 /// points so playing early cannot look like losing a commitment.
+/// The actions of a teammate handoff: play, clue, response (see
+/// [`has_productive_teammate_handoff`]).
+const HANDOFF_ACTIONS: u8 = 3;
+
 fn handoff_loses_committed_progress(
     play: &PlannerActionEvaluation,
     clue: &PlannerActionEvaluation,
@@ -2698,8 +2699,7 @@ fn handoff_loses_committed_progress(
         .projection
         .common_horizon()
         .min(clue.projection.common_horizon());
-    // has_productive_teammate_handoff recognizes play -> clue -> response.
-    let horizon = 3;
+    let horizon = HANDOFF_ACTIONS;
     if available < horizon {
         return false;
     }
@@ -2990,17 +2990,14 @@ fn best_exact_index(
                         .expect("exact selection follows a complete root solve"),
                     objective,
                 );
-            exact
-                .then_with(|| {
-                    left.preference
-                        .policy_tier()
-                        .cmp(&right.preference.policy_tier())
-                })
-                .then_with(|| left.preference.cmp(&right.preference))
-                .then_with(|| {
-                    (preferred == Some(left.action)).cmp(&(preferred == Some(right.action)))
-                })
-                .then_with(|| right_index.cmp(left_index))
+            exact.then_with(|| {
+                tie_key(left.preference, left.action, preferred, *left_index).cmp(&tie_key(
+                    right.preference,
+                    right.action,
+                    preferred,
+                    *right_index,
+                ))
+            })
         })
         .map(|(index, _)| index)
 }
@@ -3019,12 +3016,12 @@ fn evaluate_exact_root(
     let upper = exact_value_upper_bound(worlds);
     let mut ordered = candidates.iter().enumerate().collect::<Vec<_>>();
     ordered.sort_by_key(|(index, candidate)| {
-        (
-            core::cmp::Reverse(candidate.preference.policy_tier()),
-            core::cmp::Reverse(candidate.preference),
-            core::cmp::Reverse(preferred == Some(candidate.action)),
+        core::cmp::Reverse(tie_key(
+            candidate.preference,
+            candidate.action,
+            preferred,
             *index,
-        )
+        ))
     });
     // Exact branches repeatedly converge on the same public observation.
     // Convention interpretation is a pure function of that observation, so
@@ -3033,14 +3030,8 @@ fn evaluate_exact_root(
     let mut analysis_cache = ConventionAnalysisCache::default();
     for (index, candidate) in ordered {
         budget.consume()?;
-        let mut advanced = Vec::with_capacity(worlds.len());
-        for world in worlds {
-            let mut state = world.clone();
-            state.apply(candidate.action).map_err(ExactAbort::Rule)?;
-            advanced.push(state);
-        }
         let value = solve_partitioned(
-            advanced,
+            advance_worlds(worlds, candidate.action)?,
             convention,
             objective,
             budget,
@@ -3055,6 +3046,37 @@ fn evaluate_exact_root(
     Ok((values, None))
 }
 
+/// Every world after `action`.
+fn advance_worlds(worlds: &[FullState], action: Action) -> Result<Vec<FullState>, RuleError> {
+    worlds
+        .iter()
+        .map(|world| {
+            let mut state = world.clone();
+            state.apply(action)?;
+            Ok(state)
+        })
+        .collect()
+}
+
+/// Orders equally valued exact candidates: the convention's preference
+/// (which compares its policy tier first), then its preferred action, then
+/// the earlier candidate. Greater is better.
+fn tie_key(
+    preference: crate::ActionPreference,
+    action: Action,
+    preferred: Option<Action>,
+    index: usize,
+) -> (crate::ActionPreference, bool, core::cmp::Reverse<usize>) {
+    (
+        preference,
+        preferred == Some(action),
+        core::cmp::Reverse(index),
+    )
+}
+
+/// The deepest exact-search recursion, in actions after the root.
+const MAX_EXACT_DEPTH: u16 = 512;
+
 fn solve_partitioned(
     worlds: Vec<FullState>,
     convention: SupportedConvention,
@@ -3063,16 +3085,10 @@ fn solve_partitioned(
     analysis_cache: &mut ConventionAnalysisCache,
     depth: u16,
 ) -> Result<ExactActionValue, ExactAbort> {
-    if depth > 512 {
+    if depth > MAX_EXACT_DEPTH {
         return Err(ExactAbort::DepthExceeded);
     }
-    let mut terminal = ExactActionValue {
-        worlds: 0,
-        perfect_worlds: 0,
-        score_sum: 0,
-        strikeout_worlds: 0,
-        score_ceiling_sum: 0,
-    };
+    let mut terminal = ExactActionValue::default();
     let mut groups: Vec<(PlayerView, Vec<FullState>)> = Vec::new();
     let mut group_indices: HashMap<PlayerView, usize> = HashMap::new();
     for world in worlds {
@@ -3116,9 +3132,9 @@ fn solve_observation_group(
     if let Some(value) = equivalent_terminal_actions(&view, worlds, objective)? {
         return Ok(value);
     }
-    budget.control.checkpoint().map_err(ExactAbort::Stopped)?;
+    budget.control.checkpoint()?;
     let analysis = analysis_cache.compile(view, convention)?;
-    budget.control.checkpoint().map_err(ExactAbort::Stopped)?;
+    budget.control.checkpoint()?;
     let preferred = analysis.preferred_action;
     let candidates = planning_candidates(&analysis);
     if candidates.is_empty() {
@@ -3131,50 +3147,40 @@ fn solve_observation_group(
     let upper_bound = exact_value_upper_bound(worlds);
     let mut ordered = candidates.iter().copied().enumerate().collect::<Vec<_>>();
     ordered.sort_by_key(|(index, candidate)| {
-        (
-            core::cmp::Reverse(candidate.preference),
-            core::cmp::Reverse(preferred == Some(candidate.action)),
+        core::cmp::Reverse(tie_key(
+            candidate.preference,
+            candidate.action,
+            preferred,
             *index,
-        )
+        ))
     });
-    let mut best: Option<(ExactActionValue, crate::ActionPreference, bool, usize)> = None;
+    let mut best: Option<(ExactActionValue, _)> = None;
     for (index, candidate) in ordered {
         let action = candidate.action;
         budget.consume()?;
-        let mut advanced = Vec::with_capacity(worlds.len());
-        for world in worlds {
-            let mut state = world.clone();
-            state.apply(action).map_err(ExactAbort::Rule)?;
-            advanced.push(state);
-        }
         let value = solve_partitioned(
-            advanced,
+            advance_worlds(worlds, action)?,
             convention,
             objective,
             budget,
             analysis_cache,
             depth + 1,
         )?;
-        let priority = candidate.preference;
-        let is_preferred = preferred == Some(action);
-        let replace = best.as_ref().is_none_or(
-            |(current, current_priority, current_preferred, current_index)| {
-                value
-                    .compare(*current, objective)
-                    .then_with(|| priority.cmp(current_priority))
-                    .then_with(|| is_preferred.cmp(current_preferred))
-                    .then_with(|| current_index.cmp(&index))
-                    == Ordering::Greater
-            },
-        );
+        let key = tie_key(candidate.preference, action, preferred, index);
+        let replace = best.as_ref().is_none_or(|(current, current_key)| {
+            value
+                .compare(*current, objective)
+                .then_with(|| key.cmp(current_key))
+                == Ordering::Greater
+        });
         if replace {
-            best = Some((value, priority, is_preferred, index));
+            best = Some((value, key));
         }
         if value.compare(upper_bound, objective) == Ordering::Equal {
             break;
         }
     }
-    best.map(|(value, _, _, _)| value)
+    best.map(|(value, _)| value)
         .ok_or(ExactAbort::NoCandidateActions)
 }
 
@@ -3191,16 +3197,10 @@ fn equivalent_terminal_actions(
     }
     let mut common: Option<ExactActionValue> = None;
     for action in view.legal_actions() {
-        let mut value = ExactActionValue {
-            worlds: 0,
-            perfect_worlds: 0,
-            score_sum: 0,
-            strikeout_worlds: 0,
-            score_ceiling_sum: 0,
-        };
+        let mut value = ExactActionValue::default();
         for world in worlds {
             let mut advanced = world.clone();
-            advanced.apply(action).map_err(ExactAbort::Rule)?;
+            advanced.apply(action)?;
             if !advanced.is_terminal() {
                 return Ok(None);
             }
@@ -3219,13 +3219,7 @@ fn equivalent_terminal_actions(
 /// This is only an upper bound: actual decisions still share observations
 /// across worlds and must obey their convention constraints.
 fn exact_value_upper_bound(worlds: &[FullState]) -> ExactActionValue {
-    let mut bound = ExactActionValue {
-        worlds: 0,
-        perfect_worlds: 0,
-        score_sum: 0,
-        strikeout_worlds: 0,
-        score_ceiling_sum: 0,
-    };
+    let mut bound = ExactActionValue::default();
     for world in worlds {
         let ceiling = u64::from(score_ceiling(world));
         let reachable = final_round_score_bound(world).map_or(ceiling, |value| ceiling.min(value));
@@ -3288,8 +3282,7 @@ impl ConventionAnalysisCache {
         if let Some(cached) = self.entries.get(&view) {
             return Ok(cached.clone());
         }
-        let deductions =
-            LogicalDeductions::new(view.clone()).map_err(ExactAbort::InformationSet)?;
+        let deductions = LogicalDeductions::new(view.clone())?;
         let compiled = std::rc::Rc::new(convention.analyze(&deductions));
         self.entries.insert(view, compiled.clone());
         #[cfg(test)]
@@ -3324,7 +3317,7 @@ struct ExactBudget<'a> {
 
 impl ExactBudget<'_> {
     fn consume(&mut self) -> Result<(), ExactAbort> {
-        self.control.checkpoint().map_err(ExactAbort::Stopped)?;
+        self.control.checkpoint()?;
         if self.used >= self.limit {
             return Err(ExactAbort::BudgetExceeded);
         }
@@ -3342,6 +3335,41 @@ enum ExactAbort {
     NoCandidateActions,
     InformationSet(InformationSetError),
     Rule(RuleError),
+}
+
+impl ExactAbort {
+    /// The status of a search abandoned at a node or depth limit; any other
+    /// abort fails the whole request.
+    fn limit_status(self) -> Result<ExactSearchStatus, PlannerError> {
+        match self {
+            Self::BudgetExceeded => Ok(ExactSearchStatus::NodeLimit),
+            Self::DepthExceeded => Ok(ExactSearchStatus::DepthLimit),
+            Self::InvalidCurrentPlayer | Self::NoCandidateActions => {
+                Err(PlannerError::NoCandidateActions)
+            }
+            Self::InformationSet(error) => Err(PlannerError::InformationSet(error)),
+            Self::Rule(error) => Err(PlannerError::Rule(error)),
+            Self::Stopped(error) => Err(PlannerError::Stopped(error)),
+        }
+    }
+}
+
+impl From<crate::AnalysisStopped> for ExactAbort {
+    fn from(error: crate::AnalysisStopped) -> Self {
+        Self::Stopped(error)
+    }
+}
+
+impl From<RuleError> for ExactAbort {
+    fn from(error: RuleError) -> Self {
+        Self::Rule(error)
+    }
+}
+
+impl From<InformationSetError> for ExactAbort {
+    fn from(error: InformationSetError) -> Self {
+        Self::InformationSet(error)
+    }
 }
 
 /// Failure returned by deterministic planning.
