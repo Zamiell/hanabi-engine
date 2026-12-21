@@ -257,7 +257,7 @@ enum ClueAdmission {
     Unresolved,
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 fn continue_plan<const REUSE_SELECTED: bool>(
     cx: &PlanContext<'_>,
     mut public: PlayerView,

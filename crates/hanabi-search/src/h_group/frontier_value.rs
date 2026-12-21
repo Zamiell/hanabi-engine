@@ -646,7 +646,6 @@ pub(super) fn conditional_successor(
     None
 }
 
-#[allow(clippy::too_many_lines)]
 fn add_root_opportunities(
     source: &PlayerView,
     profile: HGroupProfile,
