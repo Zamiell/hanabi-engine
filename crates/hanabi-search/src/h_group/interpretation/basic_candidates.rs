@@ -749,7 +749,7 @@ pub(in crate::h_group) fn fallback_clue_proposals(
     replay: &HGroupState,
 ) -> Vec<ClueProposal> {
     let view = deductions.view();
-    let gotten = replay.gotten_from(&replay.promptable());
+    let gotten = replay.gotten();
     if chop(&replay.hands[view.observer.index()], &gotten).is_none()
         || view.clue_tokens == MAX_CLUE_TOKENS
         || has_out_of_order_prompt(view, &gotten)

@@ -336,7 +336,7 @@ fn normal_clue_precludes_fpe(
     let hanabi_core::Action::Clue { target, clue } = proposal.action else {
         return false;
     };
-    let gotten = replay.gotten_from(&replay.promptable());
+    let gotten = replay.gotten();
     let touched = super::hand::touched_cards(view, target, clue);
     let hand = &replay.hands[target.index()];
     super::focus(hand, &touched, super::chop(hand, &gotten), &gotten).is_some_and(|focus| {

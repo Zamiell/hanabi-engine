@@ -705,6 +705,11 @@ impl HGroupState {
             .collect()
     }
 
+    /// [`Self::gotten_from`] for the replay's own promptable cards.
+    pub(super) fn gotten(&self) -> CardSet {
+        self.gotten_from(&self.promptable())
+    }
+
     /// Returns cards that are conventionally clued or moved for chop purposes.
     ///
     /// An ordered Finesse obligation keeps its conditional suffix reserved so
