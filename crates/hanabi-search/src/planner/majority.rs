@@ -6,6 +6,7 @@ use super::{
 };
 use crate::{
     AnalysisControl, AnalysisStopped, BeliefConstraints, HGroupProfile, LogicalDeductions,
+    ProjectionEvidence,
 };
 use hanabi_core::{Action, Card, CardId, PlayerView, Rank};
 
@@ -46,22 +47,7 @@ pub(super) fn probability(
     }) {
         return Ok(None);
     }
-    let mut counts = [0_u64; hanabi_core::IDENTITY_COUNT];
-    for suit in hanabi_core::Suit::ALL {
-        for rank in Rank::ALL {
-            counts[Card::new(suit, rank).index()] = u64::from(rank.copies());
-        }
-    }
-    for card in view
-        .hands
-        .iter()
-        .flatten()
-        .filter_map(|c| c.identity)
-        .chain(view.play_stacks.iter().flatten().map(|(_, c)| *c))
-        .chain(view.discard_pile.iter().map(|(_, c)| *c))
-    {
-        counts[card.index()] -= 1;
-    }
+    let counts = deductions.remaining_counts().map(u64::from);
     let mut mass = Coverage {
         covered: 0,
         total: 0,
@@ -146,11 +132,11 @@ pub(super) fn known_coverage(
             || play.projection.maximum_bottom_deck_risks() != 0
             || play.projection.may_lose_a_card()
             || play.projection.critical_losses_at(usize::MAX) != 0
-            || !eligible(source, play, clue, target)
+            || !eligible(source, play, &play.projection, clue, target)
         {
             return false;
         }
-        let Some((identity, loss_turn)) = replacement_at(source, play, &[]) else {
+        let Some((identity, loss_turn)) = replacement_at(source, &play.projection, &[]) else {
             return false;
         };
         source.hands.iter().flatten().any(|card| {
@@ -200,14 +186,16 @@ pub(super) fn choose(
     let Action::Clue { target, .. } = clue.action else {
         return Ok(None);
     };
+    // Each case is a root play with the projection to judge it by: its own,
+    // or a covered private world's continuation.
     let cases: Vec<_> = evaluations
         .iter()
         .enumerate()
         .filter_map(|(index, play)| {
-            if eligible(source, play, clue, target) {
-                Some((index, play.clone()))
+            if eligible(source, play, &play.projection, clue, target) {
+                Some((index, play, &play.projection))
             } else {
-                covered_policy_case(source, play, clue, target).map(|case| (index, case))
+                covered_policy_case(source, play, clue, target).map(|case| (index, play, case))
             }
         })
         .collect();
@@ -247,9 +235,8 @@ pub(super) fn choose(
             pairs
         })
         .collect();
-    for (index, play) in cases {
-        let losses: Vec<_> = play
-            .projection
+    for (index, play, projection) in cases {
+        let losses: Vec<_> = projection
             .steps
             .iter()
             .filter(|s| {
@@ -257,7 +244,7 @@ pub(super) fn choose(
                     || s.consequences.bottom_deck_risk.is_some()
             })
             .collect();
-        let Some((identity, loss_turn)) = replacement_at(source, &play, &losses) else {
+        let Some((identity, loss_turn)) = replacement_at(source, projection, &losses) else {
             continue;
         };
         // A single probabilistic duplicate cannot excuse unrelated losses or
@@ -271,7 +258,7 @@ pub(super) fn choose(
         }
         // Coverage must still be in the observer's hand when the discard
         // occurs. Do not reuse a possible replacement already played/discarded.
-        if play.projection.steps.iter().any(|s| {
+        if projection.steps.iter().any(|s| {
             s.turn < loss_turn
                 && s.projected.actor == source.observer
                 && matches!(s.projected.action, Action::Play(_) | Action::Discard(_))
@@ -291,7 +278,7 @@ pub(super) fn choose(
         if !chance.majority() {
             continue;
         }
-        record_choice(comparisons, &play, clue, identity, chance);
+        record_choice(comparisons, play.action, projection, clue, identity, chance);
         return Ok(Some(index));
     }
     Ok(None)
@@ -300,12 +287,12 @@ pub(super) fn choose(
 /// A covered private world can choose the play even when another world must
 /// spend a clue to protect the chop. Keep that response separate from the
 /// aggregate's common prefix; it may contain no discard at all.
-fn covered_policy_case(
+fn covered_policy_case<'a>(
     source: &PlayerView,
-    play: &PlannerActionEvaluation,
+    play: &'a PlannerActionEvaluation,
     clue: &PlannerActionEvaluation,
     target: hanabi_core::PlayerId,
-) -> Option<PlannerActionEvaluation> {
+) -> Option<&'a ProjectionEvidence> {
     if !matches!(play.action, Action::Play(_))
         || play.projection.maximum_strikes() != 0
         || play.projection.critical_losses_at(usize::MAX) != 0
@@ -318,9 +305,8 @@ fn covered_policy_case(
             .any(|c| c.id == id)
     };
     for branch in &play.projection.private_branches {
-        let mut case = play.clone();
-        case.projection = branch.continuation.clone();
-        let Some((identity, _)) = replacement_at(source, &case, &[]) else {
+        let case = &branch.continuation;
+        let Some((identity, _)) = replacement_at(source, case, &[]) else {
             continue;
         };
         let covered = |b: &&crate::PrivateHandBranch| {
@@ -337,18 +323,17 @@ fn covered_policy_case(
             .iter()
             .filter(covered)
             .all(|b| {
-                let mut conditional = play.clone();
-                conditional.projection = b.continuation.clone();
+                let conditional = &b.continuation;
                 let mut visible = source.clone();
                 for (id, identity) in &b.assignments {
                     for held in visible.hands.iter_mut().flatten().filter(|c| c.id == *id) {
                         held.identity = Some(*identity);
                     }
                 }
-                conditional.projection.maximum_save_violations() == 0
-                    && conditional.projection.maximum_bottom_deck_risks() == 0
-                    && !conditional.projection.may_lose_a_card()
-                    && eligible(&visible, &conditional, clue, target)
+                conditional.maximum_save_violations() == 0
+                    && conditional.maximum_bottom_deck_risks() == 0
+                    && !conditional.may_lose_a_card()
+                    && eligible(&visible, play, conditional, clue, target)
             });
         if all_covered {
             return Some(case);
@@ -359,7 +344,7 @@ fn covered_policy_case(
 
 fn replacement_at(
     source: &PlayerView,
-    play: &PlannerActionEvaluation,
+    projection: &ProjectionEvidence,
     losses: &[&crate::PlanStep],
 ) -> Option<(Card, u32)> {
     if let Some(step) = losses.first() {
@@ -368,7 +353,7 @@ fn replacement_at(
     // At probability one, the perspective projector may already export the
     // inferred replacement. Its safe discard has no loss annotation; it still
     // belongs to the same coverage/scheduling comparison.
-    play.projection.steps.iter().find_map(|step| {
+    projection.steps.iter().find_map(|step| {
         let Action::Discard(id) = step.projected.action else {
             return None;
         };
@@ -385,21 +370,21 @@ fn replacement_at(
 
 fn record_choice(
     comparisons: &mut Vec<CandidateComparison>,
-    play: &PlannerActionEvaluation,
+    play: Action,
+    projection: &ProjectionEvidence,
     clue: &PlannerActionEvaluation,
     identity: Card,
     chance: Coverage,
 ) {
     comparisons.retain(|c| {
-        !((c.left == play.action && c.right == clue.action)
-            || (c.right == play.action && c.left == clue.action))
+        !((c.left == play && c.right == clue.action) || (c.right == play && c.left == clue.action))
     });
     comparisons.push(CandidateComparison {
         authority: ComparisonAuthority::Heuristic,
         basis: Some(ComparisonBasis {
             stage: super::ComparisonStage::MajorityCoverage,
             horizon: usize::from(
-                play.projection
+                projection
                     .common_horizon()
                     .min(clue.projection.common_horizon()),
             ),
@@ -409,18 +394,21 @@ fn record_choice(
             scheduled_refunds: None,
             coverage_probability: Some((identity, chance.covered, chance.total)),
         }),
-        left: play.action,
+        left: play,
         right: clue.action,
         endpoint: EndpointComparison::Incomparable,
-        preferred: play.action,
+        preferred: play,
         reason: ComparisonReason::MajorityCoverage,
         in_cycle: false,
     });
 }
 
+/// Whether `play`, forecast as `projection` (its own or one private world's),
+/// can take its point before handing `clue` to the next teammate.
 fn eligible(
     source: &PlayerView,
     play: &PlannerActionEvaluation,
+    projection: &ProjectionEvidence,
     clue: &PlannerActionEvaluation,
     target: hanabi_core::PlayerId,
 ) -> bool {
@@ -429,7 +417,7 @@ fn eligible(
     {
         return false;
     }
-    let Some(first) = play.projection.steps.first() else {
+    let Some(first) = projection.steps.first() else {
         return false;
     };
     if first.consequences.score_gain != 1
@@ -437,10 +425,9 @@ fn eligible(
             || first
                 .interpreted_identities
                 .is_some_and(|ids| ids.len() == 1))
-        || play.projection.maximum_strikes() != 0
+        || projection.maximum_strikes() != 0
         || clue.projection.maximum_strikes() != 0
-        || !play
-            .projection
+        || !projection
             .steps
             .iter()
             .skip(1)
@@ -449,8 +436,7 @@ fn eligible(
     {
         return false;
     }
-    let horizon = play
-        .projection
+    let horizon = projection
         .common_horizon()
         .min(clue.projection.common_horizon());
     let accelerated: Vec<_> = clue
@@ -460,8 +446,7 @@ fn eligible(
         .take(usize::from(horizon))
         .filter(|s| {
             s.consequences.score_gain == 1
-                && !play
-                    .projection
+                && !projection
                     .steps
                     .iter()
                     .take(usize::from(horizon))
@@ -492,7 +477,7 @@ fn eligible(
     {
         return false;
     }
-    let a = play.projection.checkpoints_at(horizon);
+    let a = projection.checkpoints_at(horizon);
     let b = clue.projection.checkpoints_at(horizon);
     !a.is_empty()
         && !b.is_empty()
@@ -869,7 +854,13 @@ mod tests {
         let clue = &decision.candidates[clue_index];
         let mut connected = source.clone();
         connected.hands[2][1].identity = Some(Card::new(Suit::Blue, Rank::Three));
-        assert!(!eligible(&connected, play, clue, PlayerId::new(0)));
+        assert!(!eligible(
+            &connected,
+            play,
+            &play.projection,
+            clue,
+            PlayerId::new(0)
+        ));
         assert!(covered_policy_case(&connected, play, clue, PlayerId::new(0)).is_none());
         let mut refund = source.clone();
         refund.hands[3]
@@ -877,11 +868,23 @@ mod tests {
             .find(|card| card.id == CardId::new(15))
             .unwrap()
             .identity = Some(Card::new(Suit::Blue, Rank::Five));
-        assert!(!eligible(&refund, play, clue, PlayerId::new(0)));
+        assert!(!eligible(
+            &refund,
+            play,
+            &play.projection,
+            clue,
+            PlayerId::new(0)
+        ));
         assert!(covered_policy_case(&refund, play, clue, PlayerId::new(0)).is_none());
         let mut unsafe_play = play.clone();
         unsafe_play.projection.steps[0].consequences.strikes = 1;
-        assert!(!eligible(source, &unsafe_play, clue, PlayerId::new(0)));
+        assert!(!eligible(
+            source,
+            &unsafe_play,
+            &unsafe_play.projection,
+            clue,
+            PlayerId::new(0)
+        ));
         assert!(covered_policy_case(source, &unsafe_play, clue, PlayerId::new(0)).is_none());
         let mut critical = decision.candidates.clone();
         let modified = critical
