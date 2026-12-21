@@ -62,8 +62,9 @@ pub struct PlannerConfig {
     pub exact_world_limit: u64,
     /// Maximum observation-group/action nodes admitted to an exact solve.
     pub exact_node_limit: u64,
-    /// Total move-calculation budget, including inference; capped at two minutes
-    /// (unit tests use a higher ceiling; see `budget::MAX_MOVE_TIME`).
+    /// Total move-calculation budget, including inference; capped at
+    /// `budget::MAX_MOVE_TIME`: two minutes natively, 30 minutes in the
+    /// browser build and in unit tests.
     pub move_time_limit: std::time::Duration,
 }
 

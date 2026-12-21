@@ -76,13 +76,19 @@ impl Drop for Scope {
 
 pub(crate) fn checkpoint() {
     let stopped = ACTIVE.with_borrow(|active| {
+        if active.is_empty() {
+            return None;
+        }
+        let now = Instant::now();
         // Explicit cancellation/deadlines take precedence over a best-so-far result.
         for scope in active {
-            if let Some(reason) = scope.request.reason() {
+            if let Some(reason) = scope.request.reason_at(|| now) {
                 return Some(Stop::Request(reason));
             }
         }
-        (!active.is_empty() && active.iter().any(|scope| Instant::now() >= scope.deadline))
+        active
+            .iter()
+            .any(|scope| now >= scope.deadline)
             .then_some(Stop::MoveDeadline)
     });
     if let Some(reason) = stopped {

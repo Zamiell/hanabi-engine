@@ -21,8 +21,7 @@ impl CancellationToken {
 }
 
 pub struct AnalysisControl {
-    cancellation: CancellationToken,
-    deadline: Option<Instant>,
+    interrupt: RequestInterrupt,
     work_limit: u64,
     used: Cell<u64>,
 }
@@ -41,8 +40,10 @@ impl AnalysisControl {
         work_limit: u64,
     ) -> Self {
         Self {
-            cancellation,
-            deadline,
+            interrupt: RequestInterrupt {
+                cancellation,
+                deadline,
+            },
             work_limit,
             used: Cell::new(0),
         }
@@ -54,10 +55,7 @@ impl AnalysisControl {
     }
 
     pub(crate) fn interrupt_handle(&self) -> RequestInterrupt {
-        RequestInterrupt {
-            cancellation: self.cancellation.clone(),
-            deadline: self.deadline,
-        }
+        self.interrupt.clone()
     }
 
     /// A work unit is a compiler invocation, projection step, or world/search
@@ -65,14 +63,8 @@ impl AnalysisControl {
     /// deadlines, without consuming additional search-node work units.
     pub(crate) fn checkpoint(&self) -> Result<(), AnalysisStopped> {
         crate::budget::checkpoint();
-        if self.cancellation.0.load(Ordering::Relaxed) {
-            return Err(AnalysisStopped::Cancelled);
-        }
-        if self
-            .deadline
-            .is_some_and(|deadline| Instant::now() >= deadline)
-        {
-            return Err(AnalysisStopped::Deadline);
+        if let Some(reason) = self.interrupt.reason() {
+            return Err(reason);
         }
         if self.used.get() >= self.work_limit {
             return Err(AnalysisStopped::WorkLimit);
@@ -101,18 +93,22 @@ impl fmt::Display for AnalysisStopped {
 impl std::error::Error for AnalysisStopped {}
 
 // A non-counting handle used at fine-grained inference checkpoints.
+#[derive(Clone)]
 pub(crate) struct RequestInterrupt {
     cancellation: CancellationToken,
     deadline: Option<Instant>,
 }
 impl RequestInterrupt {
     pub(crate) fn reason(&self) -> Option<AnalysisStopped> {
+        self.reason_at(Instant::now)
+    }
+
+    /// Cancellation takes precedence over the deadline. `now` is read only
+    /// when there is a deadline to check.
+    pub(crate) fn reason_at(&self, now: impl FnOnce() -> Instant) -> Option<AnalysisStopped> {
         if self.cancellation.0.load(Ordering::Relaxed) {
             Some(AnalysisStopped::Cancelled)
-        } else if self
-            .deadline
-            .is_some_and(|deadline| Instant::now() >= deadline)
-        {
+        } else if self.deadline.is_some_and(|deadline| now() >= deadline) {
             Some(AnalysisStopped::Deadline)
         } else {
             None

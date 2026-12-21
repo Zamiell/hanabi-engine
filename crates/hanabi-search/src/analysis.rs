@@ -20,8 +20,10 @@ pub struct PositionAnalysis {
 ///
 /// This is the high-level convention-safe entry point for applications. It
 /// derives logical information and supplies the selected
-/// [`SupportedConvention`] to the planner. The move budget defaults to and is
-/// capped at two minutes, including inference. On expiry, a convention-admitted
+/// [`SupportedConvention`] to the planner. The move budget, including
+/// inference, defaults to and is capped at `budget::MAX_MOVE_TIME`: two
+/// minutes natively, and in unit tests and the browser build (where it only
+/// guards against a runaway search) 30 minutes. On expiry, a convention-admitted
 /// best-so-far move is returned with `budget_exhausted` set. If admission or
 /// belief consistency has not been established, expiry returns an error.
 ///
