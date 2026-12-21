@@ -115,9 +115,9 @@ pub(super) fn enrich(
         }
         Ok(information) => {
             let inferred = super::infer_h_group_from_replay(deductions, replay.clone(), profile);
-            let belief =
-                super::ConventionConstraintGraph::from_replay(deductions, replay, &inferred)
-                    .into_belief_constraints();
+            let belief = super::constraint_graph::convention_belief_constraints(
+                deductions, replay, &inferred,
+            );
             information.world_count_up_to(&belief, 1) != crate::WorldCount::Exact(0)
         }
     });

@@ -25,11 +25,11 @@ pub(super) struct ConventionRequirement {
 /// An empty required set means every legal action is admissible. Once a rule
 /// supplies requirements, numeric strategy may rank only those actions.
 #[derive(Clone, Debug, Default)]
-pub(super) struct ConventionConstraints {
+pub(super) struct ConventionRequirements {
     requirement: Option<ConventionRequirement>,
 }
 
-impl ConventionConstraints {
+impl ConventionRequirements {
     pub(super) fn require(
         kind: ConventionRequirementKind,
         actions: impl IntoIterator<Item = Action>,
@@ -62,18 +62,15 @@ impl ConventionConstraints {
     /// response. Planners must treat that response as forced rather than
     /// allowing a higher numeric heuristic to reintroduce excluded actions.
     pub(super) fn single_required(&self) -> Option<Action> {
-        self.requirement
-            .as_ref()?
-            .alternatives
-            .first()
-            .copied()
-            .filter(|_| {
-                self.requirement
-                    .as_ref()
-                    .is_some_and(|requirement| requirement.alternatives.len() == 1)
-            })
+        match self.requirement.as_ref()?.alternatives.as_slice() {
+            [only] => Some(*only),
+            _ => None,
+        }
     }
 }
+
+/// The former name, kept until every caller says `ConventionRequirements`.
+pub(super) type ConventionConstraints = ConventionRequirements;
 
 #[cfg(test)]
 mod tests {
@@ -83,7 +80,7 @@ mod tests {
 
     #[test]
     fn unavailable_obligation_does_not_forbid_every_emergency_action() {
-        let constraints = ConventionConstraints::require(ConventionRequirementKind::MustClue, []);
+        let constraints = ConventionRequirements::require(ConventionRequirementKind::MustClue, []);
         assert!(constraints.allows(Action::Discard(CardId::new(1))));
         assert_eq!(constraints.kind(), None);
     }
@@ -91,7 +88,7 @@ mod tests {
     #[test]
     fn hard_requirement_excludes_a_higher_scored_unrelated_action() {
         let required = Action::Play(CardId::new(1));
-        let constraints = ConventionConstraints::require(
+        let constraints = ConventionRequirements::require(
             ConventionRequirementKind::ConnectionResponse,
             [required],
         );
