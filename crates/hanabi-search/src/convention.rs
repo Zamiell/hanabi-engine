@@ -270,17 +270,7 @@ pub struct CluePrincipleChecks {
 }
 
 impl CluePrincipleChecks {
-    /// The checks in principle order: minimum value, touch, response.
-    #[must_use]
-    pub const fn to_array(self) -> [CluePrincipleCheck; 3] {
-        [
-            self.minimum_clue_value,
-            self.good_touch,
-            self.response_safety,
-        ]
-    }
-
-    /// Iterates the checks in principle order.
+    /// Iterates the checks in principle order: minimum value, touch, response.
     pub fn iter(&self) -> impl Iterator<Item = &CluePrincipleCheck> {
         [
             &self.minimum_clue_value,
