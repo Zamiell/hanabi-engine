@@ -11,7 +11,7 @@ type Counts = [u8; IDENTITY_COUNT];
 ///
 /// Direct clues and public card counts define the logical base; optional
 /// convention constraints can further restrict the worlds visited by a plan.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct InformationSet {
     deductions: LogicalDeductions,
     known_identities: [Option<Card>; STANDARD_DECK_SIZE],
@@ -24,7 +24,7 @@ pub struct InformationSet {
 ///
 /// This contains no convention interpretation and no world construction-only deck
 /// reconstruction data, making it suitable for the policy hot path.
-#[derive(Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LogicalDeductions {
     view: PlayerView,
     unknown_hand_cards: Vec<CardId>,
@@ -189,18 +189,8 @@ impl Iterator for IdentitySetIter {
     }
 }
 
-impl Clone for InformationSet {
-    fn clone(&self) -> Self {
-        Self {
-            deductions: self.deductions.clone(),
-            known_identities: self.known_identities,
-            constraint_masks: self.constraint_masks.clone(),
-            deck_cards: self.deck_cards.clone(),
-            world_template: self.world_template.clone(),
-        }
-    }
-}
-
+/// The world template is derived from the view inside `deductions`, so it
+/// adds nothing to equality; comparing it would only repeat that work.
 impl PartialEq for InformationSet {
     fn eq(&self, other: &Self) -> bool {
         self.deductions == other.deductions
@@ -283,109 +273,82 @@ impl LogicalDeductions {
             .find_map(|(candidate, identities)| (*candidate == card).then_some(*identities))
     }
 
+    /// Copies of each identity not visible to the observer: in their own
+    /// hand or the deck.
+    pub(crate) const fn remaining_counts(&self) -> Counts {
+        self.remaining_counts
+    }
+
     /// Visits complete own-hand assignments without inventing impossible card
     /// combinations. Returning `true` from `visitor` stops traversal.
     pub(crate) fn visit_hand_assignments(
         &self,
         limit: usize,
-        mut visitor: impl FnMut(&[(CardId, Card)]) -> bool,
+        visitor: impl FnMut(&[(CardId, Card)]) -> bool,
     ) -> HandAssignmentVisit {
-        let mut remaining = self.remaining_counts;
-        let mut assignment = Vec::with_capacity(self.unknown_hand_cards.len());
-        let mut result = HandAssignmentVisit {
-            examined: 0,
-            end: HandAssignmentVisitEnd::Exhausted,
-        };
-        visit_assignments(
-            &self.unknown_hand_cards,
-            &self.possibilities,
-            0,
-            &mut remaining,
-            &mut assignment,
-            limit,
-            &mut visitor,
-            &mut result,
-        );
-        result
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn visit_assignments(
-    cards: &[CardId],
-    possibilities: &[(CardId, IdentitySet)],
-    slot: usize,
-    remaining: &mut Counts,
-    assignment: &mut Vec<(CardId, Card)>,
-    limit: usize,
-    visitor: &mut impl FnMut(&[(CardId, Card)]) -> bool,
-    result: &mut HandAssignmentVisit,
-) {
-    if result.end != HandAssignmentVisitEnd::Exhausted {
-        return;
-    }
-    if slot == cards.len() {
-        if result.examined == limit {
-            result.end = HandAssignmentVisitEnd::LimitReached;
-            return;
-        }
-        result.examined += 1;
-        if visitor(assignment) {
-            result.end = HandAssignmentVisitEnd::VisitorStopped;
-        }
-        return;
-    }
-    let card = cards[slot];
-    let identities = possibilities
-        .iter()
-        .find_map(|(candidate, identities)| (*candidate == card).then_some(*identities))
-        .unwrap_or_default();
-    for identity in identities.iter() {
-        let count = &mut remaining[identity.index()];
-        if *count == 0 {
-            continue;
-        }
-        *count -= 1;
-        assignment.push((card, identity));
-        visit_assignments(
-            cards,
-            possibilities,
-            slot + 1,
-            remaining,
-            assignment,
+        let mut traversal = HandAssignments {
+            cards: &self.unknown_hand_cards,
+            possibilities: &self.possibilities,
+            remaining: self.remaining_counts,
+            assignment: Vec::with_capacity(self.unknown_hand_cards.len()),
             limit,
             visitor,
-            result,
-        );
-        assignment.pop();
-        remaining[identity.index()] += 1;
-        if result.end != HandAssignmentVisitEnd::Exhausted {
+            result: HandAssignmentVisit {
+                examined: 0,
+                end: HandAssignmentVisitEnd::Exhausted,
+            },
+        };
+        traversal.visit(0);
+        traversal.result
+    }
+}
+
+/// One depth-first traversal of [`LogicalDeductions::visit_hand_assignments`].
+struct HandAssignments<'a, V> {
+    cards: &'a [CardId],
+    /// Parallel to `cards`: the possible identities of each card.
+    possibilities: &'a [(CardId, IdentitySet)],
+    remaining: Counts,
+    assignment: Vec<(CardId, Card)>,
+    limit: usize,
+    visitor: V,
+    result: HandAssignmentVisit,
+}
+
+impl<V: FnMut(&[(CardId, Card)]) -> bool> HandAssignments<'_, V> {
+    fn visit(&mut self, slot: usize) {
+        if self.result.end != HandAssignmentVisitEnd::Exhausted {
             return;
         }
-    }
-}
-
-impl Clone for LogicalDeductions {
-    fn clone(&self) -> Self {
-        Self {
-            view: self.view.clone(),
-            unknown_hand_cards: self.unknown_hand_cards.clone(),
-            possibilities: self.possibilities.clone(),
-            remaining_counts: self.remaining_counts,
+        if slot == self.cards.len() {
+            if self.result.examined == self.limit {
+                self.result.end = HandAssignmentVisitEnd::LimitReached;
+                return;
+            }
+            self.result.examined += 1;
+            if (self.visitor)(&self.assignment) {
+                self.result.end = HandAssignmentVisitEnd::VisitorStopped;
+            }
+            return;
+        }
+        let card = self.cards[slot];
+        let identities = self.possibilities[slot].1;
+        for identity in identities.iter() {
+            let count = &mut self.remaining[identity.index()];
+            if *count == 0 {
+                continue;
+            }
+            *count -= 1;
+            self.assignment.push((card, identity));
+            self.visit(slot + 1);
+            self.assignment.pop();
+            self.remaining[identity.index()] += 1;
+            if self.result.end != HandAssignmentVisitEnd::Exhausted {
+                return;
+            }
         }
     }
 }
-
-impl PartialEq for LogicalDeductions {
-    fn eq(&self, other: &Self) -> bool {
-        self.view == other.view
-            && self.unknown_hand_cards == other.unknown_hand_cards
-            && self.possibilities == other.possibilities
-            && self.remaining_counts == other.remaining_counts
-    }
-}
-
-impl Eq for LogicalDeductions {}
 
 impl InformationSet {
     /// Builds card-count and direct-clue constraints from a legal observation.
@@ -500,55 +463,21 @@ impl InformationSet {
     ) -> Result<WorldCount, crate::AnalysisStopped> {
         let stop_after = limit.saturating_add(1);
         let mut worlds = 0_u64;
-        let mut stopped = None;
+        let locations = self.deductions.unknown_hand_cards.len() + self.deck_cards.len();
         self.visit_belief_masks(belief, control, |masks| {
-            let mut counts = self.deductions.remaining_counts;
-            stopped = count_identity_worlds(
-                masks,
-                self.deck_cards.len(),
+            IdentityWorlds::new(masks, locations, self.deductions.remaining_counts, control).visit(
                 0,
-                &mut counts,
-                stop_after,
-                &mut worlds,
-                control,
+                &mut |_| {
+                    worlds += 1;
+                    worlds < stop_after
+                },
             )
-            .err();
-            stopped.is_none() && worlds < stop_after
         })?;
-        if let Some(error) = stopped {
-            return Err(error);
-        }
         if worlds <= limit {
             Ok(WorldCount::Exact(worlds))
         } else {
             Ok(WorldCount::LowerBound(stop_after))
         }
-    }
-
-    /// Visits every complete hidden world admitted by direct clues and
-    /// convention constraints, provided the set contains at most `limit`
-    /// worlds.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`EnumerateWorldsError::LimitExceeded`] before invoking the
-    /// visitor when the exact-planning gate is too large, or wraps an invalid
-    /// world construction if an internal invariant is violated.
-    pub fn visit_worlds(
-        &self,
-        belief: &BeliefConstraints,
-        limit: u64,
-        visitor: impl FnMut(FullState),
-    ) -> Result<u64, EnumerateWorldsError> {
-        let count = self.world_count_up_to(belief, limit);
-        let WorldCount::Exact(_) = count else {
-            return Err(EnumerateWorldsError::LimitExceeded {
-                limit,
-                at_least: count.worlds(),
-            });
-        };
-
-        self.visit_worlds_after_count(belief, &crate::AnalysisControl::default(), visitor)
     }
 
     /// Materializes worlds after the caller has already completed the bounded
@@ -577,18 +506,21 @@ impl InformationSet {
             .to_vec();
         let mut visited = 0_u64;
         let mut error = None;
+        let mut locations = self.deductions.unknown_hand_cards.clone();
+        locations.extend(self.deck_cards.iter().copied());
         self.visit_belief_masks(belief, control, |masks| {
-            let mut locations = self.deductions.unknown_hand_cards.clone();
-            locations.extend(self.deck_cards.iter().copied());
             let mut cards = base_cards.clone();
-            let mut counts = self.deductions.remaining_counts;
-            let finished = visit_identity_worlds(
-                &locations,
+            IdentityWorlds::new(
                 masks,
-                0,
-                &mut counts,
-                &mut cards,
-                &mut |cards| match self.world_template.instantiate(cards.to_vec()) {
+                locations.len(),
+                self.deductions.remaining_counts,
+                control,
+            )
+            .visit(0, &mut |assigned| {
+                for (location, identity) in locations.iter().zip(assigned) {
+                    cards[location.index()] = *identity;
+                }
+                match self.world_template.instantiate(cards.clone()) {
                     Ok(state) => {
                         visited += 1;
                         visitor(state);
@@ -598,26 +530,22 @@ impl InformationSet {
                         error = Some(source);
                         false
                     }
-                },
-                control,
-            );
-            finished && error.is_none()
+                }
+            })
         })
         .map_err(EnumerateWorldsError::Stopped)?;
-        control
-            .checkpoint()
-            .map_err(EnumerateWorldsError::Stopped)?;
         if let Some(source) = error {
             return Err(EnumerateWorldsError::WorldConstruction(source));
         }
         Ok(visited)
     }
 
+    /// `visitor` returns whether to continue with the next mask set.
     fn visit_belief_masks(
         &self,
         belief: &BeliefConstraints,
         control: &crate::AnalysisControl,
-        mut visitor: impl FnMut(&[u32]) -> bool,
+        mut visitor: impl FnMut(&[u32]) -> Result<bool, crate::AnalysisStopped>,
     ) -> Result<(), crate::AnalysisStopped> {
         let base_masks = self.constrained_masks(&belief.constraints);
         if base_masks.contains(&0) {
@@ -633,12 +561,12 @@ impl InformationSet {
         &self,
         factors: &[Vec<Vec<(CardId, IdentitySet)>>],
         masks: &[u32],
-        visitor: &mut impl FnMut(&[u32]) -> bool,
+        visitor: &mut impl FnMut(&[u32]) -> Result<bool, crate::AnalysisStopped>,
         control: &crate::AnalysisControl,
     ) -> Result<bool, crate::AnalysisStopped> {
         control.checkpoint()?;
         let Some((factor, remaining)) = factors.split_first() else {
-            return Ok(visitor(masks));
+            return visitor(masks);
         };
         for alternative in factor {
             let mut next = masks.to_vec();
@@ -671,91 +599,63 @@ impl InformationSet {
     }
 }
 
-fn count_identity_worlds(
-    hand_masks: &[u32],
-    deck_len: usize,
-    slot: usize,
-    counts: &mut Counts,
-    stop_after: u64,
-    worlds: &mut u64,
-    control: &crate::AnalysisControl,
-) -> Result<(), crate::AnalysisStopped> {
-    control.checkpoint()?;
-    if *worlds >= stop_after {
-        return Ok(());
-    }
-    let location_count = hand_masks.len() + deck_len;
-    if slot == location_count {
-        *worlds += 1;
-        return Ok(());
-    }
-    let allowed = hand_masks
-        .get(slot)
-        .copied()
-        .unwrap_or(IdentitySet::ALL_MASK);
-    for identity in 0..IDENTITY_COUNT {
-        if counts[identity] == 0 || allowed & (1 << identity) == 0 {
-            continue;
-        }
-        counts[identity] -= 1;
-        let result = count_identity_worlds(
-            hand_masks,
-            deck_len,
-            slot + 1,
-            counts,
-            stop_after,
-            worlds,
-            control,
-        );
-        counts[identity] += 1;
-        result?;
-        if *worlds >= stop_after {
-            return Ok(());
-        }
-    }
-    Ok(())
+/// One depth-first assignment of the remaining identities to every hidden
+/// location: first the observer's hand slots, constrained by `hand_masks`,
+/// then the unconstrained deck.
+struct IdentityWorlds<'a> {
+    hand_masks: &'a [u32],
+    counts: Counts,
+    /// The identity chosen for each location slot so far.
+    assigned: Vec<Card>,
+    control: &'a crate::AnalysisControl,
 }
 
-fn visit_identity_worlds(
-    locations: &[CardId],
-    hand_masks: &[u32],
-    slot: usize,
-    counts: &mut Counts,
-    cards: &mut [Card],
-    visitor: &mut impl FnMut(&[Card]) -> bool,
-    control: &crate::AnalysisControl,
-) -> bool {
-    if control.checkpoint().is_err() {
-        return false;
-    }
-    if slot == locations.len() {
-        return visitor(cards);
-    }
-    let allowed = hand_masks
-        .get(slot)
-        .copied()
-        .unwrap_or(IdentitySet::ALL_MASK);
-    for identity in 0..IDENTITY_COUNT {
-        if counts[identity] == 0 || allowed & (1 << identity) == 0 {
-            continue;
-        }
-        counts[identity] -= 1;
-        cards[locations[slot].index()] = identity_from_index(identity);
-        if !visit_identity_worlds(
-            locations,
+impl<'a> IdentityWorlds<'a> {
+    fn new(
+        hand_masks: &'a [u32],
+        locations: usize,
+        counts: Counts,
+        control: &'a crate::AnalysisControl,
+    ) -> Self {
+        Self {
             hand_masks,
-            slot + 1,
             counts,
-            cards,
-            visitor,
+            assigned: vec![identity_from_index(0); locations],
             control,
-        ) {
-            counts[identity] += 1;
-            return false;
         }
-        counts[identity] += 1;
     }
-    true
+
+    /// Calls `complete` with each complete world's identities, one per
+    /// location slot. Returns whether every world was visited: false once
+    /// `complete` asks to stop.
+    fn visit(
+        &mut self,
+        slot: usize,
+        complete: &mut impl FnMut(&[Card]) -> bool,
+    ) -> Result<bool, crate::AnalysisStopped> {
+        self.control.checkpoint()?;
+        if slot == self.assigned.len() {
+            return Ok(complete(&self.assigned));
+        }
+        let allowed = self
+            .hand_masks
+            .get(slot)
+            .copied()
+            .unwrap_or(IdentitySet::ALL_MASK);
+        for identity in 0..IDENTITY_COUNT {
+            if self.counts[identity] == 0 || allowed & (1 << identity) == 0 {
+                continue;
+            }
+            self.counts[identity] -= 1;
+            self.assigned[slot] = identity_from_index(identity);
+            let finished = self.visit(slot + 1, complete);
+            self.counts[identity] += 1;
+            if !finished? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
 }
 
 fn mark_location(
@@ -812,24 +712,17 @@ fn identity_from_index(index: usize) -> Card {
     Card::from_index(index).expect("identity indexes are below IDENTITY_COUNT")
 }
 
+/// Each hand slot's clue-allowed, still-available identities, minus those a
+/// subset of the other slots needs every copy of. A slot is empty when some
+/// subset of the other slots has fewer copies than cards.
 fn feasible_identities(constraints: &[ClueFacts], counts: Counts) -> Vec<IdentitySet> {
-    feasible_identity_array(constraints, counts)[..constraints.len()].to_vec()
-}
-
-fn feasible_identity_array(constraints: &[ClueFacts], counts: Counts) -> [IdentitySet; 5] {
     debug_assert!(constraints.len() <= 5);
-    let mut masks = [0; 5];
-    for (slot, constraint) in constraints.iter().enumerate() {
-        masks[slot] = constraint.identity_mask();
-    }
-    feasible_identity_masks(&masks[..constraints.len()], counts)
-}
-
-fn feasible_identity_masks(constraint_masks: &[u32], counts: Counts) -> [IdentitySet; 5] {
-    debug_assert!(constraint_masks.len() <= 5);
     let mut allowed = [0_u32; 5];
-    allowed[..constraint_masks.len()].copy_from_slice(constraint_masks);
-    let subset_count = 1_usize << constraint_masks.len();
+    for (slot, constraint) in constraints.iter().enumerate() {
+        allowed[slot] = constraint.identity_mask();
+    }
+    let slots = constraints.len();
+    let subset_count = 1_usize << slots;
     let mut union_masks = [0_u32; 32];
     let mut union_capacities = [0_u8; 32];
     for subset in 1..subset_count {
@@ -854,7 +747,7 @@ fn feasible_identity_masks(constraint_masks: &[u32], counts: Counts) -> [Identit
         .fold(0_u32, |mask, (identity, count)| {
             mask | (u32::from(*count > 0) << identity)
         });
-    for fixed_slot in 0..constraint_masks.len() {
+    for fixed_slot in 0..slots {
         let mut forbidden = 0_u32;
         let mut impossible = false;
         for subset in (1..subset_count).filter(|subset| subset & (1 << fixed_slot) == 0) {
@@ -874,7 +767,7 @@ fn feasible_identity_masks(constraint_masks: &[u32], counts: Counts) -> [Identit
                 IdentitySet::from_mask(allowed[fixed_slot] & available_identities & !forbidden);
         }
     }
-    feasible
+    feasible[..slots].to_vec()
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -985,6 +878,25 @@ mod tests {
 
     use hanabi_core::{FullState, PlayerId, standard_deck};
 
+    /// Visits every complete hidden world admitted by direct clues and
+    /// convention constraints, provided the set contains at most `limit`
+    /// worlds.
+    fn visit_worlds(
+        information: &InformationSet,
+        belief: &BeliefConstraints,
+        limit: u64,
+        visitor: impl FnMut(FullState),
+    ) -> Result<u64, EnumerateWorldsError> {
+        let count = information.world_count_up_to(belief, limit);
+        let WorldCount::Exact(_) = count else {
+            return Err(EnumerateWorldsError::LimitExceeded {
+                limit,
+                at_least: count.worlds(),
+            });
+        };
+        information.visit_worlds_after_count(belief, &crate::AnalysisControl::default(), visitor)
+    }
+
     #[test]
     fn bounded_world_count_short_circuits_openings() {
         let state = FullState::new_standard(2, standard_deck()).unwrap();
@@ -1091,12 +1003,11 @@ mod tests {
         assert!(count.worlds() > 1);
 
         let mut unique = HashSet::new();
-        let visited = information
-            .visit_worlds(&belief, 100_000, |world| {
-                assert_eq!(world.view_for(observer), Some(view.clone()));
-                assert!(unique.insert(format!("{world:?}")));
-            })
-            .unwrap();
+        let visited = visit_worlds(&information, &belief, 100_000, |world| {
+            assert_eq!(world.view_for(observer), Some(view.clone()));
+            assert!(unique.insert(format!("{world:?}")));
+        })
+        .unwrap();
         assert_eq!(visited, count.worlds());
         assert_eq!(u64::try_from(unique.len()).unwrap(), count.worlds());
     }
