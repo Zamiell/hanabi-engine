@@ -14,13 +14,9 @@ pub(super) struct ActionCommitment {
 
 /// The complete identity superposition that a card's owner retains after a
 /// clue line. Clarity may compare two lines only when these domains agree
-/// for every explicitly or invisibly clued card.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct CluedCardSuperposition {
-    pub(super) card: CardId,
-    pub(super) owner: PlayerId,
-    pub(super) identities: IdentitySet,
-}
+/// for every explicitly or invisibly clued card. It has the same shape as an
+/// action commitment: a card, its owner, and an identity domain.
+pub(super) type CluedCardSuperposition = ActionCommitment;
 
 /// What a clue causes one recipient to do with a card. This is deliberately
 /// behavioral: convention principles such as Good Touch care whether a player
@@ -162,8 +158,7 @@ impl LineOutcome {
         self.public_actions.dedup();
         self.owner_actions.sort_unstable_by_key(key);
         self.owner_actions.dedup();
-        self.clued_superpositions
-            .sort_unstable_by_key(|knowledge| (knowledge.card.index(), knowledge.owner.index()));
+        self.clued_superpositions.sort_unstable_by_key(key);
         self.clued_superpositions.dedup();
         self.protected_cards
             .sort_unstable_by_key(|card| card.index());
