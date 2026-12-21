@@ -11,9 +11,7 @@ use super::{
 pub enum ProjectionRequirementKind {
     /// An unproven principle is retained as a condition, never credited as
     /// an unconditional future action by the forecast.
-    ClueAdmission {
-        checks: [crate::CluePrincipleCheck; 3],
-    },
+    ClueAdmission { checks: crate::CluePrincipleChecks },
     /// Priority cannot be inferred from absence if another hidden hand may
     /// contain this connector. Cards drawn after the signal do not count.
     NoUnobservedConnector { identity: Card, signal_turn: u32 },
@@ -260,7 +258,7 @@ fn conditional(view: &PlayerView, owner: usize, card: CardId, identity: Card) ->
 #[cfg(test)]
 mod admission_tests {
     use super::*;
-    use crate::{CluePrincipleCheck, PrincipleVerdict};
+    use crate::{CluePrinciple, CluePrincipleCheck, CluePrincipleChecks, PrincipleVerdict};
 
     #[test]
     fn reviewed_priority_dependency_respects_visible_copy_counts() {
@@ -330,13 +328,20 @@ mod admission_tests {
                 },
                 evidence_turn: view.turn,
                 kind: ProjectionRequirementKind::ClueAdmission {
-                    checks: [CluePrincipleCheck {
-                        principle: "minimumClueValue",
-                        verdict,
-                        evidence: "contract test",
-                        exception: None,
-                        new_cards: 0,
-                    }; 3],
+                    checks: {
+                        let check = CluePrincipleCheck {
+                            principle: CluePrinciple::MinimumClueValue,
+                            verdict,
+                            evidence: "contract test",
+                            exception: None,
+                            new_cards: 0,
+                        };
+                        CluePrincipleChecks {
+                            minimum_clue_value: check,
+                            good_touch: check,
+                            response_safety: check,
+                        }
+                    },
                 },
             };
             assert_eq!(assess(&view, &requirement).status, expected);

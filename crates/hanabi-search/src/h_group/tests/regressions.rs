@@ -1087,11 +1087,7 @@ fn a_tempo_clue_chop_move_onto_a_useful_card_has_value() {
         .expect("blue to Alice is admitted");
     assert_eq!(admitted.move_kind(), Some(HGroupMoveKind::TempoClueChopMove));
     let explanation = admitted.explanation();
-    let value = explanation
-        .validation
-        .iter()
-        .find(|check| check.principle == "minimumClueValue")
-        .unwrap();
+    let value = explanation.validation.unwrap().minimum_clue_value;
     assert_eq!(value.verdict, crate::PrincipleVerdict::Pass);
     assert_eq!(value.new_cards, 1);
 }

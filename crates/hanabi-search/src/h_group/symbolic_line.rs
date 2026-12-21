@@ -305,7 +305,7 @@ fn continue_plan<const REUSE_SELECTED: bool>(
                     && actor.next_player(public.hands.len()) == source.observer
                     && checks.iter().all(|check| {
                         (check.verdict == crate::PrincipleVerdict::Unresolved)
-                            == (check.principle == "responseSafety")
+                            == (check.principle == crate::CluePrinciple::ResponseSafety)
                     })
                     && let Some(choice) = crate::planner::choose_projected_follow_up_excluding(
                         &public,
@@ -967,7 +967,7 @@ mod tests {
         );
         assert!(outcome.demonstrated_trash.contains(&CardId::new(29)));
         assert_eq!(
-            yellow.checks()[1].verdict,
+            yellow.checks().good_touch.verdict,
             crate::PrincipleVerdict::Exception
         );
         let mut unsupported = outcome.clone();
@@ -979,7 +979,10 @@ mod tests {
             &yellow,
             Some(&unsupported),
         );
-        assert_eq!(validation.checks[1].verdict, crate::PrincipleVerdict::Fail);
+        assert_eq!(
+            validation.checks.good_touch.verdict,
+            crate::PrincipleVerdict::Fail
+        );
         let action = crate::planner::choose_projected_follow_up(
             &d,
             HGroupProfile::Max,

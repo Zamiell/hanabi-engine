@@ -9,7 +9,7 @@ use std::ops::Deref;
 #[derive(Clone, Copy, Debug)]
 pub(super) struct CompiledClueAction {
     proposal: ClueProposal,
-    checks: [crate::CluePrincipleCheck; 3],
+    checks: crate::CluePrincipleChecks,
 }
 
 impl Deref for CompiledClueAction {
@@ -22,15 +22,13 @@ impl Deref for CompiledClueAction {
 impl CompiledClueAction {
     pub(super) fn explanation(self) -> crate::ClueExplanation {
         let mut explanation = self.proposal.explanation();
-        explanation.validation = self.checks.to_vec();
+        explanation.validation = Some(self.checks);
         explanation
     }
     pub(super) fn conditional(self) -> bool {
-        self.checks
-            .iter()
-            .any(|check| check.verdict == crate::PrincipleVerdict::Unresolved)
+        self.checks.any_unresolved()
     }
-    pub(super) const fn checks(self) -> [crate::CluePrincipleCheck; 3] {
+    pub(super) const fn checks(self) -> crate::CluePrincipleChecks {
         self.checks
     }
     #[cfg(test)]
@@ -247,7 +245,7 @@ fn validate_proposals(
                 .position(|old: &ClueProposal| old.action == proposal.action)
             {
                 let bluff = proposal.move_kind() == Some(super::HGroupMoveKind::Bluff)
-                    && validation.checks[2].verdict == crate::PrincipleVerdict::Pass;
+                    && validation.checks.response_safety.verdict == crate::PrincipleVerdict::Pass;
                 if super::interpretation_resolution::candidate_replaces(
                     retained[index],
                     proposal,
@@ -309,7 +307,7 @@ fn enforce_five_stall_precedence(
     profile: HGroupProfile,
     replay: &HGroupState,
     retained: &mut Vec<ClueProposal>,
-    evidence: &mut Vec<[crate::CluePrincipleCheck; 3]>,
+    evidence: &mut Vec<crate::CluePrincipleChecks>,
     rejected: &mut Vec<RejectedConventionAction>,
 ) {
     // https://hanabi.github.io/level-9/#5-stalls-are-a-last-resort
@@ -430,7 +428,7 @@ mod tests {
             let stall = *alone.admitted.iter().find(|c| c.action == five).unwrap();
             let mut proposals = vec![normal.proposal(), stall.proposal()];
             let mut checks = vec![normal.checks(), stall.checks()];
-            checks[0][2].verdict = crate::PrincipleVerdict::Unresolved;
+            checks[0].response_safety.verdict = crate::PrincipleVerdict::Unresolved;
             enforce_five_stall_precedence(
                 &deductions,
                 profile,

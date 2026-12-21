@@ -224,20 +224,91 @@ pub enum PrincipleVerdict {
     Fail,
 }
 
+/// A mandatory principle every admitted clue is checked against.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum CluePrinciple {
+    MinimumClueValue,
+    GoodTouch,
+    ResponseSafety,
+}
+
+impl CluePrinciple {
+    /// The stable name used in explanations and JSON output.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::MinimumClueValue => "minimumClueValue",
+            Self::GoodTouch => "goodTouch",
+            Self::ResponseSafety => "responseSafety",
+        }
+    }
+}
+
+/// Formats as the quoted name, which debug-formatted requirements expose.
+impl std::fmt::Debug for CluePrinciple {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(self.as_str(), formatter)
+    }
+}
+
 /// Evidence retained at the admission boundary and reused by explanations.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CluePrincipleCheck {
-    pub principle: &'static str,
+    pub principle: CluePrinciple,
     pub verdict: PrincipleVerdict,
     pub evidence: &'static str,
     pub exception: Option<&'static str>,
     pub new_cards: usize,
 }
 
+/// One clue's result for each [`CluePrinciple`].
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub struct CluePrincipleChecks {
+    pub minimum_clue_value: CluePrincipleCheck,
+    pub good_touch: CluePrincipleCheck,
+    pub response_safety: CluePrincipleCheck,
+}
+
+impl CluePrincipleChecks {
+    /// The checks in principle order: minimum value, touch, response.
+    #[must_use]
+    pub const fn to_array(self) -> [CluePrincipleCheck; 3] {
+        [
+            self.minimum_clue_value,
+            self.good_touch,
+            self.response_safety,
+        ]
+    }
+
+    /// Iterates the checks in principle order.
+    pub fn iter(&self) -> impl Iterator<Item = &CluePrincipleCheck> {
+        [
+            &self.minimum_clue_value,
+            &self.good_touch,
+            &self.response_safety,
+        ]
+        .into_iter()
+    }
+
+    /// Whether any check is unresolved, which makes admission conditional.
+    #[must_use]
+    pub fn any_unresolved(&self) -> bool {
+        self.iter()
+            .any(|check| check.verdict == PrincipleVerdict::Unresolved)
+    }
+}
+
+/// Formats as the array of checks, which debug-formatted requirements expose.
+impl std::fmt::Debug for CluePrincipleChecks {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_list().entries(self.iter()).finish()
+    }
+}
+
 /// A legal game action rejected before strategic planning.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RejectedConventionAction {
-    pub validation: Option<[CluePrincipleCheck; 3]>,
+    pub validation: Option<CluePrincipleChecks>,
     pub action: hanabi_core::Action,
     pub reason: ConventionRejectionReason,
 }
@@ -278,7 +349,8 @@ pub struct ClueSafetyContinuation {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ClueExplanation {
     pub safety_continuation: Option<ClueSafetyContinuation>,
-    pub validation: Vec<CluePrincipleCheck>,
+    /// Principle checks of an admitted clue; `None` before admission.
+    pub validation: Option<CluePrincipleChecks>,
     pub interpretation: Option<crate::HGroupClueInterpretation>,
     pub recognition: &'static str,
     pub connection_steps: u8,

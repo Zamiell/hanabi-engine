@@ -5022,7 +5022,7 @@ fn third_replay_turn_six_blue_is_a_five_color_ejection() {
         .find(|candidate| candidate.action == action)
         .unwrap();
     assert_eq!(
-        admitted.checks()[0].new_cards,
+        admitted.checks().minimum_clue_value.new_cards,
         2,
         "the old layered alternatives did not already secure Cathy's p2 and Donald's b5"
     );
@@ -5924,7 +5924,7 @@ fn reviewed_turn_twenty_seven_counts_givers_known_duplicate() {
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
     let candidate = candidates.iter().find(|c| c.action == action).unwrap();
     assert_eq!(
-        candidate.checks()[0].new_cards,
+        candidate.checks().minimum_clue_value.new_cards,
         1,
         "Alice's p2 is new, but Donald's duplicate r2 is not"
     );

@@ -250,7 +250,7 @@ impl ClueProposal {
     pub(super) fn explanation(self) -> crate::ClueExplanation {
         crate::ClueExplanation {
             safety_continuation: None,
-            validation: Vec::new(),
+            validation: None,
             interpretation: None,
             recognition: match self.recognition {
                 ClueRecognition::GeneratorProof => "generatorProof",

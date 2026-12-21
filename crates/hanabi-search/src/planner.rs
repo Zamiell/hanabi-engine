@@ -760,8 +760,7 @@ fn exact_skip_status(
 fn has_conditional_clues(analysis: &ConventionAnalysis) -> bool {
     analysis.clue_explanations.iter().any(|clue| {
         clue.validation
-            .iter()
-            .any(|check| check.verdict == crate::PrincipleVerdict::Unresolved)
+            .is_some_and(|checks| checks.any_unresolved())
     })
 }
 

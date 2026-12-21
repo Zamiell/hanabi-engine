@@ -6,9 +6,9 @@ use hanabi_core::{Action, PlayerView};
 use hanabi_protocol::{HanabiLiveActionCommand, HanabiLiveReplay};
 use hanabi_search::{
     CandidateComparison, CapturedEvidence, ClueExplanation, ClueMeaningRecord, CluePrincipleCheck,
-    ConventionAnalysis, ConventionRejectionReason, IdentitySet, PlannerActionEvaluation,
-    PositionAnalysis, RejectedConventionAction, SecuredCardsRecord, analyze_position,
-    capture_evidence,
+    CluePrincipleChecks, ConventionAnalysis, ConventionRejectionReason, IdentitySet,
+    PlannerActionEvaluation, PositionAnalysis, RejectedConventionAction, SecuredCardsRecord,
+    analyze_position, capture_evidence,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -291,7 +291,7 @@ fn candidates(
 }
 
 fn principle_check_json(check: &CluePrincipleCheck) -> Value {
-    json!({"principle": check.principle, "verdict": format!("{:?}", check.verdict),
+    json!({"principle": check.principle.as_str(), "verdict": format!("{:?}", check.verdict),
         "evidence": check.evidence, "exception": check.exception, "newCards": check.new_cards})
 }
 
@@ -378,7 +378,12 @@ fn semantic_evidence(clue: &ClueExplanation) -> Value {
         })
     });
     json!({"recognition": clue.recognition,
-        "validation": clue.validation.iter().map(principle_check_json).collect::<Vec<_>>(),
+        "validation": clue
+            .validation
+            .iter()
+            .flat_map(CluePrincipleChecks::iter)
+            .map(principle_check_json)
+            .collect::<Vec<_>>(),
         "recipientInterpretation": interpretation,
         "safetyContinuation": continuation,
         "connectionSteps": clue.connection_steps, "actionCoverage": clue.action_coverage,
@@ -1214,12 +1219,12 @@ mod tests {
     fn a_stop_names_the_player_whose_clue_is_still_conditional() {
         use hanabi_core::{Action, Clue, Suit};
         use hanabi_search::{
-            CluePrincipleCheck, DependencyAssessment, DependencyStatus, PrincipleVerdict,
-            ProjectionRequirement, ProjectionRequirementKind,
+            CluePrinciple, CluePrincipleCheck, DependencyAssessment, DependencyStatus,
+            PrincipleVerdict, ProjectionRequirement, ProjectionRequirementKind,
         };
         let players = ["Alice", "Bob", "Cathy", "Donald"].map(String::from);
         let check = CluePrincipleCheck {
-            principle: "responseSafety",
+            principle: CluePrinciple::ResponseSafety,
             verdict: PrincipleVerdict::Unresolved,
             evidence: "",
             exception: None,
@@ -1233,7 +1238,13 @@ mod tests {
                     clue: Clue::Suit(Suit::Yellow),
                 },
                 evidence_turn: 25,
-                kind: ProjectionRequirementKind::ClueAdmission { checks: [check; 3] },
+                kind: ProjectionRequirementKind::ClueAdmission {
+                    checks: hanabi_search::CluePrincipleChecks {
+                        minimum_clue_value: check,
+                        good_touch: check,
+                        response_safety: check,
+                    },
+                },
             },
             status,
         };

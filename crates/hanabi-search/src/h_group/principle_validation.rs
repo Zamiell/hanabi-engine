@@ -4,16 +4,19 @@ use super::{
     LogicalDeductions, MAX_CLUE_TOKENS, Rank, compiled_baseline_team, compiled_prospective_clue,
     is_playable_now,
 };
-use crate::{CluePrincipleCheck, ConventionRejectionReason, PrincipleVerdict};
+use crate::{
+    CluePrinciple, CluePrincipleCheck, CluePrincipleChecks, ConventionRejectionReason,
+    PrincipleVerdict,
+};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Validation {
-    pub(super) checks: [CluePrincipleCheck; 3],
+    pub(super) checks: CluePrincipleChecks,
     pub(super) rejection: Option<ConventionRejectionReason>,
 }
 
 fn check(
-    principle: &'static str,
+    principle: CluePrinciple,
     verdict: PrincipleVerdict,
     evidence: &'static str,
 ) -> CluePrincipleCheck {
@@ -55,7 +58,11 @@ pub(super) fn validate(
         None
     };
     Validation {
-        checks: [mcv, touch, response],
+        checks: CluePrincipleChecks {
+            minimum_clue_value: mcv,
+            good_touch: touch,
+            response_safety: response,
+        },
         rejection,
     }
 }
@@ -200,7 +207,7 @@ fn minimum_value(
     let mut mcv = match outcome {
         Some(value) if value.clue_efficiency > 0 => {
             let mut result = check(
-                "minimumClueValue",
+                CluePrinciple::MinimumClueValue,
                 PrincipleVerdict::Pass,
                 "New useful identities are secured by the compiled effects.",
             );
@@ -208,17 +215,17 @@ fn minimum_value(
             result
         }
         Some(value) if !value.unresolved_acquisitions.is_empty() => check(
-            "minimumClueValue",
+            CluePrinciple::MinimumClueValue,
             PrincipleVerdict::Unresolved,
             "A potentially new acquisition has an unresolved identity; zero value is not established.",
         ),
         Some(_) => check(
-            "minimumClueValue",
+            CluePrinciple::MinimumClueValue,
             PrincipleVerdict::Fail,
             "The clue obtains no new useful play or save.",
         ),
         None => check(
-            "minimumClueValue",
+            CluePrinciple::MinimumClueValue,
             PrincipleVerdict::Unresolved,
             "The causal outcome could not be compiled; value is not established.",
         ),
@@ -227,7 +234,7 @@ fn minimum_value(
         let saved = chop_move_value(source, replay, compiled.as_ref());
         if saved > 0 {
             mcv = check(
-                "minimumClueValue",
+                CluePrinciple::MinimumClueValue,
                 PrincipleVerdict::Pass,
                 "A Chop Move protects a useful card that is not already gotten.",
             );
@@ -303,7 +310,7 @@ fn good_touch(
         convention_cards: &notes,
     };
     let mut touch = check(
-        "goodTouch",
+        CluePrinciple::GoodTouch,
         PrincipleVerdict::Pass,
         "New touch promises are useful and nonduplicating.",
     );
@@ -456,7 +463,7 @@ fn response_safety(
     let compiled = compiled_prospective_clue(source, profile, target, clue, &touched);
     let reactor = source.current_player.next_player(source.hands.len());
     let mut response = check(
-        "responseSafety",
+        CluePrinciple::ResponseSafety,
         PrincipleVerdict::Pass,
         "No newly due visible response is an unsupported misplay.",
     );
@@ -612,7 +619,10 @@ mod tests {
         )
         .unwrap();
         let accepted = validate(&d, HGroupProfile::Max, &replay, &proposal, Some(&outcome));
-        assert_eq!(accepted.checks[1].verdict, PrincipleVerdict::Exception);
+        assert_eq!(
+            accepted.checks.good_touch.verdict,
+            PrincipleVerdict::Exception
+        );
         assert_eq!(accepted.rejection, None);
         outcome.protection.clear();
         let without_protection =
@@ -669,15 +679,25 @@ mod tests {
                         &proposal,
                         Some(&LineOutcome::default()),
                     );
-                    assert_eq!(failed.checks[0].verdict, PrincipleVerdict::Fail, "{kind:?}");
+                    assert_eq!(
+                        failed.checks.minimum_clue_value.verdict,
+                        PrincipleVerdict::Fail,
+                        "{kind:?}"
+                    );
                     assert_eq!(
                         failed.rejection,
                         Some(ConventionRejectionReason::MinimumClueValue)
                     );
                     let unknown =
                         validate(&deductions, HGroupProfile::Max, &replay, &proposal, None);
-                    assert_eq!(unknown.checks[0].verdict, PrincipleVerdict::Unresolved);
-                    assert_eq!(unknown.checks[2].verdict, PrincipleVerdict::Unresolved);
+                    assert_eq!(
+                        unknown.checks.minimum_clue_value.verdict,
+                        PrincipleVerdict::Unresolved
+                    );
+                    assert_eq!(
+                        unknown.checks.response_safety.verdict,
+                        PrincipleVerdict::Unresolved
+                    );
                     let partial = LineOutcome {
                         unresolved_acquisitions: vec![super::super::CardId::new(30)],
                         ..LineOutcome::default()
@@ -690,7 +710,7 @@ mod tests {
                         Some(&partial),
                     );
                     assert_eq!(
-                        uncertain_card.checks[0].verdict,
+                        uncertain_card.checks.minimum_clue_value.verdict,
                         PrincipleVerdict::Unresolved
                     );
                 }
