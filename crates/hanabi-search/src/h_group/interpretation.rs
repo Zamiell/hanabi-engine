@@ -711,10 +711,8 @@ impl BasicClueContext<'_> {
         }
         let repairable_lie = !is_playable_now(view, focus_identity)
             && rule_enabled(profile, HGroupRuleId::Extras)
-            && loaded_connection_plan(
+            && loaded_plan(
                 view,
-                None,
-                None,
                 None,
                 view.current_player,
                 target,
@@ -725,7 +723,7 @@ impl BasicClueContext<'_> {
                 &replay.pending_connections,
                 view.stack_heights(),
             )
-            .is_some_and(|fix| fix.is_some());
+            .is_some_and(|plan| plan.required_fix.is_some());
         let creates_false_non_focus_self_prompt = is_playable_now(view, focus_identity)
             && touched.iter().copied().any(|card| {
                 // Retouching an existing non-focus promise does not introduce
@@ -3069,10 +3067,8 @@ pub(super) fn delayed_connection_score(
     // genuinely missing connector instead of trying to create a duplicate
     // Prompt/Finesse for an identity the team is already committed to play.
     if rule_enabled(profile, HGroupRuleId::Extras)
-        && loaded_connection_plan(
+        && loaded_plan(
             view,
-            None,
-            None,
             None,
             view.current_player,
             target,
@@ -3258,14 +3254,24 @@ pub(super) fn delayed_connection_score(
     Some(if has_prompt { 380 } else { 370 })
 }
 
-/// Validates a delayed line through a player who is already occupied. Max
-/// permits one repairable lie inside the finesse layer when the next player
-/// can fill in that bad card before its owner acts.
-#[allow(
-    clippy::option_option,
-    clippy::too_many_arguments,
-    clippy::too_many_lines
-)]
+/// The hands and clue facts at a past clue, read through that turn's view.
+#[derive(Clone, Copy)]
+pub(super) struct HistoricalHands<'a> {
+    pub(super) hands: &'a [Vec<CardId>],
+    pub(super) facts: &'a [ClueFacts],
+    pub(super) view: &'a HistoricalView<'a>,
+}
+
+/// A valid delayed line through an occupied player.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct LoadedPlan {
+    /// The one repairable lie inside the Finesse layer, if the line needs it.
+    pub(super) required_fix: Option<RequiredFix>,
+}
+
+/// Untyped form of [`loaded_plan`] for callers that still pass its historical
+/// inputs separately (all three or none).
+#[allow(clippy::option_option, clippy::too_many_arguments)]
 pub(super) fn loaded_connection_plan(
     view: &PlayerView,
     historical_hands: Option<&[Vec<CardId>]>,
@@ -3278,14 +3284,54 @@ pub(super) fn loaded_connection_plan(
     gotten: &CardSet,
     already_playing: &CardSet,
     pending: &ConnectionManager,
-    mut stack_heights: [u8; 5],
+    stack_heights: [u8; 5],
 ) -> Option<Option<RequiredFix>> {
+    let historical = match (historical_hands, historical_facts, historical_view) {
+        (Some(hands), Some(facts), Some(view)) => Some(HistoricalHands { hands, facts, view }),
+        (None, None, None) => None,
+        _ => unreachable!("callers pass every historical input or none"),
+    };
+    loaded_plan(
+        view,
+        historical,
+        giver,
+        target,
+        focus,
+        focus_identity,
+        gotten,
+        already_playing,
+        pending,
+        stack_heights,
+    )
+    .map(|plan| plan.required_fix)
+}
+
+/// Validates a delayed line through a player who is already occupied. Max
+/// permits one repairable lie inside the finesse layer when the next player
+/// can fill in that bad card before its owner acts.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub(super) fn loaded_plan(
+    view: &PlayerView,
+    historical: Option<HistoricalHands<'_>>,
+    giver: PlayerId,
+    target: PlayerId,
+    focus: CardId,
+    focus_identity: Card,
+    gotten: &CardSet,
+    already_playing: &CardSet,
+    pending: &ConnectionManager,
+    mut stack_heights: [u8; 5],
+) -> Option<LoadedPlan> {
+    let historical_facts = historical.map(|history| history.facts);
     let visible_identity = |card| {
-        historical_view.map_or_else(|| view.identity(card), |history| history.identity(card))
+        historical.map_or_else(
+            || view.identity(card),
+            |history| history.view.identity(card),
+        )
     };
     let current_hands;
-    let hands = if let Some(hands) = historical_hands {
-        hands
+    let hands = if let Some(history) = historical {
+        history.hands
     } else {
         current_hands = view
             .hands
@@ -3415,7 +3461,7 @@ pub(super) fn loaded_connection_plan(
             return None;
         }
     }
-    Some(required_fix)
+    Some(LoadedPlan { required_fix })
 }
 
 /// Whether one visible hand supplies a valid Finesse or Layered Finesse up to

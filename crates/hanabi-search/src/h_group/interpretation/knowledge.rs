@@ -4,11 +4,11 @@ use super::super::{
 use super::{
     Card, CardId, CardSet, Clue, ClueFacts, ConnectionManager, ConventionFacts,
     ConventionKnowledge, HGroupCardInference, HGroupConnection, HGroupConnectionKind,
-    HGroupMoveKind, HGroupPlayObligation, HGroupProfile, HGroupRuleId, HGroupState, HistoricalView,
-    IdentityClaims, IdentitySet, LogicalDeductions, MaterializedCardFact, ObservedEvent, PlayerId,
-    PlayerView, Rank, StackTimeline, chop, elimination_finesse_connection, is_eventually_useful,
-    is_playable_at, loaded_connection_plan, pending_card_allows_identity,
-    replay_identity_is_queued, rule_enabled, was_clued_before,
+    HGroupMoveKind, HGroupPlayObligation, HGroupProfile, HGroupRuleId, HGroupState,
+    HistoricalHands, HistoricalView, IdentityClaims, IdentitySet, LogicalDeductions,
+    MaterializedCardFact, ObservedEvent, PlayerId, PlayerView, Rank, StackTimeline, chop,
+    elimination_finesse_connection, is_eventually_useful, is_playable_at, loaded_plan,
+    pending_card_allows_identity, replay_identity_is_queued, rule_enabled, was_clued_before,
 };
 use crate::h_group::knowledge_effects::{
     CardKnowledgeEffect, KnowledgeSource, effects_between, initial_card_inferences,
@@ -1441,11 +1441,7 @@ pub(in crate::h_group) fn snapshot_play_identities(
     let connected = identities
         .iter()
         .filter(|identity| {
-            snapshot_playable(
-                cx,
-                *identity,
-                Some(&HistoricalView::new(view, historical_turn)),
-            )
+            snapshot_playable(cx, *identity, &HistoricalView::new(view, historical_turn))
         })
         .collect::<IdentitySet>();
     // Prompts take precedence over Finesses, and Occam's Razor prefers the
@@ -1478,11 +1474,10 @@ pub(in crate::h_group) fn snapshot_play_identities(
         .collect()
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(in crate::h_group) fn snapshot_playable(
+fn snapshot_playable(
     cx: &SnapshotContext<'_>,
     identity: Card,
-    historical_view: Option<&HistoricalView<'_>>,
+    historical_view: &HistoricalView<'_>,
 ) -> bool {
     let SnapshotContext {
         profile,
@@ -1506,11 +1501,13 @@ pub(in crate::h_group) fn snapshot_playable(
         return false;
     }
     if rule_enabled(profile, HGroupRuleId::Extras)
-        && loaded_connection_plan(
+        && loaded_plan(
             view,
-            Some(hands),
-            Some(facts),
-            historical_view,
+            Some(HistoricalHands {
+                hands,
+                facts,
+                view: historical_view,
+            }),
             giver,
             target,
             focus,
@@ -1553,7 +1550,7 @@ pub(in crate::h_group) fn snapshot_playable(
                 view,
                 hands,
                 Some(facts),
-                historical_view,
+                Some(historical_view),
                 convention_facts,
                 chop_moved,
                 focus,
