@@ -713,7 +713,24 @@ impl ComparisonReason {
             | Self::LineProgress
             | Self::TerminalProgress
             | Self::PerfectFinish => ComparisonAuthority::Forecast,
-            _ => ComparisonAuthority::Heuristic,
+            Self::RotationDevelopment
+            | Self::ProtectedDevelopment
+            | Self::ConditionalOpportunity
+            | Self::SpeculativeFinesse
+            | Self::SavePressure
+            | Self::WaitingOpportunity
+            | Self::TeammateClueHandoff
+            | Self::MajorityCoverage
+            | Self::KnownCoverageScheduling
+            | Self::ConventionPreference
+            | Self::PreferredAction
+            | Self::PlayCertainty
+            | Self::TrashCertainty
+            | Self::CriticalTouch
+            | Self::OldestTouch
+            | Self::PlayableTouch
+            | Self::NewTouch
+            | Self::StableOrder => ComparisonAuthority::Heuristic,
         }
     }
 }
@@ -725,6 +742,34 @@ pub enum EndpointComparison {
     PreferRight(ComparisonReason),
     Equivalent,
     Incomparable,
+}
+
+impl EndpointComparison {
+    /// `Greater` prefers the left line and `Less` the right one; `Equal`
+    /// decides nothing.
+    const fn from_ordering(ordering: Ordering, reason: ComparisonReason) -> Option<Self> {
+        match ordering {
+            Ordering::Greater => Some(Self::PreferLeft(reason)),
+            Ordering::Less => Some(Self::PreferRight(reason)),
+            Ordering::Equal => None,
+        }
+    }
+
+    /// The left line when `left` holds, otherwise the right line when
+    /// `right` holds. `right` is evaluated only when `left` fails.
+    fn prefer(
+        reason: ComparisonReason,
+        left: impl FnOnce() -> bool,
+        right: impl FnOnce() -> bool,
+    ) -> Option<Self> {
+        if left() {
+            Some(Self::PreferLeft(reason))
+        } else if right() {
+            Some(Self::PreferRight(reason))
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1686,17 +1731,11 @@ fn same_move_comparison(
     left: &PlannerActionEvaluation,
     right: &PlannerActionEvaluation,
 ) -> Option<EndpointComparison> {
-    if left.outranks_same_move.contains(&right.action) {
-        Some(EndpointComparison::PreferLeft(
-            ComparisonReason::SameMoveInformation,
-        ))
-    } else if right.outranks_same_move.contains(&left.action) {
-        Some(EndpointComparison::PreferRight(
-            ComparisonReason::SameMoveInformation,
-        ))
-    } else {
-        None
-    }
+    EndpointComparison::prefer(
+        ComparisonReason::SameMoveInformation,
+        || left.outranks_same_move.contains(&right.action),
+        || right.outranks_same_move.contains(&left.action),
+    )
 }
 
 #[cfg(test)]
@@ -1840,19 +1879,19 @@ fn compare_priority_refund_timing(
         )
     };
     let refunds = (refund(left)?, refund(right)?);
-    let preferred = if refunds.0 > refunds.1
-        && a.value.clues > b.value.clues
-        && a.value.preserves_funded_progress(b.value)
-    {
-        EndpointComparison::PreferLeft(ComparisonReason::PriorityRefundTiming)
-    } else if refunds.1 > refunds.0
-        && b.value.clues > a.value.clues
-        && b.value.preserves_funded_progress(a.value)
-    {
-        EndpointComparison::PreferRight(ComparisonReason::PriorityRefundTiming)
-    } else {
-        return None;
-    };
+    let preferred = EndpointComparison::prefer(
+        ComparisonReason::PriorityRefundTiming,
+        || {
+            refunds.0 > refunds.1
+                && a.value.clues > b.value.clues
+                && a.value.preserves_funded_progress(b.value)
+        },
+        || {
+            refunds.1 > refunds.0
+                && b.value.clues > a.value.clues
+                && b.value.preserves_funded_progress(a.value)
+        },
+    )?;
     retain_comparison_basis(
         basis,
         ComparisonStage::PriorityRefundTiming,
@@ -1908,29 +1947,29 @@ fn compare_at_common_horizon(
                 })
             })
         };
-        let reason = if wins(
-            &left_values,
-            &right_values,
-            refunds,
-            left.draws_card && matches!(right.action, Action::Clue { .. }),
-            matches!(left.action, Action::Clue { .. }) && matches!(right.action, Action::Play(_)),
-        ) {
-            Some(EndpointComparison::PreferLeft(
-                ComparisonReason::FundedProgress,
-            ))
-        } else if wins(
-            &right_values,
-            &left_values,
-            (refunds.1, refunds.0),
-            right.draws_card && matches!(left.action, Action::Clue { .. }),
-            matches!(right.action, Action::Clue { .. }) && matches!(left.action, Action::Play(_)),
-        ) {
-            Some(EndpointComparison::PreferRight(
-                ComparisonReason::FundedProgress,
-            ))
-        } else {
-            None
-        };
+        let reason = EndpointComparison::prefer(
+            ComparisonReason::FundedProgress,
+            || {
+                wins(
+                    &left_values,
+                    &right_values,
+                    refunds,
+                    left.draws_card && matches!(right.action, Action::Clue { .. }),
+                    matches!(left.action, Action::Clue { .. })
+                        && matches!(right.action, Action::Play(_)),
+                )
+            },
+            || {
+                wins(
+                    &right_values,
+                    &left_values,
+                    (refunds.1, refunds.0),
+                    right.draws_card && matches!(left.action, Action::Clue { .. }),
+                    matches!(right.action, Action::Clue { .. })
+                        && matches!(left.action, Action::Play(_)),
+                )
+            },
+        );
         if let Some(reason) = reason {
             retain_comparison_basis(
                 basis,
@@ -1986,17 +2025,11 @@ fn compare_at_common_horizon(
                 )
             };
             let (a_cost, b_cost) = (costs(&left_values, a_cost), costs(&right_values, b_cost));
-            let preference = if a_cost.1 < b_cost.0 && efficient(&left_values, &right_values) {
-                Some(EndpointComparison::PreferLeft(
-                    ComparisonReason::ClueEfficiency,
-                ))
-            } else if b_cost.1 < a_cost.0 && efficient(&right_values, &left_values) {
-                Some(EndpointComparison::PreferRight(
-                    ComparisonReason::ClueEfficiency,
-                ))
-            } else {
-                None
-            };
+            let preference = EndpointComparison::prefer(
+                ComparisonReason::ClueEfficiency,
+                || a_cost.1 < b_cost.0 && efficient(&left_values, &right_values),
+                || b_cost.1 < a_cost.0 && efficient(&right_values, &left_values),
+            );
             if let Some(preference) = preference {
                 retain_comparison_basis(
                     basis,
@@ -2013,13 +2046,16 @@ fn compare_at_common_horizon(
             // A later equal score must not erase an earlier lead. Require
             // no score deficit at ANY shared checkpoint, strictly earlier
             // progress somewhere, and no extra completed/pending clue cost.
-            let timing = |a: &PlannerActionEvaluation, b: &PlannerActionEvaluation| {
+            let timing = |a: &PlannerActionEvaluation,
+                          a_values: &[RotationCheckpoint],
+                          b: &PlannerActionEvaluation,
+                          b_values: &[RotationCheckpoint]| {
                 // Earlier points are a scheduling preference, not permission
                 // to replace an endpoint's ready successors with blocked work.
                 // Only additional secured cards may account for additional
                 // blocked cards (p4v0s1 #24 Chop Move Ignition branch).
-                if !a.projection.checkpoints_at(horizon).iter().all(|a| {
-                    b.projection.checkpoints_at(horizon).iter().all(|b| {
+                if !a_values.iter().all(|a| {
+                    b_values.iter().all(|b| {
                         a.value
                             .blocked_clued_cards
                             .saturating_sub(b.value.blocked_clued_cards)
@@ -2051,23 +2087,19 @@ fn compare_at_common_horizon(
                 }
                 ahead
             };
-            let preference = if a_cost.1 <= b_cost.0
-                && efficient(&left_values, &right_values)
-                && timing(left, right)
-            {
-                Some(EndpointComparison::PreferLeft(
-                    ComparisonReason::ProgressTiming,
-                ))
-            } else if b_cost.1 <= a_cost.0
-                && efficient(&right_values, &left_values)
-                && timing(right, left)
-            {
-                Some(EndpointComparison::PreferRight(
-                    ComparisonReason::ProgressTiming,
-                ))
-            } else {
-                None
-            };
+            let preference = EndpointComparison::prefer(
+                ComparisonReason::ProgressTiming,
+                || {
+                    a_cost.1 <= b_cost.0
+                        && efficient(&left_values, &right_values)
+                        && timing(left, &left_values, right, &right_values)
+                },
+                || {
+                    b_cost.1 <= a_cost.0
+                        && efficient(&right_values, &left_values)
+                        && timing(right, &right_values, left, &left_values)
+                },
+            );
             if let Some(preference) = preference {
                 retain_comparison_basis(
                     basis,
@@ -2099,25 +2131,23 @@ fn compare_endpoint_evidence(
         // A won game has no remaining clue demand, so leftover tokens cannot
         // distinguish two certain perfect finishes. The sooner finish is
         // better (user review of p4v0s2 #40, 2026-12-10).
-        return match left_actions.cmp(&right_actions) {
-            Ordering::Less => EndpointComparison::PreferLeft(ComparisonReason::PerfectFinish),
-            Ordering::Greater => EndpointComparison::PreferRight(ComparisonReason::PerfectFinish),
-            Ordering::Equal => EndpointComparison::Equivalent,
-        };
+        return EndpointComparison::from_ordering(
+            right_actions.cmp(&left_actions),
+            ComparisonReason::PerfectFinish,
+        )
+        .unwrap_or(EndpointComparison::Equivalent);
     }
-    match has_unconditional_perfect_finish(left).cmp(&has_unconditional_perfect_finish(right)) {
-        Ordering::Greater => {
-            return EndpointComparison::PreferLeft(ComparisonReason::PerfectFinish);
-        }
-        Ordering::Less => return EndpointComparison::PreferRight(ComparisonReason::PerfectFinish),
-        Ordering::Equal => {}
-    }
-    match compare_save_principle_risks(left, right) {
-        Ordering::Less => return EndpointComparison::PreferLeft(ComparisonReason::SavePrinciple),
-        Ordering::Greater => {
-            return EndpointComparison::PreferRight(ComparisonReason::SavePrinciple);
-        }
-        Ordering::Equal => {}
+    if let Some(preference) = EndpointComparison::from_ordering(
+        has_unconditional_perfect_finish(left).cmp(&has_unconditional_perfect_finish(right)),
+        ComparisonReason::PerfectFinish,
+    )
+    .or_else(|| {
+        EndpointComparison::from_ordering(
+            compare_save_histories(&left.projection, &right.projection).reverse(),
+            ComparisonReason::SavePrinciple,
+        )
+    }) {
+        return preference;
     }
     if left.preference.policy_tier() != right.preference.policy_tier()
         || left.preference.advances_terminal_plan() != right.preference.advances_terminal_plan()
@@ -2126,12 +2156,11 @@ fn compare_endpoint_evidence(
     {
         return EndpointComparison::Incomparable;
     }
-    match compare_bottom_deck_risks(left, right) {
-        Ordering::Less => return EndpointComparison::PreferLeft(ComparisonReason::BottomDeckRisk),
-        Ordering::Greater => {
-            return EndpointComparison::PreferRight(ComparisonReason::BottomDeckRisk);
-        }
-        Ordering::Equal => {}
+    if let Some(preference) = EndpointComparison::from_ordering(
+        compare_bottom_deck_risks(left, right).reverse(),
+        ComparisonReason::BottomDeckRisk,
+    ) {
+        return preference;
     }
     if let Some(preference) = compare_priority_refund_timing(left, right, basis) {
         return preference;
@@ -2140,14 +2169,11 @@ fn compare_endpoint_evidence(
     // blind-play priority. Preserve the convention's scheduled order rather
     // than letting endpoint resources silently reverse it.
     // https://hanabi.github.io/level-25/#3-playing-globally-known-cards
-    match left.preference.compare_play_order(right.preference) {
-        Ordering::Greater => {
-            return EndpointComparison::PreferLeft(ComparisonReason::ConventionPlayOrder);
-        }
-        Ordering::Less => {
-            return EndpointComparison::PreferRight(ComparisonReason::ConventionPlayOrder);
-        }
-        Ordering::Equal => {}
+    if let Some(preference) = EndpointComparison::from_ordering(
+        left.preference.compare_play_order(right.preference),
+        ComparisonReason::ConventionPlayOrder,
+    ) {
+        return preference;
     }
     if let Some(comparison) = compare_at_common_horizon(left, right, basis) {
         return comparison;
@@ -2177,7 +2203,11 @@ fn compare_endpoint_evidence(
         let prefer_right = b
             .value
             .development_preference(a.value, b.discards, a.discards);
-        if prefer_left && !prefer_right {
+        if let Some(preference) = EndpointComparison::prefer(
+            ComparisonReason::RotationDevelopment,
+            || prefer_left && !prefer_right,
+            || prefer_right && !prefer_left,
+        ) {
             retain_comparison_basis(
                 basis,
                 ComparisonStage::FirstRotation,
@@ -2185,17 +2215,7 @@ fn compare_endpoint_evidence(
                 || vec![a],
                 || vec![b],
             );
-            return EndpointComparison::PreferLeft(ComparisonReason::RotationDevelopment);
-        }
-        if prefer_right && !prefer_left {
-            retain_comparison_basis(
-                basis,
-                ComparisonStage::FirstRotation,
-                usize::from(a.actions),
-                || vec![a],
-                || vec![b],
-            );
-            return EndpointComparison::PreferRight(ComparisonReason::RotationDevelopment);
+            return preference;
         }
     }
     if left.symbolic_line.actions != right.symbolic_line.actions
@@ -2243,21 +2263,27 @@ fn compare_endpoint_evidence(
                 };
             // Clue-versus-clue development requires strictly more *realized*
             // points in every branch, not speculative access or a longer queue.
-            if (schedules_play_and_clue || (compares_clues && every_pair(|a, b| a.score > b.score)))
-                && every_pair(ProjectedPositionValue::developed_points_preference)
-            {
-                return EndpointComparison::PreferLeft(ComparisonReason::RotationDevelopment);
-            }
-            if (schedules_play_and_clue || (compares_clues && every_pair(|a, b| b.score > a.score)))
-                && every_pair(|a, b| b.developed_points_preference(a))
-            {
-                return EndpointComparison::PreferRight(ComparisonReason::RotationDevelopment);
-            }
-            if every_pair(ProjectedPositionValue::dominates) {
-                return EndpointComparison::PreferLeft(ComparisonReason::EndpointResources);
-            }
-            if every_pair(|a, b| b.dominates(a)) {
-                return EndpointComparison::PreferRight(ComparisonReason::EndpointResources);
+            if let Some(preference) = EndpointComparison::prefer(
+                ComparisonReason::RotationDevelopment,
+                || {
+                    (schedules_play_and_clue
+                        || (compares_clues && every_pair(|a, b| a.score > b.score)))
+                        && every_pair(ProjectedPositionValue::developed_points_preference)
+                },
+                || {
+                    (schedules_play_and_clue
+                        || (compares_clues && every_pair(|a, b| b.score > a.score)))
+                        && every_pair(|a, b| b.developed_points_preference(a))
+                },
+            )
+            .or_else(|| {
+                EndpointComparison::prefer(
+                    ComparisonReason::EndpointResources,
+                    || every_pair(ProjectedPositionValue::dominates),
+                    || every_pair(|a, b| b.dominates(a)),
+                )
+            }) {
+                return preference;
             }
         }
     }
@@ -2312,61 +2338,66 @@ fn compare_endpoint_evidence(
     // Reviewed p4v0s1 turn 19: two 2-for-1s beat a 2-for-1 plus a
     // 1-for-1 at equal realized points and clue cost. Previously secured
     // connectors becoming ready are tempo, not additional cards obtained.
-    if compares_clues && !left.projection.has_branches() && !right.projection.has_branches() {
-        let horizon = left.symbolic_line.actions;
-        if let Some((left_cost, right_cost)) = left
+    let horizon = left.symbolic_line.actions;
+    if compares_clues
+        && !left.projection.has_branches()
+        && !right.projection.has_branches()
+        && let Some((left_cost, right_cost)) = left
             .projection
             .clue_cost_at(horizon)
             .zip(right.projection.clue_cost_at(horizon))
-        {
-            if left_cost.1 <= right_cost.0 && a.clue_efficiency_preference(b) {
-                if let Some(basis) = basis {
-                    basis.clue_cost_bounds = Some((left_cost, right_cost));
-                }
-                return EndpointComparison::PreferLeft(ComparisonReason::ClueEfficiency);
-            }
-            if right_cost.1 <= left_cost.0 && b.clue_efficiency_preference(a) {
-                if let Some(basis) = basis {
-                    basis.clue_cost_bounds = Some((left_cost, right_cost));
-                }
-                return EndpointComparison::PreferRight(ComparisonReason::ClueEfficiency);
-            }
-        }
-    }
-    if a.protection_development_preference(b) {
-        return EndpointComparison::PreferLeft(ComparisonReason::ProtectedDevelopment);
-    }
-    if b.protection_development_preference(a) {
-        return EndpointComparison::PreferRight(ComparisonReason::ProtectedDevelopment);
-    }
-    if compares_clues && a.score > b.score && a.developed_points_preference(b) {
-        return EndpointComparison::PreferLeft(ComparisonReason::RotationDevelopment);
-    }
-    if compares_clues && b.score > a.score && b.developed_points_preference(a) {
-        return EndpointComparison::PreferRight(ComparisonReason::RotationDevelopment);
-    }
-    if let Some(prefers_left) = a.conditional_continuation_preference(b) {
-        return if prefers_left {
-            EndpointComparison::PreferLeft(ComparisonReason::ConditionalOpportunity)
-        } else {
-            EndpointComparison::PreferRight(ComparisonReason::ConditionalOpportunity)
-        };
-    }
-    if a.dominates(b) {
-        return EndpointComparison::PreferLeft(ComparisonReason::EndpointResources);
-    }
-    if b.dominates(a) {
-        return EndpointComparison::PreferRight(ComparisonReason::EndpointResources);
-    }
-    if left.preference == right.preference
-        && a.without_speculative_finesse() == b.without_speculative_finesse()
-        && a.finesse_opportunities != b.finesse_opportunities
+        && let Some(preference) = EndpointComparison::prefer(
+            ComparisonReason::ClueEfficiency,
+            || left_cost.1 <= right_cost.0 && a.clue_efficiency_preference(b),
+            || right_cost.1 <= left_cost.0 && b.clue_efficiency_preference(a),
+        )
     {
-        return if a.finesse_opportunities > b.finesse_opportunities {
-            EndpointComparison::PreferLeft(ComparisonReason::SpeculativeFinesse)
-        } else {
-            EndpointComparison::PreferRight(ComparisonReason::SpeculativeFinesse)
-        };
+        if let Some(basis) = basis {
+            basis.clue_cost_bounds = Some((left_cost, right_cost));
+        }
+        return preference;
+    }
+    if let Some(preference) = EndpointComparison::prefer(
+        ComparisonReason::ProtectedDevelopment,
+        || a.protection_development_preference(b),
+        || b.protection_development_preference(a),
+    )
+    .or_else(|| {
+        EndpointComparison::prefer(
+            ComparisonReason::RotationDevelopment,
+            || compares_clues && a.score > b.score && a.developed_points_preference(b),
+            || compares_clues && b.score > a.score && b.developed_points_preference(a),
+        )
+    })
+    .or_else(|| {
+        a.conditional_continuation_preference(b)
+            .and_then(|prefers_left| {
+                EndpointComparison::prefer(
+                    ComparisonReason::ConditionalOpportunity,
+                    || prefers_left,
+                    || true,
+                )
+            })
+    })
+    .or_else(|| {
+        EndpointComparison::prefer(
+            ComparisonReason::EndpointResources,
+            || a.dominates(b),
+            || b.dominates(a),
+        )
+    })
+    .or_else(|| {
+        (left.preference == right.preference
+            && a.without_speculative_finesse() == b.without_speculative_finesse())
+        .then(|| {
+            EndpointComparison::from_ordering(
+                a.finesse_opportunities.cmp(&b.finesse_opportunities),
+                ComparisonReason::SpeculativeFinesse,
+            )
+        })
+        .flatten()
+    }) {
+        return preference;
     }
     if a == b {
         EndpointComparison::Equivalent
@@ -2571,13 +2602,6 @@ fn compare_bottom_deck_risks(
     }
 }
 
-fn compare_save_principle_risks(
-    left: &PlannerActionEvaluation,
-    right: &PlannerActionEvaluation,
-) -> Ordering {
-    compare_save_histories(&left.projection, &right.projection)
-}
-
 fn compare_save_histories(left: &ProjectionEvidence, right: &ProjectionEvidence) -> Ordering {
     let left_horizon = usize::from(left.common_horizon()).max(1);
     let right_horizon = usize::from(right.common_horizon()).max(1);
@@ -2779,7 +2803,7 @@ fn symbolic_fallback_comparison(
         .filter(|_| left.symbolic_line.actions > 0 && right.symbolic_line.actions > 0);
     let dimensions = [
         (
-            compare_save_principle_risks(right, left),
+            compare_save_histories(&right.projection, &left.projection),
             ComparisonReason::SavePrinciple,
         ),
         (

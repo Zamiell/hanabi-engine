@@ -86,21 +86,17 @@ pub(super) fn compare(
             )
         })
     };
-    let result = match load(left)?.cmp(&load(right)?) {
-        core::cmp::Ordering::Less => {
-            EndpointComparison::PreferLeft(ComparisonReason::DiscardAssignment)
-        }
-        core::cmp::Ordering::Greater => {
-            EndpointComparison::PreferRight(ComparisonReason::DiscardAssignment)
-        }
-        core::cmp::Ordering::Equal => return None,
-    };
+    // Fewer useful cards on the discarders is better.
+    let result = EndpointComparison::from_ordering(
+        load(left)?.cmp(&load(right)?).reverse(),
+        ComparisonReason::DiscardAssignment,
+    )?;
     super::retain_comparison_basis(
         basis,
         super::ComparisonStage::DiscardAssignment,
         usize::from(horizon),
-        || left_values.clone(),
-        || right_values.clone(),
+        || left_values,
+        || right_values,
     );
     Some(result)
 }

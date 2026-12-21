@@ -149,13 +149,11 @@ pub(super) fn known_coverage(
                 })
         })
     };
-    let result = if prefers(left, right) {
-        EndpointComparison::PreferLeft(ComparisonReason::KnownCoverageScheduling)
-    } else if prefers(right, left) {
-        EndpointComparison::PreferRight(ComparisonReason::KnownCoverageScheduling)
-    } else {
-        return None;
-    };
+    let result = EndpointComparison::prefer(
+        ComparisonReason::KnownCoverageScheduling,
+        || prefers(left, right),
+        || prefers(right, left),
+    )?;
     let horizon = left
         .projection
         .common_horizon()
