@@ -90,7 +90,7 @@ pub(super) fn prior_play_is_ready<'a>(
 
 /// Remaining identities of an existing useful Play promise, using only the
 /// literal facts and stack heights available at the event being interpreted.
-pub(super) fn remaining_prior_play_identities<'a>(
+fn remaining_prior_play_identities<'a>(
     card: CardId,
     facts: ClueFacts,
     stacks: [u8; 5],

@@ -669,28 +669,10 @@ fn substitution_witness(
         };
         let (a, a_line) = alternate_common.as_ref();
         let (b, b_line) = baseline_common.as_ref();
-        if a.actions != common
-            || b.actions != common
-            // A substitution certificate currently proves one identical
-            // continuation, not equivalence between conditional branch trees.
-            || a_line.has_branches()
-            || b_line.has_branches()
-            || a.strikes != 0
-            || b.strikes != 0
-            || a_line.maximum_save_violations() != 0
-            || b_line.maximum_save_violations() != 0
+        if !is_certifiable(a, a_line, common)
+            || !is_certifiable(b, b_line, common)
             || a_line.steps[1..] != b_line.steps[1..]
             || a_line.assumptions != b_line.assumptions
-            || a_line.resources.unfunded_turn.is_some()
-            || b_line.resources.unfunded_turn.is_some()
-            || a_line
-                .dependencies
-                .iter()
-                .any(|dependency| dependency.status != super::DependencyStatus::Supported)
-            || b_line
-                .dependencies
-                .iter()
-                .any(|dependency| dependency.status != super::DependencyStatus::Supported)
         {
             continue;
         }
@@ -709,6 +691,23 @@ fn substitution_witness(
         }
     }
     None
+}
+
+/// Whether one projected line can appear in a substitution certificate: it
+/// reaches the common horizon as a single funded, strike-free continuation
+/// with no Save violation and only supported dependencies. A certificate
+/// currently proves one identical continuation, not equivalence between
+/// conditional branch trees.
+fn is_certifiable(outcome: &SymbolicLineOutcome, line: &ProjectionEvidence, common: u8) -> bool {
+    outcome.actions == common
+        && !line.has_branches()
+        && outcome.strikes == 0
+        && line.maximum_save_violations() == 0
+        && line.resources.unfunded_turn.is_none()
+        && line
+            .dependencies
+            .iter()
+            .all(|dependency| dependency.status == super::DependencyStatus::Supported)
 }
 
 #[cfg(test)]
@@ -735,8 +734,7 @@ mod tests {
     fn projection_cache_preserves_complete_reviewed_proof() {
         let deductions = LogicalDeductions::new(reviewed_position()).unwrap();
         let run = |bypass| {
-            CACHE.with_borrow_mut(Vec::clear);
-            WITNESS_CACHE.with_borrow_mut(Vec::clear);
+            clear_test_caches();
             BYPASS_PROJECTION_CACHE.set(bypass);
             let started = std::time::Instant::now();
             let replay = super::super::replay_h_group(&deductions, HGroupProfile::Max);

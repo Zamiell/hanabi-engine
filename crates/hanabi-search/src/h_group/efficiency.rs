@@ -16,7 +16,7 @@ fn max_discards_before_final_round(cards_to_play: u32, deck_size: u32, end_game:
 
 /// Cards still to get per clue the team can still spend, as Hanab Live shows
 /// it. `None` once the deck is empty (no future discards to fund clues).
-pub(super) fn future_required_efficiency(view: &PlayerView) -> Option<f64> {
+fn future_required_efficiency(view: &PlayerView) -> Option<f64> {
     if view.deck_size == 0 {
         return None;
     }
@@ -54,9 +54,12 @@ pub(super) fn future_required_efficiency(view: &PlayerView) -> Option<f64> {
     let plays_during_final_round = missing_score.min(end_game + 1);
     let min_plays_before_final_round =
         missing_score.min(end_game + deck_size) - plays_during_final_round;
-    let mut missing_per_suit = (0..5)
-        .filter(|suit| max_per_stack[*suit] == 5 && heights[*suit] < 5)
-        .map(|suit| u32::from(5 - heights[suit]))
+    let five = Rank::Five.number();
+    let mut missing_per_suit = Suit::ALL
+        .iter()
+        .map(|suit| suit.index())
+        .filter(|suit| max_per_stack[*suit] == five && heights[*suit] < five)
+        .map(|suit| u32::from(five - heights[suit]))
         .collect::<Vec<_>>();
     missing_per_suit.sort_unstable();
     let mut played = 0;

@@ -23,27 +23,27 @@ pub(super) fn threatened_chop(
     }
     let actor = public.current_player;
     let target = actor.next_player(public.hands.len());
-    let Some((d, r)) = PerspectiveProjector::new(public, profile)
+    let Some((target_deductions, target_replay)) = PerspectiveProjector::new(public, profile)
         .project(target, PerspectiveDepth::NestedRecipients)
     else {
         return Ok(Split::Unneeded);
     };
-    let notes = infer_h_group_from_replay(&d, r, profile);
-    if !notes.playable_now.is_empty() || notes.connection.is_some() {
+    let target_notes = infer_h_group_from_replay(&target_deductions, target_replay, profile);
+    if !target_notes.playable_now.is_empty() || target_notes.connection.is_some() {
         return Ok(Split::Unneeded);
     }
-    let Some(chop) = notes.chops[target.index()] else {
+    let Some(chop) = target_notes.chops[target.index()] else {
         return Ok(Split::Unneeded);
     };
     let (loss, risk) = super::symbolic_line::important_discard(public, profile, chop);
     let Some(identity) = risk.filter(|_| loss.is_some()) else {
         return Ok(Split::Unneeded);
     };
-    let Ok(d) = LogicalDeductions::new(public.clone()) else {
+    let Ok(deductions) = LogicalDeductions::new(public.clone()) else {
         return Ok(Split::Unresolved);
     };
-    let r = super::replay_h_group(&d, profile);
-    let notes = super::convention_card_inferences(&d, &r);
+    let replay = super::replay_h_group(&deductions, profile);
+    let notes = super::convention_card_inferences(&deductions, &replay);
     let mut domains = Vec::new();
     for (owner, hand) in public.hands.iter().enumerate() {
         if owner == actor.index() {
@@ -60,11 +60,12 @@ pub(super) fn threatened_chop(
             {
                 continue;
             }
+            let literal = IdentitySet::from_facts(held.clues);
             let domain = notes
                 .iter()
-                .find(|n| n.card == held.id)
-                .map_or_else(|| IdentitySet::from_facts(held.clues), |n| n.identities)
-                .intersection(IdentitySet::from_facts(held.clues));
+                .find(|note| note.card == held.id)
+                .map_or(literal, |note| note.identities)
+                .intersection(literal);
             if domain.contains(identity) {
                 domains.push((held.id, domain));
             }
@@ -73,39 +74,39 @@ pub(super) fn threatened_chop(
     if domains.is_empty() {
         return Ok(Split::Unneeded);
     }
-    let size = domains
-        .iter()
-        .try_fold(1_usize, |n, (_, d)| n.checked_mul(d.len()));
+    let size = domains.iter().try_fold(1_usize, |worlds, (_, domain)| {
+        worlds.checked_mul(domain.len())
+    });
     if size.is_none_or(|size| size > budget) {
         return Ok(Split::Unresolved);
     }
-    Ok(enumerate(public, &r, domains))
+    Ok(enumerate(public, &replay, domains))
 }
 
 fn enumerate(
     public: &PlayerView,
-    r: &super::HGroupState,
+    replay: &super::HGroupState,
     domains: Vec<(CardId, IdentitySet)>,
 ) -> Split {
     // An ordinary first rank Play Clue promises distinct useful copies. Do
     // not invent same-identity worlds that already violate that promise.
-    let distinct: Vec<_> = r
+    let distinct: Vec<_> = replay
         .clues
         .iter()
-        .filter(|c| {
-            c.kind == super::HGroupClueKind::Play
-                && matches!(c.clue, hanabi_core::Clue::Rank(_))
-                && c.non_focus_trash_identities.is_empty()
-                && !c.previously_gotten.contains(&c.focus)
+        .filter(|clue| {
+            clue.kind == super::HGroupClueKind::Play
+                && matches!(clue.clue, hanabi_core::Clue::Rank(_))
+                && clue.non_focus_trash_identities.is_empty()
+                && !clue.previously_gotten.contains(&clue.focus)
         })
-        .flat_map(|c| {
-            let cards: Vec<_> = std::iter::once(c.focus)
-                .chain(c.new_non_focus.iter().copied())
+        .flat_map(|clue| {
+            let cards: Vec<_> = std::iter::once(clue.focus)
+                .chain(clue.new_non_focus.iter().copied())
                 .collect();
             let mut pairs = Vec::new();
-            for (i, a) in cards.iter().enumerate() {
-                for b in &cards[i + 1..] {
-                    pairs.push((*a, *b));
+            for (index, first) in cards.iter().enumerate() {
+                for second in &cards[index + 1..] {
+                    pairs.push((*first, *second));
                 }
             }
             pairs
@@ -115,35 +116,38 @@ fn enumerate(
         Card::from_index(index).map_or(0, |identity| public.unseen_copies(identity))
     });
     let mut worlds = vec![Vec::new()];
-    for (id, domain) in domains {
+    for (card, domain) in domains {
         let mut next = Vec::new();
         for world in worlds {
             for identity in domain.iter() {
-                if world.iter().filter(|(_, c)| *c == identity).count()
+                if world
+                    .iter()
+                    .filter(|(_, assigned)| *assigned == identity)
+                    .count()
                     >= usize::from(counts[identity.index()])
                 {
                     continue;
                 }
-                if distinct.iter().any(|(a, b)| {
-                    let other = if *a == id {
-                        Some(*b)
-                    } else if *b == id {
-                        Some(*a)
+                if distinct.iter().any(|(first, second)| {
+                    let partner = if *first == card {
+                        Some(*second)
+                    } else if *second == card {
+                        Some(*first)
                     } else {
                         None
                     };
-                    other.and_then(|o| {
+                    partner.and_then(|partner| {
                         world
                             .iter()
-                            .find(|(c, _)| *c == o)
-                            .map(|(_, i)| *i)
-                            .or_else(|| public.identity(o))
+                            .find(|(assigned, _)| *assigned == partner)
+                            .map(|(_, assigned)| *assigned)
+                            .or_else(|| public.identity(partner))
                     }) == Some(identity)
                 }) {
                     continue;
                 }
                 let mut assigned = world.clone();
-                assigned.push((id, identity));
+                assigned.push((card, identity));
                 next.push(assigned);
             }
         }

@@ -46,22 +46,27 @@ pub(super) fn convention_information_value(
             let after = after.iter().find(|note| note.card == card.id)?;
             information_for_card(source, before, after, promised.contains(&card.id))
         })
-        .fold(ConventionInformationValue::default(), |total, card| {
-            ConventionInformationValue {
-                promised_action_certainty: total
-                    .promised_action_certainty
-                    .saturating_add(card.promised_action_certainty),
-                future_clue_savings: total
-                    .future_clue_savings
-                    .saturating_add(card.future_clue_savings),
-                weighted_eliminations: total
-                    .weighted_eliminations
-                    .saturating_add(card.weighted_eliminations),
-                eliminated_identities: total
-                    .eliminated_identities
-                    .saturating_add(card.eliminated_identities),
-            }
+        .sum()
+}
+
+/// Saturating field-wise total over several cards.
+impl core::iter::Sum for ConventionInformationValue {
+    fn sum<I: Iterator<Item = Self>>(iter: I) -> Self {
+        iter.fold(Self::default(), |total, card| Self {
+            promised_action_certainty: total
+                .promised_action_certainty
+                .saturating_add(card.promised_action_certainty),
+            future_clue_savings: total
+                .future_clue_savings
+                .saturating_add(card.future_clue_savings),
+            weighted_eliminations: total
+                .weighted_eliminations
+                .saturating_add(card.weighted_eliminations),
+            eliminated_identities: total
+                .eliminated_identities
+                .saturating_add(card.eliminated_identities),
         })
+    }
 }
 
 fn direct_card_inferences(source: &PlayerView, target: PlayerId) -> Vec<HGroupCardInference> {
