@@ -316,9 +316,10 @@ card, and identity. The original legal `PlayerView` is never modified.
   [inverse planning](inverse-planning.md) for the proof contract and
   limitations.
 - `recognition.rs` is now only the level-gated registry surface and shared
-  imports. Cohesive modules own Basic moves, Tempo and emergency discards, Chop
-  Moves, Bluffs, advanced connections, special discards, Trash moves, late-game
-  rules, and Extras. Observer knowledge derivation and candidate validation
+  imports. Each rule-engine arm maps to one module named after its
+  `HGroupRuleId` (for example `emergency_discards.rs`, `context.rs`,
+  `five_tech.rs`, `priority.rs`); Extras are grouped by family under
+  `recognition/extras/`. Observer knowledge derivation and candidate validation
   likewise live in focused `interpretation/` modules. `h_group.rs` retains
   connection scheduling; the event dispatcher lives in `history_reducer.rs`.
 - `transition.rs` is the production causal boundary. Every retained public event
