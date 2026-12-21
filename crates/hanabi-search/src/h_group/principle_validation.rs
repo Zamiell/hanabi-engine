@@ -1,8 +1,9 @@
 //! Common, label-independent principle checks over compiled clue effects.
 use super::{
-    Action, ClueProposal, CluePurpose, HGroupMoveKind, HGroupProfile, HGroupState, LineOutcome,
-    LogicalDeductions, MAX_CLUE_TOKENS, Rank, compiled_baseline_team, compiled_prospective_clue,
-    is_playable_now,
+    Action, CardId, CardSet, Clue, ClueProposal, CluePurpose, HGroupCardInference, HGroupMoveKind,
+    HGroupProfile, HGroupState, LineOutcome, LogicalDeductions, MAX_CLUE_TOKENS, PlayerId,
+    PlayerView, Rank, compiled_baseline_team, compiled_prospective_clue, is_playable_now,
+    prospective::CompiledProspectiveClue,
 };
 use crate::{
     CluePrinciple, CluePrincipleCheck, CluePrincipleChecks, ConventionRejectionReason,
@@ -13,6 +14,72 @@ use crate::{
 pub(super) struct Validation {
     pub(super) checks: CluePrincipleChecks,
     pub(super) rejection: Option<ConventionRejectionReason>,
+}
+
+/// The giver's facts every principle check reads, computed once per
+/// validated clue.
+struct ValidationContext<'a> {
+    deductions: &'a LogicalDeductions,
+    profile: HGroupProfile,
+    replay: &'a HGroupState,
+    proposal: &'a ClueProposal,
+    outcome: Option<&'a LineOutcome>,
+    target: PlayerId,
+    clue: Clue,
+    touched: Vec<CardId>,
+    compiled: Option<CompiledProspectiveClue>,
+    promptable: CardSet,
+    gotten: CardSet,
+    notes: Vec<HGroupCardInference>,
+    allowed_stall: bool,
+}
+
+impl<'a> ValidationContext<'a> {
+    fn new(
+        deductions: &'a LogicalDeductions,
+        profile: HGroupProfile,
+        replay: &'a HGroupState,
+        proposal: &'a ClueProposal,
+        outcome: Option<&'a LineOutcome>,
+    ) -> Self {
+        let source = deductions.view();
+        let Action::Clue { target, clue } = proposal.action else {
+            unreachable!("clue proposal")
+        };
+        let touched = super::hand::touched_cards(source, target, clue);
+        let compiled = compiled_prospective_clue(source, profile, target, clue, &touched);
+        let promptable = replay.promptable();
+        let gotten = replay.gotten_from(&promptable);
+        let notes = super::convention_card_inferences(deductions, replay);
+        let allowed_stall = permits_stall(source, replay, &gotten, proposal);
+        Self {
+            deductions,
+            profile,
+            replay,
+            proposal,
+            outcome,
+            target,
+            clue,
+            touched,
+            compiled,
+            promptable,
+            gotten,
+            notes,
+            allowed_stall,
+        }
+    }
+
+    fn source(&self) -> &'a PlayerView {
+        self.deductions.view()
+    }
+
+    /// The compiled clue as one player reads it.
+    fn projection(
+        &self,
+        player: PlayerId,
+    ) -> Option<std::rc::Rc<super::prospective::CompiledObserverProjection>> {
+        self.compiled.as_ref()?.projection(player)
+    }
 }
 
 fn check(
@@ -36,14 +103,15 @@ pub(super) fn validate(
     proposal: &ClueProposal,
     outcome: Option<&LineOutcome>,
 ) -> Validation {
-    let mcv = minimum_value(deductions, profile, replay, proposal, outcome);
-    let touch = good_touch(deductions, profile, replay, proposal, outcome);
-    let mut response = response_safety(deductions, profile, proposal, outcome);
-    if unsupported_rank_bluff_touches(deductions, profile, replay, proposal) {
+    let context = ValidationContext::new(deductions, profile, replay, proposal, outcome);
+    let mcv = minimum_value(&context);
+    let touch = good_touch(&context);
+    let mut response = response_safety(&context);
+    if unsupported_rank_bluff_touches(&context) {
         response.verdict = PrincipleVerdict::Fail;
         response.evidence = "A newly clued rank-Bluff card needs an intermediate identity the giver has not established.";
     }
-    if source_creates_false_anxiety(deductions, profile, replay, proposal) {
+    if source_creates_false_anxiety(&context) {
         response.verdict = PrincipleVerdict::Fail;
         response.evidence =
             "Leaving the next player locked at zero clues creates a false play obligation.";
@@ -71,59 +139,41 @@ pub(super) fn validate(
 /// focus being one-away does not justify an unsupported farther-away peer.
 /// Use pre-clue giver knowledge, including exact own notes, for every newly
 /// promised card. Chop protection alone is not an earlier play promise.
-fn unsupported_rank_bluff_touches(
-    deductions: &LogicalDeductions,
-    profile: HGroupProfile,
-    replay: &HGroupState,
-    proposal: &ClueProposal,
-) -> bool {
-    let Action::Clue {
-        target,
-        clue: super::Clue::Rank(rank),
-    } = proposal.action
-    else {
+fn unsupported_rank_bluff_touches(context: &ValidationContext<'_>) -> bool {
+    let Clue::Rank(rank) = context.clue else {
         return false;
     };
-    if proposal.move_kind() != Some(HGroupMoveKind::Bluff) {
+    if context.proposal.move_kind() != Some(HGroupMoveKind::Bluff) {
         return false;
     }
     // The documented Hard3 exception permits a rank3 Bluff from empty stacks.
-    if rank == Rank::Three && super::rule_enabled(profile, super::HGroupRuleId::IntermediateBluffs)
+    if rank == Rank::Three
+        && super::rule_enabled(context.profile, super::HGroupRuleId::IntermediateBluffs)
     {
         return false;
     }
-    let source = deductions.view();
-    let promptable = replay.promptable();
-    let gotten = replay.gotten_from(&promptable);
-    let notes = super::convention_card_inferences(deductions, replay);
-    source.hands[target.index()].iter().any(|card| {
-        !promptable.contains(&card.id)
+    let source = context.source();
+    source.hands[context.target.index()].iter().any(|card| {
+        !context.promptable.contains(&card.id)
             && card.identity.is_some_and(|identity| {
                 identity.rank == rank
                     && super::is_eventually_useful(source, identity)
                     && !is_playable_now(source, identity)
                     && !super::interpretation::bluff_focus_is_one_away(
-                        source, identity, &gotten, &notes,
+                        source,
+                        identity,
+                        &context.gotten,
+                        &context.notes,
                     )
             })
     })
 }
 
-fn source_creates_false_anxiety(
-    deductions: &LogicalDeductions,
-    profile: HGroupProfile,
-    replay: &HGroupState,
-    proposal: &ClueProposal,
-) -> bool {
-    let view = deductions.view();
-    super::rule_enabled(profile, super::HGroupRuleId::Stalling)
+fn source_creates_false_anxiety(context: &ValidationContext<'_>) -> bool {
+    let view = context.source();
+    super::rule_enabled(context.profile, super::HGroupRuleId::Stalling)
         && view.clue_tokens == 1
-        && (creates_false_anxiety(
-            view,
-            profile,
-            &replay.gotten_from(&replay.promptable()),
-            proposal,
-        ) || creates_false_anxiety_after_forced_play(view, profile, proposal))
+        && (creates_false_anxiety(context) || creates_false_anxiety_after_forced_play(context))
 }
 
 /// The Minimum Clue Value exception a valuable Tempo Clue earns, from the
@@ -131,15 +181,15 @@ fn source_creates_false_anxiety(
 /// use). A TCCM is valued by its Chop Move, a Tempo Clue Stall by the stall
 /// permission.
 /// <https://hanabi.github.io/level-6/#the-valuable-tempo-clue>
-fn tempo_exception(
-    source: &hanabi_core::PlayerView,
-    profile: HGroupProfile,
-    target: hanabi_core::PlayerId,
-    clue: hanabi_core::Clue,
-    touched: &[hanabi_core::CardId],
-) -> Option<&'static str> {
-    match super::prospective::prospective_tempo_reading(source, profile, target, clue, touched)?
-        .reading
+fn tempo_exception(context: &ValidationContext<'_>) -> Option<&'static str> {
+    match super::prospective::prospective_tempo_reading(
+        context.source(),
+        context.profile,
+        context.target,
+        context.clue,
+        &context.touched,
+    )?
+    .reading
     {
         super::facts::TempoReading::Valuable => {
             Some("https://hanabi.github.io/level-6/#the-valuable-tempo-clue")
@@ -157,29 +207,26 @@ fn tempo_exception(
 /// #20 and the p4v0s415 branch #32).
 /// - <https://hanabi.github.io/level-1/#minimum-clue-value-principle>
 /// - <https://hanabi.github.io/extras/chop-moves/>
-fn chop_move_value(
-    source: &hanabi_core::PlayerView,
-    replay: &HGroupState,
-    compiled: Option<&super::prospective::CompiledProspectiveClue>,
-) -> usize {
-    let Some(after) = compiled.and_then(|compiled| compiled.projection(source.current_player))
-    else {
+fn chop_move_value(context: &ValidationContext<'_>) -> usize {
+    let source = context.source();
+    let Some(after) = context.projection(source.current_player) else {
         return 0;
     };
-    let gotten = replay.gotten_from(&replay.promptable());
     let mut saved = super::IdentitySet::default();
     for card in after
         .replay
         .cards
         .chop_moved
         .iter()
-        .filter(|card| !replay.cards.chop_moved.contains(card))
+        .filter(|card| !context.replay.cards.chop_moved.contains(card))
     {
         let Some(identity) = source.identity(*card) else {
             continue;
         };
         let duplicate = source.hands.iter().flatten().any(|other| {
-            other.id != *card && gotten.contains(&other.id) && other.identity == Some(identity)
+            other.id != *card
+                && context.gotten.contains(&other.id)
+                && other.identity == Some(identity)
         });
         if super::is_eventually_useful(source, identity) && !duplicate {
             saved = saved.union(super::IdentitySet::singleton(identity));
@@ -188,20 +235,10 @@ fn chop_move_value(
     saved.len()
 }
 
-fn minimum_value(
-    deductions: &LogicalDeductions,
-    profile: HGroupProfile,
-    replay: &HGroupState,
-    proposal: &ClueProposal,
-    outcome: Option<&LineOutcome>,
-) -> CluePrincipleCheck {
-    let source = deductions.view();
-    let Action::Clue { target, clue } = proposal.action else {
-        unreachable!("clue proposal")
-    };
-    let touched = super::hand::touched_cards(source, target, clue);
-    let compiled = compiled_prospective_clue(source, profile, target, clue, &touched);
-    let allowed_stall = permits_stall(deductions, replay, proposal);
+fn minimum_value(context: &ValidationContext<'_>) -> CluePrincipleCheck {
+    let source = context.source();
+    let outcome = context.outcome;
+    let target = context.target;
     let mut mcv = match outcome {
         Some(value) if value.clue_efficiency > 0 => {
             let mut result = check(
@@ -229,7 +266,7 @@ fn minimum_value(
         ),
     };
     if mcv.verdict != PrincipleVerdict::Pass {
-        let saved = chop_move_value(source, replay, compiled.as_ref());
+        let saved = chop_move_value(context);
         if saved > 0 {
             mcv = check(
                 CluePrinciple::MinimumClueValue,
@@ -240,16 +277,16 @@ fn minimum_value(
         }
     }
     if mcv.verdict == PrincipleVerdict::Fail {
-        let before_team = compiled_baseline_team(source, profile);
-        let repair = matches!(proposal.purpose(), CluePurpose::Fix)
-            && (replay.required_fixes.iter().any(|obligation| {
+        let before_team = compiled_baseline_team(source, context.profile);
+        let repair = matches!(context.proposal.purpose(), CluePurpose::Fix)
+            && (context.replay.required_fixes.iter().any(|obligation| {
                 obligation.required.actor == source.current_player
                     && obligation.required.target == target
-                    && touched.contains(&obligation.required.focus)
+                    && context.touched.contains(&obligation.required.focus)
             }) || outcome.is_some_and(|value| !value.known_trash.is_empty())
                 || before_team
                     .projection(target)
-                    .zip(compiled.as_ref().and_then(|c| c.projection(target)))
+                    .zip(context.projection(target))
                     .is_some_and(|(before, after)| {
                         before.inferred.connection.is_some_and(|connection| {
                             super::sight_of(source, connection.card)
@@ -257,12 +294,12 @@ fn minimum_value(
                                 && after.inferred.connection != before.inferred.connection
                         })
                     }));
-        let tempo = tempo_exception(source, profile, target, clue, &touched);
+        let tempo = tempo_exception(context);
         let exception = if repair {
             Some("https://hanabi.github.io/level-3/#the-fix-clue")
         } else if tempo.is_some() {
             tempo
-        } else if allowed_stall {
+        } else if context.allowed_stall {
             Some("https://hanabi.github.io/level-9/#allowable-stall-clues-stall-table")
         } else {
             None
@@ -277,71 +314,56 @@ fn minimum_value(
     mcv
 }
 
-fn good_touch(
-    deductions: &LogicalDeductions,
-    profile: HGroupProfile,
-    replay: &HGroupState,
-    proposal: &ClueProposal,
-    outcome: Option<&LineOutcome>,
-) -> CluePrincipleCheck {
-    let source = deductions.view();
-    let Action::Clue { target, clue } = proposal.action else {
-        unreachable!("clue proposal")
-    };
-    let touched = super::hand::touched_cards(source, target, clue);
-    let compiled = compiled_prospective_clue(source, profile, target, clue, &touched);
-    let allowed_stall = permits_stall(deductions, replay, proposal);
-    let promptable = replay.promptable();
-    let newly_touched = touched
+fn good_touch(context: &ValidationContext<'_>) -> CluePrincipleCheck {
+    let source = context.source();
+    let outcome = context.outcome;
+    let promptable = &context.promptable;
+    let newly_touched = context
+        .touched
         .iter()
         .copied()
         .filter(|id| !promptable.contains(id))
         .collect::<Vec<_>>();
-    let notes = super::convention_card_inferences(deductions, replay);
-    let fixed = replay.cards.facts.fixed_cards();
-    let context = super::admission::GoodTouchContext {
+    let fixed = context.replay.cards.facts.fixed_cards();
+    let touch_context = super::admission::GoodTouchContext {
         view: source,
         newly_touched: &newly_touched,
-        clue: Some((clue, &touched)),
-        explicitly_clued: &promptable,
+        clue: Some((context.clue, &context.touched)),
+        explicitly_clued: promptable,
         fixed_cards: fixed,
-        convention_cards: &notes,
+        convention_cards: &context.notes,
     };
     let mut touch = check(
         CluePrinciple::GoodTouch,
         PrincipleVerdict::Pass,
         "New touch promises are useful and nonduplicating.",
     );
-    if !super::admission::good_touch(context) {
+    if !super::admission::good_touch(touch_context) {
         // Trash conventions modify the touched cards' promise, not the
         // validity of every consequence. Require the actual owner to know
         // those cards are trash and a productive effect or permitted stall.
-        let owner_trash = compiled
-            .as_ref()
-            .and_then(|c| c.projection(target))
-            .map_or_default(|after| {
-                newly_touched
-                    .iter()
-                    .copied()
-                    .filter(|card| {
-                        // A bad clue can make the recipient incorrectly infer trash.
-                        // That inference cannot certify its own Good Touch exception.
-                        let actually_trash = super::sight_of(source, *card).is_seen_as(|id| {
-                            !super::is_eventually_useful(source, id)
-                                || source.hands.iter().flatten().any(|other| {
-                                    other.id != *card
-                                        && promptable.contains(&other.id)
-                                        && other.identity == Some(id)
-                                })
-                        });
-                        actually_trash
-                            && (after.knows_trash(*card, &promptable)
-                                || after.knows_own_duplicate(target, *card, &promptable)
-                                || outcome
-                                    .is_some_and(|value| value.demonstrated_trash.contains(card)))
-                    })
-                    .collect::<Vec<_>>()
-            });
+        let owner_trash = context.projection(context.target).map_or_default(|after| {
+            newly_touched
+                .iter()
+                .copied()
+                .filter(|card| {
+                    // A bad clue can make the recipient incorrectly infer trash.
+                    // That inference cannot certify its own Good Touch exception.
+                    let actually_trash = super::sight_of(source, *card).is_seen_as(|id| {
+                        !super::is_eventually_useful(source, id)
+                            || source.hands.iter().flatten().any(|other| {
+                                other.id != *card
+                                    && promptable.contains(&other.id)
+                                    && other.identity == Some(id)
+                            })
+                    });
+                    actually_trash
+                        && (after.knows_trash(*card, promptable)
+                            || after.knows_own_duplicate(context.target, *card, promptable)
+                            || outcome.is_some_and(|value| value.demonstrated_trash.contains(card)))
+                })
+                .collect::<Vec<_>>()
+        });
         let remaining = newly_touched
             .iter()
             .copied()
@@ -349,11 +371,11 @@ fn good_touch(
             .collect::<Vec<_>>();
         let productive_touches = super::admission::good_touch(super::admission::GoodTouchContext {
             newly_touched: &remaining,
-            ..context
+            ..touch_context
         });
         if !owner_trash.is_empty()
             && productive_touches
-            && (allowed_stall || outcome.is_some_and(|value| value.clue_efficiency > 0))
+            && (context.allowed_stall || outcome.is_some_and(|value| value.clue_efficiency > 0))
         {
             touch.verdict = PrincipleVerdict::Exception;
             touch.exception = Some(
@@ -365,14 +387,14 @@ fn good_touch(
             );
             touch.evidence = "The owner recognizes touched trash immediately or after the safe required response; productivity or a permitted stall is independently established.";
         } else if outcome.is_some_and(|value| value.clue_efficiency > 0)
-            && safe_duplicate_continuation(source, profile, proposal)
+            && safe_duplicate_continuation(source, context.profile, context.proposal)
         {
             touch.verdict = PrincipleVerdict::Exception;
             touch.exception = Some(
                 "docs/replay-reviews/principles.md#duplicate-touches-require-a-safe-continuation",
             );
             touch.evidence = "A funded ordinary continuation secures the intermediate before collateral can misplay; owner knowledge and play order then consume a real successor before its duplicate.";
-        } else if critical_protection_requires_bad_touch(context, replay, target, outcome) {
+        } else if critical_protection_requires_bad_touch(touch_context, context.target, outcome) {
             touch.verdict = PrincipleVerdict::Exception;
             touch.exception = Some(
                 "https://hanabi.github.io/beginner/save-principle/#violating-good-touch-principle",
@@ -388,7 +410,7 @@ fn good_touch(
 }
 
 fn safe_duplicate_continuation(
-    source: &super::PlayerView,
+    source: &PlayerView,
     profile: HGroupProfile,
     proposal: &ClueProposal,
 ) -> bool {
@@ -398,10 +420,11 @@ fn safe_duplicate_continuation(
     })
 }
 
+/// Whether every direct clue on a protected critical card also breaks Good
+/// Touch. `context.explicitly_clued` is the giver's promptable set.
 fn critical_protection_requires_bad_touch(
     context: super::admission::GoodTouchContext<'_>,
-    replay: &HGroupState,
-    target: super::PlayerId,
+    target: PlayerId,
     outcome: Option<&LineOutcome>,
 ) -> bool {
     let source = context.view;
@@ -434,7 +457,7 @@ fn critical_protection_requires_bad_touch(
                                 let newly = touches
                                     .iter()
                                     .copied()
-                                    .filter(|card| !replay.promptable().contains(card))
+                                    .filter(|card| !context.explicitly_clued.contains(card))
                                     .collect::<Vec<_>>();
                                 !super::admission::good_touch(super::admission::GoodTouchContext {
                                     newly_touched: &newly,
@@ -447,25 +470,17 @@ fn critical_protection_requires_bad_touch(
     })
 }
 
-fn response_safety(
-    deductions: &LogicalDeductions,
-    profile: HGroupProfile,
-    proposal: &ClueProposal,
-    outcome: Option<&LineOutcome>,
-) -> CluePrincipleCheck {
-    let source = deductions.view();
-    let Action::Clue { target, clue } = proposal.action else {
-        unreachable!("clue proposal")
-    };
-    let touched = super::hand::touched_cards(source, target, clue);
-    let compiled = compiled_prospective_clue(source, profile, target, clue, &touched);
+fn response_safety(context: &ValidationContext<'_>) -> CluePrincipleCheck {
+    let source = context.source();
+    let profile = context.profile;
+    let proposal = context.proposal;
     let reactor = source.current_player.next_player(source.hands.len());
     let mut response = check(
         CluePrinciple::ResponseSafety,
         PrincipleVerdict::Pass,
         "No newly due visible response is an unsupported misplay.",
     );
-    if let Some(value) = outcome {
+    if let Some(value) = context.outcome {
         for (owner, card) in &value.newly_playable {
             if *owner == reactor {
                 match source.identity(*card) {
@@ -486,7 +501,7 @@ fn response_safety(
         response.evidence = "Response consequences could not be compiled.";
     }
     if let Some((actor, card)) = proposal.required_response {
-        match compiled.as_ref().and_then(|c| c.projection(actor)) {
+        match context.projection(actor) {
             Some(owner)
                 if super::preferred_due_play_card(
                     owner.deductions.view(),
@@ -520,7 +535,8 @@ fn response_safety(
             _ => {}
         }
     }
-    if let Some(line) = compiled
+    if let Some(line) = context
+        .compiled
         .as_ref()
         .and_then(|c| c.line_evidence(source, proposal.move_kind()))
         && let Some(blind) = line
@@ -528,7 +544,7 @@ fn response_safety(
             .as_ref()
             .and_then(|line| line.blind_play_cards.first())
     {
-        match compiled.as_ref().and_then(|c| c.projection(reactor)) {
+        match context.projection(reactor) {
             Some(owner)
                 if !owner.inferred.playable_now.contains(blind)
                     && owner
@@ -550,12 +566,11 @@ fn response_safety(
 }
 
 fn permits_stall(
-    deductions: &LogicalDeductions,
+    source: &PlayerView,
     replay: &HGroupState,
+    gotten: &CardSet,
     proposal: &ClueProposal,
 ) -> bool {
-    let source = deductions.view();
-    let gotten = replay.gotten_from(&replay.promptable());
     let stall_context = source.clue_tokens == MAX_CLUE_TOKENS
         || replay.must_clue.contains(&source.observer)
         || source.hands[source.observer.index()]
@@ -566,7 +581,7 @@ fn permits_stall(
         // Severity 2: a Double Discard situation.
         || super::double_discard_identity(
             source,
-            super::chop(&replay.hands[source.observer.index()], &gotten),
+            super::chop(&replay.hands[source.observer.index()], gotten),
         )
         .is_some();
     matches!(
@@ -582,17 +597,12 @@ fn permits_stall(
         || (proposal.move_kind() == Some(HGroupMoveKind::FiveStall) && replay.early_game))
 }
 
-fn creates_false_anxiety_after_forced_play(
-    view: &super::PlayerView,
-    profile: HGroupProfile,
-    candidate: &ClueProposal,
-) -> bool {
-    let Action::Clue { target, clue } = candidate.action else {
-        return false;
-    };
+fn creates_false_anxiety_after_forced_play(context: &ValidationContext<'_>) -> bool {
+    let view = context.source();
+    let profile = context.profile;
     let next = view.current_player.next_player(view.hands.len());
-    let touched = super::hand::touched_cards(view, target, clue);
-    let after_clue = super::prospective_clue_view(view, target, clue, &touched);
+    let after_clue =
+        super::prospective_clue_view(view, context.target, context.clue, &context.touched);
     let Some((next_deductions, next_replay)) =
         super::projected_h_group_replay(&after_clue, profile, next)
     else {
@@ -622,30 +632,25 @@ fn creates_false_anxiety_after_forced_play(
         .is_seen_as(|identity| !super::is_playable_at(after_play.stack_heights(), identity))
 }
 
-fn creates_false_anxiety(
-    view: &super::PlayerView,
-    profile: HGroupProfile,
-    gotten: &super::CardSet,
-    candidate: &ClueProposal,
-) -> bool {
-    let Action::Clue { target, clue } = candidate.action else {
-        return false;
-    };
+fn creates_false_anxiety(context: &ValidationContext<'_>) -> bool {
+    let view = context.source();
+    let profile = context.profile;
+    let target = context.target;
     let actor = view.current_player.next_player(view.hands.len());
-    let mut gotten_after = gotten.clone();
+    let mut gotten_after = context.gotten.clone();
     if target == actor {
-        gotten_after.extend(super::hand::touched_cards(view, actor, clue));
+        gotten_after.extend(context.touched.iter().copied());
     }
     let hand = &view.hands[actor.index()];
     if hand.is_empty() || hand.iter().any(|card| !gotten_after.contains(&card.id)) {
         return false;
     }
-    let touched = if target == actor {
-        super::hand::touched_cards(view, target, clue)
+    let touched: &[CardId] = if target == actor {
+        &context.touched
     } else {
-        Vec::new()
+        &[]
     };
-    let after_clue = super::prospective_clue_view(view, target, clue, &touched);
+    let after_clue = super::prospective_clue_view(view, target, context.clue, touched);
     let Some((deductions, replay)) = super::projected_h_group_replay(&after_clue, profile, actor)
     else {
         return true;
