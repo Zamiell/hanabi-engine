@@ -1,8 +1,8 @@
 use super::{
     CardId, CardSet, ConnectionObligation, HGroupClueKind, HGroupConnectionKind, HGroupMoveKind,
     HGroupRuleEffects, HGroupTurnContext, IdentitySet, MAX_CLUE_TOKENS, ObservedEvent, PlayerId,
-    PlayerView, PromiseId, Rank, chop, focus, identity_of, is_playable_at, is_trash_at,
-    next_player, protected_cards, push_signal, same_turn_signal, was_clued_before,
+    PlayerView, PromiseId, Rank, chop, focus, is_playable_at, is_trash_at, next_player,
+    protected_cards, push_signal, same_turn_signal, was_clued_before,
 };
 
 /// Whether the holder already knew this card was playable before the clue:
@@ -642,7 +642,7 @@ pub(in crate::h_group) fn apply_positional_effects(
     let indicated_cards = targets.iter().map(|(_, card)| *card).collect::<Vec<_>>();
     for (target, indicated) in &targets {
         forced_playable.insert(*indicated);
-        if let Some(identity) = identity_of(view, *indicated) {
+        if let Some(identity) = view.identity(*indicated) {
             pending.start(
                 entry.turn,
                 ConnectionObligation {
@@ -673,7 +673,7 @@ pub(in crate::h_group) fn apply_positional_effects(
         indicated_cards,
         targets
             .first()
-            .and_then(|(_, indicated)| identity_of(view, *indicated)),
+            .and_then(|(_, indicated)| view.identity(*indicated)),
     );
 }
 #[allow(clippy::too_many_lines)]

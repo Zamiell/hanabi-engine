@@ -301,6 +301,12 @@ impl ConnectionManager {
         self.active().any(|connection| connection.actor == actor)
     }
 
+    /// Whether `actor` has an active step whose first card is `card`.
+    pub(super) fn active_starting_with(&self, actor: PlayerId, card: CardId) -> bool {
+        self.active()
+            .any(|connection| connection.actor == actor && connection.cards.first() == Some(&card))
+    }
+
     pub(super) fn identity_is_queued(&self, identity: Card) -> bool {
         self.active.iter().any(|connection| {
             connection.expected == identity || connection.focus_identity == identity

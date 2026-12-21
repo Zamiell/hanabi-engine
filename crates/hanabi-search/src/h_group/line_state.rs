@@ -1,7 +1,7 @@
 //! Pure observer-relative read model shared by line compilation and scoring.
 use super::{
     Card, CardId, CompiledObserverProjection, EpistemicState, HGroupConnection, IdentitySet,
-    PlayerId, PlayerView, Rank, identity_of, is_eventually_useful, is_playable_now,
+    PlayerId, PlayerView, Rank, is_eventually_useful, is_playable_now,
 };
 
 pub(super) fn card_owner(source: &PlayerView, card: CardId) -> Option<PlayerId> {
@@ -206,7 +206,8 @@ pub(super) fn projected_line_state(
             .iter()
             .filter(|card| !unsupported(**card))
             .filter_map(|card| {
-                identity_of(source, *card)
+                source
+                    .identity(*card)
                     .filter(|identity| is_playable_now(source, *identity))
                     .map(|identity| (*card, identity))
             }),
@@ -219,7 +220,8 @@ pub(super) fn projected_line_state(
         .copied()
         .filter(|card| !unsupported(*card))
         .filter_map(|card| {
-            identity_of(source, card)
+            source
+                .identity(card)
                 .or_else(|| {
                     inferred
                         .cards

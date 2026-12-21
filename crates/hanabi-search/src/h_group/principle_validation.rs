@@ -2,7 +2,7 @@
 use super::{
     Action, ClueProposal, CluePurpose, HGroupMoveKind, HGroupProfile, HGroupState, LineOutcome,
     LogicalDeductions, MAX_CLUE_TOKENS, Rank, compiled_baseline_team, compiled_prospective_clue,
-    identity_of, is_playable_now, next_player,
+    is_playable_now, next_player,
 };
 use crate::{CluePrincipleCheck, ConventionRejectionReason, PrincipleVerdict};
 
@@ -170,7 +170,7 @@ fn chop_move_value(
         .iter()
         .filter(|card| !replay.cards.chop_moved.contains(card))
     {
-        let Some(identity) = identity_of(source, *card) else {
+        let Some(identity) = source.identity(*card) else {
             continue;
         };
         let duplicate = source.hands.iter().flatten().any(|other| {
@@ -475,7 +475,7 @@ fn response_safety(
     if let Some(value) = outcome {
         for (owner, card) in &value.newly_playable {
             if *owner == reactor {
-                match identity_of(source, *card) {
+                match source.identity(*card) {
                     Some(id) if !is_playable_now(source, id) => {
                         response.verdict = PrincipleVerdict::Fail;
                         response.evidence = "The immediate reactor acquires a visible misplay.";

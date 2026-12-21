@@ -1,7 +1,7 @@
 use super::{
     Action, ClueProposal, CluePurpose, ClueRecognition, ConventionRejectionReason, HGroupClueKind,
     HGroupMoveKind, HGroupProfile, HGroupState, LogicalDeductions, PlayerView,
-    RejectedConventionAction, chop, focus, identity_of, prospective_team_clue_signal_kinds,
+    RejectedConventionAction, chop, focus, prospective_team_clue_signal_kinds,
 };
 
 /// Classifies every legal clue excluded from the convention action set.
@@ -47,7 +47,7 @@ pub(crate) fn h_group_rejected_clues_from_replay(
                         reason: ConventionRejectionReason::NoFocus,
                     });
                 };
-                let identity = identity_of(view, focus);
+                let identity = view.identity(focus);
                 if gotten.contains(&focus)
                     && identity.is_some()
                     && replay.cards.facts.known_identity(focus) == identity

@@ -1,47 +1,10 @@
-use hanabi_core::{Card, CardId, ObservedEvent, PlayerView, Rank};
+use hanabi_core::{Card, CardId, PlayerView, Rank};
 
 use super::{CardSet, ConventionFacts, HGroupCardInference};
 
-/// Identity visible in the source view at its current turn. Historical rule
-/// interpretation must use `HistoricalView` instead.
-pub(super) fn identity_of(view: &PlayerView, card: CardId) -> Option<Card> {
-    view.hands
-        .iter()
-        .flatten()
-        .find(|candidate| candidate.id == card)
-        .and_then(|candidate| candidate.identity)
-        .or_else(|| {
-            view.play_stacks
-                .iter()
-                .flatten()
-                .chain(view.discard_pile.iter())
-                .find_map(|(candidate, identity)| (*candidate == card).then_some(*identity))
-        })
-        .or_else(|| {
-            view.history.iter().find_map(|entry| match entry.event {
-                ObservedEvent::Played {
-                    card: candidate,
-                    identity,
-                    ..
-                }
-                | ObservedEvent::Discarded {
-                    card: candidate,
-                    identity,
-                    ..
-                } if candidate == card => Some(identity),
-                ObservedEvent::Drew {
-                    card: candidate,
-                    identity: Some(identity),
-                    ..
-                } if candidate == card => Some(identity),
-                _ => None,
-            })
-        })
-}
-
 /// What a view shows of one card.
 ///
-/// `identity_of` returns `None` both for the reader's own card and for a card
+/// `PlayerView::identity` returns `None` both for the reader's own card and for a card
 /// that is hidden only because the view is a model of another player (a
 /// forecast hides the forecaster's own cards from everyone). Code that asks
 /// "is this card X?" must decide what a hidden card means; these methods name
@@ -82,7 +45,7 @@ impl CardSight {
 
 /// What `view` shows of `card`. See [`CardSight`].
 pub(super) fn sight_of(view: &PlayerView, card: CardId) -> CardSight {
-    match identity_of(view, card) {
+    match view.identity(card) {
         Some(identity) => CardSight::Seen(identity),
         None if view.hands[view.observer.index()]
             .iter()
@@ -237,7 +200,7 @@ pub(super) fn is_card_identity_accounted_trash(
     identity.rank.number() <= stack_heights[identity.suit.index()]
         || gotten.iter().copied().any(|other| {
             other != card
-                && (identity_of(view, other) == Some(identity)
+                && (view.identity(other) == Some(identity)
                     || convention_facts.known_identity(other) == Some(identity))
         })
 }

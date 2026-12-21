@@ -11,7 +11,7 @@ use super::{
     PlayerView, ProspectiveTransition, Rank, RejectedConventionAction, Suit,
     TeamConventionSnapshot, TerminalPlanProgress, chop, convention_card_inferences,
     finesse_position, h_group_clue_candidates_from_replay, h_group_phase,
-    h_group_rejected_clues_from_replay, identity_of, infer_clue_to_self, is_convention_trash,
+    h_group_rejected_clues_from_replay, infer_clue_to_self, is_convention_trash,
     is_critical_save_identity, is_eventually_useful, is_playable_now, next_player,
     ordered_playable_cards, owner_knowledge_read_model, projected_h_group_replay,
     prospective_clue_primary_kind, prospective_clue_view, prospective_play_has_unsafe_inference,
@@ -1424,7 +1424,7 @@ fn emergency_chop_needs_protection(
     let Some(card) = inferred.chops[target.index()] else {
         return false;
     };
-    let Some(identity) = identity_of(view, card) else {
+    let Some(identity) = view.identity(card) else {
         return false;
     };
     if !is_eventually_useful(view, identity) {
@@ -1728,7 +1728,7 @@ fn transfer_delays_next_five(
         return false;
     };
     matches!(select_h_group_action(&deductions, profile), Some(Action::Play(due))
-        if identity_of(view, due) == Some(five))
+        if view.identity(due) == Some(five))
 }
 
 /// The convention supplies a safe discard even before literal domains prove

@@ -2,7 +2,7 @@ use hanabi_core::CardId;
 
 use super::{
     BeliefConstraints, HGroupInferences, HGroupState, IdentityClaimRelation, IdentitySet,
-    LogicalDeductions, identity_of,
+    LogicalDeductions,
 };
 
 /// Canonical symbolic convention constraints passed to exact world building.
@@ -40,7 +40,7 @@ impl ConventionConstraintGraph {
                 .cards
                 .iter()
                 .copied()
-                .any(|card| identity_of(deductions.view(), card) == Some(claim.identity));
+                .any(|card| deductions.view().identity(card) == Some(claim.identity));
             if claim_was_demonstrated {
                 for card in claim
                     .cards

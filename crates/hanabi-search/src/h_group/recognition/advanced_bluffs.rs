@@ -2,8 +2,8 @@ use super::{
     BluffTargetKind, Card, CardSet, Clue, ConnectionTransitionReason, HGroupClueKind,
     HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent, PlayerView,
     Rank, bluff_play_connects, bluff_target_kind_at, bluff_target_order_is_legal, chop,
-    finesse_position_id, focus, identity_of, is_critical_save_identity, is_playable_at,
-    is_trash_at, next_player, protected_cards, push_signal, same_turn_signal, was_clued_before,
+    finesse_position_id, focus, is_critical_save_identity, is_playable_at, is_trash_at,
+    next_player, protected_cards, push_signal, same_turn_signal, was_clued_before,
 };
 
 #[allow(clippy::too_many_lines)]
@@ -156,7 +156,7 @@ pub(in crate::h_group) fn apply_context_effects(
     let Some(focus) = touched.last().copied() else {
         return;
     };
-    let Some(identity) = identity_of(view, focus) else {
+    let Some(identity) = view.identity(focus) else {
         return;
     };
     let height = view.play_stacks[identity.suit.index()].len();
@@ -165,7 +165,7 @@ pub(in crate::h_group) fn apply_context_effects(
     }
     let connector = Card::new(identity.suit, Rank::ALL[height]);
     let selfish = hands[giver.index()].iter().any(|card| {
-        effects.explicitly_clued.contains(card) && identity_of(view, *card) == Some(connector)
+        effects.explicitly_clued.contains(card) && view.identity(*card) == Some(connector)
     });
     push_signal(
         effects.signals,
@@ -322,7 +322,7 @@ pub(in crate::h_group) fn apply_intermediate_bluff_effects(
     else {
         return;
     };
-    let bluff_identity = identity_of(view, bluff_card);
+    let bluff_identity = view.identity(bluff_card);
     // Only the Bluffed player may take their own unseen card on trust.
     if bluff_identity.is_none() && view.observer != actor {
         return;
@@ -332,7 +332,7 @@ pub(in crate::h_group) fn apply_intermediate_bluff_effects(
     }) {
         return;
     }
-    let focus_identity = identity_of(view, focus);
+    let focus_identity = view.identity(focus);
     if focus_identity.is_some_and(|identity| is_playable_at(stack_heights, identity)) {
         // A clue on a currently playable focus is a direct Play interpretation
         // (or, when that identity is already promised elsewhere, a Trash Chop
@@ -358,7 +358,7 @@ pub(in crate::h_group) fn apply_intermediate_bluff_effects(
             && hands.iter().flatten().copied().any(|card| {
                 card != focus
                     && effects.explicitly_clued.contains(&card)
-                    && identity_of(view, card) == Some(connecting)
+                    && view.identity(card) == Some(connecting)
             })
     });
     if !(special_three || critical_color || hard || good_touch || ruled_out_finesse_bluff) {
@@ -430,7 +430,7 @@ pub(in crate::h_group) fn apply_double_bluff_effects(
     else {
         return;
     };
-    let Some(identity) = touched.last().and_then(|card| identity_of(view, *card)) else {
+    let Some(identity) = touched.last().and_then(|card| view.identity(*card)) else {
         return;
     };
     let distance = usize::from(identity.rank.number())
@@ -486,7 +486,7 @@ pub(in crate::h_group) fn apply_double_bluff_effects(
     let second_play = finesse_position_id(&hands[second.index()], effects.explicitly_clued, 0)
         .filter(|card| {
             let mut after_first = context.after.stack_heights;
-            if let Some(played) = first_play.and_then(|first| identity_of(view, first)) {
+            if let Some(played) = first_play.and_then(|first| view.identity(first)) {
                 after_first[played.suit.index()] = played.rank.number();
             }
             crate::h_group::sight_of(view, *card)
@@ -496,8 +496,8 @@ pub(in crate::h_group) fn apply_double_bluff_effects(
         effects.forced_playable.insert(first_play);
         // The second player learns that their blind play is required only
         // when the first play demonstrates this clue on the following turn.
-        let first_identity = identity_of(view, first_play);
-        let second_identity = identity_of(view, second_play);
+        let first_identity = view.identity(first_play);
+        let second_identity = view.identity(second_play);
         let hard = first_identity
             .is_some_and(|first_identity| first_identity.suit == identity.suit)
             && second_identity.is_some_and(|second_identity| second_identity.suit == identity.suit);
@@ -573,7 +573,7 @@ fn apply_demonstrated_double_bluff(
     let offset = context.entry.turn - clue.turn;
     let cards = if offset == 1 {
         let facts = effects.signals.facts();
-        let Some(focus_identity) = identity_of(view, clue.focus) else {
+        let Some(focus_identity) = view.identity(clue.focus) else {
             return;
         };
         if is_trash_at(clue.stack_heights, focus_identity)

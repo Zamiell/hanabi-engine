@@ -3,8 +3,8 @@ use super::{
     ConnectionTransitionReason, ConventionJournal, HGroupClueKind, HGroupConnectionKind,
     HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, HGroupTurnSnapshot, IdentitySet,
     ObservedEvent, ObservedHistoryEntry, PlayerView, PromiseId, Rank, bluff_play_connects,
-    bluff_target_kind_at, finesse_position_id, identity_of, is_playable_at, next_player,
-    push_signal, was_clued_before,
+    bluff_target_kind_at, finesse_position_id, is_playable_at, next_player, push_signal,
+    was_clued_before,
 };
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -55,7 +55,7 @@ pub(in crate::h_group) fn apply_bluff_effects(
     else {
         return;
     };
-    let Some(focus_identity) = identity_of(view, focus) else {
+    let Some(focus_identity) = view.identity(focus) else {
         return;
     };
     let height = stack_heights[focus_identity.suit.index()];
@@ -105,11 +105,11 @@ pub(in crate::h_group) fn apply_bluff_effects(
             player != actor.index()
                 && hand
                     .iter()
-                    .any(|card| identity_of(view, *card) == Some(expected_connector))
+                    .any(|card| view.identity(*card) == Some(expected_connector))
         }) {
             return;
         }
-        let bluff_identity = identity_of(view, bluff_card);
+        let bluff_identity = view.identity(bluff_card);
         // Only the Bluffed player may take their own unseen card on trust.
         // To anyone else, a blind card they cannot see (an unknown draw in a
         // forecast) is no evidence that it plays.
@@ -151,8 +151,9 @@ pub(in crate::h_group) fn apply_bluff_effects(
     let Some(bluff_card) = finesse_position_id(&hands[actor.index()], explicitly_clued, 0) else {
         return;
     };
-    let Some(bluff_identity) =
-        identity_of(view, bluff_card).filter(|identity| is_playable_at(stack_heights, *identity))
+    let Some(bluff_identity) = view
+        .identity(bluff_card)
+        .filter(|identity| is_playable_at(stack_heights, *identity))
     else {
         return;
     };

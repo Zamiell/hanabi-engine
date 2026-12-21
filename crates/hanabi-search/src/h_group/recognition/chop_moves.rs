@@ -1,6 +1,6 @@
 use super::{
     Clue, ConventionJournal, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet,
-    ObservedEvent, PlayerId, PlayerView, Rank, five_chop_moved_card, identity_of,
+    ObservedEvent, PlayerId, PlayerView, Rank, five_chop_moved_card,
     is_card_identity_accounted_trash, protected_cards, push_signal,
 };
 
@@ -38,7 +38,8 @@ fn card_is_accounted_trash(
     gotten: &super::CardSet,
     card: super::CardId,
 ) -> bool {
-    let possibilities = identity_of(view, card)
+    let possibilities = view
+        .identity(card)
         .map(IdentitySet::singleton)
         .or_else(|| {
             effects

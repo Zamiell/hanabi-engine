@@ -4,8 +4,8 @@ use crate::{LogicalDeductions, SymbolicLineOutcome};
 
 use super::{
     ConditionalPlan, HGroupProfile, PerspectiveDepth, PerspectiveProjector, PlanFrontier,
-    ProjectedAction, ProjectedConsequences, ProspectiveTransition, identity_of,
-    infer_h_group_from_replay, is_playable_now, select_h_group_action,
+    ProjectedAction, ProjectedConsequences, ProspectiveTransition, infer_h_group_from_replay,
+    is_playable_now, select_h_group_action,
 };
 
 // Bound exhaustive reveal work, not convention alternatives: when this budget
@@ -700,7 +700,7 @@ pub(super) fn important_discard(
     card: CardId,
 ) -> (Option<super::SavePrincipleViolation>, Option<Card>) {
     use super::SavePrincipleViolation as Loss;
-    let observed = identity_of(source, card);
+    let observed = source.identity(card);
     if observed.is_some_and(|identity| !super::is_eventually_useful(source, identity)) {
         return (None, None);
     }
@@ -714,7 +714,7 @@ pub(super) fn important_discard(
     // A known replacement can support an intentional transfer. Merely having
     // an unknown slot which COULD contain another copy cannot justify a loss.
     let known = |id| {
-        identity_of(source, id).or_else(|| {
+        source.identity(id).or_else(|| {
             inferred
                 .cards
                 .iter()
@@ -875,7 +875,7 @@ fn symbolic_identity(
     inferences: &super::HGroupInferences,
     card: CardId,
 ) -> Option<Card> {
-    identity_of(source, card).or_else(|| {
+    source.identity(card).or_else(|| {
         inferences
             .cards
             .iter()

@@ -2,7 +2,7 @@ use hanabi_core::{Card, CardId, Clue, PlayerView};
 
 use super::{
     CardSet, HGroupCardInference, IdentitySet, RecipientCardConsequence, RecipientCardDisposition,
-    identity_of, is_eventually_useful,
+    is_eventually_useful,
 };
 
 /// MCVP counts newly secured useful identities, not extra clue facts or a
@@ -18,7 +18,7 @@ pub(super) fn minimum_clue_value(
 ) -> usize {
     let mut identities = IdentitySet::default();
     for card in obtained {
-        let Some(identity) = identity_of(view, card) else {
+        let Some(identity) = view.identity(card) else {
             continue;
         };
         if is_eventually_useful(view, identity)
@@ -46,7 +46,7 @@ pub(super) struct GoodTouchContext<'a> {
 }
 
 fn known_identity(context: GoodTouchContext<'_>, card: CardId) -> Option<Card> {
-    identity_of(context.view, card).or_else(|| {
+    context.view.identity(card).or_else(|| {
         context
             .convention_cards
             .iter()
@@ -142,7 +142,7 @@ pub(super) fn clue_accounts_for_every_copy(
     let matching = touched
         .iter()
         .copied()
-        .filter(|card| identity_of(view, *card) == Some(identity))
+        .filter(|card| view.identity(*card) == Some(identity))
         .collect::<Vec<_>>();
     matching.len() == usize::from(identity.rank.copies())
         && (clue == Clue::Rank(identity.rank)

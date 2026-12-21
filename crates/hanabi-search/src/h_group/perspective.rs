@@ -8,9 +8,7 @@ use hanabi_core::{
 
 use crate::{HGroupProfile, LogicalDeductions, information_set::HandAssignmentVisit};
 
-use super::{
-    HGroupState, PerspectiveDepth, convention_card_inferences, identity_of, replay_h_group_inner,
-};
+use super::{HGroupState, PerspectiveDepth, convention_card_inferences, replay_h_group_inner};
 
 /// Central observer projection used by all giver/recipient convention checks.
 ///
@@ -320,7 +318,7 @@ impl<'a> PerspectiveProjector<'a> {
             for card in hand {
                 card.identity = (player != observer.index())
                     .then(|| {
-                        identity_of(self.source, card.id).or_else(|| {
+                        self.source.identity(card.id).or_else(|| {
                             let inferred = source_known_cards.get(&card.id).or_else(|| {
                                 own_finesses
                                     .iter()
@@ -358,7 +356,7 @@ impl<'a> PerspectiveProjector<'a> {
             } = &mut entry.event
             {
                 *identity = (*player != observer)
-                    .then(|| identity_of(self.source, *card))
+                    .then(|| self.source.identity(*card))
                     .flatten();
             }
         }
@@ -415,7 +413,7 @@ impl<'a> PerspectiveProjector<'a> {
             return None;
         }
         let identities: [Option<Card>; 50] =
-            core::array::from_fn(|index| identity_of(&view, CardId::new(index)));
+            core::array::from_fn(|index| view.identity(CardId::new(index)));
         view.observer = observer;
         for (player, hand) in view.hands.iter_mut().enumerate() {
             for card in hand {
@@ -718,10 +716,7 @@ mod tests {
         let projected = projector
             .project_with_evidence(PlayerId::new(1), PerspectiveDepth::NestedRecipients)
             .unwrap();
-        assert_eq!(
-            identity_of(projected.deductions.view(), CardId::new(22)),
-            None
-        );
+        assert_eq!(projected.deductions.view().identity(CardId::new(22)), None);
         assert!(
             !projected
                 .assumptions
@@ -751,7 +746,7 @@ mod tests {
             .project_with_evidence(PlayerId::new(1), PerspectiveDepth::NestedRecipients)
             .unwrap();
         assert_eq!(
-            identity_of(projected.deductions.view(), CardId::new(22)),
+            projected.deductions.view().identity(CardId::new(22)),
             Some(Card::new(hanabi_core::Suit::Purple, Rank::Two))
         );
         assert_ne!(
@@ -783,9 +778,9 @@ mod tests {
             assumed.identity,
             Card::new(hanabi_core::Suit::Red, Rank::One)
         );
-        assert_eq!(identity_of(&source, assumed.card), None);
+        assert_eq!(source.identity(assumed.card), None);
         assert_eq!(
-            identity_of(projected.deductions.view(), assumed.card),
+            projected.deductions.view().identity(assumed.card),
             Some(assumed.identity)
         );
         assert_eq!(

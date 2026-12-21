@@ -2,7 +2,7 @@ use hanabi_core::{Card, CardId, Clue, PlayerId, PlayerView, Rank};
 
 use super::{
     CardSet, HGroupConnection, HGroupMoveKind, HGroupState, IdentityClaims, IdentitySet, PromiseId,
-    identity_of, is_playable_at, next_player,
+    is_playable_at, next_player,
 };
 
 /// Scheduling read model of one actor-relative inference result, not another
@@ -216,7 +216,7 @@ impl ActionSchedule {
                         (obligation.identities.len() == 1)
                             .then(|| obligation.identities.iter().next())
                             .flatten()
-                            .or_else(|| identity_of(view, obligation.card))
+                            .or_else(|| view.identity(obligation.card))
                     })?;
                     is_playable_at(heights, identity).then_some((identity, obligation.source))
                 })

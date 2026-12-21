@@ -6,8 +6,8 @@ use super::{
     ConventionKnowledge, HGroupCardInference, HGroupConnection, HGroupConnectionKind,
     HGroupMoveKind, HGroupPlayObligation, HGroupProfile, HGroupRuleId, HGroupState, HistoricalView,
     IdentityClaims, IdentitySet, LogicalDeductions, MaterializedCardFact, ObservedEvent, PlayerId,
-    PlayerView, Rank, StackTimeline, chop, elimination_finesse_connection, identity_of,
-    is_eventually_useful, is_playable_at, loaded_connection_plan, pending_card_allows_identity,
+    PlayerView, Rank, StackTimeline, chop, elimination_finesse_connection, is_eventually_useful,
+    is_playable_at, loaded_connection_plan, pending_card_allows_identity,
     replay_identity_is_queued, rule_enabled, was_clued_before,
 };
 use crate::h_group::knowledge_effects::{
@@ -1622,7 +1622,7 @@ fn giver_can_rely_on_connector(cx: &SnapshotContext<'_>, identity: Card) -> bool
         .enumerate()
         .flat_map(|(player, hand)| hand.iter().map(move |card| (player, *card)))
         .filter(|(_, card)| {
-            *card != focus && gotten.contains(card) && identity_of(view, *card) == Some(identity)
+            *card != focus && gotten.contains(card) && view.identity(*card) == Some(identity)
         })
         .collect::<Vec<_>>();
     if holders.is_empty() || holders.iter().any(|(player, _)| *player != giver.index()) {
@@ -1739,7 +1739,7 @@ pub(in crate::h_group) fn snapshot_connection_exists(
         }
         let mut simulated = stack_heights;
         for (position, card) in unclued.iter().enumerate() {
-            let Some(identity) = identity_of(view, *card) else {
+            let Some(identity) = view.identity(*card) else {
                 break;
             };
             if identity == expected {
@@ -1808,10 +1808,10 @@ fn snapshot_prompt_exists(
         }
         if candidates
             .iter()
-            .position(|card| identity_of(view, *card) == Some(expected))
+            .position(|card| view.identity(*card) == Some(expected))
             .is_some_and(|correct| {
                 candidates[..correct].iter().all(|card| {
-                    identity_of(view, *card).map_or_else(
+                    view.identity(*card).map_or_else(
                         || {
                             let possibilities =
                                 IdentitySet::from_mask(facts[card.index()].identity_mask());
@@ -1875,7 +1875,7 @@ fn snapshot_direct_reverse_finesse_exists(
     let visible = finesse_candidates.iter().any(|(actor_index, cards)| {
         let mut simulated = stack_heights;
         cards.iter().enumerate().any(|(position, card)| {
-            let identity = identity_of(view, *card).or_else(|| {
+            let identity = view.identity(*card).or_else(|| {
                 (*actor_index == view.observer.index()
                     && facts[card.index()].identity_mask() == 1 << expected.index())
                 .then_some(expected)
@@ -1916,7 +1916,7 @@ pub(in crate::h_group) fn snapshot_accounted(
             && if hands[view.observer.index()].contains(&card) {
                 facts[card.index()].allows(identity)
             } else {
-                identity_of(view, card) == Some(identity)
+                view.identity(card) == Some(identity)
             }
     })
 }
@@ -1970,7 +1970,7 @@ pub(in crate::h_group) fn snapshot_save_identities(
                     && !is_playable_at(stack_heights, *identity)
                     && discarded[identity.index()] + 1 == identity.rank.copies()
                     && !hands.iter().flatten().copied().any(|card| {
-                        card != focus && identity_of(view, card) == Some(*identity)
+                        card != focus && view.identity(card) == Some(*identity)
                     })
                 }
             }
@@ -1993,7 +1993,7 @@ pub(in crate::h_group) fn snapshot_two_save_allowed(
         .filter(|(player, _)| *player != giver.index())
         .flat_map(|(_, hand)| hand)
         .copied()
-        .filter(|card| *card != focus && identity_of(view, *card) == Some(identity))
+        .filter(|card| *card != focus && view.identity(*card) == Some(identity))
         .collect::<Vec<_>>();
     visible.is_empty() || visible.iter().all(|card| chops.contains(&Some(*card)))
 }
@@ -2026,7 +2026,7 @@ pub(in crate::h_group) fn snapshot_good_touch_identities(
                 && !hands.iter().flatten().copied().any(|candidate| {
                     candidate != card
                         && gotten.contains(&candidate)
-                        && identity_of(view, candidate) == Some(*identity)
+                        && view.identity(candidate) == Some(*identity)
                 })
         })
         .fold(0, |mask, identity| mask | (1 << identity.index()));

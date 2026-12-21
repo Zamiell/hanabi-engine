@@ -169,7 +169,7 @@ fn known_before_turn(view: &PlayerView, turn: u32) -> PlayerView {
     let observer = known.observer.index();
     for card in &mut known.hands[observer] {
         if card.identity.is_none() {
-            card.identity = super::identity::identity_of(view, card.id);
+            card.identity = view.identity(card.id);
         }
     }
     known
@@ -3124,8 +3124,7 @@ impl ReplayReducer {
                 .map(|(step_index, step)| {
                     let hand = &self.hands[step.actor.index()];
                     let card = step.cards.iter().chain(hand).copied().find(|card| {
-                        hand.contains(card)
-                            && super::identity_of(view, *card) == Some(step.expected)
+                        hand.contains(card) && view.identity(*card) == Some(step.expected)
                     })?;
                     Some((step_index, step, card))
                 })
@@ -3756,9 +3755,7 @@ mod prefix_reuse {
                         .view_for(PlayerId::new(observer))
                         .unwrap();
                     for card in &mut actual.hands[usize::from(observer)] {
-                        card.identity = card
-                            .identity
-                            .or_else(|| super::super::identity::identity_of(&view, card.id));
+                        card.identity = card.identity.or_else(|| view.identity(card.id));
                     }
                     let truncated = known_before_turn(&view, past);
                     assert_eq!(truncated, actual, "{name} observer {observer} turn {past}");

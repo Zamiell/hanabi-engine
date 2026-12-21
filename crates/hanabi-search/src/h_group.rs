@@ -111,8 +111,8 @@ use hand::{
 };
 use hypothesis::{InterpretationHypotheses, InterpretationSource};
 use identity::{
-    card_is_trash, identity_of, is_card_identity_accounted_trash, is_convention_trash,
-    is_eventually_useful, is_playable_at, is_playable_now, is_trash_at, sight_of,
+    card_is_trash, is_card_identity_accounted_trash, is_convention_trash, is_eventually_useful,
+    is_playable_at, is_playable_now, is_trash_at, sight_of,
 };
 use information_value::convention_information_value;
 pub use inspect::describe_reading;
@@ -2168,7 +2168,7 @@ fn has_higher_basic_priority(
                 .filter(|(player, _)| *player != actor.index())
                 .flat_map(|(_, other_hand)| other_hand)
                 .any(|other| {
-                    identity_of(view, *other) == Some(next)
+                    view.identity(*other) == Some(next)
                         && (forced_playable.contains(other)
                             || (explicitly_clued.contains(other)
                                 && (convention_facts.known_identity(*other) == Some(next)
@@ -2475,7 +2475,7 @@ impl ConnectionPlanningContext<'_> {
             let expected_rank = usize::from(height + offset);
             let expected = Card::new(focus_identity.suit, Rank::ALL[expected_rank]);
             let matches_expected = |card: CardId| {
-                identity_of(view, card) == Some(expected)
+                view.identity(card) == Some(expected)
                     || clues.iter().rev().any(|clue| {
                         clue.focus == card
                             && clue.focus_identities == IdentitySet::singleton(expected)
@@ -2603,7 +2603,7 @@ impl ConnectionPlanningContext<'_> {
                             expected,
                             stack_heights,
                         )
-                        && identity_of(view, *card) == Some(expected)
+                        && view.identity(*card) == Some(expected)
                 })
                 .collect::<Vec<_>>();
             if !directly_clued.is_empty() {
@@ -2633,7 +2633,7 @@ impl ConnectionPlanningContext<'_> {
                         && !invisibly_clued.contains(card)
                         && !scheduled_cards.contains(card)
                 })?;
-                (identity_of(view, card) == Some(expected)
+                (view.identity(card) == Some(expected)
                     && !already_playing.contains(&card)
                     && !pending
                         .iter()
@@ -2676,7 +2676,7 @@ impl ConnectionPlanningContext<'_> {
                                 expected,
                                 stack_heights,
                             )
-                            && identity_of(view, *card).map_or_else(
+                            && view.identity(*card).map_or_else(
                                 || {
                                     if actor == view.observer && giver == view.observer {
                                         // A clue giver cannot knowingly build a Prompt through
@@ -2751,7 +2751,7 @@ impl ConnectionPlanningContext<'_> {
                                     expected,
                                     stack_heights,
                                 )
-                                && (identity_of(view, *card) == Some(expected)
+                                && (view.identity(*card) == Some(expected)
                                     || facts[card.index()].identity_mask() == 1 << expected.index()
                                     || (actor == view.observer
                                         && facts[card.index()].allows(expected)
@@ -2903,7 +2903,7 @@ impl ConnectionPlanningContext<'_> {
                         *card,
                         expected,
                         allow_blind_reverse_empathy,
-                    ) && (identity_of(view, *card) == Some(expected)
+                    ) && (view.identity(*card) == Some(expected)
                         || (*candidate_index == view.observer.index()
                             && (facts[card.index()].identity_mask() == 1 << expected.index()
                                 || elimination_card_for(view.observer) == Some(*card))))
@@ -2939,7 +2939,7 @@ impl ConnectionPlanningContext<'_> {
                                     *card,
                                     expected,
                                     allow_blind_reverse_empathy,
-                                ) && (identity_of(view, *card) == Some(expected)
+                                ) && (view.identity(*card) == Some(expected)
                                     || (candidate_index == view.observer.index()
                                         && facts[card.index()].identity_mask()
                                             == 1 << expected.index()))
@@ -2979,7 +2979,7 @@ impl ConnectionPlanningContext<'_> {
                             giver,
                             allow_blind_reverse_empathy,
                         ) || (giver != view.observer
-                            && identity_of(view, focus) == Some(focus_identity)
+                            && view.identity(focus) == Some(focus_identity)
                             && !scheduled_connections.is_empty()
                             && scheduled_connections
                                 .iter()
@@ -3008,7 +3008,7 @@ impl ConnectionPlanningContext<'_> {
                         stack_heights,
                     )
                     && !finessed_for_another_identity(pending, card, expected)
-                    && (identity_of(view, card) == Some(expected)
+                    && (view.identity(card) == Some(expected)
                         || (candidate_index == view.observer.index()
                             && observer_must_hold_reverse_connector(
                                 view, turn, hands, facts, card, expected,
@@ -3217,7 +3217,7 @@ impl ConnectionPlanningContext<'_> {
                             allow_blind_reverse_empathy,
                         )
                 })?;
-                (identity_of(view, card) == Some(expected)).then_some((candidate_index, card))
+                (view.identity(card) == Some(expected)).then_some((candidate_index, card))
             })
             .collect::<Vec<_>>();
         let ambiguous_visible_actor = (visible_finesse_actors.len() > 1)
@@ -3258,7 +3258,7 @@ impl ConnectionPlanningContext<'_> {
                 // the validity of the whole clue. Select before checking
                 // visibility so a wrong selected card cannot be skipped.
                 (!scheduled_cards.contains(&card)
-                    && (actor == view.observer || identity_of(view, card) == Some(expected)))
+                    && (actor == view.observer || view.identity(card) == Some(expected)))
                 .then_some(card)
                 .into_iter()
                 .collect()
@@ -3288,7 +3288,7 @@ impl ConnectionPlanningContext<'_> {
                 } else {
                     unclued
                         .iter()
-                        .position(|card| identity_of(view, *card) == Some(expected))
+                        .position(|card| view.identity(*card) == Some(expected))
                         .filter(|position| {
                             // Visibility alone does not make a connector
                             // eligible. It must be on Finesse Position, or
@@ -3332,7 +3332,7 @@ impl ConnectionPlanningContext<'_> {
                     && cards.len() == 1
                     && cards
                         .first()
-                        .is_some_and(|card| identity_of(view, *card) == Some(expected))
+                        .is_some_and(|card| view.identity(*card) == Some(expected))
                 {
                     continue;
                 }
@@ -3402,7 +3402,7 @@ fn extend_queued_finesse_with_playable_layers(
         let player = (giver.index() + distance) % player_count;
         player != target.index()
             && finesse_position_id(&hands[player], &gotten, 0)
-                .is_some_and(|card| identity_of(view, card) == Some(expected))
+                .is_some_and(|card| view.identity(card) == Some(expected))
     });
     if nearer_visible_connector {
         return None;
@@ -3417,7 +3417,7 @@ fn extend_queued_finesse_with_playable_layers(
         if gotten.contains(&card) {
             continue;
         }
-        let identity = identity_of(view, card)?;
+        let identity = view.identity(card)?;
         if !is_playable_at(stack_heights, identity) {
             return None;
         }
@@ -3543,7 +3543,7 @@ fn convention_focus_is_live_identity(
         .copied()
         .filter(|other| *other != card)
     {
-        let claimed = identity_of(view, other).or_else(|| {
+        let claimed = view.identity(other).or_else(|| {
             let clue = clues.iter().rev().find(|clue| clue.focus == other)?;
             let identities = clue
                 .play_identities
@@ -3613,7 +3613,7 @@ fn replay_identity_is_queued(view: &PlayerView, replay: &HGroupState, identity: 
     };
     replay.pending_connections.identity_is_queued(identity)
         || replay.cards.already_playing.iter().any(|card| {
-            identity_of(view, *card) == Some(identity)
+            view.identity(*card) == Some(identity)
                 || replay.clues.iter().rev().any(|clue| {
                     clue.focus == *card && clue.focus_identities == IdentitySet::singleton(identity)
                 })
@@ -3624,14 +3624,6 @@ fn replay_identity_is_queued(view: &PlayerView, replay: &HGroupState, identity: 
                     card_is_still_held(*card) && *identities == IdentitySet::singleton(identity)
                 })
             }))
-}
-
-fn identity_set(identities: impl IntoIterator<Item = Card>) -> IdentitySet {
-    identities
-        .into_iter()
-        .fold(IdentitySet::default(), |set, identity| {
-            set.union(IdentitySet::singleton(identity))
-        })
 }
 
 #[cfg(test)]

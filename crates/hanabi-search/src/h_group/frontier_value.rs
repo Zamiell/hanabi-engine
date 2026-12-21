@@ -239,7 +239,7 @@ fn evaluate_observed(
                     inferred
                         .playable_now
                         .contains(&card.card)
-                        .then(|| super::identity_of(frontier, card.card))
+                        .then(|| frontier.identity(card.card))
                         .flatten()
                 })
                 .filter(|identity| is_eventually_useful(frontier, *identity))
@@ -262,7 +262,7 @@ fn evaluate_observed(
                 // when it cannot play soon. Otherwise a valuable Save
                 // would count only as a hand blockage in this assessment.
                 was_clued_before(frontier, frontier.turn, card.card)
-                    .then(|| super::identity_of(frontier, card.card))
+                    .then(|| frontier.identity(card.card))
                     .flatten()
             });
             if let Some(identity) = promised

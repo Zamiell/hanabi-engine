@@ -3,8 +3,8 @@ use super::{
     HGroupClueInterpretation, HGroupClueKind, HGroupConnectionKind, HGroupMoveKind,
     HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent, ObservedHistoryEntry,
     PlayerId, PlayerView, Rank, card_is_trash, chop, finesse_position_id, focus,
-    has_higher_basic_priority, identity_of, is_playable_at, is_trash_at, next_player,
-    protected_cards, push_signal, same_turn_signal, unassigned_finesse_ranks, was_clued_before,
+    has_higher_basic_priority, is_playable_at, is_trash_at, next_player, protected_cards,
+    push_signal, same_turn_signal, unassigned_finesse_ranks, was_clued_before,
 };
 use crate::h_group::interpretation_resolution::supersedes;
 use crate::h_group::{FixObligations, ProvenancedCardSet};
@@ -726,7 +726,7 @@ pub(in crate::h_group) fn apply_charm_effects(
         } => {
             let interpretation = clues.iter().rev().find(|clue| clue.turn == entry.turn);
             let charm_focus = interpretation.and_then(|clue| {
-                identity_of(view, clue.focus).filter(|identity| {
+                view.identity(clue.focus).filter(|identity| {
                     identity.rank == Rank::Four
                         && stack_heights[identity.suit.index()] == 0
                         && !chop_moved.contains(&clue.focus)
@@ -807,7 +807,7 @@ pub(in crate::h_group) fn apply_charm_effects(
                         Some(actor),
                         HGroupMoveKind::Charm,
                         vec![charmed],
-                        identity_of(view, charmed),
+                        view.identity(charmed),
                     );
                 }
             }
@@ -962,7 +962,7 @@ pub(in crate::h_group) fn apply_charm_effects(
                     },
                 ))
                 .union(
-                    identity_of(view, delayed.focus)
+                    view.identity(delayed.focus)
                         .map_or_else(IdentitySet::default, IdentitySet::singleton),
                 );
             let connectors = focus_identities.iter().fold(
@@ -1004,7 +1004,7 @@ pub(in crate::h_group) fn apply_charm_effects(
             let gotten = protected_cards(explicitly_clued, invisibly_clued, chop_moved);
             let clued_connector = hands[actor.index()]
                 .iter()
-                .any(|card| gotten.contains(card) && identity_of(view, *card) == Some(connector));
+                .any(|card| gotten.contains(card) && view.identity(*card) == Some(connector));
             let hesitation =
                 finesse_position_id(&hands[actor.index()], &gotten, 0).filter(|card| {
                     crate::h_group::sight_of(view, *card).may_be(|identity| identity == connector)
@@ -1025,7 +1025,7 @@ pub(in crate::h_group) fn apply_charm_effects(
                     Rank::ALL[usize::from(connector.rank.number())],
                 );
                 finesse_position_id(&hands[player.index()], &gotten, 0)
-                    .and_then(|card| identity_of(view, card))
+                    .and_then(|card| view.identity(card))
                     == Some(successor)
             });
             if creates_self_component {
@@ -1074,7 +1074,7 @@ pub(in crate::h_group) fn apply_charm_effects(
                 for candidate in hand
                     .iter()
                     .copied()
-                    .filter(|candidate| identity_of(view, *candidate) == Some(*identity))
+                    .filter(|candidate| view.identity(*candidate) == Some(*identity))
                 {
                     let position = hand
                         .iter()
@@ -1098,12 +1098,12 @@ pub(in crate::h_group) fn apply_charm_effects(
                     .expect("matching Blaze card remains in a hand");
                 let holder_has_layer = (0..position).any(|earlier| {
                     finesse_position_id(&hands[matching_owner], &gotten, earlier)
-                        .and_then(|card| identity_of(view, card))
+                        .and_then(|card| view.identity(card))
                         .is_some_and(|identity| is_playable_at(stack_heights, identity))
                 });
                 let actor_has_layer = (0..position).any(|earlier| {
                     finesse_position_id(&hands[actor.index()], &gotten, earlier)
-                        .and_then(|card| identity_of(view, card))
+                        .and_then(|card| view.identity(card))
                         .is_some_and(|identity| is_playable_at(stack_heights, identity))
                 });
                 if holder_has_layer || actor_has_layer {
@@ -1121,7 +1121,7 @@ pub(in crate::h_group) fn apply_charm_effects(
                         Some(actor),
                         HGroupMoveKind::BlazeDiscard,
                         vec![blaze, matching],
-                        identity_of(view, blaze),
+                        view.identity(blaze),
                     );
                     return;
                 }

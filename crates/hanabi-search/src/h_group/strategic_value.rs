@@ -3,7 +3,7 @@ use super::line_state::{ProjectedLineState, card_owner, projected_line_state};
 use super::{
     Action, Card, CardId, ClueProposal, CluePurpose, HGroupMoveKind, HGroupProfile, HGroupRuleId,
     IdentitySet, LineOutcome, LogicalDeductions, PlayerId, PlayerView, Rank,
-    RecipientCardDisposition, compiled_baseline_team, compiled_prospective_clue, identity_of,
+    RecipientCardDisposition, compiled_baseline_team, compiled_prospective_clue,
     is_eventually_useful, is_playable_at, is_playable_now, rule_enabled,
 };
 
@@ -492,7 +492,7 @@ fn bottom_deck_risk_protection(
             // https://hanabi.github.io/beginner/other-general-strategy/#give-play-clues-over-save-clues
             scheduled_play_continuation_value(source, baseline, owner, heights).is_none()
         })
-        .filter_map(|card| identity_of(source, card))
+        .filter_map(|card| source.identity(card))
         .filter(|identity| {
             is_eventually_useful(source, *identity)
                 && !is_playable_now(source, *identity)
@@ -685,7 +685,7 @@ fn secured_critical_chop_deadline_value(
                 return None;
             }
             let chop = baseline.chop?;
-            let identity = identity_of(source, chop)?;
+            let identity = source.identity(chop)?;
             if identity.rank != Rank::Five && !super::is_critical_save_identity(source, identity) {
                 return None;
             }
@@ -714,7 +714,8 @@ fn occupies_next_turn(
         }
         let state = &baselines[seat];
         if let [card] = state.playable_now.as_slice()
-            && let Some(identity) = identity_of(source, *card)
+            && let Some(identity) = source
+                .identity(*card)
                 .or_else(|| state.epistemic.belief(*card)?.known_identity())
                 .filter(|identity| is_playable_at(heights, *identity))
         {
@@ -837,7 +838,8 @@ fn scheduled_play_continuation_value(
             .map(|(card, identities)| (*card, identities.iter().next().expect("singleton"))),
     );
     commitments.extend(state.playable_now.iter().copied().filter_map(|card| {
-        identity_of(source, card)
+        source
+            .identity(card)
             .or_else(|| state.epistemic.belief(card)?.known_identity())
             .map(|identity| (card, identity))
     }));
@@ -1314,7 +1316,7 @@ mod tests {
                 assert!(allowed.contains(&action.card), "{outcome:#?}");
                 assert_eq!(
                     action.identities,
-                    IdentitySet::singleton(identity_of(&source, action.card).unwrap()),
+                    IdentitySet::singleton(source.identity(action.card).unwrap()),
                     "{outcome:#?}"
                 );
             }
@@ -1368,7 +1370,7 @@ mod tests {
                 outcome
                     .protected_cards
                     .iter()
-                    .map(|card| (*card, identity_of(&source, *card)))
+                    .map(|card| (*card, source.identity(*card)))
                     .collect::<Vec<_>>()
             );
         }

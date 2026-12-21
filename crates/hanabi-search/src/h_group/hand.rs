@@ -1,6 +1,17 @@
-use hanabi_core::{Card, CardId, ObservedCard, ObservedEvent, PlayerView, Rank};
+use hanabi_core::{Card, CardId, Clue, ObservedCard, ObservedEvent, PlayerId, PlayerView, Rank};
 
 use super::CardSet;
+
+/// The cards in `target`'s hand that `clue` would touch, as `view` sees them.
+/// Cards whose identity the view does not show (the observer's own) are left
+/// out.
+pub(crate) fn touched_cards(view: &PlayerView, target: PlayerId, clue: Clue) -> Vec<CardId> {
+    view.hands[target.index()]
+        .iter()
+        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
+        .map(|card| card.id)
+        .collect()
+}
 
 pub(super) fn chop(hand: &[CardId], gotten: &CardSet) -> Option<CardId> {
     hand.iter().copied().find(|card| !gotten.contains(card))

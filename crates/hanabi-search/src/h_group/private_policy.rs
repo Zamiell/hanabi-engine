@@ -153,7 +153,7 @@ fn enumerate(
                             .iter()
                             .find(|(c, _)| *c == o)
                             .map(|(_, i)| *i)
-                            .or_else(|| super::identity_of(public, o))
+                            .or_else(|| public.identity(o))
                     }) == Some(identity)
                 }) {
                     continue;

@@ -1,6 +1,6 @@
 use super::line_state::projected_line_state;
 use super::{
-    Card, CardId, CompiledProspectiveClue, HGroupMoveKind, PlayerId, PlayerView, identity_of,
+    Card, CardId, CompiledProspectiveClue, HGroupMoveKind, PlayerId, PlayerView,
     is_eventually_useful,
 };
 
@@ -238,7 +238,7 @@ pub(super) fn compile_named_line_metrics(
                         .clues
                         .iter()
                         .find(|clue| clue.turn == source.turn)
-                        .and_then(|clue| identity_of(source, clue.focus))
+                        .and_then(|clue| source.identity(clue.focus))
                         .is_some_and(|focus| {
                             is_eventually_useful(source, focus)
                                 && (1..focus.rank.number()).all(|rank| {

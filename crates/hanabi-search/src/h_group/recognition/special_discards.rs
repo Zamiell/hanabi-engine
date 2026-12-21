@@ -1,8 +1,7 @@
 use super::{
     CardSet, ConnectionManager, ConnectionObligation, ConventionJournal, HGroupConnectionKind,
     HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, ObservedEvent, PlayerId, PlayerView,
-    PromiseId, identity_of, is_playable_at, is_trash_at, push_signal, same_turn_signal,
-    was_clued_before,
+    PromiseId, is_playable_at, is_trash_at, push_signal, same_turn_signal, was_clued_before,
 };
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -59,7 +58,8 @@ pub(in crate::h_group) fn apply_transfer_effects(
         let index = (player.index() + distance) % hands.len();
         if let Some(target_card) = hands[index].iter().rev().copied().find(|candidate| {
             (explicitly_clued.contains(candidate) || invisibly_clued.contains(candidate))
-                && identity_of(view, *candidate)
+                && view
+                    .identity(*candidate)
                     .or_else(|| signals.facts().known_identity(*candidate))
                     .or_else(|| {
                         let literal = context.before.facts[candidate.index()].identity_mask();
@@ -140,7 +140,7 @@ pub(in crate::h_group) fn apply_transfer_effects(
                 .iter()
                 .copied()
                 .enumerate()
-                .find(|(_, candidate)| identity_of(view, *candidate) == Some(*identity))
+                .find(|(_, candidate)| view.identity(*candidate) == Some(*identity))
             else {
                 continue;
             };
@@ -150,7 +150,7 @@ pub(in crate::h_group) fn apply_transfer_effects(
             } else {
                 let mut heights = stack_heights;
                 ungotten[..layer].iter().all(|layer_card| {
-                    let Some(layer_identity) = identity_of(view, *layer_card) else {
+                    let Some(layer_identity) = view.identity(*layer_card) else {
                         return false;
                     };
                     let suit = layer_identity.suit.index();

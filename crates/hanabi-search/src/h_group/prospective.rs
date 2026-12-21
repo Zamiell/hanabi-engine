@@ -4,8 +4,8 @@ use super::{
     HGroupMoveKind, HGroupProfile, HGroupSaveKind, HGroupState, IdentitySet, LogicalDeductions,
     MAX_CLUE_TOKENS, ObservedCard, ObservedEvent, ObservedHistoryEntry, PerspectiveDepth,
     PerspectiveProjector, PlayerId, PlayerView, ProspectiveTransition, Rank, RefCell, chop,
-    convention_card_inferences, identity_of, infer_h_group, infer_h_group_from_replay,
-    is_playable_now, next_player, replay_h_group_inner, replay_identity_is_queued,
+    convention_card_inferences, infer_h_group, infer_h_group_from_replay, is_playable_now,
+    next_player, replay_h_group_inner, replay_identity_is_queued,
 };
 use crate::information_set::HandAssignmentVisitEnd;
 use std::rc::Rc;
@@ -271,7 +271,7 @@ impl CompiledProspectiveClue {
             })
             .flat_map(|signal| &signal.cards)
         {
-            let Some(identity) = identity_of(source, *card) else {
+            let Some(identity) = source.identity(*card) else {
                 continue;
             };
             if promises
@@ -493,7 +493,7 @@ pub(super) fn repairs_recipient_connection(
     {
         return false;
     }
-    let Some(actual) = identity_of(source, connection.card) else {
+    let Some(actual) = source.identity(connection.card) else {
         return false;
     };
     if !before.inferred.playable_now.contains(&connection.card)
@@ -1117,7 +1117,7 @@ pub(super) fn project_recipient_arrival(
         if let Action::Play(card) = action
             && super::sight_of(&position, card).is_seen_as(|identity| {
                 touched.iter().any(|touched| {
-                    *touched != card && identity_of(&position, *touched) == Some(identity)
+                    *touched != card && position.identity(*touched) == Some(identity)
                 })
             })
         {
@@ -1247,7 +1247,8 @@ fn duplicates_good_touch_superposition(
             // still has an ambiguous old note. That note cannot reserve suits
             // the giver knows the card does not have. Hidden source cards
             // retain their uncertainty; this supplies no private face to them.
-            let settled_identity = identity_of(source, interpretation.focus)
+            let settled_identity = source
+                .identity(interpretation.focus)
                 .or_else(|| {
                     projection
                         .replay
@@ -1431,7 +1432,7 @@ pub(super) fn prospective_clue_hazard(
             && is_new_connection(connection, &baseline.replay)
             && touched.iter().any(|card| {
                 !connection.cards.contains(card)
-                    && identity_of(source, *card) == Some(connection.expected)
+                    && source.identity(*card) == Some(connection.expected)
                     // A collateral card the recipient knows is trash carries
                     // no competing play promise. Keep checking genuinely new
                     // duplicate promises, using pre-clue Good Touch evidence.
@@ -1471,7 +1472,7 @@ fn recipient_follow_up_is_unsafe(
     target: PlayerId,
     focus: CardId,
 ) -> bool {
-    let Some(identity) = identity_of(source, focus) else {
+    let Some(identity) = source.identity(focus) else {
         return true;
     };
     let after_play = ProspectiveTransition::successful_play(after_clue, target, focus, identity);
@@ -1617,7 +1618,8 @@ fn has_intervening_playable_predecessor(
     replay: &HGroupState,
     focus: CardId,
 ) -> bool {
-    identity_of(source, focus)
+    source
+        .identity(focus)
         .filter(|identity| identity.rank != Rank::One)
         .is_some_and(|focus_identity| {
             let predecessor = Card::new(
@@ -1636,7 +1638,7 @@ fn has_intervening_playable_predecessor(
                         replay.hands[player].iter().copied().any(|card| {
                             (replay.cards.already_playing.contains(&card)
                                 || replay.cards.explicitly_clued.contains(&card))
-                                && identity_of(source, card) == Some(predecessor)
+                                && source.identity(card) == Some(predecessor)
                                 && is_playable_now(source, predecessor)
                         })
                     })
@@ -1873,7 +1875,7 @@ pub(super) fn subjective_view_before_action(
                 .map(|card| ObservedCard {
                     id: *card,
                     identity: (player != observer.index())
-                        .then(|| identity_of(source, *card))
+                        .then(|| source.identity(*card))
                         .flatten(),
                     clues: facts[card.index()],
                 })
@@ -1891,7 +1893,7 @@ pub(super) fn subjective_view_before_action(
             } = &mut entry.event
             {
                 *identity = (*player != observer)
-                    .then(|| identity_of(source, *card))
+                    .then(|| source.identity(*card))
                     .flatten();
             }
             entry

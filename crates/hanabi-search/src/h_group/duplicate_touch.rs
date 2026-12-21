@@ -6,7 +6,7 @@ use std::cell::Cell;
 
 use super::{
     Action, Card, CardId, ClueProposal, HGroupProfile, IdentitySet, PerspectiveDepth,
-    PerspectiveProjector, PlayerId, PlayerView, compiled_prospective_clue, identity_of,
+    PerspectiveProjector, PlayerId, PlayerView, compiled_prospective_clue,
     infer_h_group_from_replay, is_eventually_useful, is_playable_now, ordered_playable_cards,
     select_h_group_action, was_clued_before,
 };
@@ -49,7 +49,7 @@ pub(super) fn certify(
         .iter()
         .find(|meaning| meaning.turn == source.turn && meaning.target == target)?
         .focus;
-    let duplicate = identity_of(source, focus)?;
+    let duplicate = source.identity(focus)?;
     if !is_playable_now(source, duplicate) {
         return None;
     }
@@ -69,7 +69,7 @@ pub(super) fn certify(
         .collect::<Vec<_>>();
     let future = collateral
         .iter()
-        .filter_map(|card| identity_of(source, *card))
+        .filter_map(|card| source.identity(*card))
         .filter(|identity| *identity != duplicate)
         .collect::<Vec<_>>();
     let successor = *future.first()?;
@@ -78,7 +78,7 @@ pub(super) fn certify(
         || future.iter().any(|identity| *identity != successor)
         || !collateral
             .iter()
-            .any(|card| identity_of(source, *card) == Some(duplicate))
+            .any(|card| source.identity(*card) == Some(duplicate))
         || collateral.iter().any(|card| {
             super::sight_of(source, *card)
                 .may_be(|identity| !is_eventually_useful(source, identity))
@@ -214,7 +214,7 @@ fn safe_successor(
     // a wrong first copy must fail, not be silently skipped using visible faces.
     inferred.playable_now = collateral.to_vec();
     let first = *ordered_playable_cards(d.view(), &inferred, profile).first()?;
-    if identity_of(public, first) != Some(successor) {
+    if public.identity(first) != Some(successor) {
         return None;
     }
     if collateral.iter().any(|card| {

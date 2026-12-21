@@ -304,13 +304,13 @@ fn first_seed_known_own_copy_prevents_false_discard_elimination() {
                 &view,
                 view.current_player,
                 card,
-                identity_of(&view, card).unwrap(),
+                view.identity(card).unwrap(),
             ),
             Action::Discard(card) => ProspectiveTransition::discard(
                 &view,
                 view.current_player,
                 card,
-                identity_of(&view, card).unwrap(),
+                view.identity(card).unwrap(),
             ),
         };
     }
@@ -678,7 +678,7 @@ fn first_seed_forecast_discharge_needs_giver_evidence() {
                 &view,
                 actor,
                 card,
-                super::super::identity_of(&view, card).unwrap(),
+                view.identity(card).unwrap(),
             ),
             Action::Play(_) => unreachable!(),
         };
@@ -3664,7 +3664,7 @@ fn first_replay_move_thirty_bluff_must_not_touch_played_purple_one() {
     let view = state.view_for(state.current_player()).unwrap();
     assert_eq!(view.play_stacks[Suit::Purple.index()].len(), 1);
     assert_eq!(
-        identity_of(&view, CardId::new(26)),
+        view.identity(CardId::new(26)),
         Some(Card::new(Suit::Purple, Rank::One))
     );
     let deductions = LogicalDeductions::new(view).unwrap();
@@ -6817,7 +6817,7 @@ fn reviewed_hidden_fix_survives_nested_perspectives() {
             );
             if source == PlayerId::new(0) {
                 assert_eq!(
-                    identity_of(d.view(), CardId::new(3)),
+                    d.view().identity(CardId::new(3)),
                     None,
                     "recognizing the Fix must not assign its hypothetical face"
                 );

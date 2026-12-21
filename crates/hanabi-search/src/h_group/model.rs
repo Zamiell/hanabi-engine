@@ -367,6 +367,30 @@ pub struct HGroupInferences {
 }
 
 impl HGroupInferences {
+    /// The inference for the observer's own `card`, if it is in their hand.
+    #[must_use]
+    pub fn card(&self, card: CardId) -> Option<&HGroupCardInference> {
+        self.cards.iter().find(|inference| inference.card == card)
+    }
+
+    /// Whether `card` carries a forced play obligation (a Trash Push or an
+    /// Ignition, for example).
+    #[must_use]
+    pub fn is_forced_play(&self, card: CardId) -> bool {
+        self.cards.iter().any(|inference| {
+            inference.card == card
+                && inference.play_obligation == Some(HGroupPlayObligation::Forced)
+        })
+    }
+
+    /// Whether a card promised playable now is a forced play.
+    #[must_use]
+    pub fn has_forced_play(&self) -> bool {
+        self.playable_now
+            .iter()
+            .any(|card| self.is_forced_play(*card))
+    }
+
     #[must_use]
     pub fn is_saved(&self, card: CardId) -> bool {
         self.cards

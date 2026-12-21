@@ -5,7 +5,7 @@ use hanabi_core::{Action, Card, CardId, ObservedEvent, PlayerId, PlayerView};
 
 use super::{
     HGroupInferences, HGroupMoveKind, HGroupPlayObligation, HiddenCardCondition, LogicalDeductions,
-    identity_of, was_clued_before,
+    was_clued_before,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -216,7 +216,7 @@ fn assess_kind(view: &PlayerView, requirement: &ProjectionRequirement) -> Depend
             clue_turn,
             heights,
         } => {
-            let Some(focus) = identity_of(view, focus) else {
+            let Some(focus) = view.identity(focus) else {
                 return DependencyStatus::Conditional { witness: None };
             };
             let clued = view

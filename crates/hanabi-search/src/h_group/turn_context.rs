@@ -1,6 +1,6 @@
 use hanabi_core::{Card, CardId, ClueFacts, ObservedEvent, ObservedHistoryEntry, PlayerView};
 
-use super::{CardSet, identity_of};
+use super::CardSet;
 
 /// Identity information legally available immediately before one history turn.
 ///
@@ -60,7 +60,7 @@ impl<'a> HistoricalView<'a> {
             });
         }
 
-        identity_of(self.source, card)
+        self.source.identity(card)
     }
 
     /// Whether an unknown card can still be this identity at this history turn.

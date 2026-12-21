@@ -3,7 +3,7 @@ use super::{
     ConnectionTransitionReason, ConventionJournal, HGroupClueInterpretation, HGroupClueKind,
     HGroupConnectionKind, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet,
     ObservedEvent, ObservedHistoryEntry, PlayerView, PromiseId, Rank, RequiredFix, chop,
-    finesse_position_id, five_pulled_card, identity_of, is_playable_at, is_trash_at, next_player,
+    finesse_position_id, five_pulled_card, is_playable_at, is_trash_at, next_player,
     protected_cards, push_signal, same_turn_signal, unassigned_finesse_ranks, was_clued_before,
 };
 use crate::h_group::model::FixObligations;
@@ -34,7 +34,7 @@ pub(in crate::h_group) fn apply_elimination_effects(
             && !hands.iter().enumerate().any(|(owner, hand)| {
                 owner != player.index()
                     && hand.iter().any(|candidate| {
-                        identity_of(view, *candidate).or_else(|| {
+                        view.identity(*candidate).or_else(|| {
                             signals
                                 .facts()
                                 .known_identity_before(*candidate, entry.turn)
@@ -402,7 +402,7 @@ pub(in crate::h_group) fn apply_five_tech_effects(
     let Some(pulled) = five_pulled_card(&hands[target.index()], touched, &gotten) else {
         return;
     };
-    let Some(identity) = identity_of(view, pulled) else {
+    let Some(identity) = view.identity(pulled) else {
         return;
     };
     let height = stack_heights[identity.suit.index()];
@@ -424,7 +424,7 @@ pub(in crate::h_group) fn apply_five_tech_effects(
         }
         let connector = Card::new(identity.suit, Rank::ALL[usize::from(height)]);
         let Some(card) = finesse_position_id(&hands[actor.index()], &gotten, 0)
-            .filter(|card| identity_of(view, *card) == Some(connector))
+            .filter(|card| view.identity(*card) == Some(connector))
         else {
             return;
         };
@@ -485,7 +485,7 @@ pub(in crate::h_group) fn apply_five_tech_effects(
         Some(*target),
         kind,
         touched.clone(),
-        touched.iter().find_map(|card| identity_of(view, *card)),
+        touched.iter().find_map(|card| view.identity(*card)),
     );
     if matches!(
         kind,
@@ -502,7 +502,7 @@ pub(in crate::h_group) fn apply_five_tech_effects(
                 HGroupMoveKind::Discharge
             },
             touched.clone(),
-            touched.iter().find_map(|card| identity_of(view, *card)),
+            touched.iter().find_map(|card| view.identity(*card)),
         );
     }
 }
@@ -563,7 +563,7 @@ pub(in crate::h_group) fn apply_out_of_order_effects(
         {
             return false;
         }
-        let Some(focus_identity) = identity_of(view, meaning.focus) else {
+        let Some(focus_identity) = view.identity(meaning.focus) else {
             return false;
         };
         if focus_identity.rank != Rank::Four || stack_heights[focus_identity.suit.index()] != 0 {
@@ -589,14 +589,15 @@ pub(in crate::h_group) fn apply_out_of_order_effects(
         }
         let gotten = protected_cards(explicitly_clued, invisibly_clued, chop_moved);
         let charmed = finesse_position_id(&hands[actor.index()], &gotten, 3).is_some_and(|card| {
-            identity_of(view, card).map_or(actor == view.observer, |identity| {
-                is_playable_at(stack_heights, identity)
-            })
+            view.identity(card)
+                .map_or(actor == view.observer, |identity| {
+                    is_playable_at(stack_heights, identity)
+                })
         });
         let double_bluff_actor = next_player(actor, hands.len());
         let double_bluff_available =
             finesse_position_id(&hands[double_bluff_actor.index()], &gotten, 0)
-                .and_then(|card| identity_of(view, card))
+                .and_then(|card| view.identity(card))
                 .is_some_and(|identity| is_playable_at(stack_heights, identity));
         charmed && !double_bluff_available
     });
@@ -622,7 +623,7 @@ pub(in crate::h_group) fn apply_out_of_order_effects(
         })
     }) {
         let focus = card;
-        let focus_identity = identity_of(view, focus);
+        let focus_identity = view.identity(focus);
         if let Some(identity) = focus_identity {
             required_fixes.insert_unconditional(RequiredFix {
                 actor: next_player(*giver, view.hands.len()),

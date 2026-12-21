@@ -2,7 +2,7 @@
 
 use super::{
     Card, CardId, CardSet, Clue, ConnectionManager, HGroupConnectionKind, PlayerId, PlayerView,
-    Rank, identity_of,
+    Rank,
 };
 
 /// Literal identity established by the clue itself is safe evidence for an
@@ -40,7 +40,7 @@ pub(super) fn connector_identity_before(
     card: CardId,
     turn: u32,
 ) -> Option<Card> {
-    super::identity_of(view, card)
+    view.identity(card)
         .or_else(|| facts.known_identity_before(card, turn))
         .or_else(|| super::identity::settled_own_identity_before(view, card, turn))
 }
@@ -59,7 +59,7 @@ pub(super) fn bluff_connector_is_promised(
     hands
         .iter()
         .flatten()
-        .any(|card| already_playing.contains(card) && identity_of(view, *card) == Some(connector))
+        .any(|card| already_playing.contains(card) && view.identity(*card) == Some(connector))
         || pending.iter().any(|connection| {
             // A Prompt selected by this clue also supplies the truthful
             // connector. Excluding every same-focus connection lets Bluff

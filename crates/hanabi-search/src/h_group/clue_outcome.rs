@@ -4,7 +4,7 @@ use super::{
     Action, ActionCommitment, Card, CardId, ClueProposal, CluedCardSuperposition, HGroupConnection,
     HGroupMoveKind, HGroupProfile, IdentitySet, LineOutcome, PlayerId, PlayerView,
     RecipientCardConsequence, RecipientCardDisposition, card_is_trash, compiled_baseline_team,
-    compiled_prospective_clue, identity_of, is_eventually_useful, is_playable_now,
+    compiled_prospective_clue, is_eventually_useful, is_playable_now,
 };
 
 /// Compile a scheduling alternative with the same owner-relative outcome
@@ -214,7 +214,8 @@ pub(super) fn compile_uncached(
             );
             giver_public_actions.extend(changed_connection_cards.iter().copied().filter_map(
                 |card| {
-                    identity_of(source, card)
+                    source
+                        .identity(card)
                         .filter(|identity| is_eventually_useful(source, *identity))
                         .filter(|identity| {
                             !baseline_public_commitments.contains(&(card, *identity))
@@ -231,7 +232,8 @@ pub(super) fn compile_uncached(
                     .iter()
                     .flat_map(|(_, _, _, cards)| cards.iter().copied())
                     .filter_map(|card| {
-                        identity_of(source, card)
+                        source
+                            .identity(card)
                             .filter(|identity| {
                                 caused_by_clue(card, *identity)
                                     || connects_to_clue_focus(*identity)
@@ -355,7 +357,8 @@ pub(super) fn compile_uncached(
         }
     }
     giver_public_actions.extend(ignition_cards.iter().copied().filter_map(|card| {
-        identity_of(source, card)
+        source
+            .identity(card)
             .and_then(|identity| card_owner(source, card).map(|owner| (card, owner, identity)))
             .map(|(card, owner, identity)| ActionCommitment::exact(card, owner, identity))
     }));
@@ -414,7 +417,8 @@ pub(super) fn compile_uncached(
     // when the provisional Finesse promises are filtered above.
     if let Some(line) = &evidence.named {
         for card in &line.blind_play_cards {
-            if let Some((identity, owner)) = identity_of(source, *card)
+            if let Some((identity, owner)) = source
+                .identity(*card)
                 .filter(|identity| is_eventually_useful(source, *identity))
                 .zip(card_owner(source, *card))
             {
@@ -651,7 +655,10 @@ fn demonstrated_response(
     else {
         return DemonstratedResponse::default();
     };
-    let Some(identity) = identity_of(source, card).filter(|id| is_playable_now(source, *id)) else {
+    let Some(identity) = source
+        .identity(card)
+        .filter(|id| is_playable_now(source, *id))
+    else {
         return DemonstratedResponse::default();
     };
     let after =
@@ -669,7 +676,8 @@ fn demonstrated_response(
             .copied()
             .filter(|card| !before.inferred.playable_now.contains(card))
             .filter_map(|card| {
-                identity_of(source, card)
+                source
+                    .identity(card)
                     .filter(|id| is_playable_now(&after, *id))
                     .map(|identity| ActionCommitment::exact(card, target, identity))
             })

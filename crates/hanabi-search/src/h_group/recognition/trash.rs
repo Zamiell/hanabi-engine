@@ -2,9 +2,8 @@ use super::{
     Card, CardId, CardSet, Clue, ClueFacts, ConnectionManager, ConnectionObligation,
     ConnectionTransitionReason, ConventionJournal, HGroupClueInterpretation, HGroupConnectionKind,
     HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent,
-    ObservedHistoryEntry, PlayerId, PlayerView, Rank, chop, finesse_position_id, identity_of,
-    is_playable_at, is_trash_at, next_player, protected_cards, push_signal, same_turn_signal,
-    was_clued_before,
+    ObservedHistoryEntry, PlayerId, PlayerView, Rank, chop, finesse_position_id, is_playable_at,
+    is_trash_at, next_player, protected_cards, push_signal, same_turn_signal, was_clued_before,
 };
 use crate::h_group::{EffectSource, ProvenancedCardSet};
 
@@ -111,7 +110,7 @@ pub(in crate::h_group) fn apply_trash_effects(
                     Some(*target),
                     HGroupMoveKind::TrashPush,
                     vec![focus],
-                    identity_of(view, focus),
+                    view.identity(focus),
                 );
                 if let Some(position) = last_touch
                     && let Some(pushed) = hand[position + 1..]
@@ -416,7 +415,7 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
     };
     let interpretation = clues.iter().rev().find(|clue| clue.turn == entry.turn);
     let focus_identity =
-        interpretation.and_then(|interpretation| identity_of(view, interpretation.focus));
+        interpretation.and_then(|interpretation| view.identity(interpretation.focus));
     let ejection_actor = next_player(*giver, hands.len());
     // The reactor sees this observer's hidden hand. When the observer's own
     // complete reading supplies the connectors, count the reactor's blind
@@ -514,8 +513,8 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
                 && touched.iter().any(|first| {
                     touched.iter().any(|second| {
                         first != second
-                            && identity_of(view, *first).is_some()
-                            && identity_of(view, *first) == identity_of(view, *second)
+                            && view.identity(*first).is_some()
+                            && view.identity(*first) == view.identity(*second)
                     })
                 })
         });

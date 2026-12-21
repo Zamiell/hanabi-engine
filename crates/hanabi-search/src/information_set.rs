@@ -1,13 +1,11 @@
 use core::fmt;
 
 use hanabi_core::{
-    Card, CardId, ClueFacts, FullState, PlayerView, Rank, Suit, WorldConstructionError,
-    WorldTemplate,
+    Card, CardId, ClueFacts, FullState, IDENTITY_COUNT, PlayerView, Rank, STANDARD_DECK_SIZE, Suit,
+    WorldConstructionError, WorldTemplate,
 };
 
-const CARD_IDENTITY_COUNT: usize = 25;
-const STANDARD_CARD_COUNT: usize = 50;
-type Counts = [u8; CARD_IDENTITY_COUNT];
+type Counts = [u8; IDENTITY_COUNT];
 
 /// The hidden worlds logically consistent with one [`PlayerView`].
 ///
@@ -16,7 +14,7 @@ type Counts = [u8; CARD_IDENTITY_COUNT];
 #[derive(Debug)]
 pub struct InformationSet {
     deductions: LogicalDeductions,
-    known_identities: [Option<Card>; STANDARD_CARD_COUNT],
+    known_identities: [Option<Card>; STANDARD_DECK_SIZE],
     constraint_masks: Vec<u32>,
     deck_cards: Vec<CardId>,
     world_template: WorldTemplate,
@@ -99,7 +97,7 @@ impl FromIterator<Card> for IdentitySet {
 }
 
 impl IdentitySet {
-    pub(crate) const ALL_MASK: u32 = (1 << CARD_IDENTITY_COUNT) - 1;
+    pub(crate) const ALL_MASK: u32 = (1 << IDENTITY_COUNT) - 1;
 
     pub(crate) const fn from_mask(mask: u32) -> Self {
         Self(mask & Self::ALL_MASK)
@@ -113,6 +111,32 @@ impl IdentitySet {
     #[must_use]
     pub const fn singleton(card: Card) -> Self {
         Self(1 << card.index())
+    }
+
+    /// The identities a card's direct clues allow.
+    #[must_use]
+    pub fn from_facts(facts: ClueFacts) -> Self {
+        Self::from_mask(facts.identity_mask())
+    }
+
+    /// The only identity in the set, or `None` unless it has exactly one.
+    #[must_use]
+    pub fn single(self) -> Option<Card> {
+        if self.len() == 1 {
+            self.iter().next()
+        } else {
+            None
+        }
+    }
+
+    pub const fn insert(&mut self, card: Card) {
+        self.0 |= 1 << card.index();
+    }
+
+    /// Whether the set is nonempty and every identity in it satisfies
+    /// `predicate`.
+    pub fn all_nonempty(self, predicate: impl FnMut(Card) -> bool) -> bool {
+        !self.is_empty() && self.iter().all(predicate)
     }
 
     #[must_use]
@@ -161,7 +185,7 @@ impl Iterator for IdentitySetIter {
         }
         let index = self.0.trailing_zeros() as usize;
         self.0 &= self.0 - 1;
-        Some(Card::new(Suit::ALL[index / 5], Rank::ALL[index % 5]))
+        Card::from_index(index)
     }
 }
 
@@ -374,8 +398,8 @@ impl InformationSet {
     pub fn new(view: &PlayerView) -> Result<Self, InformationSetError> {
         let deductions = LogicalDeductions::new(view.clone())?;
 
-        let mut occupied = [false; STANDARD_CARD_COUNT];
-        let mut known_identities = [None; STANDARD_CARD_COUNT];
+        let mut occupied = [false; STANDARD_DECK_SIZE];
+        let mut known_identities = [None; STANDARD_DECK_SIZE];
         let mut constraint_masks = Vec::new();
 
         for hand in &view.hands {
@@ -669,7 +693,7 @@ fn count_identity_worlds(
         .get(slot)
         .copied()
         .unwrap_or(IdentitySet::ALL_MASK);
-    for identity in 0..CARD_IDENTITY_COUNT {
+    for identity in 0..IDENTITY_COUNT {
         if counts[identity] == 0 || allowed & (1 << identity) == 0 {
             continue;
         }
@@ -711,7 +735,7 @@ fn visit_identity_worlds(
         .get(slot)
         .copied()
         .unwrap_or(IdentitySet::ALL_MASK);
-    for identity in 0..CARD_IDENTITY_COUNT {
+    for identity in 0..IDENTITY_COUNT {
         if counts[identity] == 0 || allowed & (1 << identity) == 0 {
             continue;
         }
@@ -735,7 +759,7 @@ fn visit_identity_worlds(
 }
 
 fn mark_location(
-    occupied: &mut [bool; STANDARD_CARD_COUNT],
+    occupied: &mut [bool; STANDARD_DECK_SIZE],
     card: CardId,
 ) -> Result<(), InformationSetError> {
     let Some(slot) = occupied.get_mut(card.index()) else {
@@ -771,7 +795,7 @@ fn set_known_identity(
 }
 
 fn standard_counts() -> Counts {
-    let mut counts = [0; CARD_IDENTITY_COUNT];
+    let mut counts = [0; IDENTITY_COUNT];
     for identity in all_identities() {
         counts[identity_index(identity)] = identity.rank.copies();
     }
@@ -789,7 +813,7 @@ fn identity_index(card: Card) -> usize {
 }
 
 fn identity_from_index(index: usize) -> Card {
-    Card::new(Suit::ALL[index / 5], Rank::ALL[index % 5])
+    Card::from_index(index).expect("identity indexes are below IDENTITY_COUNT")
 }
 
 fn feasible_identities(constraints: &[ClueFacts], counts: Counts) -> Vec<IdentitySet> {
