@@ -1,3 +1,5 @@
+use crate::h_group::interpretation::h_group_rejected_clues_from_replay;
+
 #[test]
 fn learning_path_metadata_covers_every_cumulative_level() {
     assert_eq!(H_GROUP_LEVELS.len(), 26);

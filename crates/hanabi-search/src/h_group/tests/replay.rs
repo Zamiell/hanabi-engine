@@ -1,3 +1,7 @@
+use crate::h_group::interpretation::h_group_rejected_clues_from_replay;
+use crate::h_group::prospective::TeamConventionSnapshot;
+use crate::h_group::prospective::prospective_play_has_unsafe_inference;
+
 use super::*;
 
 #[test]

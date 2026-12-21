@@ -6,7 +6,7 @@
 //! rare moves in the extras chapters of the pinned ruleset.
 
 use std::cell::RefCell;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use hanabi_core::{
     Action, Card, CardId, Clue, ClueFacts, GameStatus, MAX_CLUE_TOKENS, ObservedCard,
@@ -14,8 +14,8 @@ use hanabi_core::{
 };
 
 use crate::{
-    BeliefConstraints, ConventionActionReason, ConventionRejectionReason, HGroupProfile,
-    IdentitySet, LogicalDeductions, RejectedConventionAction,
+    BeliefConstraints, ConventionRejectionReason, HGroupProfile, IdentitySet, LogicalDeductions,
+    RejectedConventionAction,
 };
 
 mod action_analysis;
@@ -83,9 +83,8 @@ mod turn_context;
 use crate::ClueRecognition;
 #[cfg(test)]
 use crate::HGroupLevel;
-use action_analysis::{CompiledHGroupAction, HGroupActionKind, HGroupActionSet};
 pub use action_preference::ActionPreference;
-use action_preference::{TerminalPlanProgress, priority};
+use action_preference::priority;
 use action_schedule::{ActionSchedule, StackTimeline};
 pub use action_schedule::{ActionWindow, TurnCommitment};
 use bluff::{
@@ -98,8 +97,6 @@ use connection::{
     ConnectionClueMatch, ConnectionManager, ConnectionObligation, ConnectionTransitionReason,
     PromiseId,
 };
-use constraint_graph::convention_belief_constraints;
-use constraints::{ConventionRequirementKind, ConventionRequirements};
 pub(crate) use decision::analyze_h_group_convention;
 use decision::infer_h_group;
 #[cfg(test)]
@@ -124,8 +121,7 @@ pub use inspect::describe_reading;
 use interpretation::h_group_clue_candidates;
 use interpretation::{
     SnapshotContext, build_convention_knowledge, convention_card_inferences,
-    elimination_finesse_card, h_group_clue_candidates_from_replay,
-    h_group_rejected_clues_from_replay, infer_clue_to_self, loaded_connection_plan,
+    elimination_finesse_card, h_group_clue_candidates_from_replay, loaded_connection_plan,
     recipient_replay_assessment, snapshot_good_touch_identities, snapshot_play_identities,
     snapshot_save_identities,
 };
@@ -167,12 +163,10 @@ pub use projection_requirements::{
 use prospective::prospective_clue_hazard;
 use prospective::{
     CompiledObserverProjection, CompiledProspectiveClue, SubjectiveReplayRequest,
-    TeamConventionSnapshot, compiled_baseline_team, compiled_prospective_clue,
-    projected_h_group_replay, prospective_clue_has_unsafe_connection,
-    prospective_clue_marks_focus_saved, prospective_clue_primary_interpretation,
-    prospective_clue_primary_kind, prospective_clue_signal_kinds, prospective_clue_view,
-    prospective_play_has_unsafe_inference, prospective_play_view,
-    prospective_team_clue_signal_kinds, subjective_action_context_before,
+    compiled_baseline_team, compiled_prospective_clue, projected_h_group_replay,
+    prospective_clue_has_unsafe_connection, prospective_clue_marks_focus_saved,
+    prospective_clue_primary_interpretation, prospective_clue_signal_kinds, prospective_clue_view,
+    prospective_play_view, prospective_team_clue_signal_kinds, subjective_action_context_before,
     subjective_convention_cards, subjective_playable_cards, with_prospective_analysis_cache,
 };
 use rule_effects::HGroupRuleEffects;
