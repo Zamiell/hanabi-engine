@@ -2120,10 +2120,6 @@ fn push_signal(
     );
 }
 
-fn next_player(player: PlayerId, player_count: usize) -> PlayerId {
-    player.next_player(player_count)
-}
-
 fn was_clued_before(view: &PlayerView, turn: u32, card: CardId) -> bool {
     view.history.iter().take_while(|entry| entry.turn < turn).any(
         |entry| matches!(&entry.event, ObservedEvent::Clued { touched, .. } if touched.contains(&card)),
