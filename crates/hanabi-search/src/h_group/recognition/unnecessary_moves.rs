@@ -3,8 +3,8 @@
 
 use super::{
     Clue, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent,
-    PlayerView, chop, finesse_position_id, focus, is_playable_at, is_trash_at, protected_cards,
-    push_signal, same_turn_signal, was_clued_before,
+    PlayerView, chop, finesse_position_id, focus, is_playable_at, is_trash_at,
+    playable_at_finesse_position, push_signal, was_clued_before,
 };
 use crate::h_group::interpretation_resolution::supersedes;
 
@@ -26,7 +26,9 @@ fn apply_unnecessary_trash_push_at_clue(
     else {
         return;
     };
-    if !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::TrashPush)
+    if !effects
+        .signals
+        .has_at_turn(entry.turn, HGroupMoveKind::TrashPush)
         || !touched.iter().all(|card| {
             IdentitySet::from_facts(context.after.facts[card.index()])
                 .iter()
@@ -35,7 +37,9 @@ fn apply_unnecessary_trash_push_at_clue(
         || touched
             .iter()
             .any(|card| was_clued_before(view, entry.turn, *card))
-        || same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::FixClue)
+        || effects
+            .signals
+            .has_at_turn(entry.turn, HGroupMoveKind::FixClue)
     {
         return;
     }
@@ -55,11 +59,7 @@ fn apply_unnecessary_trash_push_at_clue(
     else {
         return;
     };
-    let mut gotten = protected_cards(
-        effects.explicitly_clued,
-        effects.invisibly_clued,
-        effects.chop_moved,
-    );
+    let mut gotten = effects.gotten();
     gotten.remove(&pushed);
     for card in touched {
         gotten.remove(card);
@@ -104,12 +104,15 @@ fn apply_unnecessary_trash_push_at_clue(
                 if player == *target {
                     return None;
                 }
-                let card = finesse_position_id(&context.after.hands[player.index()], &gotten, 0)?;
-                context
-                    .historical
-                    .identity(card)
-                    .is_some_and(|known| is_playable_at(context.before.stack_heights, known))
-                    .then_some(player)
+                playable_at_finesse_position(
+                    context,
+                    &context.after.hands[player.index()],
+                    &gotten,
+                    0,
+                    context.before.stack_heights,
+                    false,
+                )
+                .map(|_| player)
             })
     } else {
         Some(first)
@@ -222,24 +225,19 @@ pub(in crate::h_group) fn apply_unnecessary_move_effects(
             .historical
             .identity(extra)
             .is_some_and(|known| !is_trash_at(origin.stack_heights, known))
-    }) || effects.signals.iter().any(|signal| {
-        signal.turn == origin.turn
-            && matches!(
-                signal.kind,
-                HGroupMoveKind::FixClue
-                    | HGroupMoveKind::DuplicitousValue
-                    | HGroupMoveKind::DuplicitousTempo
-            )
-    });
+    }) || effects.signals.has_any_at_turn(
+        origin.turn,
+        &[
+            HGroupMoveKind::FixClue,
+            HGroupMoveKind::DuplicitousValue,
+            HGroupMoveKind::DuplicitousTempo,
+        ],
+    );
     if side_benefit {
         return;
     }
 
-    let gotten = protected_cards(
-        effects.explicitly_clued,
-        effects.invisibly_clued,
-        effects.chop_moved,
-    );
+    let gotten = effects.gotten();
     let direct_play_available = [Clue::Suit(identity.suit), Clue::Rank(identity.rank)]
         .into_iter()
         .any(|direct| {
@@ -297,13 +295,14 @@ pub(in crate::h_group) fn apply_unnecessary_move_effects(
                 .players_after(context.after.hands.len())
                 .rev()
                 .find_map(|candidate| {
-                    let card =
-                        finesse_position_id(&context.after.hands[candidate.index()], &gotten, 0)?;
-                    context
-                        .historical
-                        .identity(card)
-                        .is_some_and(|known| is_playable_at(context.before.stack_heights, known))
-                        .then_some(card)
+                    playable_at_finesse_position(
+                        context,
+                        &context.after.hands[candidate.index()],
+                        &gotten,
+                        0,
+                        context.before.stack_heights,
+                        false,
+                    )
                 })
         } else {
             finesse_position_id(&context.after.hands[actor.index()], &gotten, 0)

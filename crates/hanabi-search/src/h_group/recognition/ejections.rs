@@ -6,7 +6,7 @@ use super::{
     ConventionJournal, HGroupMoveKind, HGroupProfile, HGroupRuleEffects, HGroupRuleId,
     HGroupTurnContext, IdentitySet, ObservedEvent, ObservedHistoryEntry, PlayerId, PlayerView,
     Rank, finesse_position_id, is_playable_at, is_trash_at, protected_cards, push_signal,
-    rule_enabled, same_turn_signal, was_clued_before,
+    rule_enabled, was_clued_before,
 };
 use crate::h_group::{EffectSource, ProvenancedCardSet};
 
@@ -244,11 +244,11 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
                 })
         });
     let unknown_dupe_discharge = touched.len() >= 2
-        && !same_turn_signal(signals, entry.turn, HGroupMoveKind::PlayClue)
-        && !signals.iter().any(|signal| {
-            signal.turn == entry.turn
-                && matches!(signal.kind, HGroupMoveKind::FixClue | HGroupMoveKind::Stall)
-        })
+        && !signals.has_at_turn(entry.turn, HGroupMoveKind::PlayClue)
+        && !signals.has_any_at_turn(
+            entry.turn,
+            &[HGroupMoveKind::FixClue, HGroupMoveKind::Stall],
+        )
         && interpretation.is_some_and(|interpretation| {
             let possibilities = IdentitySet::from_facts(facts[interpretation.focus.index()]);
             !possibilities.is_empty()

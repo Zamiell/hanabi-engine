@@ -4,7 +4,7 @@
 use super::{
     Card, CardId, CardSet, Clue, ConnectionObligation, HGroupClueKind, HGroupConnectionKind,
     HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet, PlayerId, PlayerView,
-    PromiseId, RequiredFix, chop, focus, is_playable_at, protected_cards, push_signal,
+    PromiseId, RequiredFix, chop, focus, is_playable_at, push_signal,
 };
 use crate::h_group::EffectSource;
 
@@ -66,11 +66,7 @@ pub(super) fn extended_finesse_plan(
         return None;
     }
     let hands = context.after.hands;
-    let mut gotten = protected_cards(
-        effects.explicitly_clued,
-        effects.invisibly_clued,
-        effects.chop_moved,
-    );
+    let mut gotten = effects.gotten();
     for card in touched {
         gotten.remove(card);
     }
@@ -367,15 +363,8 @@ pub(super) fn apply_lie_component_fix(
         |card| touched.contains(&card),
         |_| None,
     );
-    for card in touched {
-        if !effects
-            .pending
-            .iter()
-            .any(|pending| pending.cards.contains(card))
-        {
-            effects.invisibly_clued.remove(card);
-        }
-    }
+    // Touched cards are released even when they are explicitly clued.
+    effects.release_unbacked(touched.iter().copied(), true);
     effects.required_fixes.retain(|obligation| {
         let required = obligation.required;
         !(required.target == target && touched.contains(&required.focus))

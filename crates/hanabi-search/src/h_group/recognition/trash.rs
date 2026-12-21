@@ -1,7 +1,7 @@
 use super::{
     HGroupConnectionKind, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet,
     ObservedEvent, PlayerId, PlayerView, chop, is_playable_at, is_trash_at, protected_cards,
-    push_signal, same_turn_signal, was_clued_before,
+    push_signal, was_clued_before,
 };
 
 pub(in crate::h_group) fn apply_trash_effects(
@@ -156,9 +156,8 @@ pub(in crate::h_group) fn apply_trash_connection_refinements(
     };
     let Some(trash_focus) = effects
         .signals
-        .iter()
-        .rev()
-        .find(|signal| signal.turn == entry.turn && signal.kind == HGroupMoveKind::TrashPush)
+        .at_turn(entry.turn, HGroupMoveKind::TrashPush)
+        .last()
         .and_then(|signal| signal.cards.first())
         .copied()
     else {
@@ -174,7 +173,9 @@ pub(in crate::h_group) fn apply_trash_connection_refinements(
     let player_count = context.after.hands.len();
     let distance = |player: PlayerId| giver.seat_distance(player, player_count);
     let reverse = distance(connection.actor) > distance(*target);
-    let bluff = same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::Bluff);
+    let bluff = effects
+        .signals
+        .has_at_turn(entry.turn, HGroupMoveKind::Bluff);
     let exact_connection = match connection.kind {
         HGroupConnectionKind::Prompt => HGroupMoveKind::TrashPushPrompt,
         HGroupConnectionKind::Finesse => HGroupMoveKind::TrashPushFinesse,

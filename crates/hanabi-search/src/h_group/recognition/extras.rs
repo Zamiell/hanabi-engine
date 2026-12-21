@@ -6,7 +6,7 @@ use super::{
     HGroupConnectionKind, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet,
     ObservedEvent, PlayerId, PlayerView, PromiseId, Rank, RequiredFix, chop, finesse_position_id,
     five_pulled_card, focus, is_critical_save_identity, is_playable_at, is_trash_at,
-    protected_cards, push_signal, same_turn_signal, was_clued_before,
+    playable_at_finesse_position, push_signal, was_clued_before,
 };
 
 mod bluffs_charms;

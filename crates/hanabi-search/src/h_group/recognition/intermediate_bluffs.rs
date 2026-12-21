@@ -5,7 +5,7 @@ use super::{
     BluffTargetKind, Card, Clue, ConnectionTransitionReason, HGroupMoveKind, HGroupRuleEffects,
     HGroupTurnContext, ObservedEvent, PlayerView, Rank, bluff_play_connects, bluff_target_kind_at,
     bluff_target_order_is_legal, finesse_position_id, is_critical_save_identity, is_playable_at,
-    push_signal, same_turn_signal, was_clued_before,
+    push_signal, was_clued_before,
 };
 
 #[allow(clippy::too_many_lines)]
@@ -34,18 +34,16 @@ pub(in crate::h_group) fn apply_intermediate_bluff_effects(
     if !bluff_target_order_is_legal(*clue, actor, *target) {
         return;
     }
-    let Some(interpretation) = effects
-        .clues
-        .iter()
-        .rev()
-        .find(|candidate| candidate.turn == entry.turn)
-    else {
+    let Some(interpretation) = effects.clue_at(entry.turn) else {
         return;
     };
     // Intermediate Bluff types refine a Play Clue; Save precedence rules
     // them out. Without this shared-meaning guard, a critical color Save was
     // independently reclassified as a CCB and forced a trash blind play.
-    if !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::PlayClue) {
+    if !effects
+        .signals
+        .has_at_turn(entry.turn, HGroupMoveKind::PlayClue)
+    {
         return;
     }
     let focus = interpretation.focus;

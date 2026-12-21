@@ -1,7 +1,7 @@
 use super::{
-    CardId, CardSet, HGroupConnectionKind, HGroupMoveKind, HGroupProfile, HGroupRuleEffects,
-    HGroupRuleId, HGroupTurnContext, IdentitySet, MAX_CLUE_TOKENS, ObservedEvent, PlayerView, Rank,
-    chop, focus, is_playable_at, prior_play_is_ready, push_signal, rule_enabled, was_clued_before,
+    CardId, HGroupConnectionKind, HGroupMoveKind, HGroupProfile, HGroupRuleEffects, HGroupRuleId,
+    HGroupTurnContext, IdentitySet, MAX_CLUE_TOKENS, ObservedEvent, PlayerView, Rank, chop, focus,
+    hand_locked, is_playable_at, prior_play_is_ready, push_signal, rule_enabled, was_clued_before,
 };
 
 /// Whether the holder already knew this card was playable before the clue:
@@ -83,18 +83,7 @@ pub(in crate::h_group) fn apply_tempo_effects(
         return;
     }
 
-    let prior_gotten = context
-        .before
-        .hands
-        .iter()
-        .flatten()
-        .copied()
-        .filter(|card| {
-            was_clued_before(view, entry.turn, *card)
-                || effects.invisibly_clued.contains(card)
-                || effects.chop_moved.contains(card)
-        })
-        .collect::<CardSet>();
+    let prior_gotten = effects.prior_gotten(context, view);
     let target_hand = &context.before.hands[target.index()];
     let Some(tempo_focus) = focus(
         target_hand,
@@ -189,9 +178,7 @@ pub(in crate::h_group) fn apply_tempo_effects(
             .any(|card| *card != tempo_focus && context.before.already_playing.contains(card));
     let valuable = immediately_playable_clued >= 2 || focus_cannot_be_prompted || unlocks_hand;
 
-    let giver_locked = context.before.hands[giver.index()]
-        .iter()
-        .all(|card| prior_gotten.contains(card));
+    let giver_locked = hand_locked(&context.before.hands[giver.index()], &prior_gotten, true);
     let valid_stall = effects.must_clue.contains(giver)
         || giver_locked
         || (context.before.clue_tokens == MAX_CLUE_TOKENS && entry.turn > 0)

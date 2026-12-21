@@ -168,6 +168,20 @@ impl ConventionJournal {
             self.signals.push(signal);
         }
     }
+
+    pub(super) fn at_turn(
+        &self,
+        turn: u32,
+        kind: HGroupMoveKind,
+    ) -> impl Iterator<Item = &HGroupSignal> {
+        self.signals.at_turn(turn, kind)
+    }
+
+    pub(super) fn has_any_at_turn(&self, turn: u32, kinds: &[HGroupMoveKind]) -> bool {
+        kinds
+            .iter()
+            .any(|kind| self.signals.has_at_turn(turn, *kind))
+    }
 }
 
 pub(super) struct ConventionReducer;

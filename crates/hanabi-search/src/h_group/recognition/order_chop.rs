@@ -1,7 +1,7 @@
 use super::{
     CardId, Clue, ConventionJournal, HGroupClueInterpretation, HGroupMoveKind, HGroupProfile,
     HGroupRuleEffects, HGroupRuleId, HGroupTurnContext, IdentitySet, ObservedEvent, PlayerView,
-    Rank, chop, is_trash_at, protected_cards, push_signal, rule_enabled,
+    Rank, chop, is_trash_at, push_signal, rule_enabled,
 };
 use crate::h_group::hand::hand_size_for;
 
@@ -74,11 +74,7 @@ pub(super) fn apply_order_chop_move_effects(
     let double = extras_enabled && context.after.hands.len() == 3 && skipped >= 3;
     let target_distance = if double { skipped - 2 } else { skipped };
     let mut target = player.seat_after(target_distance, context.after.hands.len());
-    let gotten = protected_cards(
-        effects.explicitly_clued,
-        effects.invisibly_clued,
-        effects.chop_moved,
-    );
+    let gotten = effects.gotten();
     let mut spillover = false;
     if extras_enabled && chop(&context.after.hands[target.index()], &gotten).is_none() {
         target = target.next_player(context.after.hands.len());

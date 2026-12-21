@@ -2,8 +2,8 @@
 
 use super::{
     Clue, HGroupClueKind, HGroupConnectionKind, HGroupMoveKind, HGroupRuleEffects,
-    HGroupTurnContext, ObservedEvent, PlayerView, Rank, finesse_position_id,
-    is_critical_save_identity, is_playable_at, protected_cards, push_signal, same_turn_signal,
+    HGroupTurnContext, ObservedEvent, PlayerView, Rank, is_critical_save_identity, is_playable_at,
+    playable_at_finesse_position, push_signal,
 };
 
 #[allow(clippy::too_many_lines)]
@@ -14,11 +14,7 @@ pub(in crate::h_group) fn apply_max_special_effects(
 ) {
     let entry = context.entry;
     let hands = context.after.hands;
-    let gotten = protected_cards(
-        effects.explicitly_clued,
-        effects.invisibly_clued,
-        effects.chop_moved,
-    );
+    let gotten = effects.gotten();
     match &entry.event {
         ObservedEvent::Clued {
             giver,
@@ -27,11 +23,12 @@ pub(in crate::h_group) fn apply_max_special_effects(
             touched,
             ..
         } => {
-            if same_turn_signal(
-                effects.signals,
-                entry.turn,
-                HGroupMoveKind::EliminationFinesse,
-            ) && same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::Bluff)
+            if effects
+                .signals
+                .has_at_turn(entry.turn, HGroupMoveKind::EliminationFinesse)
+                && effects
+                    .signals
+                    .has_at_turn(entry.turn, HGroupMoveKind::Bluff)
             {
                 // https://hanabi.github.io/extras/special-bluffs/#the-elimination-bluff--the-elimination-layered-finesse
                 push_signal(
@@ -46,20 +43,19 @@ pub(in crate::h_group) fn apply_max_special_effects(
             }
 
             if hands.len() == 5
-                && same_turn_signal(
-                    effects.signals,
-                    entry.turn,
-                    HGroupMoveKind::PestilentDoubleBluff,
-                )
+                && effects
+                    .signals
+                    .has_at_turn(entry.turn, HGroupMoveKind::PestilentDoubleBluff)
             {
                 let third = giver.seat_after(3, hands.len());
-                if let Some(card) =
-                    finesse_position_id(&hands[third.index()], &gotten, 0).filter(|card| {
-                        context.historical.identity(*card).is_none_or(|identity| {
-                            is_playable_at(context.before.stack_heights, identity)
-                        })
-                    })
-                {
+                if let Some(card) = playable_at_finesse_position(
+                    context,
+                    &hands[third.index()],
+                    &gotten,
+                    0,
+                    context.before.stack_heights,
+                    true,
+                ) {
                     // https://hanabi.github.io/extras/special-bluffs/#the-pestilent-triple-bluff
                     effects.forced_playable.insert(card);
                     push_signal(
@@ -122,11 +118,7 @@ pub(in crate::h_group) fn apply_max_special_effects(
                 }
             }
 
-            let current_meaning = effects
-                .clues
-                .iter()
-                .rev()
-                .find(|meaning| meaning.turn == entry.turn);
+            let current_meaning = effects.clue_at(entry.turn);
             let declined_five = touched.len() == 1
                 && current_meaning.is_some_and(|meaning| {
                     meaning.focus_was_chop
@@ -148,13 +140,14 @@ pub(in crate::h_group) fn apply_max_special_effects(
                 });
             if declined_five {
                 let actor = giver.next_player(hands.len());
-                if let Some(card) =
-                    finesse_position_id(&hands[actor.index()], &gotten, 0).filter(|card| {
-                        context.historical.identity(*card).is_none_or(|identity| {
-                            is_playable_at(context.before.stack_heights, identity)
-                        })
-                    })
-                {
+                if let Some(card) = playable_at_finesse_position(
+                    context,
+                    &hands[actor.index()],
+                    &gotten,
+                    0,
+                    context.before.stack_heights,
+                    true,
+                ) {
                     // https://hanabi.github.io/extras/special-finesses/#the-declined-5s-finesse
                     effects.forced_playable.insert(card);
                     push_signal(
@@ -191,13 +184,14 @@ pub(in crate::h_group) fn apply_max_special_effects(
             {
                 // https://hanabi.github.io/extras/special-finesses/#the-rank-choice-save-finesse--the-rank-choice-save-bluff
                 let actor = giver.next_player(hands.len());
-                if let Some(card) =
-                    finesse_position_id(&hands[actor.index()], &gotten, 0).filter(|card| {
-                        context.historical.identity(*card).is_none_or(|identity| {
-                            is_playable_at(context.before.stack_heights, identity)
-                        })
-                    })
-                {
+                if let Some(card) = playable_at_finesse_position(
+                    context,
+                    &hands[actor.index()],
+                    &gotten,
+                    0,
+                    context.before.stack_heights,
+                    true,
+                ) {
                     effects.forced_playable.insert(card);
                     push_signal(
                         effects.signals,
@@ -220,7 +214,9 @@ pub(in crate::h_group) fn apply_max_special_effects(
                             && entry.turn.saturating_sub(signal.turn)
                                 < u32::try_from(hands.len()).unwrap_or(u32::MAX)
                     });
-            if same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::PlayClue)
+            if effects
+                .signals
+                .has_at_turn(entry.turn, HGroupMoveKind::PlayClue)
                 && previous_tempo.is_some_and(|tempo| {
                     effects.pending.iter().any(|connection| {
                         Some(connection.actor) == tempo.target
@@ -240,7 +236,9 @@ pub(in crate::h_group) fn apply_max_special_effects(
                 );
             }
 
-            if same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::FixClue)
+            if effects
+                .signals
+                .has_at_turn(entry.turn, HGroupMoveKind::FixClue)
                 && effects.signals.iter().any(|signal| {
                     signal.turn < entry.turn
                         && matches!(
@@ -269,7 +267,9 @@ pub(in crate::h_group) fn apply_max_special_effects(
             identity,
             successful: true,
         } => {
-            if same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::Priority)
+            if effects
+                .signals
+                .has_at_turn(entry.turn, HGroupMoveKind::Priority)
                 && context.before.hands[player.index()]
                     .iter()
                     .copied()
@@ -323,16 +323,14 @@ pub(in crate::h_group) fn apply_max_special_effects(
                 .find(|connection| connection.actor == *player && !connection.cards.contains(card));
             if let Some(passed) = passed {
                 let next = player.next_player(hands.len());
-                if let Some(blind) =
-                    finesse_position_id(&hands[next.index()], &gotten, 0).filter(|candidate| {
-                        context
-                            .historical
-                            .identity(*candidate)
-                            .is_some_and(|identity| {
-                                is_playable_at(context.before.stack_heights, identity)
-                            })
-                    })
-                {
+                if let Some(blind) = playable_at_finesse_position(
+                    context,
+                    &hands[next.index()],
+                    &gotten,
+                    0,
+                    context.before.stack_heights,
+                    false,
+                ) {
                     // https://hanabi.github.io/extras/special-bluffs/#the-pass-bluff
                     effects.forced_playable.insert(blind);
                     push_signal(

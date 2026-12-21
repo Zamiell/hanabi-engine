@@ -2,7 +2,7 @@ use super::{
     CardSet, Clue, ConnectionTransitionReason, ConventionJournal, HGroupConnectionKind,
     HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent,
     ObservedHistoryEntry, PlayerView, Rank, chop, five_chop_moved_card, focus, is_playable_at,
-    is_playable_now, protected_cards, push_signal, same_turn_signal, was_clued_before,
+    is_playable_now, push_signal, was_clued_before,
 };
 
 pub(in crate::h_group) fn apply_level_two_effects(
@@ -25,11 +25,7 @@ pub(in crate::h_group) fn apply_level_two_effects(
     else {
         return;
     };
-    let gotten = protected_cards(
-        effects.explicitly_clued,
-        effects.invisibly_clued,
-        effects.chop_moved,
-    );
+    let gotten = effects.gotten();
     let five_chop_move = *clue == Clue::Rank(Rank::Five)
         && !context.before.early_game
         && five_chop_moved_card(&hands[target.index()], touched, &gotten).is_some();
@@ -38,7 +34,7 @@ pub(in crate::h_group) fn apply_level_two_effects(
         && !five_chop_move
         // A Save on a shifted chop is still a Save even when the oldest
         // card has already been protected. Honor the canonical meaning.
-        && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::SaveClue)
+        && !effects.signals.has_at_turn(entry.turn, HGroupMoveKind::SaveClue)
         && hands[target.index()]
             .first()
             .is_none_or(|chop| !touched.contains(chop))
@@ -58,7 +54,10 @@ pub(in crate::h_group) fn apply_level_two_effects(
     // never be inferred independently from the visible rank of a delayed
     // focus: Save precedence can deliberately clue an unplayable chop card,
     // and re-deriving meaning here used to turn that Save into a false play.
-    if !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::PlayClue) {
+    if !effects
+        .signals
+        .has_at_turn(entry.turn, HGroupMoveKind::PlayClue)
+    {
         return;
     }
 
@@ -189,16 +188,7 @@ fn apply_repeated_one_fix(
         ConnectionTransitionReason::Fixed,
         |connection| connection.focus == fixed,
     );
-    for card in canceled_cards {
-        if !explicitly_clued.contains(&card)
-            && !effects
-                .pending
-                .iter()
-                .any(|connection| connection.cards.contains(&card))
-        {
-            effects.invisibly_clued.remove(&card);
-        }
-    }
+    effects.release_unbacked(canceled_cards, false);
     effects.forced_playable.remove(&fixed);
     push_signal(
         effects.signals,
@@ -283,16 +273,7 @@ fn apply_fill_in_fix(
         ConnectionTransitionReason::Fixed,
         |connection| touched.contains(&connection.focus),
     );
-    for card in canceled_cards {
-        if !effects.explicitly_clued.contains(&card)
-            && !effects
-                .pending
-                .iter()
-                .any(|connection| connection.cards.contains(&card))
-        {
-            effects.invisibly_clued.remove(&card);
-        }
-    }
+    effects.release_unbacked(canceled_cards, false);
     effects
         .forced_playable
         .retain(|card| !touched.contains(card));

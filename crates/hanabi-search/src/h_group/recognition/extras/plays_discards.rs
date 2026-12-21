@@ -3,7 +3,7 @@
 use super::{
     Card, CardId, CardSet, Clue, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext,
     ObservedEvent, PlayerId, PlayerView, Rank, chop, finesse_position_id, focus, is_playable_at,
-    protected_cards, push_signal, same_turn_signal, was_clued_before,
+    playable_at_finesse_position, push_signal, was_clued_before,
 };
 
 /// Extras a play can carry.
@@ -20,20 +20,21 @@ pub(super) fn apply_extra_play_effects(
     let entry = context.entry;
     let hands = context.after.hands;
     let (player, card, identity, successful) = (&player, &card, &identity, &successful);
-    if *successful && same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::Priority) {
-        let gotten = protected_cards(
-            effects.explicitly_clued,
-            effects.invisibly_clued,
-            effects.chop_moved,
-        );
+    if *successful
+        && effects
+            .signals
+            .has_at_turn(entry.turn, HGroupMoveKind::Priority)
+    {
+        let gotten = effects.gotten();
         let next = player.next_player(hands.len());
-        let next_blind =
-            finesse_position_id(&hands[next.index()], &gotten, 0).filter(|candidate| {
-                context
-                    .historical
-                    .identity(*candidate)
-                    .is_some_and(|known| is_playable_at(context.after.stack_heights, known))
-            });
+        let next_blind = playable_at_finesse_position(
+            context,
+            &hands[next.index()],
+            &gotten,
+            0,
+            context.after.stack_heights,
+            false,
+        );
         let held_connector = identity.successor().is_some_and(|connector| {
             context.before.hands[player.index()]
                 .iter()
@@ -108,11 +109,7 @@ pub(super) fn apply_extra_play_effects(
         });
         if ejection {
             let target = player.next_player(hands.len());
-            let gotten = protected_cards(
-                effects.explicitly_clued,
-                effects.invisibly_clued,
-                effects.chop_moved,
-            );
+            let gotten = effects.gotten();
             let direct_was_available = [Clue::Suit(identity.suit), Clue::Rank(identity.rank)]
                 .into_iter()
                 .any(|direct| {

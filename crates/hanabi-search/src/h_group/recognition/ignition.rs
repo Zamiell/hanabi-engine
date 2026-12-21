@@ -3,8 +3,8 @@
 
 use super::{
     Card, CardId, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent,
-    PlayerId, PlayerView, finesse_position_id, is_playable_at, is_trash_at, protected_cards,
-    push_signal, was_clued_before,
+    PlayerId, PlayerView, finesse_position_id, hand_locked, is_playable_at, is_trash_at,
+    playable_at_finesse_position, push_signal, was_clued_before,
 };
 use crate::h_group::interpretation_resolution::supersedes;
 use hanabi_core::MAX_CLUE_TOKENS;
@@ -57,11 +57,7 @@ pub(in crate::h_group) fn apply_ignition_effects(
     }
 
     let stack_heights = context.before.stack_heights;
-    let gotten = protected_cards(
-        effects.explicitly_clued,
-        effects.invisibly_clued,
-        effects.chop_moved,
-    );
+    let gotten = effects.gotten();
     let all_previously_touched = touched
         .iter()
         .all(|card| was_clued_before(view, entry.turn, *card));
@@ -86,26 +82,20 @@ pub(in crate::h_group) fn apply_ignition_effects(
             .all(|identity| is_trash_at(stack_heights, *identity))
     });
 
-    let actor_locked = !context.before.hands[giver.index()].is_empty()
-        && context.before.hands[giver.index()]
-            .iter()
-            .all(|card| gotten.contains(card));
+    let actor_locked = hand_locked(&context.before.hands[giver.index()], &gotten, false);
     let end_game = context.before.deck_size <= context.before.hands.len();
     let stalling = actor_locked
         || context.before.clue_tokens == MAX_CLUE_TOKENS
         || end_game
-        || effects.signals.iter().any(|signal| {
-            signal.turn == entry.turn
-                && matches!(
-                    signal.kind,
-                    HGroupMoveKind::Stall | HGroupMoveKind::FiveStall
-                )
-        });
+        || effects.signals.has_any_at_turn(
+            entry.turn,
+            &[HGroupMoveKind::Stall, HGroupMoveKind::FiveStall],
+        );
 
     let same_turn_chop_move = effects
         .signals
-        .iter()
-        .find(|signal| signal.turn == entry.turn && signal.kind == HGroupMoveKind::ChopMove)
+        .at_turn(entry.turn, HGroupMoveKind::ChopMove)
+        .next()
         .and_then(|signal| {
             signal.cards.iter().copied().find(|card| {
                 context
@@ -154,12 +144,7 @@ pub(in crate::h_group) fn apply_ignition_effects(
         return;
     }
 
-    let primitive_same_turn = |kind| {
-        effects
-            .signals
-            .iter()
-            .any(|signal| signal.turn == entry.turn && signal.kind == kind)
-    };
+    let primitive_same_turn = |kind| effects.signals.has_at_turn(entry.turn, kind);
     let kind = if all_previously_touched && globally_playable && !stalling {
         Some(HGroupMoveKind::ReplayDoubleIgnition)
     } else if all_previously_touched && globally_trash && !stalling {
@@ -332,8 +317,8 @@ fn apply_chop_move_ignition_response(
     }
     let Some(chop_move) = effects
         .signals
-        .iter()
-        .find(|signal| signal.turn == clue_turn && signal.kind == HGroupMoveKind::ChopMove)
+        .at_turn(clue_turn, HGroupMoveKind::ChopMove)
+        .next()
     else {
         return;
     };
@@ -376,11 +361,7 @@ fn apply_bomb_ignition(
     if !globally_known_trash || context.before.deck_size == 0 {
         return;
     }
-    let gotten = protected_cards(
-        effects.explicitly_clued,
-        effects.invisibly_clued,
-        effects.chop_moved,
-    );
+    let gotten = effects.gotten();
     let clue_form_available = context.before.clue_tokens > 0
         && context
             .before
@@ -400,12 +381,14 @@ fn apply_bomb_ignition(
     let mut ignited = player
         .players_after(context.after.hands.len())
         .filter_map(|target| {
-            let candidate = finesse_position_id(&context.after.hands[target.index()], &gotten, 0)?;
-            context
-                .historical
-                .identity(candidate)
-                .is_some_and(|known| is_playable_at(context.before.stack_heights, known))
-                .then_some(candidate)
+            playable_at_finesse_position(
+                context,
+                &context.after.hands[target.index()],
+                &gotten,
+                0,
+                context.before.stack_heights,
+                false,
+            )
         })
         .collect::<Vec<_>>();
     if ignited.len() < requested {

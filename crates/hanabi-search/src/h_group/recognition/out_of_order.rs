@@ -2,10 +2,10 @@
 //! <https://hanabi.github.io/level-20/>
 
 use super::{
-    CardSet, HGroupClueKind, HGroupConnectionKind, HGroupMoveKind, HGroupRuleEffects,
-    HGroupTurnContext, ObservedEvent, PlayerView, Rank, RequiredFix, finesse_position_id,
-    is_playable_at, protected_cards, push_signal, same_turn_signal, unassigned_finesse_ranks,
-    was_clued_before,
+    CardSet, FOUR_CHARM_UNASSIGNED_RANKS, HGroupClueKind, HGroupMoveKind, HGroupRuleEffects,
+    HGroupTurnContext, ObservedEvent, PlayerView, RequiredFix, bluff_excludes_four_charm,
+    finesse_position_id, is_four_charm_identity, is_playable_at, prompts_previously_clued_card,
+    protected_cards, push_signal, unassigned_finesse_ranks, was_clued_before,
 };
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -48,15 +48,7 @@ pub(in crate::h_group) fn apply_out_of_order_effects(
                 || (clue.kind == HGroupClueKind::Unrecognized && clue.save_identities.is_empty())
         });
     let four_charm = interpretation.is_some_and(|meaning| {
-        if meaning.hypotheses.iter().any(|hypothesis| {
-            hypothesis.connection_steps.iter().any(|step| {
-                step.kind == HGroupConnectionKind::Prompt
-                    && step
-                        .cards
-                        .iter()
-                        .any(|card| was_clued_before(view, entry.turn, *card))
-            })
-        }) {
+        if prompts_previously_clued_card(meaning, view, entry.turn) {
             return false;
         }
         if *target == giver.next_player(hands.len())
@@ -67,11 +59,8 @@ pub(in crate::h_group) fn apply_out_of_order_effects(
         let Some(focus_identity) = view.identity(meaning.focus) else {
             return false;
         };
-        if focus_identity.rank != Rank::Four || stack_heights[focus_identity.suit.index()] != 0 {
-            return false;
-        }
-        if same_turn_signal(signals, entry.turn, HGroupMoveKind::CriticalColorBluff)
-            || same_turn_signal(signals, entry.turn, HGroupMoveKind::DoubleBluff)
+        if !is_four_charm_identity(focus_identity, stack_heights)
+            || bluff_excludes_four_charm(signals, entry.turn)
         {
             return false;
         }
@@ -84,7 +73,7 @@ pub(in crate::h_group) fn apply_out_of_order_effects(
             stack_heights,
             explicitly_clued,
             entry.turn,
-        ) < 3
+        ) < FOUR_CHARM_UNASSIGNED_RANKS
         {
             return false;
         }
@@ -201,7 +190,7 @@ pub(in crate::h_group) fn apply_out_of_order_effects(
             None,
         );
     }
-    if no_information && same_turn_signal(signals, entry.turn, HGroupMoveKind::DoubleBluff) {
+    if no_information && signals.has_at_turn(entry.turn, HGroupMoveKind::DoubleBluff) {
         push_signal(
             signals,
             entry,

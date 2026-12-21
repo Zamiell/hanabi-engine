@@ -2,7 +2,7 @@
 
 use super::{
     CardId, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet, PlayerId, Rank,
-    chop, is_trash_at, protected_cards, push_signal,
+    chop, is_trash_at, push_signal,
 };
 
 /// Transfer and Negative Self Chop Moves and the Promise Clue.
@@ -18,12 +18,7 @@ pub(super) fn apply_chop_move_and_promise_extras(
     let hands = context.after.hands;
     let (giver, target) = (&giver, &target);
     // Source: https://hanabi.github.io/extras/chop-moves/#the-transfer-chop-move
-    let clue_focus = effects
-        .clues
-        .iter()
-        .rev()
-        .find(|clue| clue.turn == entry.turn)
-        .map(|clue| clue.focus);
+    let clue_focus = effects.clue_at(entry.turn).map(|clue| clue.focus);
     let transferred = touched.iter().copied().find(|card| {
         clue_focus == Some(*card)
             && effects.chop_moved.contains(card)
@@ -41,11 +36,7 @@ pub(super) fn apply_chop_move_and_promise_extras(
         if !effects.discard_now.contains(&card) {
             effects.discard_now.push(card);
         }
-        let gotten = protected_cards(
-            effects.explicitly_clued,
-            effects.invisibly_clued,
-            effects.chop_moved,
-        );
+        let gotten = effects.gotten();
         if let Some(new_chop) = chop(&hands[target.index()], &gotten) {
             effects.chop_moved.insert(new_chop);
             push_signal(

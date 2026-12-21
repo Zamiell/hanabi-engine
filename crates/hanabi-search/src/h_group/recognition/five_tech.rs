@@ -5,7 +5,7 @@ use super::{
     CardSet, Clue, ConnectionObligation, ConnectionTransitionReason, HGroupConnectionKind,
     HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent, PlayerView,
     PromiseId, Rank, chop, finesse_position_id, five_pulled_card, is_playable_at, protected_cards,
-    push_signal, same_turn_signal, was_clued_before,
+    push_signal, was_clued_before,
 };
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -62,8 +62,8 @@ pub(in crate::h_group) fn apply_five_tech_effects(
             (!twos.is_empty()).then_some(twos)
         });
     if repeated_five
-        && same_turn_signal(signals, entry.turn, HGroupMoveKind::FiveStall)
-        && same_turn_signal(signals, entry.turn, HGroupMoveKind::Stall)
+        && signals.has_at_turn(entry.turn, HGroupMoveKind::FiveStall)
+        && signals.has_at_turn(entry.turn, HGroupMoveKind::Stall)
         && let (Some(chop), Some(identities)) = (target_chop, visible_saved_two)
     {
         // Interaction Between 2 Saves & 5 Stalls: the receiver excludes
@@ -96,10 +96,7 @@ pub(in crate::h_group) fn apply_five_tech_effects(
             return;
         }
     }
-    if signals
-        .iter()
-        .any(|signal| signal.turn == entry.turn && signal.kind == HGroupMoveKind::FiveStall)
-    {
+    if signals.has_at_turn(entry.turn, HGroupMoveKind::FiveStall) {
         return;
     }
     // Save clues take precedence over 5 tech. A rank-5 clue that can be a

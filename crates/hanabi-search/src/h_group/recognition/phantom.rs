@@ -3,8 +3,8 @@
 
 use super::{
     CardId, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent,
-    PlayerId, PlayerView, Rank, chop, finesse_position_id, is_playable_at, is_trash_at,
-    protected_cards, push_signal,
+    PlayerId, PlayerView, Rank, chop, finesse_position_id, hand_locked, is_playable_at,
+    is_trash_at, push_signal,
 };
 
 #[allow(clippy::too_many_lines)]
@@ -31,11 +31,7 @@ pub(in crate::h_group) fn apply_phantom_effects(
     };
     let hands = context.after.hands;
     let stack_heights = context.before.stack_heights;
-    let gotten = protected_cards(
-        effects.explicitly_clued,
-        effects.invisibly_clued,
-        effects.chop_moved,
-    );
+    let gotten = effects.gotten();
     let safe_action = |actor: PlayerId| {
         hands[actor.index()].iter().any(|candidate| {
             let identities = IdentitySet::from_facts(context.after.facts[candidate.index()]);
@@ -91,8 +87,8 @@ pub(in crate::h_group) fn apply_phantom_effects(
 
     let same_turn_scream = effects
         .signals
-        .iter()
-        .find(|signal| signal.turn == entry.turn && signal.kind == HGroupMoveKind::ScreamDiscard)
+        .at_turn(entry.turn, HGroupMoveKind::ScreamDiscard)
+        .next()
         .cloned();
     if let Some(scream) = same_turn_scream {
         if scream.cards.iter().copied().any(&phantom) {
@@ -195,10 +191,7 @@ pub(in crate::h_group) fn apply_phantom_effects(
     // last unprotected card during this same event. Locked-hand status is a
     // precondition, not a consequence of interpreting the discard.
     // https://hanabi.github.io/level-22/#the-sacrifice-discard
-    let locked = !before_hand.is_empty()
-        && before_hand
-            .iter()
-            .all(|held| context.before.protected.contains(held));
+    let locked = hand_locked(before_hand, &context.before.protected, false);
     let discarded_was_clued = effects.explicitly_clued.contains(card);
     let non_critical =
         view.copies_removed_before(entry.turn, *identity) + 1 < identity.rank.copies();

@@ -3,10 +3,11 @@
 
 use super::extras::lie_component_fix_connection;
 use super::{
-    Card, CardSet, Clue, ConnectionTransitionReason, HGroupClueKind, HGroupConnectionKind,
+    Card, CardSet, Clue, ConnectionTransitionReason, FOUR_CHARM_UNASSIGNED_RANKS, HGroupClueKind,
     HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent, PlayerView,
-    Rank, card_is_trash, finesse_position_id, is_playable_at, protected_cards, push_signal,
-    same_turn_signal, unassigned_finesse_ranks, was_clued_before,
+    Rank, bluff_excludes_four_charm, card_is_trash, finesse_position_id, is_four_charm_identity,
+    is_playable_at, prompts_previously_clued_card, protected_cards, push_signal,
+    unassigned_finesse_ranks, was_clued_before,
 };
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -53,31 +54,21 @@ pub(in crate::h_group) fn apply_charm_effects(
             let interpretation = clues.iter().rev().find(|clue| clue.turn == entry.turn);
             let charm_focus = interpretation.and_then(|clue| {
                 view.identity(clue.focus).filter(|identity| {
-                    identity.rank == Rank::Four
-                        && stack_heights[identity.suit.index()] == 0
+                    is_four_charm_identity(*identity, stack_heights)
                         && !chop_moved.contains(&clue.focus)
                         && !was_clued_before(view, entry.turn, clue.focus)
                 })
             });
             let higher_priority_interpretation = suppress_charm
                 || interpretation.is_some_and(|meaning| {
-                    meaning.hypotheses.iter().any(|hypothesis| {
-                        hypothesis.connection_steps.iter().any(|step| {
-                            step.kind == HGroupConnectionKind::Prompt
-                                && step
-                                    .cards
-                                    .iter()
-                                    .any(|card| was_clued_before(view, entry.turn, *card))
-                        })
-                    })
+                    prompts_previously_clued_card(meaning, view, entry.turn)
                 })
-                || same_turn_signal(signals, entry.turn, HGroupMoveKind::FixClue)
+                || signals.has_at_turn(entry.turn, HGroupMoveKind::FixClue)
                 || required_fixes.iter().any(|obligation| {
                     obligation.required.target == *target
                         && touched.contains(&obligation.required.focus)
                 })
-                || same_turn_signal(signals, entry.turn, HGroupMoveKind::CriticalColorBluff)
-                || same_turn_signal(signals, entry.turn, HGroupMoveKind::DoubleBluff);
+                || bluff_excludes_four_charm(signals, entry.turn);
             if higher_priority_interpretation {
                 return;
             }
@@ -91,7 +82,7 @@ pub(in crate::h_group) fn apply_charm_effects(
                     stack_heights,
                     explicitly_clued,
                     entry.turn,
-                ) < 3
+                ) < FOUR_CHARM_UNASSIGNED_RANKS
                 {
                     // Prompt steps do not count, and an ordinary Finesse of
                     // only one or two blind plays has priority over a Charm.
@@ -168,7 +159,7 @@ pub(in crate::h_group) fn apply_charm_effects(
                     prior.stack_heights,
                     explicitly_clued,
                     prior.turn,
-                ) < 3
+                ) < FOUR_CHARM_UNASSIGNED_RANKS
                 || was_clued_before(view, prior.turn, prior.focus)
                 || signals.has_at_turn(prior.turn, HGroupMoveKind::Charm)
             {
@@ -221,16 +212,15 @@ pub(in crate::h_group) fn apply_charm_effects(
         }
         ObservedEvent::Discarded { player, card, .. }
             if !was_clued_before(view, entry.turn, *card)
-                && !signals.iter().any(|signal| {
-                    signal.turn == entry.turn
-                        && matches!(
-                            signal.kind,
-                            HGroupMoveKind::ScreamDiscard
-                                | HGroupMoveKind::ShoutDiscard
-                                | HGroupMoveKind::GenerationDiscard
-                                | HGroupMoveKind::EchoScreamDiscard
-                        )
-                }) =>
+                && !signals.has_any_at_turn(
+                    entry.turn,
+                    &[
+                        HGroupMoveKind::ScreamDiscard,
+                        HGroupMoveKind::ShoutDiscard,
+                        HGroupMoveKind::GenerationDiscard,
+                        HGroupMoveKind::EchoScreamDiscard,
+                    ],
+                ) =>
         {
             let delayed = clues.iter().rev().find(|clue| {
                 clue.target == *player
@@ -356,17 +346,16 @@ pub(in crate::h_group) fn apply_charm_effects(
             card,
             identity,
         } if was_clued_before(view, entry.turn, *card) && !card_is_trash(view, *identity) => {
-            if signals.iter().any(|signal| {
-                signal.turn == entry.turn
-                    && matches!(
-                        signal.kind,
-                        HGroupMoveKind::SarcasticDiscard
-                            | HGroupMoveKind::LayeredGentlemansDiscard
-                            | HGroupMoveKind::ScreamDiscard
-                            | HGroupMoveKind::ShoutDiscard
-                            | HGroupMoveKind::GenerationDiscard
-                    )
-            }) {
+            if signals.has_any_at_turn(
+                entry.turn,
+                &[
+                    HGroupMoveKind::SarcasticDiscard,
+                    HGroupMoveKind::LayeredGentlemansDiscard,
+                    HGroupMoveKind::ScreamDiscard,
+                    HGroupMoveKind::ShoutDiscard,
+                    HGroupMoveKind::GenerationDiscard,
+                ],
+            ) {
                 // Sarcastic transfer takes precedence, a safe layer is an
                 // ordinary Layered Gentleman's Discard, and emergency
                 // discards retain their emergency meaning.

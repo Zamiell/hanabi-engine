@@ -3,7 +3,7 @@ use super::{
     HGroupConnectionKind, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, HGroupTurnSnapshot,
     IdentitySet, ObservedEvent, ObservedHistoryEntry, PlayerView, PromiseId, Rank,
     bluff_connector_is_promised, bluff_is_queued, bluff_play_connects, bluff_target_kind_at,
-    bluff_through_clued_cards, connector_identity_before, finesse_position_id, is_playable_at,
+    bluff_through_clued_connectors, connector_identity_before, finesse_position_id, is_playable_at,
     is_trash_at, literal_identity_through, push_signal, was_clued_before,
 };
 
@@ -14,6 +14,9 @@ pub(in crate::h_group) fn apply_bluff_effects(
     effects: &mut HGroupRuleEffects<'_>,
 ) {
     let entry = context.entry;
+    // The clue's focus is the one its interpretation names (the chop when
+    // it is touched), not simply the leftmost touched card.
+    let interpretation = effects.clue_at(entry.turn);
     let hands = context.after.hands;
     let stack_heights = context.after.stack_heights;
     let explicitly_clued: &CardSet = effects.explicitly_clued;
@@ -34,13 +37,6 @@ pub(in crate::h_group) fn apply_bluff_effects(
     else {
         return;
     };
-    // The clue's focus is the one its interpretation names (the chop when
-    // it is touched), not simply the leftmost touched card.
-    let interpretation = effects
-        .clues
-        .iter()
-        .rev()
-        .find(|candidate| candidate.turn == entry.turn);
     // A Save Clue is not a Play Clue, so it cannot be a Bluff: the next
     // player does not blind-play for a 2 Save on chop (p4v0s2 #12).
     // https://hanabi.github.io/level-7/#the-bluff
@@ -59,14 +55,13 @@ pub(in crate::h_group) fn apply_bluff_effects(
         return;
     };
     let height = stack_heights[focus_identity.suit.index()];
-    let focus_is_one_away =
-        bluff_through_clued_cards(usize::from(height), focus_identity, |needed| {
-            hands.iter().flatten().any(|card| {
-                explicitly_clued.contains(card)
-                    && connector_identity_before(view, signals.facts(), *card, entry.turn)
-                        == Some(needed)
-            })
-        });
+    let focus_is_one_away = bluff_through_clued_connectors(
+        hands,
+        height,
+        focus_identity,
+        |card| explicitly_clued.contains(&card),
+        |card| connector_identity_before(view, signals.facts(), card, entry.turn),
+    );
     let actor = giver.next_player(hands.len());
     let hard_three_self = actor == *target
         && *clue == Clue::Rank(Rank::Three)
@@ -233,30 +228,24 @@ pub(in crate::h_group) fn apply_resolved_bluff_effects(
             && clue.clue.matches(candidate)
             && facts[clue.focus.index()].allows(candidate)
             && (bluff_target_kind_at(stack_heights, clue.clue, candidate).is_some()
-                || bluff_through_clued_cards(
-                    usize::from(clue.stack_heights[candidate.suit.index()]),
+                || bluff_through_clued_connectors(
+                    &before.hands,
+                    clue.stack_heights[candidate.suit.index()],
                     candidate,
-                    |needed| {
-                        before.hands.iter().flatten().any(|prior| {
-                            was_clued_before(view, clue.turn, *prior)
-                                && connector_identity_before(
-                                    view,
-                                    signals.facts(),
-                                    *prior,
-                                    clue.turn,
-                                )
-                                .or_else(|| literal_identity_through(view, *prior, clue.turn))
-                                .or_else(|| {
-                                    // Public Good Touch exclusions can
-                                    // identify a clued connector in the
-                                    // observer's own hidden hand too.
-                                    let mut useful = IdentitySet::from_facts(facts[prior.index()])
-                                        .iter()
-                                        .filter(|id| !is_trash_at(stack_heights, *id));
-                                    let only = useful.next()?;
-                                    useful.next().is_none().then_some(only)
-                                }) == Some(needed)
-                        })
+                    |prior| was_clued_before(view, clue.turn, prior),
+                    |prior| {
+                        connector_identity_before(view, signals.facts(), prior, clue.turn)
+                            .or_else(|| literal_identity_through(view, prior, clue.turn))
+                            .or_else(|| {
+                                // Public Good Touch exclusions can identify a
+                                // clued connector in the observer's own
+                                // hidden hand too.
+                                let mut useful = IdentitySet::from_facts(facts[prior.index()])
+                                    .iter()
+                                    .filter(|id| !is_trash_at(stack_heights, *id));
+                                let only = useful.next()?;
+                                useful.next().is_none().then_some(only)
+                            })
                     },
                 ))
     });

@@ -2,9 +2,9 @@
 //! <https://hanabi.github.io/level-9/>
 
 use super::{
-    CardSet, HGroupClueKind, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet,
-    MAX_CLUE_TOKENS, ObservedEvent, PlayerView, chop, focus, is_trash_at, prior_superposition,
-    push_signal, same_turn_signal, strictly_narrows, was_clued_before,
+    HGroupClueKind, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet,
+    MAX_CLUE_TOKENS, ObservedEvent, PlayerView, chop, focus, hand_locked, is_trash_at,
+    previous_action, prior_superposition, push_signal, strictly_narrows,
 };
 
 #[allow(clippy::too_many_lines)]
@@ -23,24 +23,11 @@ pub(in crate::h_group) fn apply_stall_effects(
     // - https://hanabi.github.io/level-9/#the-8-clue-save-8cs
     // - https://hanabi.github.io/level-8/#burning-end-game-stalling
     let entry = context.entry;
-    let prior_gotten = context
-        .before
-        .hands
-        .iter()
-        .flatten()
-        .copied()
-        .filter(|card| {
-            was_clued_before(view, entry.turn, *card)
-                || effects.invisibly_clued.contains(card)
-                || effects.chop_moved.contains(card)
-        })
-        .collect::<CardSet>();
+    let prior_gotten = effects.prior_gotten(context, view);
     let Some(actor) = entry.event.acting_player() else {
         return;
     };
-    let actor_locked = context.before.hands[actor.index()]
-        .iter()
-        .all(|card| prior_gotten.contains(card));
+    let actor_locked = hand_locked(&context.before.hands[actor.index()], &prior_gotten, true);
 
     if let ObservedEvent::Played { card, .. } = entry.event
         && context.before.clue_tokens == 0
@@ -103,8 +90,12 @@ pub(in crate::h_group) fn apply_stall_effects(
     let locked_hand_save = actor_locked
         && focus == target_chop
         && !target_locked_after
-        && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::PlayClue)
-        && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::SaveClue);
+        && !effects
+            .signals
+            .has_at_turn(entry.turn, HGroupMoveKind::PlayClue)
+        && !effects
+            .signals
+            .has_at_turn(entry.turn, HGroupMoveKind::SaveClue);
     if locked_hand_save {
         push_signal(
             effects.signals,
@@ -127,11 +118,7 @@ pub(in crate::h_group) fn apply_stall_effects(
         return;
     }
 
-    let prior_action = view
-        .history
-        .iter()
-        .rev()
-        .find(|prior| prior.turn < entry.turn && prior.event.acting_player().is_some());
+    let prior_action = previous_action(view, entry.turn);
     let endangered = prior_action.and_then(|prior| prior.event.lost_identity());
     let actor_chop = chop(&context.before.hands[actor.index()], &prior_gotten);
     let double_discard = endangered.is_some_and(|identity| {
@@ -163,14 +150,16 @@ pub(in crate::h_group) fn apply_stall_effects(
         HGroupMoveKind::LayeredFinesse,
     ]
     .into_iter()
-    .any(|kind| same_turn_signal(effects.signals, entry.turn, kind));
+    .any(|kind| effects.signals.has_at_turn(entry.turn, kind));
     let severity_allows_fill_or_burn = double_discard
         || actor_locked
         || at_eight
         || context.before.deck_size <= context.before.hands.len();
 
     let exact = if context.before.early_game
-        && same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::FiveStall)
+        && effects
+            .signals
+            .has_at_turn(entry.turn, HGroupMoveKind::FiveStall)
     {
         Some(HGroupMoveKind::EarlyGameStall)
     } else if double_discard && !ordinary {
@@ -183,16 +172,12 @@ pub(in crate::h_group) fn apply_stall_effects(
         None
     };
     if all_previously_gotten
-        && !same_turn_signal(
-            effects.signals,
-            entry.turn,
-            HGroupMoveKind::TempoClueChopMove,
-        )
-        && !same_turn_signal(
-            effects.signals,
-            entry.turn,
-            HGroupMoveKind::SpilloverChopMove,
-        )
+        && !effects
+            .signals
+            .has_at_turn(entry.turn, HGroupMoveKind::TempoClueChopMove)
+        && !effects
+            .signals
+            .has_at_turn(entry.turn, HGroupMoveKind::SpilloverChopMove)
     {
         // Preserve the generic stall effect used by downstream precedence
         // logic. The exact signal below records which Level-9 permission made

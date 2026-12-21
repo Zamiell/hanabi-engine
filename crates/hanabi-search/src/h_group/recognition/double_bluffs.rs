@@ -4,7 +4,7 @@
 use super::{
     Clue, ConnectionTransitionReason, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext,
     ObservedEvent, PlayerView, Rank, bluff_play_connects, bluff_target_kind_at,
-    bluff_through_clued_cards, connector_identity_before, finesse_position_id, is_playable_at,
+    bluff_through_clued_connectors, connector_identity_before, finesse_position_id, is_playable_at,
     is_trash_at, push_signal, was_clued_before,
 };
 
@@ -44,26 +44,18 @@ pub(in crate::h_group) fn apply_double_bluff_effects(
     if second.next_player(hands.len()) != *target {
         return;
     }
-    let interpretation = effects.clues.iter().rev().find(|c| c.turn == entry.turn);
+    let interpretation = effects.clue_at(entry.turn);
     let first_blind_plays = interpretation.and_then(|clue| clue.blind_plays_for(first, identity));
     // The first reactor must actually read a Play/Finesse, not a Save or a
     // 5 Color Ejection. A Double Bluff need not already be an ordinary Bluff:
     // its defining case is precisely a non-ordinary Bluff target.
     if bluff_target_kind_at(context.after.stack_heights, *clue, identity).is_some()
-        || bluff_through_clued_cards(
-            usize::from(context.after.stack_heights[identity.suit.index()]),
+        || bluff_through_clued_connectors(
+            hands,
+            context.after.stack_heights[identity.suit.index()],
             identity,
-            |needed| {
-                hands.iter().flatten().any(|card| {
-                    effects.explicitly_clued.contains(card)
-                        && connector_identity_before(
-                            view,
-                            effects.signals.facts(),
-                            *card,
-                            entry.turn,
-                        ) == Some(needed)
-                })
-            },
+            |card| effects.explicitly_clued.contains(&card),
+            |card| connector_identity_before(view, effects.signals.facts(), card, entry.turn),
         )
         || interpretation.is_none_or(|clue| clue.connects_without(second, identity))
         // A Double Bluff starts with the first player's immediate blind play.
@@ -178,16 +170,12 @@ fn apply_demonstrated_double_bluff(
         if is_trash_at(clue.stack_heights, focus_identity)
             || is_playable_at(clue.stack_heights, focus_identity)
             || bluff_target_kind_at(clue.stack_heights, clue.clue, focus_identity).is_some()
-            || bluff_through_clued_cards(
-                usize::from(clue.stack_heights[focus_identity.suit.index()]),
+            || bluff_through_clued_connectors(
+                &context.before.hands,
+                clue.stack_heights[focus_identity.suit.index()],
                 focus_identity,
-                |needed| {
-                    context.before.hands.iter().flatten().any(|candidate| {
-                        was_clued_before(view, clue.turn, *candidate)
-                            && connector_identity_before(view, facts, *candidate, clue.turn)
-                                == Some(needed)
-                    })
-                },
+                |candidate| was_clued_before(view, clue.turn, candidate),
+                |candidate| connector_identity_before(view, facts, candidate, clue.turn),
             )
             || bluff_play_connects(clue.clue, identity)
         {

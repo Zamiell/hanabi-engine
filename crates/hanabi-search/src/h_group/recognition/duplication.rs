@@ -3,7 +3,7 @@
 
 use super::{
     ConnectionTransitionReason, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet,
-    ObservedEvent, PlayerView, is_trash_at, protected_cards, push_signal, was_clued_before,
+    ObservedEvent, PlayerView, is_trash_at, push_signal, was_clued_before,
 };
 
 #[allow(clippy::too_many_lines)]
@@ -72,24 +72,13 @@ pub(in crate::h_group) fn apply_duplication_effects(
                     )
                     && signal.cards.contains(card)
             });
-            let origin = direct.or_else(|| {
-                blind_signal.and_then(|signal| {
-                    effects
-                        .clues
-                        .iter()
-                        .rev()
-                        .find(|clue| clue.turn == signal.turn)
-                })
-            });
+            let origin =
+                direct.or_else(|| blind_signal.and_then(|signal| effects.clue_at(signal.turn)));
             let Some(origin) = origin.cloned() else {
                 return;
             };
 
-            let gotten = protected_cards(
-                effects.explicitly_clued,
-                effects.invisibly_clued,
-                effects.chop_moved,
-            );
+            let gotten = effects.gotten();
             let duplicate_is_gotten = context.after.hands.iter().flatten().copied().any(|other| {
                 let is_trash_chop_move_focus = effects.clues.iter().any(|clue| {
                     clue.focus == other
@@ -203,11 +192,6 @@ pub(in crate::h_group) fn apply_duplication_effects(
                 };
                 let hand = &context.before.hands[owner.index()];
                 if let Some(position) = hand.iter().position(|candidate| *candidate == anchor) {
-                    let gotten = protected_cards(
-                        effects.explicitly_clued,
-                        effects.invisibly_clued,
-                        effects.chop_moved,
-                    );
                     let moved = hand[..position]
                         .iter()
                         .rev()

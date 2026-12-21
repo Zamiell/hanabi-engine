@@ -3,7 +3,7 @@
 use super::{
     CardId, Clue, ConnectionTransitionReason, HGroupClueKind, HGroupMoveKind, HGroupRuleEffects,
     HGroupTurnContext, PlayerId, PlayerView, Rank, finesse_position_id, five_pulled_card,
-    is_playable_at, is_trash_at, protected_cards, push_signal, same_turn_signal,
+    is_playable_at, is_trash_at, playable_at_finesse_position, push_signal,
 };
 use crate::h_group::interpretation_resolution::is_ignition;
 use hanabi_core::MAX_CLUE_TOKENS;
@@ -25,11 +25,7 @@ pub(super) fn apply_bluff_and_charm_extras(
     // Sources:
     // - https://hanabi.github.io/extras/charms/#the-unknown-trash-charm-utc
     // - https://hanabi.github.io/extras/charms/#the-junk-charm-for-1s
-    let current_interpretation = effects
-        .clues
-        .iter()
-        .rev()
-        .find(|candidate| candidate.turn == entry.turn);
+    let current_interpretation = effects.clue_at(entry.turn);
     let fake_save = context.before.clue_tokens == 1
         && matches!(clue, Clue::Suit(_))
         && current_interpretation.is_some_and(|meaning| {
@@ -60,11 +56,7 @@ pub(super) fn apply_bluff_and_charm_extras(
             None,
         );
     }
-    let gotten_for_self_bluff = protected_cards(
-        effects.explicitly_clued,
-        effects.invisibly_clued,
-        effects.chop_moved,
-    );
+    let gotten_for_self_bluff = effects.gotten();
     let self_color_bluff = if matches!(clue, Clue::Suit(_))
         && *target == giver.next_player(hands.len())
         && !context.after.early_game
@@ -187,20 +179,16 @@ pub(super) fn apply_bluff_and_charm_extras(
                 effects.forced_playable.remove(previous_forced);
             }
         }
-        let gotten = protected_cards(
-            effects.explicitly_clued,
-            effects.invisibly_clued,
-            effects.chop_moved,
-        );
+        let gotten = effects.gotten();
         let actor = giver.next_player(hands.len());
-        if let Some(charmed) =
-            finesse_position_id(&hands[actor.index()], &gotten, 3).filter(|card| {
-                context
-                    .historical
-                    .identity(*card)
-                    .is_none_or(|identity| is_playable_at(context.before.stack_heights, identity))
-            })
-        {
+        if let Some(charmed) = playable_at_finesse_position(
+            context,
+            &hands[actor.index()],
+            &gotten,
+            3,
+            context.before.stack_heights,
+            true,
+        ) {
             effects.forced_playable.insert(charmed);
             push_signal(
                 effects.signals,
@@ -229,19 +217,17 @@ pub(super) fn apply_bluff_and_charm_extras(
                 .is_some_and(|identity| is_trash_at(context.before.stack_heights, identity))
         });
     if all_touched_trash
-        && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::TrashChopMove)
-        && !same_turn_signal(
-            effects.signals,
-            entry.turn,
-            HGroupMoveKind::TrashDoubleIgnition,
-        )
-        && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::Stall)
+        && !effects
+            .signals
+            .has_at_turn(entry.turn, HGroupMoveKind::TrashChopMove)
+        && !effects
+            .signals
+            .has_at_turn(entry.turn, HGroupMoveKind::TrashDoubleIgnition)
+        && !effects
+            .signals
+            .has_at_turn(entry.turn, HGroupMoveKind::Stall)
     {
-        let gotten = protected_cards(
-            effects.explicitly_clued,
-            effects.invisibly_clued,
-            effects.chop_moved,
-        );
+        let gotten = effects.gotten();
         if let Some(pulled) =
             five_pulled_card(&hands[target.index()], touched, &gotten).filter(|card| {
                 context

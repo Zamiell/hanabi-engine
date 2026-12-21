@@ -3,8 +3,8 @@
 
 use super::{
     CardId, CardSet, HGroupMoveKind, HGroupProfile, HGroupRuleEffects, HGroupRuleId,
-    HGroupTurnContext, IdentitySet, ObservedEvent, PlayerId, PlayerView, Rank, chop,
-    is_playable_at, is_trash_at, protected_cards, push_signal, rule_enabled,
+    HGroupTurnContext, IdentitySet, ObservedEvent, PlayerId, PlayerView, Rank, chop, hand_locked,
+    is_playable_at, is_trash_at, push_signal, rule_enabled,
 };
 
 #[allow(clippy::too_many_lines)]
@@ -99,11 +99,7 @@ pub(in crate::h_group) fn apply_emergency_discard_effects(
                     .all(|skipped| facts[skipped.index()] == facts[card.index()])
         });
 
-    let gotten = protected_cards(
-        effects.explicitly_clued,
-        effects.invisibly_clued,
-        effects.chop_moved,
-    );
+    let gotten = effects.gotten();
     let player_after = |distance: usize| player.seat_after(distance, hands_after.len());
     if trash_order_enabled
         && discarded_known_trash
@@ -220,10 +216,7 @@ pub(in crate::h_group) fn apply_emergency_discard_effects(
     // An ordinary Scream is a zero-clue last resort. At one clue it is only
     // legal when the next player is locked and therefore could not safely
     // discard after receiving the warning.
-    let next_locked = !hands_after[next.index()].is_empty()
-        && hands_after[next.index()]
-            .iter()
-            .all(|candidate| gotten.contains(candidate));
+    let next_locked = hand_locked(&hands_after[next.index()], &gotten, false);
     if scream && context.before.clue_tokens > 0 && !(context.before.clue_tokens == 1 && next_locked)
     {
         return;

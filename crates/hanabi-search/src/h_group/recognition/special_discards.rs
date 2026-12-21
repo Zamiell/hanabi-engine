@@ -1,7 +1,7 @@
 use super::{
     CardId, CardSet, ConnectionObligation, HGroupConnectionKind, HGroupMoveKind, HGroupRuleEffects,
     HGroupTurnContext, ObservedEvent, PlayerView, PromiseId, is_playable_at, is_trash_at,
-    push_signal, same_turn_signal, was_clued_before,
+    push_signal, was_clued_before,
 };
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -41,10 +41,7 @@ pub(in crate::h_group) fn apply_transfer_effects(
         // https://hanabi.github.io/level-10/#the-baton-discard-bd
         return;
     }
-    if signals
-        .iter()
-        .any(|signal| signal.turn == entry.turn && signal.kind == HGroupMoveKind::SacrificeDiscard)
-    {
+    if signals.has_at_turn(entry.turn, HGroupMoveKind::SacrificeDiscard) {
         return;
     }
     if !was_clued_before(view, entry.turn, *card) {
@@ -270,7 +267,9 @@ pub(in crate::h_group) fn apply_special_finesse_discard_effects(
         .iter()
         .find(|connection| connection.focus == meaning.focus);
     let sarcastic = connection.is_some()
-        && same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::Finesse)
+        && effects
+            .signals
+            .has_at_turn(entry.turn, HGroupMoveKind::Finesse)
         && context.before.hands[giver.index()]
             .iter()
             .copied()

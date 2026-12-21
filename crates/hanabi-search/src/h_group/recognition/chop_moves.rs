@@ -171,11 +171,7 @@ fn apply_chop_move_effects(
         return;
     };
     let hand = &context.after.hands[target.index()];
-    let mut protected = protected_cards(
-        effects.explicitly_clued,
-        effects.invisibly_clued,
-        effects.chop_moved,
-    );
+    let mut protected = effects.gotten();
     // Chop protection does not establish an identity claim. In particular,
     // a visible copy on an unclued chop-moved card cannot make a second
     // copy "accounted for" from only the giver's perspective.

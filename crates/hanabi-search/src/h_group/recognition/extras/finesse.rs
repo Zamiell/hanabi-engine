@@ -177,15 +177,6 @@ pub(super) fn apply_finesse_extras(
         // that was protected solely by that connection. Keeping its
         // trailing candidates invisibly clued after cancellation
         // changes chop and can make a later 5CM look like a 5 Save.
-        for card in released {
-            if !effects.explicitly_clued.contains(&card)
-                && !effects
-                    .pending
-                    .iter()
-                    .any(|connection| connection.cards.contains(&card))
-            {
-                effects.invisibly_clued.remove(&card);
-            }
-        }
+        effects.release_unbacked(released, false);
     }
 }

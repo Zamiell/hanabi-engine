@@ -73,8 +73,147 @@ pub(super) use tempo::apply_tempo_effects;
 pub(super) use trash::{apply_trash_connection_refinements, apply_trash_effects};
 pub(super) use unnecessary_moves::apply_unnecessary_move_effects;
 
-fn same_turn_signal(signals: &ConventionJournal, turn: u32, kind: HGroupMoveKind) -> bool {
-    signals.has_at_turn(turn, kind)
+impl<'a> HGroupRuleEffects<'a> {
+    /// Cards that are gotten: explicitly or invisibly clued, or Chop Moved.
+    fn gotten(&self) -> CardSet {
+        protected_cards(self.explicitly_clued, self.invisibly_clued, self.chop_moved)
+    }
+
+    /// Releases the invisible-clue fact on each card that no pending
+    /// connection still promises. An explicitly clued card keeps it unless
+    /// `include_explicitly_clued`.
+    fn release_unbacked(
+        &mut self,
+        cards: impl IntoIterator<Item = CardId>,
+        include_explicitly_clued: bool,
+    ) {
+        for card in cards {
+            if (include_explicitly_clued || !self.explicitly_clued.contains(&card))
+                && !self
+                    .pending
+                    .iter()
+                    .any(|connection| connection.cards.contains(&card))
+            {
+                self.invisibly_clued.remove(&card);
+            }
+        }
+    }
+
+    /// Cards in the hands before this event that were gotten then: clued
+    /// before this turn, or invisibly clued or Chop Moved.
+    fn prior_gotten(&self, context: &HGroupTurnContext<'_>, view: &PlayerView) -> CardSet {
+        context
+            .before
+            .hands
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|card| {
+                was_clued_before(view, context.entry.turn, *card)
+                    || self.invisibly_clued.contains(card)
+                    || self.chop_moved.contains(card)
+            })
+            .collect()
+    }
+
+    /// The interpretation recorded for the clue given on `turn`, if any.
+    fn clue_at(&self, turn: u32) -> Option<&'a HGroupClueInterpretation> {
+        self.clues.iter().rev().find(|clue| clue.turn == turn)
+    }
+}
+
+/// Whether every card in `hand` is gotten, so its holder is locked. An
+/// empty hand counts as locked only when `empty_is_locked`.
+fn hand_locked(hand: &[CardId], gotten: &CardSet, empty_is_locked: bool) -> bool {
+    (empty_is_locked || !hand.is_empty()) && hand.iter().all(|card| gotten.contains(card))
+}
+
+/// The latest player action (not a draw) before `turn`.
+fn previous_action(view: &PlayerView, turn: u32) -> Option<&ObservedHistoryEntry> {
+    view.history
+        .iter()
+        .rev()
+        .find(|prior| prior.turn < turn && prior.event.acting_player().is_some())
+}
+
+/// Whether a Bluff on `focus` can be one-away from playable through clued
+/// connectors in `hands`: cards for which `clued` holds, whose identity
+/// as `connector` reads it fills the gap above `height`.
+fn bluff_through_clued_connectors(
+    hands: &[Vec<CardId>],
+    height: u8,
+    focus: Card,
+    clued: impl Fn(CardId) -> bool,
+    connector: impl Fn(CardId) -> Option<Card>,
+) -> bool {
+    bluff_through_clued_cards(usize::from(height), focus, |needed| {
+        hands
+            .iter()
+            .flatten()
+            .any(|card| clued(*card) && connector(*card) == Some(needed))
+    })
+}
+
+/// A 4 Charm needs at least this many unassigned ranks in its Finesse.
+/// <https://hanabi.github.io/level-23/#the-4-charm>
+const FOUR_CHARM_UNASSIGNED_RANKS: usize = 3;
+
+/// Whether `identity` can be a 4 Charm focus: a 4 whose suit has no cards
+/// played.
+fn is_four_charm_identity(identity: Card, stack_heights: [u8; 5]) -> bool {
+    identity.rank == Rank::Four && stack_heights[identity.suit.index()] == 0
+}
+
+/// Whether some reading of the clue Prompts a card clued before `turn`,
+/// which excludes a 4 Charm.
+fn prompts_previously_clued_card(
+    meaning: &HGroupClueInterpretation,
+    view: &PlayerView,
+    turn: u32,
+) -> bool {
+    meaning.hypotheses.iter().any(|hypothesis| {
+        hypothesis.connection_steps.iter().any(|step| {
+            step.kind == HGroupConnectionKind::Prompt
+                && step
+                    .cards
+                    .iter()
+                    .any(|card| was_clued_before(view, turn, *card))
+        })
+    })
+}
+
+/// Whether a same-turn Critical Color Bluff or Double Bluff reading
+/// excludes a 4 Charm.
+fn bluff_excludes_four_charm(signals: &ConventionJournal, turn: u32) -> bool {
+    signals.has_any_at_turn(
+        turn,
+        &[
+            HGroupMoveKind::CriticalColorBluff,
+            HGroupMoveKind::DoubleBluff,
+        ],
+    )
+}
+
+/// The ungotten card at Finesse Position `position` (0 is the first) in
+/// `hand`, when the history shows it with an identity playable at
+/// `stack_heights`. With `unknown_ok`, a card whose identity the history
+/// does not show also qualifies.
+fn playable_at_finesse_position(
+    context: &HGroupTurnContext<'_>,
+    hand: &[CardId],
+    gotten: &CardSet,
+    position: usize,
+    stack_heights: [u8; 5],
+    unknown_ok: bool,
+) -> Option<CardId> {
+    finesse_position_id(hand, gotten, position).filter(|card| {
+        context
+            .historical
+            .identity(*card)
+            .map_or(unknown_ok, |identity| {
+                is_playable_at(stack_heights, identity)
+            })
+    })
 }
 
 /// Counts unassigned ranks in a prospective Finesse. Previously

@@ -2,9 +2,9 @@
 //! <https://hanabi.github.io/level-12/>
 
 use super::{
-    CardId, CardSet, Clue, ConnectionTransitionReason, HGroupClueKind, HGroupMoveKind,
-    HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent, PlayerView, Rank, chop,
-    focus, is_playable_at, is_trash_at, push_signal, same_turn_signal, was_clued_before,
+    CardId, Clue, ConnectionTransitionReason, HGroupClueKind, HGroupMoveKind, HGroupRuleEffects,
+    HGroupTurnContext, IdentitySet, ObservedEvent, PlayerView, Rank, chop, focus, is_playable_at,
+    is_trash_at, previous_action, push_signal,
 };
 
 #[allow(clippy::too_many_lines)]
@@ -37,18 +37,7 @@ pub(in crate::h_group) fn apply_context_effects(
         // the touched card as the delayed focus of a new Context clue.
         return;
     }
-    let prior_gotten = context
-        .before
-        .hands
-        .iter()
-        .flatten()
-        .copied()
-        .filter(|card| {
-            was_clued_before(view, entry.turn, *card)
-                || effects.invisibly_clued.contains(card)
-                || effects.chop_moved.contains(card)
-        })
-        .collect::<CardSet>();
+    let prior_gotten = effects.prior_gotten(context, view);
     let old_focus = focus(
         &context.before.hands[target.index()],
         touched,
@@ -60,11 +49,7 @@ pub(in crate::h_group) fn apply_context_effects(
         .rev()
         .copied()
         .find(|card| touched.contains(card));
-    let previous_action = view
-        .history
-        .iter()
-        .rev()
-        .find(|prior| prior.turn < entry.turn && prior.event.acting_player().is_some());
+    let previous_action = previous_action(view, entry.turn);
     let stale_ones = *clue == Clue::Rank(Rank::One)
         && touched.len() >= 2
         && old_focus != newest_touched
@@ -104,17 +89,12 @@ pub(in crate::h_group) fn apply_context_effects(
             connection.focus == old_focus && effects.pending.was_created_on(connection, entry.turn)
         })
     });
-    let primary_is_play = effects
-        .clues
-        .iter()
-        .rev()
-        .find(|interpretation| interpretation.turn == entry.turn)
-        .is_some_and(|interpretation| {
-            matches!(
-                interpretation.kind,
-                HGroupClueKind::Play | HGroupClueKind::PlayOrSave
-            )
-        });
+    let primary_is_play = effects.clue_at(entry.turn).is_some_and(|interpretation| {
+        matches!(
+            interpretation.kind,
+            HGroupClueKind::Play | HGroupClueKind::PlayOrSave
+        )
+    });
     let focus_inversion = primary_is_play
         && touched.len() >= 2
         && old_focus.is_some_and(|card| {
@@ -191,7 +171,7 @@ pub(in crate::h_group) fn apply_context_effects(
             HGroupMoveKind::LayeredFinesse,
         ]
         .into_iter()
-        .any(|kind| same_turn_signal(effects.signals, entry.turn, kind))
+        .any(|kind| effects.signals.has_at_turn(entry.turn, kind))
     {
         push_signal(
             effects.signals,

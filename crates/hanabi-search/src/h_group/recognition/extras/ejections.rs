@@ -2,8 +2,7 @@
 
 use super::{
     CardId, Clue, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, PlayerId, PlayerView, Rank,
-    chop, finesse_position_id, focus, is_playable_at, is_trash_at, protected_cards, push_signal,
-    same_turn_signal, was_clued_before,
+    chop, finesse_position_id, focus, is_playable_at, is_trash_at, push_signal, was_clued_before,
 };
 
 /// The Ejection and Discharge extensions.
@@ -20,31 +19,26 @@ pub(super) fn apply_ejection_extensions(
     let entry = context.entry;
     let hands = context.after.hands;
     let (giver, target, clue) = (&giver, &target, &clue);
-    let has_ignition_or_ejection = effects.signals.iter().any(|signal| {
-        signal.turn == entry.turn
-            && matches!(
-                signal.kind,
-                HGroupMoveKind::ReplayDoubleIgnition
-                    | HGroupMoveKind::UnnecessaryIgnition
-                    | HGroupMoveKind::TrashDoubleIgnition
-                    | HGroupMoveKind::PokeDoubleIgnition
-                    | HGroupMoveKind::ChopMoveIgnition
-                    | HGroupMoveKind::TempoClue
-                    | HGroupMoveKind::TempoClueChopMove
-                    | HGroupMoveKind::FiveColorEjection
-                    | HGroupMoveKind::UnknownTrashDischarge
-                    | HGroupMoveKind::UnknownDupeDischarge
-                    | HGroupMoveKind::OutOfPositionEjection
-                    | HGroupMoveKind::StackedEjection
-                    | HGroupMoveKind::TrashPull
-            )
-    });
+    let has_ignition_or_ejection = effects.signals.has_any_at_turn(
+        entry.turn,
+        &[
+            HGroupMoveKind::ReplayDoubleIgnition,
+            HGroupMoveKind::UnnecessaryIgnition,
+            HGroupMoveKind::TrashDoubleIgnition,
+            HGroupMoveKind::PokeDoubleIgnition,
+            HGroupMoveKind::ChopMoveIgnition,
+            HGroupMoveKind::TempoClue,
+            HGroupMoveKind::TempoClueChopMove,
+            HGroupMoveKind::FiveColorEjection,
+            HGroupMoveKind::UnknownTrashDischarge,
+            HGroupMoveKind::UnknownDupeDischarge,
+            HGroupMoveKind::OutOfPositionEjection,
+            HGroupMoveKind::StackedEjection,
+            HGroupMoveKind::TrashPull,
+        ],
+    );
     if !has_ignition_or_ejection {
-        let interpretation = effects
-            .clues
-            .iter()
-            .rev()
-            .find(|candidate| candidate.turn == entry.turn);
+        let interpretation = effects.clue_at(entry.turn);
         let all_previous = touched
             .iter()
             .all(|card| was_clued_before(view, entry.turn, *card));
@@ -84,11 +78,7 @@ pub(super) fn apply_ejection_extensions(
                 if !is_playable_at(context.before.stack_heights, known) {
                     return false;
                 }
-                let gotten = protected_cards(
-                    effects.explicitly_clued,
-                    effects.invisibly_clued,
-                    effects.chop_moved,
-                );
+                let gotten = effects.gotten();
                 let color_touched = hands[target.index()]
                     .iter()
                     .copied()
@@ -107,24 +97,26 @@ pub(super) fn apply_ejection_extensions(
                         &gotten,
                     ) == Some(meaning.focus)
             });
-        let bad_chop_move =
-            (!same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::PlayClue))
-                .then(|| {
-                    effects.signals.iter().find(|signal| {
-                        signal.turn == entry.turn
-                            && signal.kind == HGroupMoveKind::ChopMove
-                            && signal.cards.iter().all(|card| {
-                                context.historical.identity(*card).is_some_and(|known| {
-                                    is_trash_at(context.before.stack_heights, known)
-                                })
-                            })
+        let bad_chop_move = (!effects
+            .signals
+            .has_at_turn(entry.turn, HGroupMoveKind::PlayClue))
+        .then(|| {
+            effects.signals.iter().find(|signal| {
+                signal.turn == entry.turn
+                    && signal.kind == HGroupMoveKind::ChopMove
+                    && signal.cards.iter().all(|card| {
+                        context
+                            .historical
+                            .identity(*card)
+                            .is_some_and(|known| is_trash_at(context.before.stack_heights, known))
                     })
-                })
-                .flatten();
+            })
+        })
+        .flatten();
         let trash_push = effects
             .signals
-            .iter()
-            .find(|signal| signal.turn == entry.turn && signal.kind == HGroupMoveKind::TrashPush);
+            .at_turn(entry.turn, HGroupMoveKind::TrashPush)
+            .next();
         let pushed_identity = trash_push.and_then(|signal| {
             let focus = *signal.cards.first()?;
             let hand = &hands[target.index()];
@@ -132,17 +124,17 @@ pub(super) fn apply_ejection_extensions(
             hand.get(position + 1)
                 .and_then(|pushed| context.historical.identity(*pushed))
         });
-        let trash_finesse =
-            effects.signals.iter().any(|signal| {
-                signal.turn == entry.turn
-                    && matches!(
-                        signal.kind,
-                        HGroupMoveKind::Finesse
-                            | HGroupMoveKind::ReverseFinesse
-                            | HGroupMoveKind::LayeredFinesse
-                            | HGroupMoveKind::Bluff
-                    )
-            }) && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::TrashChopMove);
+        let trash_finesse = effects.signals.has_any_at_turn(
+            entry.turn,
+            &[
+                HGroupMoveKind::Finesse,
+                HGroupMoveKind::ReverseFinesse,
+                HGroupMoveKind::LayeredFinesse,
+                HGroupMoveKind::Bluff,
+            ],
+        ) && !effects
+            .signals
+            .has_at_turn(entry.turn, HGroupMoveKind::TrashChopMove);
         let special = if rank_choice {
             Some((HGroupMoveKind::RankChoiceEjection, 1))
         } else if bad_chop_move.is_some() {
@@ -171,29 +163,33 @@ pub(super) fn apply_ejection_extensions(
             Some((HGroupMoveKind::TrashPushEjection, 1))
         } else if all_previous
             && all_playable
-            && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::Stall)
+            && !effects
+                .signals
+                .has_at_turn(entry.turn, HGroupMoveKind::Stall)
         {
             Some((HGroupMoveKind::ReplayEjection, 1))
         } else if all_previous
             && all_trash
-            && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::Stall)
+            && !effects
+                .signals
+                .has_at_turn(entry.turn, HGroupMoveKind::Stall)
         {
             Some((HGroupMoveKind::PokeEjection, 1))
         } else if !all_previous
             && all_trash
-            && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::ChopMove)
-            && !same_turn_signal(effects.signals, entry.turn, HGroupMoveKind::TrashPush)
+            && !effects
+                .signals
+                .has_at_turn(entry.turn, HGroupMoveKind::ChopMove)
+            && !effects
+                .signals
+                .has_at_turn(entry.turn, HGroupMoveKind::TrashPush)
         {
             Some((HGroupMoveKind::TrashEjection, 1))
         } else {
             None
         };
         if let Some((kind, position)) = special {
-            let gotten = protected_cards(
-                effects.explicitly_clued,
-                effects.invisibly_clued,
-                effects.chop_moved,
-            );
+            let gotten = effects.gotten();
             let actor = giver.next_player(hands.len());
             if let Some(ejected) = finesse_position_id(&hands[actor.index()], &gotten, position)
                 && context
