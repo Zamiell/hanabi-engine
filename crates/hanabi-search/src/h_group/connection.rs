@@ -7,6 +7,8 @@ use super::HGroupConnectionKind;
 pub(super) struct PromiseId(u32);
 
 impl PromiseId {
+    /// Placeholder for an obligation not yet started: [`ConnectionManager::start`]
+    /// assigns the real id and never returns this value.
     pub(super) const UNASSIGNED: Self = Self(u32::MAX);
 
     #[cfg(test)]
@@ -40,6 +42,18 @@ pub(super) struct ConnectionObligation {
     pub(super) focus: CardId,
     /// Zero-based position in a multi-connection chain.
     pub(super) step: u8,
+}
+
+impl ConnectionObligation {
+    /// Drops a card that left its owner's hand. Losing the first candidate
+    /// exhausts the whole step: later alternatives were conditional on it.
+    fn remove_candidate(&mut self, card: CardId) {
+        if self.cards.first() == Some(&card) {
+            self.cards.clear();
+        } else {
+            self.cards.retain(|candidate| *candidate != card);
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -141,11 +155,10 @@ impl ConnectionManager {
     /// A possible own connection waits for the visible Finesse to be tried first.
     /// <https://hanabi.github.io/level-5/#the-ambiguous-finesse>
     pub(super) fn defer_connection(&mut self, visible: PromiseId, fallback: ConnectionObligation) {
-        if visible != PromiseId::UNASSIGNED
-            && !self
-                .deferred_connections
-                .iter()
-                .any(|(id, _)| *id == visible)
+        if !self
+            .deferred_connections
+            .iter()
+            .any(|(id, _)| *id == visible)
         {
             self.deferred_connections.push((visible, fallback));
         }
@@ -204,17 +217,15 @@ impl ConnectionManager {
         let actor = obligation.actor;
         let card = obligation.cards.first().copied()?;
         let promise = self.start(turn, obligation);
-        (promise != PromiseId::UNASSIGNED).then(|| {
-            self.double_finesse_extensions.push(DoubleFinesseExtension {
-                promise,
-                focus,
-                fallback,
-                extended,
-                actor,
-                card,
-            });
-            card
-        })
+        self.double_finesse_extensions.push(DoubleFinesseExtension {
+            promise,
+            focus,
+            fallback,
+            extended,
+            actor,
+            card,
+        });
+        Some(card)
     }
 
     /// Resolves optional Double Finesse steps before `actor`'s action. A due
@@ -374,20 +385,22 @@ impl ConnectionManager {
                     && origin.created_turn < turn
             })
             .any(|origin| {
-                self.transitions
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, transition)| {
-                        transition.promise == origin.id && transition.turn < turn
-                    })
-                    .max_by_key(|(index, transition)| (transition.turn, *index))
-                    .is_some_and(|(_, transition)| {
-                        matches!(
-                            transition.to,
-                            ConnectionStatus::Pending | ConnectionStatus::AwaitingFix
-                        )
-                    })
+                matches!(
+                    self.status_before(origin.id, turn),
+                    Some(ConnectionStatus::Pending | ConnectionStatus::AwaitingFix)
+                )
             })
+    }
+
+    /// A promise's status as of its latest transition before `turn`; on a
+    /// tie, the later-recorded transition wins.
+    fn status_before(&self, promise: PromiseId, turn: u32) -> Option<ConnectionStatus> {
+        self.transitions
+            .iter()
+            .enumerate()
+            .filter(|(_, transition)| transition.promise == promise && transition.turn < turn)
+            .max_by_key(|(index, transition)| (transition.turn, *index))
+            .map(|(_, transition)| transition.to)
     }
 
     /// Returns the focus identity only after an earlier blind play has
@@ -439,14 +452,8 @@ impl ConnectionManager {
                     && (transition.expected == identity || transition.focus_identity == identity)
             })
             .any(|scheduled| {
-                self.transitions
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, transition)| {
-                        transition.promise == scheduled.promise && transition.turn <= turn
-                    })
-                    .max_by_key(|(index, transition)| (transition.turn, *index))
-                    .is_some_and(|(_, transition)| transition.to == ConnectionStatus::Pending)
+                self.status_before(scheduled.promise, turn.saturating_add(1))
+                    == Some(ConnectionStatus::Pending)
             })
     }
 
@@ -469,21 +476,13 @@ impl ConnectionManager {
             return Err("active connection has no candidates".to_owned());
         }
         for (index, connection) in self.active.iter().enumerate() {
-            if self.active[..index].iter().any(|other| {
+            if let Some(other) = self.active[..index].iter().find(|other| {
                 other.actor == connection.actor
                     && other.focus == connection.focus
                     && other.step == connection.step
             }) {
                 return Err(format!(
-                    "duplicate active connection step: {other:?} and {connection:?}",
-                    other = self.active[..index]
-                        .iter()
-                        .find(|other| {
-                            other.actor == connection.actor
-                                && other.focus == connection.focus
-                                && other.step == connection.step
-                        })
-                        .expect("duplicate was just detected")
+                    "duplicate active connection step: {other:?} and {connection:?}"
                 ));
             }
             if !self.transitions.iter().any(|transition| {
@@ -501,7 +500,8 @@ impl ConnectionManager {
     }
 
     pub(super) fn start(&mut self, turn: u32, mut obligation: ConnectionObligation) -> PromiseId {
-        if self.active.iter().any(|active| {
+        // Restarting an identical live obligation keeps its promise.
+        if let Some(existing) = self.active.iter().find(|active| {
             active.actor == obligation.actor
                 && active.cards == obligation.cards
                 && active.expected == obligation.expected
@@ -510,19 +510,7 @@ impl ConnectionManager {
                 && active.focus == obligation.focus
                 && active.step == obligation.step
         }) {
-            return self
-                .active
-                .iter()
-                .find(|active| {
-                    active.actor == obligation.actor
-                        && active.cards == obligation.cards
-                        && active.expected == obligation.expected
-                        && active.focus_identity == obligation.focus_identity
-                        && active.kind == obligation.kind
-                        && active.focus == obligation.focus
-                        && active.step == obligation.step
-                })
-                .map_or(PromiseId::UNASSIGNED, |active| active.promise);
+            return existing.promise;
         }
         obligation.promise = PromiseId(self.next_promise);
         self.next_promise = self.next_promise.saturating_add(1);
@@ -726,16 +714,15 @@ impl ConnectionManager {
         let mut prioritized = Vec::new();
         for index in active {
             let connection = &mut self.active[index];
-            let first_prompt = connection
+            let Some(first_prompt) = connection
                 .cards
                 .iter()
-                .position(|card| is_promptable(connection, *card));
-            if first_prompt.is_none_or(|position| position == 0) {
+                .position(|card| is_promptable(connection, *card))
+                .filter(|position| *position != 0)
+            else {
                 continue;
-            }
-            connection
-                .cards
-                .rotate_left(first_prompt.expect("nonzero Prompt position exists"));
+            };
+            connection.cards.rotate_left(first_prompt);
             prioritized.push(connection.clone());
         }
         for connection in &prioritized {
@@ -837,22 +824,13 @@ impl ConnectionManager {
         // yellow 2 before Alice declined the visible Finesse).
         self.deferred_connections.retain_mut(|(_, fallback)| {
             if fallback.actor == player {
-                if fallback.cards.first() == Some(&card) {
-                    fallback.cards.clear();
-                } else {
-                    fallback.cards.retain(|candidate| *candidate != card);
-                }
+                fallback.remove_candidate(card);
             }
             !fallback.cards.is_empty() && fallback.focus != card
         });
         for connection in &mut self.active {
-            if connection.actor != player {
-                continue;
-            }
-            if connection.cards.first() == Some(&card) {
-                connection.cards.clear();
-            } else {
-                connection.cards.retain(|candidate| *candidate != card);
+            if connection.actor == player {
+                connection.remove_candidate(card);
             }
         }
         self.cancel_where(
@@ -875,14 +853,7 @@ impl ConnectionManager {
             .active
             .iter()
             .enumerate()
-            .filter(|(_, item)| {
-                item.actor == player
-                    && !self.active.iter().any(|other| {
-                        other.focus == item.focus
-                            && other.step < item.step
-                            && !other.cards.is_empty()
-                    })
-            })
+            .filter(|(_, item)| item.actor == player && self.is_active(item))
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
         // A played card has left the hand: a deferred fallback can no longer
