@@ -251,6 +251,33 @@ impl ProjectionEvidence {
             || !self.discard_branches.is_empty()
             || !self.private_branches.is_empty()
     }
+
+    /// The worst of `prefix` and every branch's `branch_value`: mutually
+    /// exclusive branches take a maximum, never a sum.
+    fn max_over_branches<T: Ord + Default>(
+        &self,
+        prefix: T,
+        branch_value: impl Fn(&Self) -> T,
+    ) -> T {
+        self.branches()
+            .map(branch_value)
+            .max()
+            .unwrap_or_default()
+            .max(prefix)
+    }
+
+    /// The steps within `horizon` whose consequences match `counts`.
+    fn count_steps_within(
+        &self,
+        horizon: usize,
+        counts: impl Fn(&ProjectedConsequences) -> bool,
+    ) -> usize {
+        self.steps
+            .iter()
+            .take(horizon)
+            .filter(|step| counts(&step.consequences))
+            .count()
+    }
     /// Whether a move on this line is only assumed (see
     /// `ProjectedConsequences::assumed`).
     pub(crate) fn assumes_a_move(&self) -> bool {
@@ -313,17 +340,10 @@ impl ProjectionEvidence {
     /// Executed modeled losses only. An unresolved discard's possible loss
     /// belongs to the assessed-risk comparison, not a known-loss cutoff guard.
     pub(crate) fn recorded_bottom_deck_risks_at(&self, horizon: usize) -> usize {
-        let prefix = self
-            .steps
-            .iter()
-            .take(horizon)
-            .filter(|step| step.consequences.bottom_deck_risk.is_some())
-            .count();
-        self.branches()
-            .map(|branch| branch.recorded_bottom_deck_risks_at(horizon))
-            .max()
-            .unwrap_or(0)
-            .max(prefix)
+        let prefix = self.count_steps_within(horizon, |step| step.bottom_deck_risk.is_some());
+        self.max_over_branches(prefix, |branch| {
+            branch.recorded_bottom_deck_risks_at(horizon)
+        })
     }
 
     /// Compare strategic risks within a shared lookahead horizon. A longer
@@ -339,12 +359,7 @@ impl ProjectionEvidence {
         horizon: usize,
         include_optional_tail: bool,
     ) -> usize {
-        let prefix = self
-            .steps
-            .iter()
-            .take(horizon)
-            .filter(|step| step.consequences.bottom_deck_risk.is_some())
-            .count()
+        let prefix = self.count_steps_within(horizon, |step| step.bottom_deck_risk.is_some())
             // The unexecuted discard would be the next action, not the last
             // completed action in this prefix.
             + usize::from(self.unresolved_discard.is_some_and(|discard| {
@@ -352,11 +367,9 @@ impl ProjectionEvidence {
                     && (include_optional_tail || discard.required_protection || self.steps.is_empty())
             })
                 && self.steps.len() < horizon);
-        self.branches()
-            .map(|branch| branch.comparable_bottom_deck_risks_at(horizon, include_optional_tail))
-            .max()
-            .unwrap_or(0)
-            .max(prefix)
+        self.max_over_branches(prefix, |branch| {
+            branch.comparable_bottom_deck_risks_at(horizon, include_optional_tail)
+        })
     }
 
     /// Includes every modeled tail, even when summaries trim to a shared
@@ -368,37 +381,20 @@ impl ProjectionEvidence {
     /// Losing the last useful copy removes an attainable point; other Save
     /// Principle violations can still leave a recoverable copy in the deck.
     pub(crate) fn critical_losses_at(&self, horizon: usize) -> usize {
-        let prefix = self
-            .steps
-            .iter()
-            .take(horizon)
-            .filter(|step| {
-                step.consequences.save_principle_violation
-                    == Some(SavePrincipleViolation::CriticalCard)
-            })
-            .count();
-        self.branches()
-            .map(|branch| branch.critical_losses_at(horizon))
-            .max()
-            .unwrap_or(0)
-            .max(prefix)
+        let prefix = self.count_steps_within(horizon, |step| {
+            step.save_principle_violation == Some(SavePrincipleViolation::CriticalCard)
+        });
+        self.max_over_branches(prefix, |branch| branch.critical_losses_at(horizon))
     }
 
     /// Losses observed within a comparable prefix, not in a longer forecast's
     /// speculative tail. The full diagnostic count remains available above.
     pub(crate) fn save_violations_at(&self, horizon: usize) -> usize {
-        let prefix = self
-            .steps
-            .iter()
-            .take(horizon)
-            .filter(|step| step.consequences.save_principle_violation.is_some())
-            .count();
-        self.branches()
-            .map(|branch| branch.save_violations_at(horizon))
-            .max()
-            .unwrap_or(0)
-            .max(prefix)
+        let prefix =
+            self.count_steps_within(horizon, |step| step.save_principle_violation.is_some());
+        self.max_over_branches(prefix, |branch| branch.save_violations_at(horizon))
     }
+
     pub(crate) fn common_horizon(&self) -> u8 {
         if self.has_branches() {
             self.branches().map(Self::common_horizon).min().unwrap_or(0)
@@ -549,11 +545,7 @@ impl ProjectionEvidence {
         let prefix = self.steps.iter().fold(0_u8, |sum, step| {
             sum.saturating_add(step.consequences.strikes)
         });
-        self.branches()
-            .map(Self::maximum_strikes)
-            .max()
-            .unwrap_or(0)
-            .max(prefix)
+        self.max_over_branches(prefix, Self::maximum_strikes)
     }
 }
 
@@ -638,8 +630,9 @@ impl ConditionalPlan {
 
     pub(super) fn into_evidence(mut self) -> ProjectionEvidence {
         if self.evidence.has_branches() {
-            let terminal = self.summarize().stop_reason == SymbolicStopReason::Terminal;
-            self.evidence.steps = self.shared_steps();
+            let shared = self.shared_steps();
+            let terminal = self.branches_frontier(shared.len()) == PlanFrontier::Terminal;
+            self.evidence.steps = shared.to_vec();
             self.evidence.resources = ResourceSchedule::new(self.evidence.resources.initial_tokens);
             for step in &self.evidence.steps {
                 assert!(self.evidence.resources.apply(
@@ -657,21 +650,47 @@ impl ConditionalPlan {
         self.evidence
     }
 
-    fn shared_steps(&self) -> Vec<PlanStep> {
+    /// The steps every branch shares; without branches, every step.
+    fn shared_steps(&self) -> &[PlanStep] {
         let mut branches = self.evidence.branches();
         let Some(first) = branches.next() else {
-            return self.evidence.steps.clone();
+            return &self.evidence.steps;
         };
-        let mut steps = first.steps.clone();
+        let mut common = first.steps.len();
         for branch in branches {
-            let common = steps
+            common = first.steps[..common]
                 .iter()
                 .zip(&branch.steps)
                 .take_while(|(a, b)| a == b)
                 .count();
-            steps.truncate(common);
         }
-        steps
+        &first.steps[..common]
+    }
+
+    /// The frontier of a branched plan after its `shared` common steps:
+    /// terminal only when every branch ends the game right there.
+    fn branches_frontier(&self, shared: usize) -> PlanFrontier {
+        if self
+            .evidence
+            .branches()
+            .all(|branch| branch.frontier == PlanFrontier::Terminal && branch.steps.len() == shared)
+        {
+            PlanFrontier::Terminal
+        } else {
+            PlanFrontier::IdentityBranch
+        }
+    }
+
+    /// The `(actions, discards)` of the steps every branch shares, as
+    /// [`Self::summarize`] counts them.
+    fn elapsed(&self) -> (u8, u8) {
+        let steps = self.shared_steps();
+        (
+            u8::try_from(steps.len()).unwrap_or(u8::MAX),
+            steps.iter().fold(0_u8, |sum, step| {
+                sum.saturating_add(step.consequences.discards)
+            }),
+        )
     }
 
     pub(super) fn add_discard_branch(
@@ -714,10 +733,10 @@ impl ConditionalPlan {
         self.position_value = value;
     }
     pub(super) fn record_rotation(&mut self, value: Option<crate::ProjectedPositionValue>) {
-        let summary = self.summarize();
+        let (actions, discards) = self.elapsed();
         self.first_rotation = value.map(|value| crate::RotationCheckpoint {
-            actions: summary.actions,
-            discards: summary.discards,
+            actions,
+            discards,
             value,
         });
     }
@@ -730,11 +749,11 @@ impl ConditionalPlan {
         }
     }
     pub(super) fn record_checkpoint(&mut self, value: Option<crate::ProjectedPositionValue>) {
-        let summary = self.summarize();
         if let Some(value) = value {
+            let (actions, discards) = self.elapsed();
             self.evidence.checkpoints.push(crate::RotationCheckpoint {
-                actions: summary.actions,
-                discards: summary.discards,
+                actions,
+                discards,
                 value,
             });
         }
@@ -805,11 +824,47 @@ impl ConditionalPlan {
         if self.evidence.has_branches() {
             return self.summarize_branches();
         }
+        self.outcome(
+            &self.evidence.steps,
+            self.evidence.frontier,
+            self.position_value,
+        )
+    }
+
+    fn summarize_branches(&self) -> SymbolicLineOutcome {
+        let steps = self.shared_steps();
+        let actions = u8::try_from(steps.len()).unwrap_or(u8::MAX);
+        // Different branch states must not be advertised as one exact state.
+        // Keep an endpoint only when all branches agree on its full value.
+        let mut values = self.evidence.branches().map(|branch| {
+            branch
+                .checkpoints
+                .iter()
+                .find(|checkpoint| checkpoint.actions == actions)
+                .map(|checkpoint| checkpoint.value)
+        });
+        let first = values.next().flatten();
+        let position_value = first.filter(|value| values.all(|other| other == Some(*value)));
+        self.outcome(
+            steps,
+            self.branches_frontier(usize::from(actions)),
+            position_value,
+        )
+    }
+
+    /// Totals `steps` ending at `frontier`, with this plan's first rotation
+    /// and alternatives.
+    fn outcome(
+        &self,
+        steps: &[PlanStep],
+        frontier: PlanFrontier,
+        position_value: Option<crate::ProjectedPositionValue>,
+    ) -> SymbolicLineOutcome {
         let mut outcome = SymbolicLineOutcome {
-            position_value: self.position_value,
+            position_value,
             first_rotation: self.first_rotation,
-            actions: u8::try_from(self.evidence.steps.len()).unwrap_or(u8::MAX),
-            stop_reason: match self.evidence.frontier {
+            actions: u8::try_from(steps.len()).unwrap_or(u8::MAX),
+            stop_reason: match frontier {
                 PlanFrontier::Terminal => SymbolicStopReason::Terminal,
                 PlanFrontier::Choice => SymbolicStopReason::Choice,
                 PlanFrontier::IdentityBranch | PlanFrontier::SafeDiscardReveal => {
@@ -821,7 +876,7 @@ impl ConditionalPlan {
             },
             ..SymbolicLineOutcome::default()
         };
-        for step in &self.evidence.steps {
+        for step in steps {
             outcome.score_gain = outcome
                 .score_gain
                 .saturating_add(step.consequences.score_gain);
@@ -840,38 +895,6 @@ impl ConditionalPlan {
             value.conditional_successors = u8::from(!self.evidence.alternatives.is_empty());
         }
         outcome
-    }
-
-    fn summarize_branches(&self) -> SymbolicLineOutcome {
-        let branches: Vec<_> = self.evidence.branches().collect();
-        let mut shared = self.clone();
-        shared.evidence.clue_branches.clear();
-        shared.evidence.discard_branches.clear();
-        shared.evidence.private_branches.clear();
-        shared.evidence.steps = self.shared_steps();
-        let actions = u8::try_from(shared.len()).unwrap_or(u8::MAX);
-        // Different branch states must not be advertised as one exact state.
-        // Keep an endpoint only when all branches agree on its full value.
-        let values = branches
-            .iter()
-            .map(|branch| {
-                branch
-                    .checkpoints
-                    .iter()
-                    .find(|checkpoint| checkpoint.actions == actions)
-                    .map(|checkpoint| checkpoint.value)
-            })
-            .collect::<Vec<_>>();
-        shared.position_value =
-            values[0].filter(|value| values.iter().all(|other| *other == Some(*value)));
-        shared.evidence.frontier = if branches.iter().all(|branch| {
-            branch.frontier == PlanFrontier::Terminal && branch.steps.len() == usize::from(actions)
-        }) {
-            PlanFrontier::Terminal
-        } else {
-            PlanFrontier::IdentityBranch
-        };
-        shared.summarize()
     }
 }
 
