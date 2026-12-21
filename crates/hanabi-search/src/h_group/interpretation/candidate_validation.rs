@@ -18,6 +18,7 @@ pub(crate) fn h_group_rejected_clues_from_replay(
     let view = deductions.view();
     let promptable = replay.promptable();
     let gotten = replay.gotten_from(&promptable);
+    let unresolved = super::unresolved_visible_prefix_steps(view, replay);
     view.legal_actions()
         .into_iter()
         .filter_map(|action| {
@@ -32,34 +33,36 @@ pub(crate) fn h_group_rejected_clues_from_replay(
             let adds_information = hand
                 .iter()
                 .any(|card| touched.contains(&card.id) && !card.clues.has_positive_clue(clue));
-            let reason = if super::stomps_unresolved_visible_prefix(view, replay, action) {
-                ConventionRejectionReason::RedundantOutcome
-            } else if adds_information {
-                let old_chop = chop(&replay.hands[target.index()], &gotten);
-                let Some(focus) = focus(&replay.hands[target.index()], &touched, old_chop, &gotten)
-                else {
-                    return Some(RejectedConventionAction {
-                        validation: None,
-                        action,
-                        reason: ConventionRejectionReason::NoFocus,
-                    });
-                };
-                let identity = view.identity(focus);
-                if gotten.contains(&focus)
-                    && identity.is_some()
-                    && replay.cards.facts.known_identity(focus) == identity
-                {
-                    ConventionRejectionReason::RepeatsKnownIdentity
-                } else if replay.cards.already_playing.contains(&focus)
-                    && touched.iter().all(|card| gotten.contains(card))
-                {
+            let reason =
+                if super::stomps_unresolved_visible_prefix(view, replay, &unresolved, action) {
                     ConventionRejectionReason::RedundantOutcome
+                } else if adds_information {
+                    let old_chop = chop(&replay.hands[target.index()], &gotten);
+                    let Some(focus) =
+                        focus(&replay.hands[target.index()], &touched, old_chop, &gotten)
+                    else {
+                        return Some(RejectedConventionAction {
+                            validation: None,
+                            action,
+                            reason: ConventionRejectionReason::NoFocus,
+                        });
+                    };
+                    let identity = view.identity(focus);
+                    if gotten.contains(&focus)
+                        && identity.is_some()
+                        && replay.cards.facts.known_identity(focus) == identity
+                    {
+                        ConventionRejectionReason::RepeatsKnownIdentity
+                    } else if replay.cards.already_playing.contains(&focus)
+                        && touched.iter().all(|card| gotten.contains(card))
+                    {
+                        ConventionRejectionReason::RedundantOutcome
+                    } else {
+                        ConventionRejectionReason::NoConventionMeaning
+                    }
                 } else {
-                    ConventionRejectionReason::NoConventionMeaning
-                }
-            } else {
-                ConventionRejectionReason::NoNewInformation
-            };
+                    ConventionRejectionReason::NoNewInformation
+                };
             Some(RejectedConventionAction {
                 action,
                 reason,

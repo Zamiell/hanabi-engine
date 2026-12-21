@@ -9,10 +9,10 @@ use super::decision::{analysis_clue_candidates, build_h_group_analysis};
 use super::hand::touched_cards;
 use super::interpretation_resolution::named_interpretation_replaces_ordinary;
 use super::{
-    Action, BluffTargetKind, Card, CardId, CardSet, Clue, ClueFacts, ClueProposal, CluePurpose,
-    ClueRecognition, ClueSchedule, ClueValue, ConnectionClueMatch, ConnectionManager,
-    ConventionFacts, ConventionKnowledge, ConventionRejectionReason, FixCondition,
-    HGroupCardInference, HGroupClueInterpretation, HGroupClueKind, HGroupConnection,
+    Action, BluffTargetKind, Card, CardId, CardSet, Clue, ClueConnectionStep, ClueFacts,
+    ClueProposal, CluePurpose, ClueRecognition, ClueSchedule, ClueValue, ConnectionClueMatch,
+    ConnectionManager, ConventionFacts, ConventionKnowledge, ConventionRejectionReason,
+    FixCondition, HGroupCardInference, HGroupClueInterpretation, HGroupClueKind, HGroupConnection,
     HGroupConnectionKind, HGroupInferences, HGroupMoveKind, HGroupPlayObligation, HGroupProfile,
     HGroupRuleId, HGroupState, HistoricalView, IdentityClaims, IdentitySet,
     KNOWN_TRASH_COLLATERAL_BONUS, LogicalDeductions, MAX_CLUE_TOKENS, MaterializedCardFact,
@@ -321,9 +321,10 @@ pub(super) fn h_group_clue_candidates_from_replay_inner(
         });
     }
 
+    let unresolved = unresolved_visible_prefix_steps(view, replay);
     candidates.retain(|candidate| {
         candidate.purpose() == CluePurpose::Fix
-            || !stomps_unresolved_visible_prefix(view, replay, candidate.action)
+            || !stomps_unresolved_visible_prefix(view, replay, &unresolved, candidate.action)
     });
 
     candidates
@@ -879,23 +880,17 @@ pub(super) fn fallback_clue_proposals(
     }
 }
 
-/// A later clue cannot take credit for naming an existing visible Finesse
-/// connector merely because its original hidden continuation is unresolved.
-/// <https://hanabi.github.io/level-2/#stomping-on-a-finesse>
-fn stomps_unresolved_visible_prefix(
+/// The visible Finesse-prefix steps of earlier clues whose hidden
+/// continuations never resolved: the focus is still held unfixed, no later clue
+/// touched it, and no signal named the clue.
+fn unresolved_visible_prefix_steps<'a>(
     view: &PlayerView,
-    replay: &HGroupState,
-    action: Action,
-) -> bool {
-    let Action::Clue { target, clue } = action else {
-        return false;
-    };
-    let touched = view.hands[target.index()]
+    replay: &'a HGroupState,
+) -> Vec<&'a ClueConnectionStep> {
+    replay
+        .clues
         .iter()
-        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-        .collect::<Vec<_>>();
-    let unresolved = |card: &&ObservedCard| {
-        replay.clues.iter().any(|prior| {
+        .filter(|prior| {
             !replay.cards.facts.fixed_cards().contains(&prior.focus)
                 && view.hands[prior.target.index()]
                     .iter()
@@ -908,11 +903,33 @@ fn stomps_unresolved_visible_prefix(
                     signal.turn == prior.turn
                         && !matches!(signal.kind, HGroupMoveKind::Context | HGroupMoveKind::Extra)
                 })
-                && prior.unresolved_visible_prefix.iter().any(|step| {
-                    step.actor == target
-                        && step.cards.contains(&card.id)
-                        && card.identity == Some(step.expected)
-                })
+        })
+        .flat_map(|prior| &prior.unresolved_visible_prefix)
+        .collect()
+}
+
+/// A later clue cannot take credit for naming an existing visible Finesse
+/// connector merely because its original hidden continuation is unresolved.
+/// `unresolved` holds [`unresolved_visible_prefix_steps`].
+/// <https://hanabi.github.io/level-2/#stomping-on-a-finesse>
+fn stomps_unresolved_visible_prefix(
+    view: &PlayerView,
+    replay: &HGroupState,
+    unresolved: &[&ClueConnectionStep],
+    action: Action,
+) -> bool {
+    let Action::Clue { target, clue } = action else {
+        return false;
+    };
+    let touched = view.hands[target.index()]
+        .iter()
+        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
+        .collect::<Vec<_>>();
+    let unresolved = |card: &&ObservedCard| {
+        unresolved.iter().any(|step| {
+            step.actor == target
+                && step.cards.contains(&card.id)
+                && card.identity == Some(step.expected)
         })
     };
     touched.iter().any(unresolved)
