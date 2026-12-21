@@ -142,6 +142,15 @@ pub(super) fn clear_checkpoints() {
     CHECKPOINTS.take();
 }
 
+/// The state cached for `key`, if any.
+fn cached_checkpoint(key: &CheckpointKey) -> Option<ReplayReducer> {
+    CHECKPOINTS.with_borrow_mut(|memo| memo.get(key))
+}
+
+fn store_checkpoint(key: CheckpointKey, state: ReplayReducer) {
+    CHECKPOINTS.with_borrow_mut(|memo| memo.insert(key, state));
+}
+
 /// Round boundaries, oldest first, that settle at least one entry and lie
 /// within `view`'s past.
 fn checkpoint_boundaries(view: &PlayerView) -> impl DoubleEndedIterator<Item = u32> {
@@ -318,7 +327,7 @@ impl ReplayReducer {
         if checkpoints_enabled() {
             for boundary in checkpoint_boundaries(view).rev() {
                 let key = config.memo_key(known_before_turn(view, boundary));
-                if let Some(state) = CHECKPOINTS.with_borrow_mut(|memo| memo.get(&key)) {
+                if let Some(state) = cached_checkpoint(&key) {
                     self = state;
                     start = entries_settled_by(view, boundary);
                     break;
@@ -330,8 +339,7 @@ impl ReplayReducer {
             let end = entries_settled_by(view, boundary);
             self.reduce_entries(view, config, start..end);
             start = end;
-            let state = self.clone();
-            CHECKPOINTS.with_borrow_mut(|memo| memo.insert(key, state));
+            store_checkpoint(key, self.clone());
         }
         self.reduce_entries(view, config, start..view.history.len());
         self.finish_events(view, config.profile);
