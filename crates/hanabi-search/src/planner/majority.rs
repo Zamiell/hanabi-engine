@@ -176,7 +176,7 @@ pub(super) fn known_coverage(
         .min(right.projection.common_horizon());
     super::retain_comparison_basis(
         basis,
-        "knownCoverageScheduling",
+        super::ComparisonStage::KnownCoverageScheduling,
         usize::from(horizon),
         || left.projection.checkpoints_at(horizon),
         || right.projection.checkpoints_at(horizon),
@@ -397,7 +397,7 @@ fn record_choice(
     comparisons.push(CandidateComparison {
         authority: ComparisonAuthority::Heuristic,
         basis: Some(ComparisonBasis {
-            stage: "majorityCoverage",
+            stage: super::ComparisonStage::MajorityCoverage,
             horizon: usize::from(
                 play.projection
                     .common_horizon()

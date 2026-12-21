@@ -1,6 +1,7 @@
 use hanabi_core::{Action, CardId, PlayerId};
 
 use super::HGroupMoveKind;
+use crate::ClueRecognition;
 
 /// The proposed convention role; this label grants no principle exception.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -10,18 +11,6 @@ pub(super) enum CluePurpose {
     Save,
     Advanced,
     Tempo,
-}
-
-/// Interpretation recognition, independent of the principle-validation trace.
-/// Some meanings branch on the giver's hidden hand; generator recognition
-/// never establishes that a missing principle check passed.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum ClueRecognition {
-    /// A rule proposed this meaning, but recipient replay could not assign
-    /// one universal interpretation across hidden worlds.
-    GeneratorProof,
-    /// The recipient's canonical replay independently reconstructed it.
-    RecipientReplay,
 }
 
 /// Scheduling consequences kept together instead of accumulating unrelated
@@ -252,10 +241,7 @@ impl ClueProposal {
             safety_continuation: None,
             validation: None,
             interpretation: None,
-            recognition: match self.recognition {
-                ClueRecognition::GeneratorProof => "generatorProof",
-                ClueRecognition::RecipientReplay => "recipientReplay",
-            },
+            recognition: self.recognition,
             connection_steps: self.connection_steps(),
             action_coverage: self.action_coverage(),
             action: self.action,

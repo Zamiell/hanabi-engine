@@ -377,7 +377,7 @@ fn semantic_evidence(clue: &ClueExplanation) -> Value {
             "successor": w.successor.index(), "expected": identity_json(w.expected)
         })
     });
-    json!({"recognition": clue.recognition,
+    json!({"recognition": clue.recognition.as_str(),
         "validation": clue
             .validation
             .iter()
@@ -413,7 +413,7 @@ fn comparisons(
             preferred_label:action_label(view,players,comparison.preferred), reason:format!("{:?}",comparison.reason),
             endpoint:format!("{:?}",comparison.endpoint), in_cycle:comparison.in_cycle,
             evidence:json!({"leftEndpoint":endpoint(left),"rightEndpoint":endpoint(right),"latestSharedCheckpoint":shared,
-                "authority":format!("{:?}",comparison.authority), "actualBasis": comparison.basis.as_ref().map(|basis|json!({"stage":basis.stage,"horizon":basis.horizon,
+                "authority":format!("{:?}",comparison.authority), "actualBasis": comparison.basis.as_ref().map(|basis|json!({"stage":basis.stage.as_str(),"horizon":basis.horizon,
                     "clueCostBounds": basis.clue_cost_bounds,
                     "scheduledRefunds": basis.scheduled_refunds,
                     "coverageProbability": basis.coverage_probability.map(|(card, covered, total)| json!({"identity": format!("{card:?}"), "coveredWeight": covered, "totalWeight": total})),

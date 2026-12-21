@@ -97,7 +97,7 @@ pub(super) fn compare(
     };
     super::retain_comparison_basis(
         basis,
-        "discardAssignment",
+        super::ComparisonStage::DiscardAssignment,
         usize::from(horizon),
         || left_values.clone(),
         || right_values.clone(),

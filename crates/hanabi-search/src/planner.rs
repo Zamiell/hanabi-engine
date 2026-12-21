@@ -764,9 +764,43 @@ fn has_conditional_clues(analysis: &ConventionAnalysis) -> bool {
     })
 }
 
+/// The planner comparison stage that decided a pairwise preference.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ComparisonStage {
+    PriorityRefundTiming,
+    FundedProgress,
+    ClueEfficiency,
+    ProgressTiming,
+    FirstRotation,
+    SharedHorizon,
+    NormalizedEndpoints,
+    DiscardAssignment,
+    KnownCoverageScheduling,
+    MajorityCoverage,
+}
+
+impl ComparisonStage {
+    /// The stable name used in explanations and JSON output.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::PriorityRefundTiming => "priorityRefundTiming",
+            Self::FundedProgress => "fundedProgress",
+            Self::ClueEfficiency => "clueEfficiency",
+            Self::ProgressTiming => "progressTiming",
+            Self::FirstRotation => "firstRotation",
+            Self::SharedHorizon => "sharedHorizon",
+            Self::NormalizedEndpoints => "normalizedEndpoints",
+            Self::DiscardAssignment => "discardAssignment",
+            Self::KnownCoverageScheduling => "knownCoverageScheduling",
+            Self::MajorityCoverage => "majorityCoverage",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ComparisonBasis {
-    pub stage: &'static str,
+    pub stage: ComparisonStage,
     pub horizon: usize,
     pub left: Vec<RotationCheckpoint>,
     pub right: Vec<RotationCheckpoint>,
@@ -778,7 +812,7 @@ pub struct ComparisonBasis {
 
 fn retain_comparison_basis(
     basis: &mut Option<ComparisonBasis>,
-    stage: &'static str,
+    stage: ComparisonStage,
     horizon: usize,
     left: impl FnOnce() -> Vec<RotationCheckpoint>,
     right: impl FnOnce() -> Vec<RotationCheckpoint>,
@@ -1821,7 +1855,7 @@ fn compare_priority_refund_timing(
     };
     retain_comparison_basis(
         basis,
-        "priorityRefundTiming",
+        ComparisonStage::PriorityRefundTiming,
         horizon,
         || vec![a],
         || vec![b],
@@ -1900,7 +1934,7 @@ fn compare_at_common_horizon(
         if let Some(reason) = reason {
             retain_comparison_basis(
                 basis,
-                "fundedProgress",
+                ComparisonStage::FundedProgress,
                 usize::from(horizon),
                 || left_values,
                 || right_values,
@@ -1966,7 +2000,7 @@ fn compare_at_common_horizon(
             if let Some(preference) = preference {
                 retain_comparison_basis(
                     basis,
-                    "clueEfficiency",
+                    ComparisonStage::ClueEfficiency,
                     usize::from(horizon),
                     || left_values,
                     || right_values,
@@ -2037,7 +2071,7 @@ fn compare_at_common_horizon(
             if let Some(preference) = preference {
                 retain_comparison_basis(
                     basis,
-                    "progressTiming",
+                    ComparisonStage::ProgressTiming,
                     usize::from(horizon),
                     || left_values,
                     || right_values,
@@ -2146,7 +2180,7 @@ fn compare_endpoint_evidence(
         if prefer_left && !prefer_right {
             retain_comparison_basis(
                 basis,
-                "firstRotation",
+                ComparisonStage::FirstRotation,
                 usize::from(a.actions),
                 || vec![a],
                 || vec![b],
@@ -2156,7 +2190,7 @@ fn compare_endpoint_evidence(
         if prefer_right && !prefer_left {
             retain_comparison_basis(
                 basis,
-                "firstRotation",
+                ComparisonStage::FirstRotation,
                 usize::from(a.actions),
                 || vec![a],
                 || vec![b],
@@ -2179,7 +2213,7 @@ fn compare_endpoint_evidence(
         if !left_values.is_empty() && !right_values.is_empty() {
             retain_comparison_basis(
                 basis,
-                "sharedHorizon",
+                ComparisonStage::SharedHorizon,
                 usize::from(horizon),
                 || left_values.clone(),
                 || right_values.clone(),
@@ -2258,7 +2292,7 @@ fn compare_endpoint_evidence(
     }
     retain_comparison_basis(
         basis,
-        "normalizedEndpoints",
+        ComparisonStage::NormalizedEndpoints,
         usize::from(left.symbolic_line.actions),
         || {
             vec![RotationCheckpoint {

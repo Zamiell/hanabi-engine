@@ -24,7 +24,7 @@ pub use analysis::{
 };
 pub use baseline::{CardAssessment, ConventionAgnosticPolicy, PolicyError, assess_card};
 pub use convention::{
-    ClueExplanation, CluePrinciple, CluePrincipleCheck, CluePrincipleChecks,
+    ClueExplanation, CluePrinciple, CluePrincipleCheck, CluePrincipleChecks, ClueRecognition,
     ClueSafetyContinuation, ConventionAction, ConventionActionReason, ConventionAnalysis,
     ConventionInferences, ConventionPolicyTier, ConventionRejectionReason,
     H_GROUP_RULESET_REVISION, HGroupLevel, HGroupProfile, ParseConventionError,
@@ -46,7 +46,7 @@ pub use information_set::{
     LogicalDeductions, WorldCount,
 };
 pub use planner::{
-    CandidateComparison, ComparisonAuthority, ComparisonBasis, ComparisonReason,
+    CandidateComparison, ComparisonAuthority, ComparisonBasis, ComparisonReason, ComparisonStage,
     EndpointComparison, ExactActionValue, ExactSearchStatus, ParsePlanningObjectiveError,
     PlannerActionEvaluation, PlannerConfig, PlannerError, PlannerPhase, PlannerResult,
     PlanningObjective, ProjectedPositionValue, RotationCheckpoint, SymbolicLineOutcome,

@@ -346,13 +346,36 @@ pub struct ClueSafetyContinuation {
     pub expected: hanabi_core::Card,
 }
 
+/// Interpretation recognition, independent of the principle-validation trace.
+/// Some meanings branch on the giver's hidden hand; generator recognition
+/// never establishes that a missing principle check passed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ClueRecognition {
+    /// A rule proposed this meaning, but recipient replay could not assign
+    /// one universal interpretation across hidden worlds.
+    GeneratorProof,
+    /// The recipient's canonical replay independently reconstructed it.
+    RecipientReplay,
+}
+
+impl ClueRecognition {
+    /// The stable name used in explanations and JSON output.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::GeneratorProof => "generatorProof",
+            Self::RecipientReplay => "recipientReplay",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ClueExplanation {
     pub safety_continuation: Option<ClueSafetyContinuation>,
     /// Principle checks of an admitted clue; `None` before admission.
     pub validation: Option<CluePrincipleChecks>,
     pub interpretation: Option<crate::HGroupClueInterpretation>,
-    pub recognition: &'static str,
+    pub recognition: ClueRecognition,
     pub connection_steps: u8,
     pub action_coverage: u8,
     pub action: hanabi_core::Action,
