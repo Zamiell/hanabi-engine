@@ -48,7 +48,7 @@ pub(super) fn future_required_efficiency(view: &PlayerView) -> Option<f64> {
     let cards_not_gotten = max_score.saturating_sub(cards_gotten);
     let missing_score = max_score.saturating_sub(score);
     let deck_size = u32::try_from(view.deck_size).expect("deck size");
-    let end_game = u32::try_from(view.hands.len()).expect("player count");
+    let end_game = u32::from(view.player_count());
 
     let discards = max_discards_before_final_round(missing_score, deck_size, end_game);
     let plays_during_final_round = missing_score.min(end_game + 1);

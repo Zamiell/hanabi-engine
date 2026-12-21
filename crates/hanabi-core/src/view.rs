@@ -299,6 +299,17 @@ impl PlayerView {
         actions
     }
 
+    /// The number of players (hands) in this view.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the view holds more than `u8::MAX` hands; standard Hanabi has
+    /// at most six players.
+    #[must_use]
+    pub fn player_count(&self) -> u8 {
+        u8::try_from(self.hands.len()).expect("standard player count")
+    }
+
     /// The height of each suit's play stack, indexed by [`Suit::index`].
     ///
     /// # Panics

@@ -63,7 +63,7 @@ const LOOKAHEAD_ROUNDS: u32 = 2;
 /// The first turn whose start view no longer limits what `entry_index` may see.
 fn entry_horizon(view: &PlayerView, entry_index: usize) -> u32 {
     let players =
-        u32::try_from(view.hands.len()).expect("standard Hanabi has at most five players");
+        u32::from(view.player_count());
     view.history[entry_index].turn + 1 + LOOKAHEAD_ROUNDS * players
 }
 
@@ -131,14 +131,14 @@ pub(super) fn clear_checkpoints() {
 /// within `view`'s past.
 fn checkpoint_boundaries(view: &PlayerView) -> impl DoubleEndedIterator<Item = u32> {
     let players =
-        u32::try_from(view.hands.len()).expect("standard Hanabi has at most five players");
+        u32::from(view.player_count());
     (LOOKAHEAD_ROUNDS + 1..=view.turn / players).map(move |round| round * players)
 }
 
 /// How many entries are reduced only with what was known by `boundary`.
 fn entries_settled_by(view: &PlayerView, boundary: u32) -> usize {
     let players =
-        u32::try_from(view.hands.len()).expect("standard Hanabi has at most five players");
+        u32::from(view.player_count());
     view.history
         .partition_point(|entry| entry.turn + 1 + LOOKAHEAD_ROUNDS * players <= boundary)
 }

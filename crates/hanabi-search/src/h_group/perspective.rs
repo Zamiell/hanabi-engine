@@ -645,8 +645,7 @@ impl ProspectiveTransition {
             after.deck_size -= 1;
             if after.deck_size == 0 {
                 after.final_turns_remaining = Some(
-                    u8::try_from(after.hands.len())
-                        .expect("standard Hanabi has at most five players"),
+                    after.player_count(),
                 );
             }
         }
@@ -661,7 +660,7 @@ impl ProspectiveTransition {
             after.final_turns_remaining,
         ) = hanabi_core::finish_public_turn(
             actor,
-            u8::try_from(source.hands.len()).expect("standard player count"),
+            source.player_count(),
             after.status,
             source.final_turns_remaining,
             after.final_turns_remaining,

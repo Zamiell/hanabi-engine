@@ -445,7 +445,7 @@ fn continue_plan<const REUSE_SELECTED: bool>(
                         // common public state. Keep every branch for aligned
                         // comparison and expose only their common action prefix.
                         plan.record_branch_rotation(
-                            u8::try_from(source.hands.len()).expect("standard player count"),
+                            source.player_count(),
                         );
                         return Ok(plan);
                     }
@@ -633,7 +633,7 @@ fn continue_plan<const REUSE_SELECTED: bool>(
                     plan.add_private_branch(public.turn, next, assignments, branch);
                 }
                 plan.record_branch_rotation(
-                    u8::try_from(source.hands.len()).expect("standard player count"),
+                    source.player_count(),
                 );
                 return Ok(plan);
             }

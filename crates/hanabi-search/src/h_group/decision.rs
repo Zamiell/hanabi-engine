@@ -2015,7 +2015,7 @@ fn funded_completion_schedule(
             if deck > 0 {
                 deck -= 1;
                 if deck == 0 {
-                    final_turns = Some(u8::try_from(view.hands.len()).expect("player count"));
+                    final_turns = Some(view.player_count());
                 }
             }
         } else {
