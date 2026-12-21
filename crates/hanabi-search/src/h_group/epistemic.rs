@@ -128,9 +128,7 @@ pub(super) struct CardBelief {
 
 impl CardBelief {
     pub(super) fn known_identity(self) -> Option<Card> {
-        (self.identities.len() == 1)
-            .then(|| self.identities.iter().next())
-            .flatten()
+        self.identities.single()
     }
 }
 
@@ -155,7 +153,7 @@ impl EpistemicState {
         for (owner_index, hand) in view.hands.iter().enumerate() {
             let owner = PlayerId::from_index(owner_index);
             for observed in hand {
-                let convention = inferred.cards.iter().find(|note| note.card == observed.id);
+                let convention = inferred.card(observed.id);
                 let (identities, provenance) = if owner == observer {
                     let logical = deductions
                         .possible_identities(observed.id)

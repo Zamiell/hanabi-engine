@@ -39,7 +39,7 @@ pub(super) fn prior_superposition<'a>(
     stacks: [u8; 5],
     clues: impl DoubleEndedIterator<Item = &'a HGroupClueInterpretation>,
 ) -> IdentitySet {
-    let literal = IdentitySet::from_mask(facts.identity_mask());
+    let literal = IdentitySet::from_facts(facts);
     let Some(prior) = clues.rev().find(|prior| prior.focus == card) else {
         return literal;
     };
@@ -65,14 +65,11 @@ pub(super) fn protected_identity_from_clues<'a>(
     stacks: [u8; 5],
     clues: impl DoubleEndedIterator<Item = &'a HGroupClueInterpretation>,
 ) -> Option<Card> {
-    let literal = IdentitySet::from_mask(facts.identity_mask());
-    if literal.len() == 1 {
-        return literal.iter().next();
+    let literal = IdentitySet::from_facts(facts);
+    if let Some(identity) = literal.single() {
+        return Some(identity);
     }
-    let remaining = remaining_prior_play_identities(card, facts, stacks, clues);
-    (remaining.len() == 1)
-        .then(|| remaining.iter().next())
-        .flatten()
+    remaining_prior_play_identities(card, facts, stacks, clues).single()
 }
 
 /// Evaluate an existing useful-card promise against the literal information

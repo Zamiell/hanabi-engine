@@ -34,10 +34,8 @@ pub(super) fn recognize(
                 committed
                     .then(|| {
                         context.historical.identity(*card).or_else(|| {
-                            let set = super::IdentitySet::from_mask(
-                                context.before.facts[card.index()].identity_mask(),
-                            );
-                            (set.len() == 1).then(|| set.iter().next()).flatten()
+                            super::IdentitySet::from_facts(context.before.facts[card.index()])
+                                .single()
                         })
                     })
                     .flatten()
@@ -60,7 +58,7 @@ pub(super) fn recognize(
         return;
     };
     let identities = context.historical.identity(focus).map_or_else(
-        || super::IdentitySet::from_mask(context.after.facts[focus.index()].identity_mask()),
+        || super::IdentitySet::from_facts(context.after.facts[focus.index()]),
         super::IdentitySet::singleton,
     );
     let feasible = identities
@@ -115,13 +113,13 @@ pub(super) fn timing(
     let mut owners: [Vec<PlayerId>; 5] = std::array::from_fn(|_| Vec::new());
     for (owner, card) in commitments {
         if card.suit == identity.suit && card.rank.number() > height {
-            let list = &mut owners[usize::from(card.rank.number() - 1)];
+            let list = &mut owners[card.rank.index()];
             if !list.contains(owner) {
                 list.push(*owner);
             }
         }
     }
-    let rank_index = usize::from(identity.rank.number() - 1);
+    let rank_index = identity.rank.index();
     if owners[rank_index].contains(&target)
         || !owners[rank_index]
             .iter()
@@ -142,7 +140,7 @@ pub(super) fn timing(
                 choices
                     .iter()
                     .map(|owner| {
-                        let seat = (owner.index() + players - giver.index()) % players;
+                        let seat = giver.seat_distance(*owner, players);
                         let distance = (seat + players - turn % players) % players;
                         turn + if distance == 0 { players } else { distance }
                     })

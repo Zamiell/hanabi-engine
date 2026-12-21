@@ -87,7 +87,7 @@ pub(super) fn compile(
     let mut conflicting_observers = Vec::new();
     if charm_focus.is_none() {
         for player in 0..source.hands.len() {
-            let observer = PlayerId::new(u8::try_from(player).ok()?);
+            let observer = PlayerId::from_index(player);
             if team
                 .projection(observer)?
                 .replay
@@ -98,7 +98,7 @@ pub(super) fn compile(
             }
         }
     }
-    let reactor = super::next_player(source.current_player, source.hands.len());
+    let reactor = source.current_player.next_player(source.hands.len());
     let positional_anchor = giver.replay.signals.iter().find_map(|signal| {
         (signal.turn == source.turn
             && signal.target == Some(reactor)

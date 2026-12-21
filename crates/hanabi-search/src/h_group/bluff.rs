@@ -9,26 +9,9 @@ use super::{
 /// already-clued intermediate. Do not use later clues or the clue's own
 /// speculative convention claims to justify its prerequisites.
 pub(super) fn literal_identity_through(view: &PlayerView, card: CardId, turn: u32) -> Option<Card> {
-    let mut facts = hanabi_core::ClueFacts::default();
-    for entry in view.history.iter().filter(|entry| entry.turn <= turn) {
-        if let hanabi_core::ObservedEvent::Clued {
-            clue,
-            touched,
-            untouched,
-            ..
-        } = &entry.event
-        {
-            if touched.contains(&card) {
-                facts.add_positive_clue(*clue);
-            } else if untouched.contains(&card) {
-                facts.add_negative_clue(*clue);
-            }
-        }
-    }
-    let identities = crate::IdentitySet::from_mask(facts.identity_mask());
-    (identities.len() == 1)
-        .then(|| identities.iter().next())
-        .flatten()
+    let through = view.history.partition_point(|entry| entry.turn <= turn);
+    crate::IdentitySet::from_facts(hanabi_core::card_clue_facts(&view.history[..through], card))
+        .single()
 }
 
 /// What a reader knew, before `turn`, about a clued card that might be a
@@ -60,7 +43,7 @@ pub(super) fn bluff_connector_is_promised(
         .iter()
         .flatten()
         .any(|card| already_playing.contains(card) && view.identity(*card) == Some(connector))
-        || pending.iter().any(|connection| {
+        || pending.active().any(|connection| {
             // A Prompt selected by this clue also supplies the truthful
             // connector. Excluding every same-focus connection lets Bluff
             // recognition append an unrelated blind play to a normal Prompt.
@@ -69,7 +52,6 @@ pub(super) fn bluff_connector_is_promised(
             (Some(connection.focus) != current_focus
                 || connection.kind == HGroupConnectionKind::Prompt)
                 && connection.expected == connector
-                && pending.is_active(connection)
         })
 }
 
@@ -82,11 +64,10 @@ pub(super) fn bluff_is_queued(
     actor: PlayerId,
     current_focus: Option<CardId>,
 ) -> bool {
-    pending.iter().any(|connection| {
+    pending.active().any(|connection| {
         connection.actor == actor
             && connection.kind == HGroupConnectionKind::Finesse
             && Some(connection.focus) != current_focus
-            && pending.is_active(connection)
     })
 }
 
@@ -105,12 +86,17 @@ pub(super) fn bluff_through_clued_cards(
     available: impl Fn(Card) -> bool,
 ) -> bool {
     let rank = usize::from(focus.rank.number());
-    rank > height + 1
-        // The missing low connector must really be missing. An existing
-        // clued connector makes this a truthful chain, not another Bluff.
-        && (rank == height + 2 || !available(Card::new(focus.suit, Rank::ALL[height])))
-        && ((height + 2)..rank)
-            .all(|needed| available(Card::new(focus.suit, Rank::ALL[needed - 1])))
+    if rank <= height + 1 {
+        return false;
+    }
+    let mut connectors =
+        focus.connectors(u8::try_from(height).expect("the height is below the focus rank"));
+    let lowest = connectors
+        .next()
+        .expect("a focus above the next rank has a connector");
+    // The missing low connector must really be missing. An existing clued
+    // connector makes this a truthful chain, not another Bluff.
+    (rank == height + 2 || !available(lowest)) && connectors.all(available)
 }
 
 /// Classifies targets using only clue-time public stacks.
@@ -139,7 +125,7 @@ pub(super) fn bluff_target_kind_at(
 /// A Self-Bluff is legal with a rank clue. Suit Self-Bluffs are a separate
 /// max-level family and must not be admitted by the ordinary Bluff rule.
 pub(super) fn bluff_target_order_is_legal(clue: Clue, actor: PlayerId, target: PlayerId) -> bool {
-    actor != target || matches!(clue, Clue::Rank(_))
+    actor != target || !clue.is_color()
 }
 
 /// Whether the blind play connects to the clue instead of demonstrating a

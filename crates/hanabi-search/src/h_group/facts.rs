@@ -1,4 +1,4 @@
-use hanabi_core::{Card, CardId, PlayerId};
+use hanabi_core::{Card, CardId, PlayerId, STANDARD_DECK_SIZE};
 
 use super::{CardSet, HGroupMoveKind, HGroupSignal, IdentitySet};
 
@@ -255,11 +255,11 @@ const fn claim_scope(kind: HGroupMoveKind) -> ClaimScope {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct ConventionFacts {
     fixed_cards: CardSet,
-    known_identities: [Option<Card>; 50],
-    known_conflicts: [bool; 50],
-    excluded_identities: [IdentitySet; 50],
-    demonstrated_layers: [Option<Card>; 50],
-    layer_conflicts: [bool; 50],
+    known_identities: [Option<Card>; STANDARD_DECK_SIZE],
+    known_conflicts: [bool; STANDARD_DECK_SIZE],
+    excluded_identities: [IdentitySet; STANDARD_DECK_SIZE],
+    demonstrated_layers: [Option<Card>; STANDARD_DECK_SIZE],
+    layer_conflicts: [bool; STANDARD_DECK_SIZE],
     active_priority: CardSet,
     /// Exact owner knowledge transferred by a Gentleman's Discard. This is a
     /// live semantic fact, not something consumers should reconstruct from
@@ -273,11 +273,11 @@ impl Default for ConventionFacts {
     fn default() -> Self {
         Self {
             fixed_cards: CardSet::default(),
-            known_identities: [None; 50],
-            known_conflicts: [false; 50],
-            excluded_identities: [IdentitySet::default(); 50],
-            demonstrated_layers: [None; 50],
-            layer_conflicts: [false; 50],
+            known_identities: [None; STANDARD_DECK_SIZE],
+            known_conflicts: [false; STANDARD_DECK_SIZE],
+            excluded_identities: [IdentitySet::default(); STANDARD_DECK_SIZE],
+            demonstrated_layers: [None; STANDARD_DECK_SIZE],
+            layer_conflicts: [false; STANDARD_DECK_SIZE],
             active_priority: CardSet::default(),
             exact_transfers: Vec::new(),
             identity_claims: Vec::new(),

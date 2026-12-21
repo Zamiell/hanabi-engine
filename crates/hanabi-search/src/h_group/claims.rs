@@ -32,9 +32,7 @@ impl<'a> IdentityClaims<'a> {
                     .iter()
                     .rev()
                     .find(|clue| clue.focus == card)?;
-                (clue.focus_identities.len() == 1)
-                    .then(|| clue.focus_identities.iter().next())
-                    .flatten()
+                clue.focus_identities.single()
             })
     }
 
@@ -95,20 +93,13 @@ pub(super) fn claimed_identities_at_clue(
             // source, but never simulator-only truth.
             let identity = historical
                 .identity(card)
-                .or_else(|| {
-                    let logical = IdentitySet::from_mask(clue_facts[card.index()].identity_mask());
-                    (logical.len() == 1)
-                        .then(|| logical.iter().next())
-                        .flatten()
-                })
+                .or_else(|| IdentitySet::from_facts(clue_facts[card.index()]).single())
                 .or_else(|| {
                     let prior = clues.iter().rev().find(|prior| prior.focus == card)?;
                     // Good Touch reserves exact playing promises. A Save is
                     // protection, not an assertion that another clue cannot
                     // retain the same identity in a Play/Save superposition.
-                    (prior.play_identities.len() == 1)
-                        .then(|| prior.play_identities.iter().next())
-                        .flatten()
+                    prior.play_identities.single()
                 });
             identity.map_or(claimed, |identity| {
                 claimed.union(IdentitySet::singleton(identity))

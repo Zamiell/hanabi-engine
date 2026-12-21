@@ -4,7 +4,6 @@
 use super::{
     Card, CardId, CardSet, Clue, ClueFacts, ConnectionManager, HGroupClueInterpretation,
     ObservedEvent, ObservedHistoryEntry, PlayerId, PlayerView, Rank, finesse_position_id,
-    next_player,
 };
 
 pub(super) struct DemonstratedLayer {
@@ -61,18 +60,19 @@ pub(super) fn demonstrated_hidden_layer(
         // blind play cannot retroactively demonstrate one's own old clue.
         if clue.giver == player
             || clue.target == player
-            || next_player(clue.giver, hands.len()) == player
+            || clue.giver.next_player(hands.len()) == player
             || clue.turn + 1 >= entry.turn
             || suit == identity.suit
             || !hands[clue.target.index()].contains(&clue.focus)
             || !clue.save_identities.is_empty()
             || heights[suit.index()] != height
-            || usize::from(height) + 1 >= Rank::ALL.len()
         {
             return None;
         }
-        let expected = Card::new(suit, Rank::ALL[usize::from(height)]);
-        let focus_identity = Card::new(suit, Rank::ALL[usize::from(height) + 1]);
+        let focus_identity = Card::new(suit, Rank::from_number(height + 2)?);
+        let expected = focus_identity
+            .predecessor()
+            .expect("a rank-2-or-higher focus has a predecessor");
         if !facts[clue.focus.index()].allows(focus_identity)
             || super::sight_of(view, clue.focus).is_seen_as(|known| known != focus_identity)
         {

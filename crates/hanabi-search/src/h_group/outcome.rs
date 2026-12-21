@@ -193,15 +193,7 @@ impl LineOutcome {
 
     pub(super) fn first_action_distance(&self, current: PlayerId, player_count: usize) -> usize {
         self.play_consequences()
-            .map(|consequence| {
-                let distance =
-                    (consequence.owner.index() + player_count - current.index()) % player_count;
-                if distance == 0 {
-                    player_count
-                } else {
-                    distance
-                }
-            })
+            .map(|consequence| current.turns_until(consequence.owner, player_count))
             .min()
             .unwrap_or(player_count)
     }
