@@ -1302,17 +1302,6 @@ pub(super) fn advanced_clue_candidates(
             .iter()
             .filter_map(|card| view.identity(*card))
             .collect::<Vec<_>>();
-        let all_trash = touched.iter().copied().all(|card| {
-            hand.iter()
-                .find(|candidate| candidate.id == card)
-                .is_some_and(|card| {
-                    let mut facts = card.clues;
-                    facts.add_positive_clue(clue);
-                    IdentitySet::from_facts(facts)
-                        .iter()
-                        .all(|identity| card_is_trash(view, identity))
-                })
-        });
         let playable = touched
             .iter()
             .filter(|card| !previously_fixed.contains(card))
@@ -1885,7 +1874,6 @@ pub(super) fn advanced_clue_candidates(
             clue_focus,
             max_signal,
             giver_has_playable_now,
-            all_trash,
             safe_generic_play,
             playable,
             five_pulled,
@@ -2052,9 +2040,7 @@ fn named_extra_signal(
                     && !(recipient_signals.contains(&HGroupMoveKind::PlayClue)
                         && matches!(
                             kind,
-                            HGroupMoveKind::UnknownTrashDischarge
-                                | HGroupMoveKind::UnknownDupeDischarge
-                                | HGroupMoveKind::OutOfPositionDischarge
+                            HGroupMoveKind::OutOfPositionDischarge
                                 | HGroupMoveKind::StackedDischarge
                         ))
             })
@@ -2227,14 +2213,14 @@ struct AdvancedProposalInputs<'a> {
     clue_focus: Option<CardId>,
     max_signal: Option<HGroupMoveKind>,
     giver_has_playable_now: bool,
-    all_trash: bool,
     safe_generic_play: bool,
     playable: usize,
     five_pulled: Option<CardId>,
 }
 
 /// Applies the giver-side safety checks to one classified clue and builds its
-/// proposal: value, purpose, urgency and the response it requires.
+/// proposal: value, purpose, urgency and the response it requires. `kind` is
+/// one of the classifications `advanced_clue_candidates` makes.
 #[allow(clippy::too_many_lines)]
 fn advanced_proposal(
     inputs: &AdvancedProposalInputs<'_>,
@@ -2255,7 +2241,6 @@ fn advanced_proposal(
         clue_focus,
         max_signal,
         giver_has_playable_now,
-        all_trash,
         safe_generic_play,
         playable,
         five_pulled,
@@ -2350,8 +2335,8 @@ fn advanced_proposal(
         score = score.max(clue_score::URGENT_SAVE);
     }
     let score_is_low = view.play_stacks.iter().map(Vec::len).sum::<usize>() < 10;
-    let unsafe_unsuppressed_play = (kind == HGroupMoveKind::ChopMove && !all_trash)
-        || matches!(
+    let unsafe_unsuppressed_play =
+        matches!(
             kind,
             HGroupMoveKind::FixClue
                 | HGroupMoveKind::Elimination
@@ -2359,23 +2344,17 @@ fn advanced_proposal(
                 | HGroupMoveKind::TempoClue
                 | HGroupMoveKind::TempoClueChopMove
                 | HGroupMoveKind::Extra
-                | HGroupMoveKind::Stall
                 | HGroupMoveKind::FillInClue
                 | HGroupMoveKind::Burn
-        )
-        || (kind == HGroupMoveKind::FiveStall && !replay.early_game && !score_is_low);
+        ) || (kind == HGroupMoveKind::FiveStall && !replay.early_game && !score_is_low);
     // A Locked giver's stall that every player reads as a stall, and nobody
     // as a play, promises nothing: its focus need not be a valid Play Clue
     // target. https://hanabi.github.io/level-9/#stalling-situations
     let giver_locked = replay.hands[view.observer.index()]
         .iter()
         .all(|card| gotten.contains(card));
-    let read_only_as_stall = giver_locked
-        && matches!(
-            kind,
-            HGroupMoveKind::Stall | HGroupMoveKind::FillInClue | HGroupMoveKind::Burn
-        )
-        && {
+    let read_only_as_stall =
+        giver_locked && matches!(kind, HGroupMoveKind::FillInClue | HGroupMoveKind::Burn) && {
             let kinds = reading.team_kinds(view);
             kinds.contains(&HGroupMoveKind::Stall)
                 && !kinds.iter().any(|kind| {
@@ -2423,8 +2402,6 @@ fn advanced_proposal(
             | HGroupMoveKind::TrashDoubleIgnition
             | HGroupMoveKind::PokeDoubleIgnition
             | HGroupMoveKind::ChopMoveIgnition
-            | HGroupMoveKind::BombDoubleIgnition
-            | HGroupMoveKind::BombTripleIgnition
     ) {
         2 * u16::try_from(newly_touched.len()).unwrap_or(0)
     } else {
@@ -2438,7 +2415,7 @@ fn advanced_proposal(
                 + efficiency
                 + u16::from(kind != HGroupMoveKind::Burn && matches!(clue, Clue::Suit(_))),
         ),
-        if matches!(kind, HGroupMoveKind::SaveClue | HGroupMoveKind::FakeSave) {
+        if kind == HGroupMoveKind::FakeSave {
             CluePurpose::Save
         } else if kind == HGroupMoveKind::LieComponentFinesse {
             CluePurpose::Play
@@ -2449,11 +2426,7 @@ fn advanced_proposal(
             kind == HGroupMoveKind::FakeSave || urgently_protects_critical_chop,
             // A Fill-In Stall may touch a playable card, but it does not
             // acquire that play. Do not grant it scheduling credit.
-            playable > 0
-                && !matches!(
-                    kind,
-                    HGroupMoveKind::Stall | HGroupMoveKind::FillInClue | HGroupMoveKind::Burn
-                ),
+            playable > 0 && !matches!(kind, HGroupMoveKind::FillInClue | HGroupMoveKind::Burn),
         ),
         if kind == HGroupMoveKind::LieComponentFinesse {
             clue_focus
