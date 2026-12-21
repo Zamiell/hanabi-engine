@@ -223,26 +223,6 @@ fn exact(value: &PlannerActionEvaluation) -> Value {
     })
 }
 
-// Documentation URLs come from the enum's authoritative source annotations,
-// avoiding a second hand-maintained convention catalog.
-fn convention_url(kind: hanabi_search::HGroupMoveKind) -> Option<String> {
-    let name = format!("{kind:?},");
-    include_str!("../../hanabi-search/src/h_group.rs")
-        .lines()
-        .collect::<Vec<_>>()
-        .windows(2)
-        .find_map(|lines| {
-            if lines[1].trim() != name {
-                return None;
-            }
-            let (_, rest) = lines[0].split_once("https://hanabi.github.io/")?;
-            Some(format!(
-                "https://hanabi.github.io/{}",
-                rest.split(')').next()?
-            ))
-        })
-}
-
 fn candidates(
     view: &PlayerView,
     players: &[String],
@@ -402,7 +382,7 @@ fn semantic_evidence(clue: &ClueExplanation) -> Value {
         "recipientInterpretation": interpretation,
         "safetyContinuation": continuation,
         "connectionSteps": clue.connection_steps, "actionCoverage": clue.action_coverage,
-        "documentation": clue.kind.and_then(convention_url),
+        "documentation": clue.kind.and_then(hanabi_search::HGroupMoveKind::documentation_url),
         "note": "Recipient knowledge and connection promises are retained with projected \
                  decisions; unresolved meanings are not reconstructed."})
 }
@@ -1101,6 +1081,32 @@ mod tests {
             outranks_same_move: Vec::new(),
             chop_moves_bottom_deck_risk: false,
         }
+    }
+
+    #[test]
+    fn every_move_kind_but_retraction_links_its_documentation() {
+        use hanabi_search::HGroupMoveKind;
+        for kind in HGroupMoveKind::ALL {
+            let url = kind.documentation_url();
+            if kind == HGroupMoveKind::Retraction {
+                assert_eq!(url, None);
+            } else {
+                assert!(
+                    url.is_some_and(|url| url.starts_with("https://hanabi.github.io/")),
+                    "{kind:?} has no documentation link"
+                );
+            }
+        }
+        // The removed source-text parser read only the line above each
+        // variant and missed these multi-line doc comments.
+        assert_eq!(
+            HGroupMoveKind::UnrevealedBluff.documentation_url(),
+            Some("https://hanabi.github.io/level-11/#lie-principle")
+        );
+        assert_eq!(
+            HGroupMoveKind::PermissionToDiscard.documentation_url(),
+            Some("https://hanabi.github.io/level-9/#permission-to-discard-ptd")
+        );
     }
 
     #[test]

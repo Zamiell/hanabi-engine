@@ -12,6 +12,29 @@ fn expert_replays() -> [(&'static str, HanabiLiveReplay); 4] {
 
 #[test]
 fn every_semantic_move_links_to_its_documented_rule() {
+    for (index, kind) in HGroupMoveKind::ALL.into_iter().enumerate() {
+        assert_eq!(kind as usize, index, "ALL lists {kind:?} out of order");
+        if kind == HGroupMoveKind::Retraction {
+            assert_eq!(kind.documentation_url(), None);
+            continue;
+        }
+        assert!(
+            kind.documentation_url()
+                .is_some_and(|url| url.starts_with("https://hanabi.github.io/")),
+            "HGroupMoveKind::{kind:?} must link to its exact hanabi.github.io section"
+        );
+    }
+    assert_eq!(
+        HGroupMoveKind::ALL.len(),
+        HGroupMoveKind::PermissionToDiscard as usize + 1,
+        "ALL lists every move kind"
+    );
+}
+
+#[test]
+fn documentation_urls_match_the_variant_doc_links() {
+    // The variant's doc comment is the readable source; `documentation_url`
+    // must link the same section.
     let source = include_str!("../../h_group.rs");
     let enum_body = source
         .split_once("pub enum HGroupMoveKind {")
@@ -20,29 +43,27 @@ fn every_semantic_move_links_to_its_documented_rule() {
         .split_once("\n}")
         .expect("move-kind enum closes")
         .0;
-    let mut preceding_docs = Vec::new();
-    for line in enum_body.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("///") {
-            preceding_docs.push(trimmed);
+    let mut docs = String::new();
+    let mut variants = HGroupMoveKind::ALL.into_iter();
+    for line in enum_body.lines().map(str::trim) {
+        if let Some(doc) = line.strip_prefix("///") {
+            docs.push_str(doc);
             continue;
         }
-        if trimmed.is_empty() || trimmed.starts_with("#[") {
+        if line.is_empty() || line.starts_with("#[") {
             continue;
         }
-        let variant = trimmed.trim_end_matches(',');
-        if variant == "Retraction" {
-            preceding_docs.clear();
-            continue;
+        let kind = variants.next().expect("ALL lists every declared variant");
+        assert_eq!(format!("{kind:?},"), line);
+        if let Some(url) = kind.documentation_url() {
+            assert!(
+                docs.contains(&format!("({url})")),
+                "HGroupMoveKind::{kind:?} documents a different link than {url}"
+            );
         }
-        assert!(
-            preceding_docs
-                .iter()
-                .any(|documentation| documentation.contains("https://hanabi.github.io/")),
-            "HGroupMoveKind::{variant} must link to its exact hanabi.github.io section"
-        );
-        preceding_docs.clear();
+        docs.clear();
     }
+    assert_eq!(variants.next(), None);
 }
 
 #[test]

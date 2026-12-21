@@ -635,19 +635,7 @@ fn candidate_is_five_stall(candidate: &CompiledClueAction) -> bool {
 }
 
 pub(super) fn guided_blind_play(kind: HGroupMoveKind) -> bool {
-    matches!(
-        kind,
-        HGroupMoveKind::Finesse
-            | HGroupMoveKind::ReverseFinesse
-            | HGroupMoveKind::SelfFinesse
-            | HGroupMoveKind::LayeredFinesse
-            | HGroupMoveKind::HiddenFinesse
-            | HGroupMoveKind::ClandestineFinesse
-            | HGroupMoveKind::QueuedFinesse
-            | HGroupMoveKind::AmbiguousFinesse
-            | HGroupMoveKind::Bluff
-            | HGroupMoveKind::SelfBluff
-    )
+    kind.is_basic_finesse() || matches!(kind, HGroupMoveKind::Bluff | HGroupMoveKind::SelfBluff)
 }
 
 /// The current player may end the Early Game without extinguishing a clue to
@@ -1903,18 +1891,7 @@ fn endgame_completion_plan<'analysis>(
                                 signal.target == Some(owner)
                                     && signal.cards.contains(card)
                                     && signal.identity == Some(identity)
-                                    && matches!(
-                                        signal.kind,
-                                        HGroupMoveKind::Prompt
-                                            | HGroupMoveKind::Finesse
-                                            | HGroupMoveKind::ReverseFinesse
-                                            | HGroupMoveKind::SelfFinesse
-                                            | HGroupMoveKind::LayeredFinesse
-                                            | HGroupMoveKind::HiddenFinesse
-                                            | HGroupMoveKind::ClandestineFinesse
-                                            | HGroupMoveKind::QueuedFinesse
-                                            | HGroupMoveKind::AmbiguousFinesse
-                                    )
+                                    && signal.kind.is_connection()
                             })
                             || projection.inferred.clues.iter().rev().any(|clue| {
                                 clue.focus == *card

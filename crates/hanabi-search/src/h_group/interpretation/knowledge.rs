@@ -589,24 +589,15 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
                 });
                 claim.relation == IdentityClaimRelation::Each
                     && (claim.source == HGroupMoveKind::PlayClue || connection_was_demonstrated)
-                    && matches!(
-                        claim.source,
-                        HGroupMoveKind::PlayClue
-                            | HGroupMoveKind::Prompt
-                            | HGroupMoveKind::Finesse
-                            | HGroupMoveKind::ReverseFinesse
-                            | HGroupMoveKind::SelfFinesse
-                            | HGroupMoveKind::LayeredFinesse
-                            | HGroupMoveKind::HiddenFinesse
-                            | HGroupMoveKind::ClandestineFinesse
-                            | HGroupMoveKind::QueuedFinesse
-                            | HGroupMoveKind::AmbiguousFinesse
-                            // A resolved Bluff has a demonstrated physical
-                            // identity too. Excluding it here left older
-                            // touched cards as possible duplicates (p4v0s1
-                            // turn 23: Cathy's {r2,g2} after playing g2).
-                            | HGroupMoveKind::Bluff
-                    )
+                    && (claim.source.is_connection()
+                        // A resolved Bluff has a demonstrated physical
+                        // identity too. Excluding it here left older
+                        // touched cards as possible duplicates (p4v0s1
+                        // turn 23: Cathy's {r2,g2} after playing g2).
+                        || matches!(
+                            claim.source,
+                            HGroupMoveKind::PlayClue | HGroupMoveKind::Bluff
+                        ))
             })
         {
             let claimed = IdentitySet::singleton(claim.identity);

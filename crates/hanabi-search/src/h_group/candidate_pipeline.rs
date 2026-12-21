@@ -125,15 +125,10 @@ pub(in crate::h_group) fn reading_names(
     let kinds = super::prospective::prospective_team_clue_signal_kinds(
         view, profile, target, clue, touched,
     );
-    let family = |suffix: &str| {
-        kinds
-            .iter()
-            .any(|read| format!("{read:?}").ends_with(suffix))
-    };
     kinds.contains(&kind)
         || match kind {
-            K::Ejection => family("Ejection"),
-            K::Discharge => family("Discharge"),
+            K::Ejection => kinds.iter().any(|read| read.is_ejection()),
+            K::Discharge => kinds.iter().any(|read| read.is_discharge()),
             // A Burn is a stall the Level-9 table permits; recognition
             // records the generic Stall when no exact permission applies.
             K::Burn => kinds.contains(&K::Stall),

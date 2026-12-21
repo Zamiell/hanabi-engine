@@ -1,8 +1,8 @@
 use hanabi_core::CardId;
 
 use super::{
-    BeliefConstraints, HGroupInferences, HGroupMoveKind, HGroupState, IdentityClaimRelation,
-    IdentitySet, LogicalDeductions, identity_of,
+    BeliefConstraints, HGroupInferences, HGroupState, IdentityClaimRelation, IdentitySet,
+    LogicalDeductions, identity_of,
 };
 
 /// Canonical symbolic convention constraints passed to exact world building.
@@ -33,7 +33,7 @@ impl ConventionConstraintGraph {
         let mut factors = Vec::new();
 
         for claim in replay.cards.facts.identity_claims().iter().filter(|claim| {
-            claim.relation == IdentityClaimRelation::OneOf && !is_connection_claim(claim.source)
+            claim.relation == IdentityClaimRelation::OneOf && !claim.source.is_connection()
         }) {
             let claimed = IdentitySet::singleton(claim.identity);
             let claim_was_demonstrated = claim
@@ -121,21 +121,6 @@ impl ConventionConstraintGraph {
             factors: self.factors,
         }
     }
-}
-
-fn is_connection_claim(kind: HGroupMoveKind) -> bool {
-    matches!(
-        kind,
-        HGroupMoveKind::Prompt
-            | HGroupMoveKind::Finesse
-            | HGroupMoveKind::ReverseFinesse
-            | HGroupMoveKind::SelfFinesse
-            | HGroupMoveKind::LayeredFinesse
-            | HGroupMoveKind::HiddenFinesse
-            | HGroupMoveKind::ClandestineFinesse
-            | HGroupMoveKind::QueuedFinesse
-            | HGroupMoveKind::AmbiguousFinesse
-    )
 }
 
 #[cfg(test)]

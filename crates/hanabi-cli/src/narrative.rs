@@ -234,7 +234,7 @@ impl Table {
         let phrase = |(kind, cards): &(HGroupMoveKind, Vec<String>)| {
             format!(
                 "{} on {}",
-                with_article(&move_name(*kind)),
+                with_article(kind.display_name()),
                 cards.join(" and ")
             )
         };
@@ -275,7 +275,7 @@ impl Table {
                 })
                 .collect::<Vec<_>>();
             if targets.is_empty() {
-                format!(" as {}", with_article(&move_name(kind)))
+                format!(" as {}", with_article(kind.display_name()))
             } else {
                 format!(" as {}", phrase(&(kind, targets)))
             }
@@ -293,11 +293,11 @@ impl Table {
                 || implied_eight
                 || chosen
                     .iter()
-                    .any(|(shown, _)| format!("{shown:?}").ends_with(&format!("{kind:?}")))
-                || (chosen.is_empty() && text.contains(&move_name(kind)));
+                    .any(|(shown, _)| shown.display_name().ends_with(kind.display_name()))
+                || (chosen.is_empty() && text.contains(kind.display_name()));
             let implied = kind == HGroupMoveKind::PlayClue && !chosen.is_empty();
             if !shown && !implied {
-                let _ = write!(text, " (admitted as {})", with_article(&move_name(kind)));
+                let _ = write!(text, " (admitted as {})", with_article(kind.display_name()));
             }
         }
         if !open.is_empty() {
@@ -324,7 +324,7 @@ impl Table {
                 .iter()
                 .filter_map(|card| self.owned_card(*card, players))
                 .collect::<Vec<_>>();
-            let name = with_article(&move_name(signal.kind));
+            let name = with_article(signal.kind.display_name());
             if cards.is_empty() {
                 let _ = write!(text, " and {name}");
             } else {
@@ -402,15 +402,15 @@ impl Table {
         let mut index = 0;
         while index < groups.len() {
             let (kind, cards) = &groups[index];
-            let generic = format!("{kind:?}");
+            let generic = kind.display_name();
             let redundant = groups
                 .iter()
                 .enumerate()
                 .any(|(other, (other_kind, other_cards))| {
-                    let name = format!("{other_kind:?}");
+                    let name = other_kind.display_name();
                     other != index
                         && other_cards == cards
-                        && ((name != generic && name.ends_with(&generic))
+                        && ((name != generic && name.ends_with(generic))
                             || (other < index
                                 && name.ends_with("Bluff") == generic.ends_with("Bluff")))
                 });
@@ -475,19 +475,6 @@ impl Table {
     }
 }
 
-/// `ReverseFinesse` -> "Reverse Finesse".
-fn move_name(kind: HGroupMoveKind) -> String {
-    let debug = format!("{kind:?}");
-    let mut name = String::new();
-    for (index, character) in debug.chars().enumerate() {
-        if index > 0 && character.is_ascii_uppercase() {
-            name.push(' ');
-        }
-        name.push(character);
-    }
-    name
-}
-
 fn with_article(phrase: &str) -> String {
     let vowel = phrase
         .chars()
@@ -498,7 +485,7 @@ fn with_article(phrase: &str) -> String {
 
 /// Moves that connect other cards to a clue's focus.
 fn is_connection(kind: HGroupMoveKind) -> bool {
-    let name = format!("{kind:?}");
+    let name = kind.display_name();
     kind == HGroupMoveKind::Prompt || name.ends_with("Finesse") || name.ends_with("Bluff")
 }
 
@@ -653,7 +640,10 @@ mod tests {
             table.clue_meaning(&repeated, &players),
             table.clue_meaning(&record, &players)
         );
-        assert_eq!(move_name(HGroupMoveKind::ReverseFinesse), "Reverse Finesse");
+        assert_eq!(
+            HGroupMoveKind::ReverseFinesse.display_name(),
+            "Reverse Finesse"
+        );
 
         // A Bluff names the card its target blind-plays. A reading that needs
         // one of the forecaster's own (unseen) cards is only a hypothesis.
