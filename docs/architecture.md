@@ -204,8 +204,12 @@ card, and identity. The original legal `PlayerView` is never modified.
   semantically admitted candidates become recipient-assessed candidates and only
   then become causally compared, ranked candidates. The assessment is explicitly
   either `RecipientReplay` or `GeneratorProof`.
-- `interpretation.rs` owns observer-relative clue meaning, convention card
-  inference, and convention-admissible clue generation.
+- `interpretation.rs` and its submodules own observer-relative clue meaning
+  and convention-admissible clue generation: `knowledge` compiles convention
+  card notes, `snapshot` reads a clue as of the moment it was given,
+  `basic_candidates` and `advanced_candidates` propose clues,
+  `connection_scoring` values Play Clue connections, and `clue_to_self` applies
+  a clue to its recipient's own focus.
 - `plan.rs` distinguishes `ProjectedAction` from authoritative replay actions
   and stores projected consequences in dependency-linked `PlanStep` nodes.
   `symbolic_line.rs` builds this `ConditionalPlan`; new draws remain blank and

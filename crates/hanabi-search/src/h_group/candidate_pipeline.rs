@@ -375,6 +375,24 @@ fn normal_clue_precludes_fpe(
     })
 }
 
+pub(in crate::h_group) fn h_group_clue_candidates(
+    deductions: &LogicalDeductions,
+    profile: HGroupProfile,
+) -> Vec<super::CompiledClueAction> {
+    let analysis = super::decision::build_h_group_analysis(deductions, profile);
+    super::decision::analysis_clue_candidates(deductions, profile, &analysis).to_vec()
+}
+
+pub(in crate::h_group) fn h_group_clue_candidates_from_replay(
+    deductions: &LogicalDeductions,
+    profile: HGroupProfile,
+    replay: &HGroupState,
+) -> Vec<super::CompiledClueAction> {
+    super::with_prospective_analysis_cache(deductions.view(), profile, || {
+        compile(deductions, profile, replay).admitted
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

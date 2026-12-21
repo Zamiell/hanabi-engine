@@ -118,14 +118,12 @@ fn source_creates_false_anxiety(
     let view = deductions.view();
     super::rule_enabled(profile, super::HGroupRuleId::Stalling)
         && view.clue_tokens == 1
-        && (super::interpretation::creates_false_anxiety(
+        && (creates_false_anxiety(
             view,
             profile,
             &replay.gotten_from(&replay.promptable()),
             proposal,
-        ) || super::interpretation::creates_false_anxiety_after_forced_play(
-            view, profile, proposal,
-        ))
+        ) || creates_false_anxiety_after_forced_play(view, profile, proposal))
 }
 
 /// The Minimum Clue Value exception a valuable Tempo Clue earns, from the
@@ -582,6 +580,96 @@ fn permits_stall(
         )
     ) && (stall_context
         || (proposal.move_kind() == Some(HGroupMoveKind::FiveStall) && replay.early_game))
+}
+
+fn creates_false_anxiety_after_forced_play(
+    view: &super::PlayerView,
+    profile: HGroupProfile,
+    candidate: &ClueProposal,
+) -> bool {
+    let Action::Clue { target, clue } = candidate.action else {
+        return false;
+    };
+    let next = view.current_player.next_player(view.hands.len());
+    let touched = super::hand::touched_cards(view, target, clue);
+    let after_clue = super::prospective_clue_view(view, target, clue, &touched);
+    let Some((next_deductions, next_replay)) =
+        super::projected_h_group_replay(&after_clue, profile, next)
+    else {
+        return true;
+    };
+    let next_inferred = super::infer_h_group_from_replay(&next_deductions, next_replay, profile);
+    let forced = super::preferred_due_play_card(next_deductions.view(), &next_inferred, profile);
+    let Some((forced, forced_identity)) = forced
+        .and_then(|card| view.identity(card).map(|identity| (card, identity)))
+        .filter(|(_, identity)| is_playable_now(view, *identity))
+    else {
+        return false;
+    };
+    let after_play = super::prospective_play_view(&after_clue, next, forced, forced_identity);
+    let following = next.next_player(view.hands.len());
+    let Some((deductions, replay)) =
+        super::projected_h_group_replay(&after_play, profile, following)
+    else {
+        return true;
+    };
+    let inferred = super::infer_h_group_from_replay(&deductions, replay, profile);
+    let selected = super::preferred_due_play_card(deductions.view(), &inferred, profile);
+    let Some(selected) = selected else {
+        return false;
+    };
+    super::sight_of(view, selected)
+        .is_seen_as(|identity| !super::is_playable_at(after_play.stack_heights(), identity))
+}
+
+#[allow(clippy::too_many_lines)]
+fn creates_false_anxiety(
+    view: &super::PlayerView,
+    profile: HGroupProfile,
+    gotten: &super::CardSet,
+    candidate: &ClueProposal,
+) -> bool {
+    let Action::Clue { target, clue } = candidate.action else {
+        return false;
+    };
+    let actor = view.current_player.next_player(view.hands.len());
+    let mut gotten_after = gotten.clone();
+    if target == actor {
+        gotten_after.extend(super::hand::touched_cards(view, actor, clue));
+    }
+    let hand = &view.hands[actor.index()];
+    if hand.is_empty() || hand.iter().any(|card| !gotten_after.contains(&card.id)) {
+        return false;
+    }
+    let touched = if target == actor {
+        super::hand::touched_cards(view, target, clue)
+    } else {
+        Vec::new()
+    };
+    let after_clue = super::prospective_clue_view(view, target, clue, &touched);
+    let Some((deductions, replay)) = super::projected_h_group_replay(&after_clue, profile, actor)
+    else {
+        return true;
+    };
+    let inferred = super::infer_h_group_from_replay(&deductions, replay, profile);
+    // Having every card touched is not enough to be locked. The recipient
+    // can discard known trash at zero clues; test their own knowledge rather
+    // than the giver's visible faces or the absence of a playable card.
+    if super::decision::convention_known_trash_discard(deductions.view(), &inferred).is_some() {
+        return false;
+    }
+
+    let selected = inferred
+        .connection
+        .map(|connection| connection.card)
+        .or_else(|| {
+            super::ordered_playable_cards(deductions.view(), &inferred, profile)
+                .first()
+                .copied()
+        });
+    selected.is_none_or(|card| {
+        super::sight_of(view, card).may_be(|identity| !is_playable_now(view, identity))
+    })
 }
 
 #[cfg(test)]
