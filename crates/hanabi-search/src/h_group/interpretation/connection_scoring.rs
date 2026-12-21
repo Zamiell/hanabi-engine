@@ -46,7 +46,7 @@ impl<'a> ConnectionScoreContext<'a> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub(super) fn play_clue_score(
     cx: &ConnectionScoreContext<'_>,
     target: PlayerId,
@@ -219,7 +219,7 @@ pub(in crate::h_group) fn elimination_finesse_card(
 /// the cards recorded by the original signal. A Finesse on the next card in
 /// that suit promises the oldest still-possible noted card, skipping
 /// Chop-Moved cards unless every remaining candidate is Chop-Moved.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub(in crate::h_group) fn elimination_finesse_connection(
     view: &PlayerView,
     hands: &[Vec<CardId>],
@@ -302,7 +302,7 @@ fn identity_plays_before_target(
         })
 }
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(super) fn delayed_connection_score(
     cx: &ConnectionScoreContext<'_>,
     target: PlayerId,
@@ -605,7 +605,7 @@ pub(super) struct LoadedPlan {
 
 /// Untyped form of [`loaded_plan`] for callers that still pass its historical
 /// inputs separately (all three or none).
-#[allow(clippy::option_option, clippy::too_many_arguments)]
+#[expect(clippy::option_option, clippy::too_many_arguments)]
 pub(in crate::h_group) fn loaded_connection_plan(
     view: &PlayerView,
     historical_hands: Option<&[Vec<CardId>]>,
@@ -643,7 +643,7 @@ pub(in crate::h_group) fn loaded_connection_plan(
 /// Validates a delayed line through a player who is already occupied. Max
 /// permits one repairable lie inside the finesse layer when the next player
 /// can fill in that bad card before its owner acts.
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[expect(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn loaded_plan(
     view: &PlayerView,
     historical: Option<HistoricalHands<'_>>,
@@ -801,7 +801,6 @@ pub(super) fn loaded_plan(
 /// Whether one visible hand supplies a valid Finesse or Layered Finesse up to
 /// `expected`. Cards before the connector must themselves play successfully in
 /// finesse order; otherwise the clue would create a known misplay.
-#[allow(clippy::too_many_arguments)]
 fn visible_finesse_connects(
     view: &PlayerView,
     hand: &[ObservedCard],

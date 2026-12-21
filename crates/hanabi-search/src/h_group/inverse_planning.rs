@@ -238,7 +238,7 @@ fn proven_before_blank_draws(view: &PlayerView, profile: HGroupProfile) -> Vec<S
     })
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(super) fn deduce(
     deductions: &LogicalDeductions,
     replay: &HGroupState,

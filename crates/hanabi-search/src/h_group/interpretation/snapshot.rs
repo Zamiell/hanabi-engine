@@ -35,7 +35,6 @@ pub(in crate::h_group) struct SnapshotContext<'a> {
     pub(in crate::h_group) allow_blind_reverse_empathy: bool,
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(in crate::h_group) fn snapshot_play_identities(
     cx: &SnapshotContext<'_>,
     identities: IdentitySet,
@@ -256,7 +255,6 @@ fn giver_can_rely_on_connector(cx: &SnapshotContext<'_>, identity: Card) -> bool
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 fn snapshot_connection_exists(cx: &SnapshotContext<'_>, expected: Card) -> bool {
     let SnapshotContext {
         profile,
@@ -341,7 +339,6 @@ fn snapshot_connection_exists(cx: &SnapshotContext<'_>, expected: Card) -> bool 
     unknown_observer_finesse
 }
 
-#[allow(clippy::too_many_arguments)]
 fn snapshot_prompt_exists(
     cx: &SnapshotContext<'_>,
     expected: Card,
@@ -409,7 +406,6 @@ fn snapshot_prompt_exists(
     unknown_observer_prompt
 }
 
-#[allow(clippy::too_many_arguments)]
 fn snapshot_direct_reverse_finesse_exists(
     cx: &SnapshotContext<'_>,
     expected: Card,
@@ -500,7 +496,7 @@ pub(in crate::h_group) fn snapshot_accounted(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub(in crate::h_group) fn snapshot_save_identities(
     identities: IdentitySet,
     clue: Clue,
@@ -576,7 +572,6 @@ fn snapshot_two_save_allowed(
     visible.is_empty() || visible.iter().all(|card| chops.contains(&Some(*card)))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(in crate::h_group) fn snapshot_good_touch_identities(
     card: CardId,
     identities: IdentitySet,

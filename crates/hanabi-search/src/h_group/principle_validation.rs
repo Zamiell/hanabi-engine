@@ -622,7 +622,6 @@ fn creates_false_anxiety_after_forced_play(
         .is_seen_as(|identity| !super::is_playable_at(after_play.stack_heights(), identity))
 }
 
-#[allow(clippy::too_many_lines)]
 fn creates_false_anxiety(
     view: &super::PlayerView,
     profile: HGroupProfile,

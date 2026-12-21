@@ -37,7 +37,7 @@ pub(super) fn burn_clue_score(
     (if playable { 25 } else { 20 }) + u16::from(fill_in)
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(in crate::h_group) fn h_group_clue_candidates_from_replay_inner(
     deductions: &LogicalDeductions,
     profile: HGroupProfile,
@@ -230,7 +230,7 @@ struct BasicClueContext<'a> {
 impl BasicClueContext<'_> {
     /// The Fix, Play Clue, Anxiety Play or Save Clue this legal clue is, if
     /// any. Each early return is one reason the clue has no basic meaning.
-    #[allow(clippy::too_many_lines)]
+    #[expect(clippy::too_many_lines)]
     fn proposal(&self, action: Action) -> Option<ClueProposal> {
         let Self {
             promptable,
@@ -891,7 +891,7 @@ fn fully_clued_endgame_burns(
 
 /// When the giver owes a Fix whose condition is live, the only clues are
 /// the ones that give it, ranked by the negative information they add.
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 fn required_fix_candidates(
     deductions: &LogicalDeductions,
     profile: HGroupProfile,
@@ -1013,7 +1013,7 @@ fn required_fix_candidates(
     None
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn save_clue_score(
     view: &PlayerView,
     target_hand: &[hanabi_core::ObservedCard],

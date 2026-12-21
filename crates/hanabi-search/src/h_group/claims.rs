@@ -72,7 +72,7 @@ impl<'a> IdentityClaims<'a> {
 /// Exact Good Touch claims visible while a clue is being interpreted. The
 /// full replay state does not exist until the event loop completes, so this
 /// boundary accepts the canonical components directly.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub(super) fn claimed_identities_at_clue(
     focus: CardId,
     hands: &[Vec<CardId>],

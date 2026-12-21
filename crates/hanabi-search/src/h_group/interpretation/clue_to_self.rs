@@ -6,7 +6,7 @@ use super::{
     find_prompt, identities_at_distance_at, is_playable_now, played_after, was_clued_before,
 };
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(in crate::h_group) fn infer_clue_to_self(
     deductions: &LogicalDeductions,
     clue: &HGroupClueInterpretation,

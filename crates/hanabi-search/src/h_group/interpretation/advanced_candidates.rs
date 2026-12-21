@@ -92,7 +92,7 @@ impl ClueReading {
     }
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(super) fn advanced_clue_candidates(
     view: &PlayerView,
     replay: &HGroupState,
@@ -828,7 +828,7 @@ fn false_two_save_on_five(
 /// whose same-suit connector is touched by the same clue, with a Fix still
 /// available.
 /// <https://hanabi.github.io/level-20/#the-out-of-order-play-clue-triple-o--ooo>
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn out_of_order_shape(
     view: &PlayerView,
     replay: &HGroupState,
@@ -1033,7 +1033,7 @@ fn trash_chop_move_score(
 
 /// The focused card is playable now, or its ordinary delayed Play reading is
 /// a safe connection.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn generic_play_is_safe(
     view: &PlayerView,
     replay: &HGroupState,
@@ -1090,7 +1090,7 @@ struct AdvancedProposalInputs<'a> {
 /// Applies the giver-side safety checks to one classified clue and builds its
 /// proposal: value, purpose, urgency and the response it requires. `kind` is
 /// one of the classifications `advanced_clue_candidates` makes.
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 fn advanced_proposal(
     inputs: &AdvancedProposalInputs<'_>,
     kind: HGroupMoveKind,
