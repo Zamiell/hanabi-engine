@@ -647,8 +647,9 @@ mod tests {
         assert_eq!(play.projection.maximum_save_violations(), 0);
         assert_eq!(play.projection.maximum_bottom_deck_risks(), 0);
         let mut basis = None;
-        let (known, _) =
-            crate::capture_decisions(|| known_coverage(&source, play, clue, &mut basis));
+        let (known, _) = crate::diagnostics::capture_decisions(|| {
+            known_coverage(&source, play, clue, &mut basis)
+        });
         assert_eq!(
             known,
             Some(EndpointComparison::PreferLeft(
@@ -767,7 +768,7 @@ mod tests {
                 held.identity = None;
             }
             let d = LogicalDeductions::new(actor).unwrap();
-            let (action, decisions) = crate::capture_decisions(|| {
+            let (action, decisions) = crate::diagnostics::capture_decisions(|| {
                 super::super::choose_projected_follow_up_from(
                     &source,
                     &d,

@@ -4,7 +4,7 @@ mod analysis;
 mod diagnostics;
 pub use diagnostics::{
     CapturedEvidence, ClueMeaningRecord, ProjectedDecision, SecuredCard, SecuredCardsRecord,
-    capture_decisions, capture_evidence,
+    capture_evidence,
 };
 mod budget;
 mod control;

@@ -1,6 +1,6 @@
 //! Opt-in, thread-local capture of evidence produced by the real planner.
 //! This observes decisions; it never invokes inference or changes selection.
-use std::cell::RefCell;
+use std::{cell::RefCell, collections::HashMap};
 
 use hanabi_core::{Action, Card, CardId, ObservedEvent, PlayerId, PlayerView};
 
@@ -67,9 +67,46 @@ struct Capture {
     decisions: Vec<ProjectedDecision>,
     secured: Vec<SecuredCardsRecord>,
     clue_meanings: Vec<ClueMeaningRecord>,
-    safety_continuations:
-        std::collections::HashMap<(PlayerView, Action), crate::ClueSafetyContinuation>,
-    meanings: std::collections::HashMap<(PlayerView, Action), crate::HGroupClueInterpretation>,
+    safety_continuations: ByView<crate::ClueSafetyContinuation>,
+    meanings: ByView<crate::HGroupClueInterpretation>,
+}
+
+/// Per-action records keyed by view first, so a lookup borrows the view
+/// instead of cloning it into a composite key.
+type ByView<T> = HashMap<PlayerView, HashMap<Action, T>>;
+
+fn insert_by_view<T>(map: &mut ByView<T>, view: &PlayerView, action: Action, value: T) {
+    if let Some(actions) = map.get_mut(view) {
+        actions.insert(action, value);
+    } else {
+        map.insert(view.clone(), HashMap::from([(action, value)]));
+    }
+}
+
+fn get_by_view<T: Clone>(map: &ByView<T>, view: &PlayerView, action: Action) -> Option<T> {
+    map.get(view)?.get(&action).cloned()
+}
+
+/// Runs `operation` on the active capture, if any.
+fn with_capture<T>(operation: impl FnOnce(&mut Capture) -> T) -> Option<T> {
+    CAPTURE.with(|state| state.borrow_mut().as_mut().map(operation))
+}
+
+/// Records one forecast frontier's evidence unless the same source turn and
+/// actions were already recorded.
+fn push_unique<R>(
+    records: &mut Vec<R>,
+    source_turn: u32,
+    actions: Vec<(PlayerId, Action)>,
+    key: impl Fn(&R) -> (u32, &[(PlayerId, Action)]),
+    record: impl FnOnce(u32, Vec<(PlayerId, Action)>) -> R,
+) {
+    if !records
+        .iter()
+        .any(|existing| key(existing) == (source_turn, actions.as_slice()))
+    {
+        records.push(record(source_turn, actions));
+    }
 }
 
 pub(crate) fn record_safety_continuation(
@@ -77,12 +114,13 @@ pub(crate) fn record_safety_continuation(
     action: Action,
     witness: &crate::ClueSafetyContinuation,
 ) {
-    CAPTURE.with(|state| {
-        if let Some(capture) = state.borrow_mut().as_mut() {
-            capture
-                .safety_continuations
-                .insert((view.clone(), action), witness.clone());
-        }
+    with_capture(|capture| {
+        insert_by_view(
+            &mut capture.safety_continuations,
+            view,
+            action,
+            witness.clone(),
+        );
     });
 }
 
@@ -90,14 +128,7 @@ pub(crate) fn safety_continuation(
     view: &PlayerView,
     action: Action,
 ) -> Option<crate::ClueSafetyContinuation> {
-    CAPTURE.with(|state| {
-        state
-            .borrow()
-            .as_ref()?
-            .safety_continuations
-            .get(&(view.clone(), action))
-            .cloned()
-    })
+    with_capture(|capture| get_by_view(&capture.safety_continuations, view, action)).flatten()
 }
 
 pub(crate) fn record_meaning(
@@ -105,27 +136,14 @@ pub(crate) fn record_meaning(
     action: Action,
     meaning: &crate::HGroupClueInterpretation,
 ) {
-    CAPTURE.with(|state| {
-        if let Some(capture) = state.borrow_mut().as_mut() {
-            capture
-                .meanings
-                .insert((view.clone(), action), meaning.clone());
-        }
-    });
+    with_capture(|capture| insert_by_view(&mut capture.meanings, view, action, meaning.clone()));
 }
 
 pub(crate) fn meaning(
     view: &PlayerView,
     action: Action,
 ) -> Option<crate::HGroupClueInterpretation> {
-    CAPTURE.with(|state| {
-        state
-            .borrow()
-            .as_ref()?
-            .meanings
-            .get(&(view.clone(), action))
-            .cloned()
-    })
+    with_capture(|capture| get_by_view(&capture.meanings, view, action)).flatten()
 }
 
 fn actions_since(source: &PlayerView, frontier: &PlayerView) -> Vec<(PlayerId, Action)> {
@@ -164,47 +182,38 @@ pub(crate) fn record_clue_meaning(
     response: Option<(PlayerId, CardId)>,
     signals: Vec<crate::HGroupSignal>,
 ) {
-    CAPTURE.with(|state| {
-        let mut state = state.borrow_mut();
-        let Some(capture) = state.as_mut() else {
-            return;
-        };
+    with_capture(|capture| {
         let mut actions = actions_since(source, before);
         actions.push((giver, action));
-        if !capture
-            .clue_meanings
-            .iter()
-            .any(|record| record.source_turn == source.turn && record.actions == actions)
-        {
-            capture.clue_meanings.push(ClueMeaningRecord {
-                source_turn: source.turn,
+        push_unique(
+            &mut capture.clue_meanings,
+            source.turn,
+            actions,
+            |record| (record.source_turn, &record.actions),
+            |source_turn, actions| ClueMeaningRecord {
+                source_turn,
                 actions,
                 kind,
                 response,
                 signals,
-            });
-        }
+            },
+        );
     });
 }
 
 pub(crate) fn record_secured(source: &PlayerView, frontier: &PlayerView, cards: Vec<SecuredCard>) {
-    CAPTURE.with(|state| {
-        let mut state = state.borrow_mut();
-        let Some(capture) = state.as_mut() else {
-            return;
-        };
-        let actions = actions_since(source, frontier);
-        if !capture
-            .secured
-            .iter()
-            .any(|record| record.source_turn == source.turn && record.actions == actions)
-        {
-            capture.secured.push(SecuredCardsRecord {
-                source_turn: source.turn,
+    with_capture(|capture| {
+        push_unique(
+            &mut capture.secured,
+            source.turn,
+            actions_since(source, frontier),
+            |record| (record.source_turn, &record.actions),
+            |source_turn, actions| SecuredCardsRecord {
+                source_turn,
                 actions,
                 cards,
-            });
-        }
+            },
+        );
     });
 }
 
@@ -216,18 +225,15 @@ pub(crate) fn enabled() -> bool {
     CAPTURE.with(|state| state.borrow().is_some())
 }
 
-/// Collect detailed evidence only for this closure, restoring any enclosing
-/// capture even if analysis panics. Ordinary gameplay allocates no trace.
-///
-/// # Panics
-/// Propagates a panic from `analyze`, restoring the enclosing capture first.
-pub fn capture_decisions<T>(analyze: impl FnOnce() -> T) -> (T, Vec<ProjectedDecision>) {
+/// The decisions [`capture_evidence`] records.
+#[cfg(test)]
+pub(crate) fn capture_decisions<T>(analyze: impl FnOnce() -> T) -> (T, Vec<ProjectedDecision>) {
     let (result, evidence) = capture_evidence(analyze);
     (result, evidence.decisions)
 }
 
-/// Like [`capture_decisions`], also returning the secured cards behind each
-/// forecast frontier's counts.
+/// Collect detailed evidence only for this closure, restoring any enclosing
+/// capture even if analysis panics. Ordinary gameplay allocates no trace.
 ///
 /// # Panics
 /// Propagates a panic from `analyze`, restoring the enclosing capture first.
@@ -255,21 +261,12 @@ pub fn capture_evidence<T>(analyze: impl FnOnce() -> T) -> (T, CapturedEvidence)
 pub(crate) struct RootScope(Option<Action>);
 
 pub(crate) fn root(action: Action) -> RootScope {
-    RootScope(CAPTURE.with(|state| {
-        state
-            .borrow_mut()
-            .as_mut()
-            .and_then(|capture| capture.root.replace(action))
-    }))
+    RootScope(with_capture(|capture| capture.root.replace(action)).flatten())
 }
 
 impl Drop for RootScope {
     fn drop(&mut self) {
-        CAPTURE.with(|state| {
-            if let Some(capture) = state.borrow_mut().as_mut() {
-                capture.root = self.0;
-            }
-        });
+        with_capture(|capture| capture.root = self.0);
     }
 }
 
@@ -280,17 +277,15 @@ pub(crate) fn record(
     comparisons: &[CandidateComparison],
     selected: Option<Action>,
 ) {
-    CAPTURE.with(|state| {
-        if let Some(capture) = state.borrow_mut().as_mut() {
-            capture.decisions.push(ProjectedDecision {
-                root: capture.root,
-                view: view.clone(),
-                convention: convention.clone(),
-                candidates: candidates.to_vec(),
-                comparisons: comparisons.to_vec(),
-                selected,
-            });
-        }
+    with_capture(|capture| {
+        capture.decisions.push(ProjectedDecision {
+            root: capture.root,
+            view: view.clone(),
+            convention: convention.clone(),
+            candidates: candidates.to_vec(),
+            comparisons: comparisons.to_vec(),
+            selected,
+        });
     });
 }
 
