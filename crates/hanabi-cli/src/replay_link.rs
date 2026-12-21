@@ -54,7 +54,7 @@ pub(super) fn run(arguments: &Arguments) -> Result<(), CliError> {
         }
         None => replay_link(&replay, arguments.turn),
     }
-    .map_err(CliError::Usage)?;
+    .map_err(|error| CliError::Usage(error.to_string()))?;
     if arguments.markdown {
         let label = replay
             .seed

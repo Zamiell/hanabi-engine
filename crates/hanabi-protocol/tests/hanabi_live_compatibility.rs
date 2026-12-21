@@ -1,9 +1,7 @@
 use std::{fs, path::PathBuf};
 
 use hanabi_core::{CardId, Clue, EndReason, GameEvent, GameStatus, Suit, standard_deck};
-use hanabi_protocol::{
-    HanabiLiveActionType, HanabiLiveReplay, ReplayError, hanabi_live::HanabiLiveCard,
-};
+use hanabi_protocol::{HanabiLiveActionType, HanabiLiveCard, HanabiLiveReplay, ReplayError};
 
 #[test]
 fn no_options_default_to_no_variant() {
@@ -23,10 +21,7 @@ fn no_options_default_to_no_variant() {
     assert!(replay.options.is_none());
     replay.deck = standard_deck()
         .into_iter()
-        .map(|card| HanabiLiveCard {
-            suit_index: u8::try_from(card.suit.index()).unwrap(),
-            rank: card.rank.number(),
-        })
+        .map(HanabiLiveCard::from)
         .collect();
     replay.replay().unwrap();
 }

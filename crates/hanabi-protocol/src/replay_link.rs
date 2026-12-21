@@ -8,11 +8,19 @@
 //! a hypothetical, in decimal; the actions after them open as a hypothetical
 //! (Hanab Live commit 80096c923). Without notes the fifth field is then empty.
 
-use crate::HanabiLiveReplay;
+use core::fmt;
+
+use crate::{
+    HanabiLiveActionType, HanabiLiveReplay, ReplayError,
+    hanabi_live::{HanabiLiveAction, NO_VARIANT_RECIPE},
+};
 
 const BASE62: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-/// The recipe of the standard five-suit variant ("No Variant").
-const STANDARD_RECIPE: &str = "r-y-g-b-p";
+/// The deck field's header after the player count: the deck's minimum and
+/// maximum ranks, which are 1 and 5 in every standard deck.
+const DECK_HEADER: &str = "15";
+/// The highest action-type code the codec accepts: game actions only.
+const MAX_GAME_ACTION_CODE: u32 = 3;
 /// Characters of an action's target, which hold an absent target and every card order.
 const TARGET_LENGTH: usize = 2;
 /// Every `HYPHEN_INTERVAL` characters, the codec inserts a hyphen so posted links wrap.
@@ -64,12 +72,73 @@ fn base64url_decode(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Why a replay link could not be generated.
+#[derive(Debug)]
+pub enum ReplayLinkError {
+    /// The replay does not replay legally.
+    Replay(ReplayError),
+    /// The one-based Hanab Live turn the link opens at is not in `1..=last`.
+    TurnOutOfRange { turn: usize, last: usize },
+    /// The one-based position where the hypothetical starts is not in
+    /// `1..=last`.
+    HypotheticalTurnOutOfRange { turn: usize, last: usize },
+    /// The seed has a character the codec cannot carry.
+    InvalidSeed,
+    /// A game-over or other control marker is among the actions.
+    NonGameAction,
+    /// The notes do not have one row for each player.
+    NotesRowsMismatch,
+    /// A value or target is too large for the codec.
+    ValueTooLarge(usize),
+    /// The encoded payload did not decode back to the replay.
+    RoundTripFailed,
+}
+
+impl fmt::Display for ReplayLinkError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Replay(error) => error.fmt(formatter),
+            Self::TurnOutOfRange { turn, last } => write!(
+                formatter,
+                "turn {turn} must be between 1 and {last} (Hanab Live numbering)"
+            ),
+            Self::HypotheticalTurnOutOfRange { turn, last } => write!(
+                formatter,
+                "hypothetical turn {turn} must be between 1 and {last} (Hanab Live numbering)"
+            ),
+            Self::InvalidSeed => {
+                formatter.write_str("the seed must contain only ASCII letters, digits, and hyphens")
+            }
+            Self::NonGameAction => formatter.write_str(
+                "replay links accept game actions only; remove game-over/control markers",
+            ),
+            Self::NotesRowsMismatch => formatter.write_str("notes need one row for each player"),
+            Self::ValueTooLarge(value) => write!(
+                formatter,
+                "replay value {value} cannot fit Hanab Live's URL format"
+            ),
+            Self::RoundTripFailed => {
+                formatter.write_str("the link encoding failed its round-trip verification")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ReplayLinkError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Replay(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
 /// Generates a validated solo standard-game replay URL at a one-based Hanab Live turn.
 ///
 /// # Errors
-/// Returns an explanation if the replay is invalid, the turn is out of range,
-/// or an action cannot be represented by Hanab Live's URL codec.
-pub fn replay_link(replay: &HanabiLiveReplay, turn: usize) -> Result<String, String> {
+/// Returns [`ReplayLinkError`] if the replay is invalid, the turn is out of
+/// range, or an action cannot be represented by Hanab Live's URL codec.
+pub fn replay_link(replay: &HanabiLiveReplay, turn: usize) -> Result<String, ReplayLinkError> {
     link(replay, turn, None)
 }
 
@@ -83,12 +152,13 @@ pub fn hypothetical_replay_link(
     replay: &HanabiLiveReplay,
     turn: usize,
     hypothetical_turn: usize,
-) -> Result<String, String> {
-    if hypothetical_turn == 0 || hypothetical_turn > replay.actions.len() + 1 {
-        return Err(format!(
-            "replay-link --hypothetical-turn must be between 1 and {} (Hanab Live numbering)",
-            replay.actions.len() + 1
-        ));
+) -> Result<String, ReplayLinkError> {
+    let last = replay.actions.len() + 1;
+    if !(1..=last).contains(&hypothetical_turn) {
+        return Err(ReplayLinkError::HypotheticalTurnOutOfRange {
+            turn: hypothetical_turn,
+            last,
+        });
     }
     link(replay, turn, Some(hypothetical_turn - 1))
 }
@@ -98,17 +168,15 @@ fn link(
     replay: &HanabiLiveReplay,
     turn: usize,
     hypothetical_start: Option<usize>,
-) -> Result<String, String> {
-    replay.replay().map_err(|error| error.to_string())?;
-    if turn == 0 || turn > replay.actions.len() + 1 {
-        return Err(format!(
-            "replay-link --turn must be between 1 and {} (Hanab Live numbering)",
-            replay.actions.len() + 1
-        ));
+) -> Result<String, ReplayLinkError> {
+    replay.replay().map_err(ReplayLinkError::Replay)?;
+    let last = replay.actions.len() + 1;
+    if !(1..=last).contains(&turn) {
+        return Err(ReplayLinkError::TurnOutOfRange { turn, last });
     }
     let payload = compress(replay, hypothetical_start)?;
     if !payload_matches_replay(&payload, replay, hypothetical_start) {
-        return Err("replay-link encoding failed its round-trip verification".to_owned());
+        return Err(ReplayLinkError::RoundTripFailed);
     }
     Ok(format!("https://hanab.live/replay-json/{payload}#{turn}"))
 }
@@ -122,12 +190,15 @@ struct CompactAction {
 }
 
 /// The compact form of a replay action. Plays and discards carry no value.
-fn compact(action: &crate::hanabi_live::HanabiLiveAction) -> CompactAction {
-    let action_type = action.action_type.code();
+fn compact(action: &HanabiLiveAction) -> CompactAction {
+    let is_clue = matches!(
+        action.action_type,
+        HanabiLiveActionType::SuitClue | HanabiLiveActionType::RankClue
+    );
     CompactAction {
-        action_type,
+        action_type: action.action_type.code(),
         target: Some(action.target),
-        value: (action_type >= 2).then_some(usize::from(action.value)),
+        value: is_clue.then_some(usize::from(action.value)),
     }
 }
 
@@ -201,7 +272,7 @@ fn payload_matches_replay(
     if decoded_notes != replay.notes {
         return false;
     }
-    if *seed != replay.seed.as_deref().unwrap_or_default() || *recipe != STANDARD_RECIPE {
+    if *seed != replay.seed.as_deref().unwrap_or_default() || *recipe != NO_VARIANT_RECIPE {
         return false;
     }
     let deck = deck.replace('-', "");
@@ -211,7 +282,7 @@ fn payload_matches_replay(
             .first()
             .and_then(|byte| char::from(*byte).to_digit(10))
             != u32::try_from(replay.players.len()).ok()
-        || bytes.get(1..3) != Some(b"15")
+        || bytes.get(1..3) != Some(DECK_HEADER.as_bytes())
     {
         return false;
     }
@@ -233,7 +304,7 @@ fn payload_matches_replay(
     ) else {
         return false;
     };
-    if min > max || max > 3 {
+    if min > max || max > MAX_GAME_ACTION_CODE {
         return false;
     }
     let min = usize::try_from(min).expect("digit fits usize");
@@ -261,41 +332,42 @@ fn payload_matches_replay(
         })
 }
 
-fn digit(index: usize) -> Result<char, String> {
+fn digit(index: usize) -> Result<char, ReplayLinkError> {
     BASE62
         .get(index)
         .copied()
         .map(char::from)
-        .ok_or_else(|| format!("replay value {index} cannot fit Hanab Live's URL format"))
+        .ok_or(ReplayLinkError::ValueTooLarge(index))
 }
 
 fn compress(
     replay: &HanabiLiveReplay,
     hypothetical_start: Option<usize>,
-) -> Result<String, String> {
+) -> Result<String, ReplayLinkError> {
     let seed = replay.seed.as_deref().unwrap_or_default();
     if !seed
         .bytes()
         .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
     {
-        return Err(
-            "replay-link seed must contain only ASCII letters, digits, and hyphens".to_owned(),
-        );
+        return Err(ReplayLinkError::InvalidSeed);
     }
     // Validation above guarantees a full standard deck, hence ranks 1..5.
-    let mut encoded = format!("{}15", replay.players.len());
+    let mut encoded = format!("{}{DECK_HEADER}", replay.players.len());
     for card in &replay.deck {
         encoded.push(digit(
             usize::from(card.suit_index) * 5 + usize::from(card.rank - 1),
         )?);
     }
     encoded.push(',');
-    let compact_actions = replay.actions.iter().map(compact).collect::<Vec<_>>();
-    if compact_actions.iter().any(|action| action.action_type > 3) {
-        return Err(
-            "replay-link accepts game actions only; remove game-over/control markers".to_owned(),
-        );
+    if replay.actions.iter().any(|action| {
+        matches!(
+            action.action_type,
+            HanabiLiveActionType::GameOver | HanabiLiveActionType::Unknown(_)
+        )
+    }) {
+        return Err(ReplayLinkError::NonGameAction);
     }
+    let compact_actions = replay.actions.iter().map(compact).collect::<Vec<_>>();
     let min = compact_actions
         .iter()
         .map(|action| action.action_type)
@@ -318,9 +390,7 @@ fn compress(
         )?);
         let target = encode_optional(action.target);
         if target >= target_capacity {
-            return Err(format!(
-                "replay target {target} cannot fit Hanab Live's URL format"
-            ));
+            return Err(ReplayLinkError::ValueTooLarge(target));
         }
         encoded.push(digit(target / BASE62.len())?);
         encoded.push(digit(target % BASE62.len())?);
@@ -338,7 +408,7 @@ fn compress(
         String::new()
     } else {
         if replay.notes.len() != replay.players.len() {
-            return Err("replay-link notes need one row for each player".to_owned());
+            return Err(ReplayLinkError::NotesRowsMismatch);
         }
         base64url_encode(&serde_json::to_vec(&replay.notes).expect("strings serialize"))
     };
@@ -347,7 +417,7 @@ fn compress(
         None if notes.is_empty() => String::new(),
         None => format!(",{notes}"),
     };
-    Ok(format!("{wrapped},{STANDARD_RECIPE},{seed}{optional}"))
+    Ok(format!("{wrapped},{NO_VARIANT_RECIPE},{seed}{optional}"))
 }
 
 #[cfg(test)]

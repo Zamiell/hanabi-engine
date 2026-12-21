@@ -143,6 +143,26 @@ pub struct HanabiLiveCard {
     pub rank: u8,
 }
 
+impl From<Card> for HanabiLiveCard {
+    fn from(card: Card) -> Self {
+        Self {
+            suit_index: u8::try_from(card.suit.index()).expect("standard suit indexes fit in u8"),
+            rank: card.rank.number(),
+        }
+    }
+}
+
+impl TryFrom<HanabiLiveCard> for Card {
+    type Error = ReplayError;
+
+    fn try_from(card: HanabiLiveCard) -> Result<Self, ReplayError> {
+        Ok(Self::new(
+            suit_from_index(card.suit_index)?,
+            rank_from_number(card.rank)?,
+        ))
+    }
+}
+
 /// A replay action, kept in the numeric form of Hanab Live's legacy format:
 /// a play or discard targets a card order, a clue targets a player and its
 /// value is a suit index or rank, and a game over targets the player who
@@ -397,9 +417,11 @@ impl<'de> Deserialize<'de> for HanabiLiveActionType {
     }
 }
 
-const NO_VARIANT: &str = "No Variant";
-/// Hanab Live's recipe for No Variant, the only variant that the engine plays.
-const NO_VARIANT_RECIPE: &str = "r-y-g-b-p";
+/// Hanab Live's name for the standard five-suit variant, the only one that
+/// the engine plays.
+pub(crate) const NO_VARIANT: &str = "No Variant";
+/// Hanab Live's recipe for No Variant.
+pub(crate) const NO_VARIANT_RECIPE: &str = "r-y-g-b-p";
 
 /// A replay's game options. Hanab Live now names a variant by its recipe
 /// (`variantRecipe`); legacy replays name it (`variant`).
@@ -477,22 +499,7 @@ impl HanabiLiveReplay {
     /// decks, illegal actions, or an external game-over action that occurs
     /// before the rules engine reaches a terminal state.
     pub fn replay(&self) -> Result<FullState, ReplayError> {
-        let mut state = self.initial_state()?;
-
-        for (turn, action) in self.actions.iter().enumerate() {
-            if action.action_type == HanabiLiveActionType::GameOver {
-                if state.status() == GameStatus::InProgress {
-                    return Err(ReplayError::ExternalGameOver { turn });
-                }
-                break;
-            }
-
-            let engine_action = action_from_live(action)?;
-            state
-                .apply(engine_action)
-                .map_err(|source| ReplayError::IllegalAction { turn, source })?;
-        }
-        Ok(state)
+        self.apply_actions(None)
     }
 
     /// Replays exactly `turn` game actions and returns the position before the
@@ -507,35 +514,39 @@ impl HanabiLiveReplay {
     /// Returns [`ReplayError`] for invalid setup or prefix actions, or
     /// [`ReplayError::TurnOutOfRange`] if the replay ends before `turn`.
     pub fn state_at_turn(&self, turn: u32) -> Result<FullState, ReplayError> {
+        self.apply_actions(Some(turn))
+    }
+
+    /// Applies the replay's game actions, stopping once `stop_at` game turns
+    /// have completed, or after every action when `stop_at` is `None`.
+    fn apply_actions(&self, stop_at: Option<u32>) -> Result<FullState, ReplayError> {
         let mut state = self.initial_state()?;
-        if turn == 0 {
+        if stop_at == Some(state.turn()) {
             return Ok(state);
         }
 
-        for (action_index, action) in self.actions.iter().enumerate() {
-            if action.action_type == HanabiLiveActionType::GameOver {
+        for (turn, action) in self.actions.iter().enumerate() {
+            let Some(engine_action) = action_from_live(action)? else {
                 if state.status() == GameStatus::InProgress {
-                    return Err(ReplayError::ExternalGameOver { turn: action_index });
+                    return Err(ReplayError::ExternalGameOver { turn });
                 }
                 break;
-            }
-
-            let engine_action = action_from_live(action)?;
+            };
             state
                 .apply(engine_action)
-                .map_err(|source| ReplayError::IllegalAction {
-                    turn: action_index,
-                    source,
-                })?;
-            if state.turn() == turn {
+                .map_err(|source| ReplayError::IllegalAction { turn, source })?;
+            if stop_at == Some(state.turn()) {
                 return Ok(state);
             }
         }
 
-        Err(ReplayError::TurnOutOfRange {
-            requested: turn,
-            available: state.turn(),
-        })
+        match stop_at {
+            None => Ok(state),
+            Some(requested) => Err(ReplayError::TurnOutOfRange {
+                requested,
+                available: state.turn(),
+            }),
+        }
     }
 
     fn initial_state(&self) -> Result<FullState, ReplayError> {
@@ -551,34 +562,28 @@ impl HanabiLiveReplay {
             .deck
             .iter()
             .copied()
-            .map(card_from_live)
+            .map(Card::try_from)
             .collect::<Result<Vec<_>, _>>()?;
         FullState::new_standard(player_count, deck).map_err(ReplayError::Setup)
     }
 }
 
-fn card_from_live(card: HanabiLiveCard) -> Result<Card, ReplayError> {
-    Ok(Card::new(
-        suit_from_index(card.suit_index)?,
-        rank_from_number(card.rank)?,
-    ))
-}
-
-fn action_from_live(action: &HanabiLiveAction) -> Result<Action, ReplayError> {
-    match action.action_type {
-        HanabiLiveActionType::Play => Ok(Action::Play(CardId::new(action.target))),
-        HanabiLiveActionType::Discard => Ok(Action::Discard(CardId::new(action.target))),
-        HanabiLiveActionType::SuitClue => Ok(Action::Clue {
+/// The engine action of a replay action, or `None` for a game-over marker.
+fn action_from_live(action: &HanabiLiveAction) -> Result<Option<Action>, ReplayError> {
+    Ok(Some(match action.action_type {
+        HanabiLiveActionType::Play => Action::Play(CardId::new(action.target)),
+        HanabiLiveActionType::Discard => Action::Discard(CardId::new(action.target)),
+        HanabiLiveActionType::SuitClue => Action::Clue {
             target: player_from_target(action.target)?,
             clue: Clue::Suit(suit_from_index(action.value)?),
-        }),
-        HanabiLiveActionType::RankClue => Ok(Action::Clue {
+        },
+        HanabiLiveActionType::RankClue => Action::Clue {
             target: player_from_target(action.target)?,
             clue: Clue::Rank(rank_from_number(action.value)?),
-        }),
-        HanabiLiveActionType::GameOver => unreachable!("game-over actions are handled by replay"),
-        HanabiLiveActionType::Unknown(other) => Err(ReplayError::UnknownActionType(other)),
-    }
+        },
+        HanabiLiveActionType::GameOver => return Ok(None),
+        HanabiLiveActionType::Unknown(other) => return Err(ReplayError::UnknownActionType(other)),
+    }))
 }
 
 fn player_from_target(target: usize) -> Result<PlayerId, ReplayError> {
@@ -588,25 +593,11 @@ fn player_from_target(target: usize) -> Result<PlayerId, ReplayError> {
 }
 
 fn suit_from_index(index: u8) -> Result<Suit, ReplayError> {
-    match index {
-        0 => Ok(Suit::Red),
-        1 => Ok(Suit::Yellow),
-        2 => Ok(Suit::Green),
-        3 => Ok(Suit::Blue),
-        4 => Ok(Suit::Purple),
-        _ => Err(ReplayError::InvalidSuit(index)),
-    }
+    Suit::from_index(usize::from(index)).ok_or(ReplayError::InvalidSuit(index))
 }
 
 fn rank_from_number(rank: u8) -> Result<Rank, ReplayError> {
-    match rank {
-        1 => Ok(Rank::One),
-        2 => Ok(Rank::Two),
-        3 => Ok(Rank::Three),
-        4 => Ok(Rank::Four),
-        5 => Ok(Rank::Five),
-        _ => Err(ReplayError::InvalidRank(rank)),
-    }
+    Rank::from_number(rank).ok_or(ReplayError::InvalidRank(rank))
 }
 
 #[derive(Debug)]

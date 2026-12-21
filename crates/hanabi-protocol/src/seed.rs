@@ -32,10 +32,7 @@ pub(crate) fn deck_from_seed(seed: &str, players: usize) -> Result<Vec<HanabiLiv
     }
     let mut deck = hanabi_core::standard_deck()
         .into_iter()
-        .map(|card| HanabiLiveCard {
-            suit_index: u8::try_from(card.suit.index()).expect("five suits"),
-            rank: card.rank.number(),
-        })
+        .map(HanabiLiveCard::from)
         .collect::<Vec<_>>();
     let mut rng = GoRandom::new(i64::from_ne_bytes(
         crc64_ecma(seed.as_bytes()).to_ne_bytes(),

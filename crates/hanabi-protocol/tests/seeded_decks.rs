@@ -72,13 +72,7 @@ fn seeded_decks_match_original_exports() {
         let actual = replay
             .deck
             .iter()
-            .map(|card| {
-                format!(
-                    "{}{}",
-                    char::from(b"rygbp"[usize::from(card.suit_index)]),
-                    card.rank
-                )
-            })
+            .map(|card| hanabi_core::Card::try_from(*card).unwrap().short_label())
             .collect::<Vec<_>>()
             .join(" ");
         assert_eq!(actual, expected, "{seed}");

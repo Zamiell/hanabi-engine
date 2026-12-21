@@ -2,15 +2,13 @@ use core::fmt;
 use std::collections::HashSet;
 
 use hanabi_core::{
-    Action, Card, CardId, Clue, ClueFacts, EndReason, GameStatus, ObservedCard, ObservedEvent,
-    ObservedHistoryEntry, PlayerId, PlayerView, Rank, Suit,
+    Action, Card, CardId, Clue, ClueFacts, EndReason, GameStatus, MAX_CLUE_TOKENS, MAX_PLAYERS,
+    MAX_STRIKES, MIN_PLAYERS, ObservedCard, ObservedEvent, ObservedHistoryEntry, PlayerId,
+    PlayerView, Rank, STANDARD_DECK_SIZE, Suit, hand_size, refunded_clues, status_after_play,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::hanabi_live::HanabiLiveActionType;
-
-const STANDARD_DECK_SIZE: usize = 50;
-const MAX_CLUE_TOKENS: u8 = 8;
+use crate::hanabi_live::{HanabiLiveAction, HanabiLiveActionType, NO_VARIANT};
 
 /// A player-safe snapshot assembled from Hanabi Live init and scrubbed action
 /// messages.
@@ -245,24 +243,24 @@ impl HanabiLiveSession {
         if snapshot.replay {
             return Err(LiveSnapshotError::Replay);
         }
-        if snapshot.options.variant_name != "No Variant" {
+        if snapshot.options.variant_name != NO_VARIANT {
             return Err(LiveSnapshotError::UnsupportedVariant(
                 snapshot.options.variant_name.clone(),
             ));
         }
-        if !(2..=5).contains(&snapshot.player_names.len()) {
-            return Err(LiveSnapshotError::InvalidPlayerCount(
+        let player_count = u8::try_from(snapshot.player_names.len())
+            .ok()
+            .filter(|count| (MIN_PLAYERS..=MAX_PLAYERS).contains(count))
+            .ok_or(LiveSnapshotError::InvalidPlayerCount(
                 snapshot.player_names.len(),
-            ));
-        }
+            ))?;
         if snapshot.our_player_index >= snapshot.player_names.len() {
             return Err(LiveSnapshotError::InvalidObserver(
                 snapshot.our_player_index,
             ));
         }
 
-        let mut builder =
-            LiveViewBuilder::new(snapshot.player_names.len(), snapshot.our_player_index);
+        let mut builder = LiveViewBuilder::new(player_count, snapshot.our_player_index);
         for action in &snapshot.actions {
             builder.apply(action)?;
         }
@@ -285,84 +283,56 @@ impl HanabiLiveSession {
 }
 
 impl HanabiLiveActionCommand {
-    /// Converts an engine action into the payload expected by Hanabi Live.
+    /// Converts an engine action into the payload expected by Hanabi Live,
+    /// which carries a value only for clues.
     #[must_use]
     pub fn from_engine_action(table_id: u64, action: Action) -> Self {
-        match action {
-            Action::Play(card) => Self {
-                table_id,
-                action_type: HanabiLiveActionType::Play,
-                target: card.index(),
-                value: None,
-            },
-            Action::Discard(card) => Self {
-                table_id,
-                action_type: HanabiLiveActionType::Discard,
-                target: card.index(),
-                value: None,
-            },
-            Action::Clue { target, clue } => match clue {
-                Clue::Suit(suit) => Self {
-                    table_id,
-                    action_type: HanabiLiveActionType::SuitClue,
-                    target: target.index(),
-                    value: Some(match suit {
-                        Suit::Red => 0,
-                        Suit::Yellow => 1,
-                        Suit::Green => 2,
-                        Suit::Blue => 3,
-                        Suit::Purple => 4,
-                    }),
-                },
-                Clue::Rank(rank) => Self {
-                    table_id,
-                    action_type: HanabiLiveActionType::RankClue,
-                    target: target.index(),
-                    value: Some(rank.number()),
-                },
-            },
+        let HanabiLiveAction {
+            action_type,
+            target,
+            value,
+        } = action.into();
+        Self {
+            table_id,
+            action_type,
+            target,
+            value: matches!(action, Action::Clue { .. }).then_some(value),
         }
     }
 }
 
+/// Builds a [`PlayerView`] from the server's scrubbed action stream.
 #[derive(Clone, Debug)]
 struct LiveViewBuilder {
-    observer: PlayerId,
-    current_player: PlayerId,
-    turn: u32,
-    hands: Vec<Vec<ObservedCard>>,
-    deck_size: usize,
-    play_stacks: [Vec<(CardId, Card)>; 5],
-    discard_pile: Vec<(CardId, Card)>,
-    clue_tokens: u8,
-    strikes: u8,
-    final_turns_remaining: Option<u8>,
+    view: PlayerView,
+    player_count: u8,
     final_round_start_turn: Option<u32>,
-    status: GameStatus,
-    history: Vec<ObservedHistoryEntry>,
     seen_cards: [bool; STANDARD_DECK_SIZE],
     initial_deal_remaining: usize,
 }
 
 impl LiveViewBuilder {
-    fn new(player_count: usize, observer: usize) -> Self {
-        let hand_size = if player_count <= 3 { 5 } else { 4 };
+    fn new(player_count: u8, observer: usize) -> Self {
+        let hand_size = hand_size(player_count);
         Self {
-            observer: player_id(observer),
-            current_player: player_id(0),
-            turn: 0,
-            hands: vec![Vec::with_capacity(hand_size); player_count],
-            deck_size: STANDARD_DECK_SIZE,
-            play_stacks: std::array::from_fn(|_| Vec::with_capacity(5)),
-            discard_pile: Vec::new(),
-            clue_tokens: MAX_CLUE_TOKENS,
-            strikes: 0,
-            final_turns_remaining: None,
+            view: PlayerView {
+                observer: PlayerId::from_index(observer),
+                current_player: PlayerId::new(0),
+                turn: 0,
+                hands: vec![Vec::with_capacity(hand_size); player_count.into()],
+                deck_size: STANDARD_DECK_SIZE,
+                play_stacks: std::array::from_fn(|_| Vec::with_capacity(5)),
+                discard_pile: Vec::new(),
+                clue_tokens: MAX_CLUE_TOKENS,
+                strikes: 0,
+                final_turns_remaining: None,
+                status: GameStatus::InProgress,
+                history: Vec::new(),
+            },
+            player_count,
             final_round_start_turn: None,
-            status: GameStatus::InProgress,
-            history: Vec::new(),
             seen_cards: [false; STANDARD_DECK_SIZE],
-            initial_deal_remaining: hand_size * player_count,
+            initial_deal_remaining: hand_size * usize::from(player_count),
         }
     }
 
@@ -395,17 +365,17 @@ impl LiveViewBuilder {
                 failed,
             } => self.discard(*player_index, *order, *suit_index, *rank, *failed),
             HanabiLiveOnlineAction::Strike { num } => {
-                if *num == 0 || *num > 3 {
+                if *num == 0 || *num > MAX_STRIKES {
                     return Err(LiveSnapshotError::InvalidStrikeCount(*num));
                 }
-                self.strikes = *num;
+                self.view.strikes = *num;
                 Ok(())
             }
             HanabiLiveOnlineAction::Status { clues } => {
                 if *clues > MAX_CLUE_TOKENS {
                     return Err(LiveSnapshotError::InvalidClueTokenCount(*clues));
                 }
-                self.clue_tokens = *clues;
+                self.view.clue_tokens = *clues;
                 Ok(())
             }
             HanabiLiveOnlineAction::Turn {
@@ -413,12 +383,10 @@ impl LiveViewBuilder {
                 current_player_index,
             } => self.advance_turn(*num, *current_player_index),
             HanabiLiveOnlineAction::GameOver => {
-                self.status = if self.strikes >= 3 {
-                    GameStatus::Finished(EndReason::TooManyStrikes)
-                } else if self.play_stacks.iter().map(Vec::len).sum::<usize>() == 25 {
-                    GameStatus::Finished(EndReason::PerfectScore)
-                } else {
-                    GameStatus::Finished(EndReason::FinalRoundComplete)
+                let score = self.view.play_stacks.iter().map(Vec::len).sum();
+                self.view.status = match status_after_play(score, self.view.strikes) {
+                    GameStatus::InProgress => GameStatus::Finished(EndReason::FinalRoundComplete),
+                    finished @ GameStatus::Finished(_) => finished,
                 };
                 Ok(())
             }
@@ -436,7 +404,7 @@ impl LiveViewBuilder {
         self.require_player(player_index)?;
         let card = self.new_card(order)?;
         let supplied_identity = parse_optional_identity(suit_index, rank)?;
-        let identity = if player_index == self.observer.index() {
+        let identity = if player_index == self.view.observer.index() {
             None
         } else {
             Some(
@@ -444,12 +412,13 @@ impl LiveViewBuilder {
                     .ok_or(LiveSnapshotError::HiddenTeammateCard { card, player_index })?,
             )
         };
-        self.hands[player_index].push(ObservedCard {
+        self.view.hands[player_index].push(ObservedCard {
             id: card,
             identity,
             clues: ClueFacts::default(),
         });
-        self.deck_size = self
+        self.view.deck_size = self
+            .view
             .deck_size
             .checked_sub(1)
             .ok_or(LiveSnapshotError::TooManyDraws)?;
@@ -457,19 +426,17 @@ impl LiveViewBuilder {
         if self.initial_deal_remaining > 0 {
             self.initial_deal_remaining -= 1;
         } else {
-            self.history.push(ObservedHistoryEntry {
-                turn: self.turn,
+            self.view.history.push(ObservedHistoryEntry {
+                turn: self.view.turn,
                 event: ObservedEvent::Drew {
-                    player: player_id(player_index),
+                    player: PlayerId::from_index(player_index),
                     card,
                     identity,
                 },
             });
-            if self.deck_size == 0 {
-                let player_count = u8::try_from(self.hands.len())
-                    .expect("standard Hanabi has at most five players");
-                self.final_turns_remaining = Some(player_count);
-                self.final_round_start_turn = Some(self.turn + 1);
+            if self.view.deck_size == 0 {
+                self.view.final_turns_remaining = Some(self.player_count);
+                self.final_round_start_turn = Some(self.view.turn + 1);
             }
         }
         Ok(())
@@ -497,7 +464,7 @@ impl LiveViewBuilder {
 
         let mut touched_cards = Vec::new();
         let mut untouched_cards = Vec::new();
-        for card in &mut self.hands[target] {
+        for card in &mut self.view.hands[target] {
             if touched.contains(&card.id) {
                 card.clues.add_positive_clue(clue);
                 touched_cards.push(card.id);
@@ -509,15 +476,16 @@ impl LiveViewBuilder {
         if touched_cards.len() != touched.len() {
             return Err(LiveSnapshotError::TouchedCardNotInHand);
         }
-        self.clue_tokens = self
+        self.view.clue_tokens = self
+            .view
             .clue_tokens
             .checked_sub(1)
             .ok_or(LiveSnapshotError::ClueWithoutToken)?;
-        self.history.push(ObservedHistoryEntry {
-            turn: event_turn.unwrap_or(self.turn),
+        self.view.history.push(ObservedHistoryEntry {
+            turn: event_turn.unwrap_or(self.view.turn),
             event: ObservedEvent::Clued {
-                giver: player_id(giver),
-                target: player_id(target),
+                giver: PlayerId::from_index(giver),
+                target: PlayerId::from_index(target),
                 clue,
                 touched: touched_cards,
                 untouched: untouched_cards,
@@ -537,18 +505,18 @@ impl LiveViewBuilder {
         let card = checked_card_id(order)?;
         let identity = parse_required_identity(card, suit_index, rank)?;
         self.remove_card(player_index, card, identity)?;
-        let stack = &mut self.play_stacks[identity.suit.index()];
+        let stack = &mut self.view.play_stacks[identity.suit.index()];
         if usize::from(identity.rank.number()) != stack.len() + 1 {
             return Err(LiveSnapshotError::InvalidSuccessfulPlay { card, identity });
         }
         stack.push((card, identity));
         if identity.rank == Rank::Five {
-            self.clue_tokens = self.clue_tokens.saturating_add(1).min(MAX_CLUE_TOKENS);
+            self.view.clue_tokens = refunded_clues(self.view.clue_tokens);
         }
-        self.history.push(ObservedHistoryEntry {
-            turn: self.turn,
+        self.view.history.push(ObservedHistoryEntry {
+            turn: self.view.turn,
             event: ObservedEvent::Played {
-                player: player_id(player_index),
+                player: PlayerId::from_index(player_index),
                 card,
                 identity,
                 successful: true,
@@ -569,28 +537,29 @@ impl LiveViewBuilder {
         let card = checked_card_id(order)?;
         let identity = parse_required_identity(card, suit_index, rank)?;
         self.remove_card(player_index, card, identity)?;
-        self.discard_pile.push((card, identity));
+        self.view.discard_pile.push((card, identity));
+        let player = PlayerId::from_index(player_index);
         let event = if failed {
             ObservedEvent::Played {
-                player: player_id(player_index),
+                player,
                 card,
                 identity,
                 successful: false,
             }
         } else {
-            self.clue_tokens = self.clue_tokens.saturating_add(1).min(MAX_CLUE_TOKENS);
+            self.view.clue_tokens = refunded_clues(self.view.clue_tokens);
             ObservedEvent::Discarded {
-                player: player_id(player_index),
+                player,
                 card,
                 identity,
             }
         };
-        self.history.push(ObservedHistoryEntry {
-            turn: self.turn,
+        self.view.history.push(ObservedHistoryEntry {
+            turn: self.view.turn,
             event,
         });
-        if failed && self.strikes >= 3 {
-            self.status = GameStatus::Finished(EndReason::TooManyStrikes);
+        if failed && self.view.strikes >= MAX_STRIKES {
+            self.view.status = GameStatus::Finished(EndReason::TooManyStrikes);
         }
         Ok(())
     }
@@ -600,25 +569,25 @@ impl LiveViewBuilder {
         turn: u32,
         current_player_index: i16,
     ) -> Result<(), LiveSnapshotError> {
-        if turn < self.turn {
+        if turn < self.view.turn {
             return Err(LiveSnapshotError::TurnWentBackward {
-                previous: self.turn,
+                previous: self.view.turn,
                 next: turn,
             });
         }
-        self.turn = turn;
+        self.view.turn = turn;
         if let Some(start) = self.final_round_start_turn {
             let elapsed = turn.saturating_sub(start);
-            let player_count =
-                u8::try_from(self.hands.len()).expect("standard Hanabi has at most five players");
-            self.final_turns_remaining =
-                Some(player_count.saturating_sub(u8::try_from(elapsed).unwrap_or(u8::MAX)));
+            self.view.final_turns_remaining = Some(
+                self.player_count
+                    .saturating_sub(u8::try_from(elapsed).unwrap_or(u8::MAX)),
+            );
         }
         if current_player_index >= 0 {
             let current = usize::try_from(current_player_index)
                 .expect("a nonnegative player index fits in usize");
             self.require_player(current)?;
-            self.current_player = player_id(current);
+            self.view.current_player = PlayerId::from_index(current);
         }
         Ok(())
     }
@@ -629,7 +598,7 @@ impl LiveViewBuilder {
         card: CardId,
         revealed: Card,
     ) -> Result<(), LiveSnapshotError> {
-        let hand = &mut self.hands[player_index];
+        let hand = &mut self.view.hands[player_index];
         let position = hand
             .iter()
             .position(|candidate| candidate.id == card)
@@ -657,7 +626,7 @@ impl LiveViewBuilder {
     }
 
     fn require_player(&self, player_index: usize) -> Result<(), LiveSnapshotError> {
-        if player_index >= self.hands.len() {
+        if player_index >= usize::from(self.player_count) {
             return Err(LiveSnapshotError::InvalidPlayerIndex(player_index));
         }
         Ok(())
@@ -669,25 +638,8 @@ impl LiveViewBuilder {
                 self.initial_deal_remaining,
             ));
         }
-        Ok(PlayerView {
-            observer: self.observer,
-            current_player: self.current_player,
-            turn: self.turn,
-            hands: self.hands.clone(),
-            deck_size: self.deck_size,
-            play_stacks: self.play_stacks.clone(),
-            discard_pile: self.discard_pile.clone(),
-            clue_tokens: self.clue_tokens,
-            strikes: self.strikes,
-            final_turns_remaining: self.final_turns_remaining,
-            status: self.status,
-            history: self.history.clone(),
-        })
+        Ok(self.view.clone())
     }
-}
-
-fn player_id(index: usize) -> PlayerId {
-    PlayerId::from_index(index)
 }
 
 fn checked_card_id(order: usize) -> Result<CardId, LiveSnapshotError> {
@@ -714,25 +666,17 @@ fn parse_required_identity(
 }
 
 fn parse_suit(value: i16) -> Result<Suit, LiveSnapshotError> {
-    match value {
-        0 => Ok(Suit::Red),
-        1 => Ok(Suit::Yellow),
-        2 => Ok(Suit::Green),
-        3 => Ok(Suit::Blue),
-        4 => Ok(Suit::Purple),
-        _ => Err(LiveSnapshotError::InvalidSuit(value)),
-    }
+    usize::try_from(value)
+        .ok()
+        .and_then(Suit::from_index)
+        .ok_or(LiveSnapshotError::InvalidSuit(value))
 }
 
 fn parse_rank(value: i16) -> Result<Rank, LiveSnapshotError> {
-    match value {
-        1 => Ok(Rank::One),
-        2 => Ok(Rank::Two),
-        3 => Ok(Rank::Three),
-        4 => Ok(Rank::Four),
-        5 => Ok(Rank::Five),
-        _ => Err(LiveSnapshotError::InvalidRank(value)),
-    }
+    u8::try_from(value)
+        .ok()
+        .and_then(Rank::from_number)
+        .ok_or(LiveSnapshotError::InvalidRank(value))
 }
 
 fn parse_clue(clue: HanabiLiveOnlineClue) -> Result<Clue, LiveSnapshotError> {
@@ -820,7 +764,10 @@ impl fmt::Display for LiveSnapshotError {
                 write!(formatter, "card order {order} is outside the standard deck")
             }
             Self::DuplicateCard(card) => write!(formatter, "card {card} was drawn more than once"),
-            Self::TooManyDraws => formatter.write_str("action stream draws more than 50 cards"),
+            Self::TooManyDraws => write!(
+                formatter,
+                "action stream draws more than {STANDARD_DECK_SIZE} cards"
+            ),
             Self::IncompleteInitialDeal(remaining) => {
                 write!(
                     formatter,

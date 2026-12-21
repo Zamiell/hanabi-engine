@@ -12,7 +12,7 @@ use std::{
 };
 
 use hanabi_core::Action;
-use hanabi_protocol::{HanabiLiveReplay, hanabi_live::HanabiLiveAction};
+use hanabi_protocol::{HanabiLiveAction, HanabiLiveReplay};
 use hanabi_search::{
     H_GROUP_RULESET_REVISION, HGroupProfile, InformationSet, PlannerConfig, PlanningObjective,
     SupportedConvention, plan_move,
