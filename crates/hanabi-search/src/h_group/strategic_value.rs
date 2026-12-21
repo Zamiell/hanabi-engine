@@ -16,11 +16,33 @@ const TEAM_OCCUPIED_TARGET_PENALTY: u16 = 20;
 const PLAY_OVER_SAVE_PENALTY: u16 = 80;
 const CRITICAL_CHOP_DEADLINE_PENALTY: u16 = 80;
 const BOTTOM_DECK_RISK_PROTECTION_BONUS: u16 = 80;
+/// Moving a chop onto a worse bottom-deck risk costs what protecting one earns.
+const WORSENED_CHOP_EXPOSURE_PENALTY: u16 = BOTTOM_DECK_RISK_PROTECTION_BONUS;
 const UNNECESSARY_CONNECTION_COMPLEXITY_PENALTY: u16 = 24;
 const STALLED_MULTI_STEP_CONNECTION_PENALTY: u16 = 280;
 // A heuristic cost for destroying a verified positional opportunity while
 // postponing it in favor of a recoverable direct clue. Not a Bluff bonus.
 const POSITIONAL_OPPORTUNITY_LOSS_PENALTY: u16 = 40;
+/// Each blind play the clue forgoes is a lost positional opportunity.
+const FOREGONE_BLIND_PLAY_PENALTY: u16 = POSITIONAL_OPPORTUNITY_LOSS_PENALTY;
+/// Each conditional Prompt chain the clue keeps open is worth what losing a
+/// positional opportunity costs.
+const CONDITIONAL_PROMPT_CHAIN_BONUS: u16 = POSITIONAL_OPPORTUNITY_LOSS_PENALTY;
+
+/// `weight` once per `count`, saturating.
+fn scaled(weight: u16, count: usize) -> u16 {
+    weight.saturating_mul(u16::try_from(count).unwrap_or(u16::MAX))
+}
+
+impl LineOutcome {
+    /// The actions the line establishes: its convention's count when that
+    /// is known, and never fewer than the actions it covers.
+    fn effective_action_count(&self) -> usize {
+        self.convention_action_count
+            .unwrap_or(self.action_coverage)
+            .max(self.action_coverage)
+    }
+}
 
 /// Compares whole clue outcomes after ordinary legality and convention
 /// interpretation have produced the candidate set.
@@ -32,7 +54,6 @@ const POSITIONAL_OPPORTUNITY_LOSS_PENALTY: u16 = 40;
 /// is represented by the general penalties for confusing, stalled multi-step
 /// connections. Team action coverage separately rewards a clue that establishes
 /// useful future actions for more than one teammate.
-#[allow(clippy::too_many_lines)]
 pub(super) fn apply_strategic_clue_values(
     deductions: &LogicalDeductions,
     profile: HGroupProfile,
@@ -51,199 +72,266 @@ pub(super) fn apply_strategic_clue_values(
     {
         return;
     }
-    let source = deductions.view();
-    let baseline_team = compiled_baseline_team(source, profile);
-    let baselines = (0..source.hands.len())
-        .map(|player| {
-            let observer = PlayerId::from_index(player);
-            baseline_team
-                .projection(observer)
-                .map(|projection| projected_line_state(source, &projection))
-        })
-        .collect::<Option<Vec<_>>>();
-    let Some(baselines) = baselines else {
+    let Some(comparison) = StrategicComparison::new(deductions, profile, candidates) else {
         return;
     };
-    let values = candidates
-        .iter()
-        .map(|candidate| {
-            clue_line_value(
-                source,
-                profile,
-                candidate.action,
-                &baselines,
-                candidate.move_kind(),
-            )
-        })
-        .collect::<Vec<_>>();
-    let best_coverage = values
-        .iter()
-        .filter_map(|value| value.as_ref().map(LineOutcome::covered_players))
-        .max()
-        .unwrap_or(0);
-    let opportunity_losses = positional_opportunity_losses(source, profile, candidates);
-    let immediately_actionable = values
-        .iter()
-        .map(|value| {
-            value.as_ref().is_some_and(|value| {
-                let mut actions = value.play_consequences().peekable();
-                actions.peek().is_some()
-                    && actions.all(|consequence| {
-                        consequence.disposition == RecipientCardDisposition::PlayNow
-                    })
+    for (index, candidate) in candidates.iter_mut().enumerate() {
+        comparison.adjust(index, candidate);
+    }
+    rank_below_owner_refinements(candidates, &comparison.values);
+}
+
+/// What every candidate's adjustment compares against: each candidate's line
+/// and the best of them on each measure.
+struct StrategicComparison<'a> {
+    deductions: &'a LogicalDeductions,
+    profile: HGroupProfile,
+    source: &'a PlayerView,
+    baselines: Vec<ProjectedLineState>,
+    values: Vec<Option<LineOutcome>>,
+    best_coverage: usize,
+    opportunity_losses: Vec<bool>,
+    immediately_actionable: Vec<bool>,
+    best_action_count: usize,
+    best_action_distance: usize,
+    best_connection_action_count: Option<usize>,
+    best_observed_efficiency: Option<usize>,
+    current_stack_heights: [u8; 5],
+    /// Per player: whether their baseline already schedules a play.
+    has_scheduled_play: Vec<bool>,
+    critical_chop_deadline_values: Vec<usize>,
+    best_critical_chop_deadline_value: usize,
+    bottom_deck_risk_values: Vec<usize>,
+    has_unoccupied_immediate_target: bool,
+    best_immediate_action_count_by_target: Vec<Option<usize>>,
+    /// The giver's closed public commitments.
+    giver_commitments: Vec<(CardId, Card)>,
+    cards_in_hands: usize,
+}
+
+impl<'a> StrategicComparison<'a> {
+    /// A flat list of independent aggregates over the candidates' lines.
+    #[expect(clippy::too_many_lines)]
+    fn new(
+        deductions: &'a LogicalDeductions,
+        profile: HGroupProfile,
+        candidates: &[ClueProposal],
+    ) -> Option<Self> {
+        let source = deductions.view();
+        let baseline_team = compiled_baseline_team(source, profile);
+        let baselines = (0..source.hands.len())
+            .map(|player| {
+                let observer = PlayerId::from_index(player);
+                baseline_team
+                    .projection(observer)
+                    .map(|projection| projected_line_state(source, &projection))
             })
-        })
-        .collect::<Vec<_>>();
-    let best_action_count = values
-        .iter()
-        .zip(&immediately_actionable)
-        .filter_map(|(value, immediate)| {
-            (*immediate).then(|| value.as_ref().map(|value| value.action_coverage))?
-        })
-        .max()
-        .unwrap_or(0);
-    let best_action_distance = values
-        .iter()
-        .filter_map(|value| {
-            value
-                .as_ref()
-                .map(|value| value.first_action_distance(source.current_player, source.hands.len()))
-        })
-        .min()
-        .unwrap_or(source.hands.len());
-    let best_connection_action_count = values
-        .iter()
-        .filter_map(|value| value.as_ref()?.convention_action_count)
-        .max();
-    let best_observed_efficiency = values
-        .iter()
-        .flatten()
-        .filter(|value| value.convention_action_count.is_some())
-        .map(|value| value.clue_efficiency)
-        .max();
-    let current_stack_heights = source.stack_heights();
-    let target_has_scheduled_play = |target: PlayerId| {
-        scheduled_play_continuation_value(
-            source,
-            &baselines[target.index()],
-            target,
-            current_stack_heights,
-        )
-        .is_some()
-    };
-    let occupied_by_connection = baseline_team
-        .projection(source.observer)
-        .map_or_default(|projection| occupied_by_visible_connection(source, &projection.replay));
-    let critical_chop_deadline_values = values
-        .iter()
-        .map(|value| {
-            value.as_ref().map_or(0, |value| {
-                secured_critical_chop_deadline_value(
+            .collect::<Option<Vec<_>>>()?;
+        let values = candidates
+            .iter()
+            .map(|candidate| {
+                clue_line_value(
                     source,
+                    profile,
+                    candidate.action,
                     &baselines,
-                    value,
-                    current_stack_heights,
-                    &occupied_by_connection,
+                    candidate.move_kind(),
                 )
             })
-        })
-        .collect::<Vec<_>>();
-    let best_critical_chop_deadline_value = critical_chop_deadline_values
-        .iter()
-        .copied()
-        .max()
-        .unwrap_or(0);
-    let bottom_deck_risk_values = values
-        .iter()
-        .map(|value| {
-            value.as_ref().map_or(0, |value| {
-                bottom_deck_risk_protection(source, &baselines, value)
+            .collect::<Vec<_>>();
+        let best_coverage = values
+            .iter()
+            .filter_map(|value| value.as_ref().map(LineOutcome::covered_players))
+            .max()
+            .unwrap_or(0);
+        let opportunity_losses = positional_opportunity_losses(source, profile, candidates);
+        let immediately_actionable = values
+            .iter()
+            .map(|value| {
+                value.as_ref().is_some_and(|value| {
+                    let mut actions = value.play_consequences().peekable();
+                    actions.peek().is_some()
+                        && actions.all(|consequence| {
+                            consequence.disposition == RecipientCardDisposition::PlayNow
+                        })
+                })
             })
+            .collect::<Vec<_>>();
+        let best_action_count = values
+            .iter()
+            .zip(&immediately_actionable)
+            .filter_map(|(value, immediate)| {
+                (*immediate).then(|| value.as_ref().map(|value| value.action_coverage))?
+            })
+            .max()
+            .unwrap_or(0);
+        let best_action_distance = values
+            .iter()
+            .filter_map(|value| {
+                value.as_ref().map(|value| {
+                    value.first_action_distance(source.current_player, source.hands.len())
+                })
+            })
+            .min()
+            .unwrap_or(source.hands.len());
+        let best_connection_action_count = values
+            .iter()
+            .filter_map(|value| value.as_ref()?.convention_action_count)
+            .max();
+        let best_observed_efficiency = values
+            .iter()
+            .flatten()
+            .filter(|value| value.convention_action_count.is_some())
+            .map(|value| value.clue_efficiency)
+            .max();
+        let current_stack_heights = source.stack_heights();
+        let has_scheduled_play = baselines
+            .iter()
+            .enumerate()
+            .map(|(player, baseline)| {
+                scheduled_play_continuation_value(
+                    source,
+                    baseline,
+                    PlayerId::from_index(player),
+                    current_stack_heights,
+                )
+                .is_some()
+            })
+            .collect::<Vec<_>>();
+        let occupied_by_connection =
+            baseline_team
+                .projection(source.observer)
+                .map_or_default(|projection| {
+                    occupied_by_visible_connection(source, &projection.replay)
+                });
+        let critical_chop_deadline_values = values
+            .iter()
+            .map(|value| {
+                value.as_ref().map_or(0, |value| {
+                    secured_critical_chop_deadline_value(
+                        source,
+                        &baselines,
+                        value,
+                        current_stack_heights,
+                        &occupied_by_connection,
+                    )
+                })
+            })
+            .collect::<Vec<_>>();
+        let best_critical_chop_deadline_value = critical_chop_deadline_values
+            .iter()
+            .copied()
+            .max()
+            .unwrap_or(0);
+        let bottom_deck_risk_values = values
+            .iter()
+            .map(|value| {
+                value.as_ref().map_or(0, |value| {
+                    bottom_deck_risk_protection(source, &baselines, value)
+                })
+            })
+            .collect::<Vec<_>>();
+        let has_unoccupied_immediate_target = candidates.iter().any(|candidate| {
+            candidate.immediate_play() && !has_scheduled_play[candidate.target().index()]
+        });
+        let best_immediate_action_count_by_target =
+            best_immediate_action_count_by_target(source, &baselines, candidates, &values);
+        let giver_commitments =
+            baselines[source.observer.index()].closed_public_commitments(source);
+        Some(Self {
+            deductions,
+            profile,
+            source,
+            baselines,
+            values,
+            best_coverage,
+            opportunity_losses,
+            immediately_actionable,
+            best_action_count,
+            best_action_distance,
+            best_connection_action_count,
+            best_observed_efficiency,
+            current_stack_heights,
+            has_scheduled_play,
+            critical_chop_deadline_values,
+            best_critical_chop_deadline_value,
+            bottom_deck_risk_values,
+            has_unoccupied_immediate_target,
+            best_immediate_action_count_by_target,
+            giver_commitments,
+            cards_in_hands: source.hands.iter().map(Vec::len).sum(),
         })
-        .collect::<Vec<_>>();
-    let has_unoccupied_immediate_target = candidates.iter().any(|candidate| {
-        candidate.immediate_play() && !target_has_scheduled_play(candidate.target())
-    });
-    let mut best_immediate_action_count_by_target: Vec<Option<usize>> =
-        vec![None; source.hands.len()];
-    for (candidate, value) in candidates.iter().zip(&values) {
-        let Some(value) = value else {
-            continue;
-        };
-        if !candidate.immediate_play()
-            && !occupies_next_turn(
-                source,
-                &baselines,
-                value,
-                candidate.target(),
-                current_stack_heights,
-            )
-        {
-            continue;
-        }
-        let action_count = value
-            .convention_action_count
-            .unwrap_or(value.action_coverage)
-            .max(value.action_coverage);
-        let best = &mut best_immediate_action_count_by_target[candidate.target().index()];
-        *best = Some(best.map_or(action_count, |prior| prior.max(action_count)));
     }
-    for (index, candidate) in candidates.iter_mut().enumerate() {
-        let Some(value) = &values[index] else {
-            continue;
+
+    /// Applies every strategic adjustment to the candidate at `index`.
+    fn adjust(&self, index: usize, candidate: &mut ClueProposal) {
+        let Some(value) = &self.values[index] else {
+            return;
         };
+        let source = self.source;
         candidate.set_preserves_visible_continuation(preserves_visible_continuation(
-            source, *candidate, &baselines,
+            source,
+            *candidate,
+            &self.baselines,
         ));
-        let action_coverage = value.action_coverage;
-        let positional = super::positional_value::evaluate(deductions, profile, *candidate);
+        let positional =
+            super::positional_value::evaluate(self.deductions, self.profile, *candidate);
         candidate.value.penalize_opportunity(
-            POSITIONAL_OPPORTUNITY_LOSS_PENALTY * u16::from(positional.foregone_blind_plays),
+            FOREGONE_BLIND_PLAY_PENALTY * u16::from(positional.foregone_blind_plays),
         );
         candidate.value.reward_teamwork(
-            POSITIONAL_OPPORTUNITY_LOSS_PENALTY * u16::from(positional.conditional_prompt_chains),
+            CONDITIONAL_PROMPT_CHAIN_BONUS * u16::from(positional.conditional_prompt_chains),
         );
         candidate.set_compiled_line(value);
         candidate.set_expiring_multi_card_opportunity(expiring_multi_card_opportunity(
-            source, profile, *candidate, value, &baselines,
+            source,
+            self.profile,
+            *candidate,
+            value,
+            &self.baselines,
         ));
-        if opportunity_losses[index] {
+        if self.opportunity_losses[index] {
             candidate
                 .value
                 .penalize_opportunity(POSITIONAL_OPPORTUNITY_LOSS_PENALTY);
         }
-        // Credit actual protection, independently of the other candidates.
-        // A deficit from the best clue unfairly penalizes productive clues
-        // against ordinary discards, which are outside this clue-only pass
-        // and protect none of these identities either.
-        // Net protection, not a reward for merely moving the chopping block.
-        // The endpoint guards unsafe dominance claims; this soft preference
-        // also applies when neither endpoint dominates the other.
-        // Reviewed p4v0s1 turn 7: protect p4, expose the needed r3.
+        self.adjust_protection(index, candidate, value);
+        self.adjust_clue_efficiency(candidate, value);
+        self.penalize_stalled_connection(candidate, value);
+        self.adjust_team_actions(index, candidate, value);
+        self.reward_consolidated_chop_move(candidate);
+        self.penalize_delay_and_complexity(candidate, value);
+    }
+
+    /// Credit actual protection, independently of the other candidates. A
+    /// deficit from the best clue unfairly penalizes productive clues against
+    /// ordinary discards, which are outside this clue-only pass and protect
+    /// none of these identities either. Net protection, not a reward for
+    /// merely moving the chopping block. The endpoint guards unsafe dominance
+    /// claims; this soft preference also applies when neither endpoint
+    /// dominates the other. Reviewed p4v0s1 turn 7: protect p4, expose the
+    /// needed r3.
+    fn adjust_protection(&self, index: usize, candidate: &mut ClueProposal, value: &LineOutcome) {
         if value.worsened_chop_exposure {
             candidate
                 .value
-                .penalize_teamwork(BOTTOM_DECK_RISK_PROTECTION_BONUS);
+                .penalize_teamwork(WORSENED_CHOP_EXPOSURE_PENALTY);
         } else {
-            candidate.value.reward_protection(
-                BOTTOM_DECK_RISK_PROTECTION_BONUS.saturating_mul(
-                    u16::try_from(bottom_deck_risk_values[index]).unwrap_or(u16::MAX),
-                ),
-            );
+            candidate.value.reward_protection(scaled(
+                BOTTOM_DECK_RISK_PROTECTION_BONUS,
+                self.bottom_deck_risk_values[index],
+            ));
         }
-        let candidate_action_count = value
-            .convention_action_count
-            .unwrap_or(value.action_coverage)
-            .max(value.action_coverage);
-        let missed_critical_chop_deadline =
-            best_critical_chop_deadline_value.saturating_sub(critical_chop_deadline_values[index]);
-        candidate.value.penalize_teamwork(
-            CRITICAL_CHOP_DEADLINE_PENALTY
-                .saturating_mul(u16::try_from(missed_critical_chop_deadline).unwrap_or(u16::MAX)),
-        );
-        let same_target_immediate_play_is_at_least_as_productive =
-            best_immediate_action_count_by_target[candidate.target().index()]
-                .is_some_and(|best| best >= candidate_action_count);
+        let missed_critical_chop_deadline = self
+            .best_critical_chop_deadline_value
+            .saturating_sub(self.critical_chop_deadline_values[index]);
+        candidate.value.penalize_teamwork(scaled(
+            CRITICAL_CHOP_DEADLINE_PENALTY,
+            missed_critical_chop_deadline,
+        ));
+        let same_target_immediate_play_is_at_least_as_productive = self
+            .best_immediate_action_count_by_target[candidate.target().index()]
+        .is_some_and(|best| best >= value.effective_action_count());
         if candidate.is_save() && same_target_immediate_play_is_at_least_as_productive {
             // An immediate Play Clue occupies the recipient, so their critical
             // chop cannot be discarded on this turn. Prefer advancing the
@@ -252,28 +340,40 @@ pub(super) fn apply_strategic_clue_values(
             // Source: https://hanabi.github.io/beginner/other-general-strategy/#give-play-clues-over-save-clues
             candidate.value.penalize_teamwork(PLAY_OVER_SAVE_PENALTY);
         }
-        if let Some(best) = best_connection_action_count {
-            // Connection metrics can include unresolved blind layers. A
-            // direct clue has no corresponding layer forecast, so compare
-            // its observed gains with the same observed gains on other
-            // lines, not with the length of their alternative-slot lists.
-            let (best, actual) = value.convention_action_count.map_or_else(
-                || (best_observed_efficiency.unwrap_or(0), value.clue_efficiency),
-                |actual| (best, actual),
-            );
-            // Compare cards obtained per clue separately from the downstream
-            // plays that those cards make available. This remains observer-
-            // relative and does not award a bonus for a convention's name.
-            candidate
-                .value
-                .penalize_teamwork(CLUE_EFFICIENCY_DEFICIT_PENALTY.saturating_mul(
-                    u16::try_from(best.saturating_sub(actual)).unwrap_or(u16::MAX),
-                ));
-        }
+    }
+
+    fn adjust_clue_efficiency(&self, candidate: &mut ClueProposal, value: &LineOutcome) {
+        let Some(best) = self.best_connection_action_count else {
+            return;
+        };
+        // Connection metrics can include unresolved blind layers. A direct
+        // clue has no corresponding layer forecast, so compare its observed
+        // gains with the same observed gains on other lines, not with the
+        // length of their alternative-slot lists.
+        let (best, actual) = value.convention_action_count.map_or_else(
+            || {
+                (
+                    self.best_observed_efficiency.unwrap_or(0),
+                    value.clue_efficiency,
+                )
+            },
+            |actual| (best, actual),
+        );
+        // Compare cards obtained per clue separately from the downstream
+        // plays that those cards make available. This remains observer-
+        // relative and does not award a bonus for a convention's name.
+        candidate.value.penalize_teamwork(scaled(
+            CLUE_EFFICIENCY_DEFICIT_PENALTY,
+            best.saturating_sub(actual),
+        ));
+    }
+
+    fn penalize_stalled_connection(&self, candidate: &mut ClueProposal, value: &LineOutcome) {
+        let source = self.source;
         let extends_existing_owner_promise = match candidate.action {
             Action::Clue { target, clue } => source.hands[target.index()].iter().any(|card| {
                 card.identity.is_some_and(|identity| clue.matches(identity))
-                    && baselines[target.index()]
+                    && self.baselines[target.index()]
                         .owner_promises
                         .iter()
                         .any(|(promised, _)| *promised == card.id)
@@ -281,15 +381,13 @@ pub(super) fn apply_strategic_clue_values(
             Action::Play(_) | Action::Discard(_) => false,
         };
         let actor_recognizes =
-            clue_establishes_actor_recognized_action(source, profile, candidate.action);
-        let giver_commitments =
-            baselines[source.observer.index()].closed_public_commitments(source);
+            clue_establishes_actor_recognized_action(source, self.profile, candidate.action);
         let continues_established_suit = value.play_consequences().any(|consequence| {
             consequence.identities.single().is_some_and(|identity| {
-                let height = current_stack_heights[identity.suit.index()];
+                let height = self.current_stack_heights[identity.suit.index()];
                 identity.rank.number() > height + 1
                     && identity.connectors(height).all(|connector| {
-                        giver_commitments
+                        self.giver_commitments
                             .iter()
                             .any(|(_, promised)| *promised == connector)
                     })
@@ -307,39 +405,38 @@ pub(super) fn apply_strategic_clue_values(
                 .value
                 .penalize_teamwork(STALLED_MULTI_STEP_CONNECTION_PENALTY);
         }
-        let uncovered_players = best_coverage.saturating_sub(value.covered_players());
-        candidate.value.penalize_teamwork(
-            TEAM_ACTION_COVERAGE_PENALTY
-                .saturating_mul(u16::try_from(uncovered_players).unwrap_or(u16::MAX)),
-        );
+    }
+
+    fn adjust_team_actions(&self, index: usize, candidate: &mut ClueProposal, value: &LineOutcome) {
+        let source = self.source;
+        let uncovered_players = self.best_coverage.saturating_sub(value.covered_players());
+        candidate
+            .value
+            .penalize_teamwork(scaled(TEAM_ACTION_COVERAGE_PENALTY, uncovered_players));
         // The single-step projection is reliable for comparing concrete
         // remaining plays once the deck is short. Earlier in the game,
         // advanced clues (especially Bluffs) deliberately defer actions past
         // this projection horizon, so a raw action-count penalty would make
         // ordinary multi-card clues incorrectly beat them.
-        let cards_in_hands = source.hands.iter().map(Vec::len).sum::<usize>();
-        let effective_action_count = value
-            .convention_action_count
-            .unwrap_or(action_coverage)
-            .max(action_coverage);
-        let missing_actions = if source.deck_size <= cards_in_hands && immediately_actionable[index]
-        {
-            // A recognized Bluff/Finesse line can have more deterministic
-            // actions than the giver's one-step public-commitment projection.
-            // Penalizing only the latter made a two-action Bluff lose to a
-            // direct one-for-one clue at the endgame boundary.
-            best_action_count.saturating_sub(effective_action_count)
-        } else {
-            0
-        };
-        candidate.value.penalize_teamwork(
-            TEAM_ACTION_COUNT_PENALTY
-                .saturating_mul(u16::try_from(missing_actions).unwrap_or(u16::MAX)),
-        );
-        if has_unoccupied_immediate_target
+        let missing_actions =
+            if source.deck_size <= self.cards_in_hands && self.immediately_actionable[index] {
+                // A recognized Bluff/Finesse line can have more deterministic
+                // actions than the giver's one-step public-commitment
+                // projection. Penalizing only the latter made a two-action
+                // Bluff lose to a direct one-for-one clue at the endgame
+                // boundary.
+                self.best_action_count
+                    .saturating_sub(value.effective_action_count())
+            } else {
+                0
+            };
+        candidate
+            .value
+            .penalize_teamwork(scaled(TEAM_ACTION_COUNT_PENALTY, missing_actions));
+        if self.has_unoccupied_immediate_target
             && candidate.immediate_play()
-            && target_has_scheduled_play(candidate.target())
-            && action_coverage <= 1
+            && self.has_scheduled_play[candidate.target().index()]
+            && value.action_coverage <= 1
         {
             // Giving a player a second immediate play delays the action they
             // already own. For otherwise equivalent one-action clues, occupy
@@ -350,40 +447,42 @@ pub(super) fn apply_strategic_clue_values(
                 .value
                 .penalize_teamwork(TEAM_OCCUPIED_TARGET_PENALTY);
         }
-        let consolidates_chop_move = match candidate.action {
-            Action::Clue { target, clue } => source.hands[target.index()].iter().any(|card| {
-                card.identity.is_some_and(|identity| clue.matches(identity))
-                    && baselines[source.observer.index()]
-                        .chop_moved
-                        .contains(&card.id)
-            }),
-            Action::Play(_) | Action::Discard(_) => false,
-        };
-        if consolidates_chop_move {
-            let extra_protection = match candidate.action {
-                Action::Clue { target, clue } => source.hands[target.index()]
-                    .iter()
-                    .filter_map(|card| card.identity)
-                    .filter(|identity| clue.matches(*identity))
-                    .filter(|identity| is_eventually_useful(source, *identity))
-                    .count()
-                    .saturating_sub(1),
-                Action::Play(_) | Action::Discard(_) => 0,
-            };
-            candidate.value.reward_teamwork(
-                TEAM_MULTI_CARD_PROTECTION_BONUS
-                    .saturating_mul(u16::try_from(extra_protection).unwrap_or(u16::MAX)),
-            );
-        }
-        let action_delay = value
-            .first_action_distance(source.current_player, source.hands.len())
-            .saturating_sub(best_action_distance);
-        candidate.value.penalize_delay(
-            TEAM_ACTION_DELAY_PENALTY
-                .saturating_mul(u16::try_from(action_delay).unwrap_or(u16::MAX)),
-        );
+    }
 
-        let fewest_equivalent_connections = values
+    fn reward_consolidated_chop_move(&self, candidate: &mut ClueProposal) {
+        let Action::Clue { target, clue } = candidate.action else {
+            return;
+        };
+        let source = self.source;
+        let consolidates_chop_move = source.hands[target.index()].iter().any(|card| {
+            card.identity.is_some_and(|identity| clue.matches(identity))
+                && self.baselines[source.observer.index()]
+                    .chop_moved
+                    .contains(&card.id)
+        });
+        if consolidates_chop_move {
+            let extra_protection = source.hands[target.index()]
+                .iter()
+                .filter_map(|card| card.identity)
+                .filter(|identity| clue.matches(*identity))
+                .filter(|identity| is_eventually_useful(source, *identity))
+                .count()
+                .saturating_sub(1);
+            candidate
+                .value
+                .reward_teamwork(scaled(TEAM_MULTI_CARD_PROTECTION_BONUS, extra_protection));
+        }
+    }
+
+    fn penalize_delay_and_complexity(&self, candidate: &mut ClueProposal, value: &LineOutcome) {
+        let action_delay = value
+            .first_action_distance(self.source.current_player, self.source.hands.len())
+            .saturating_sub(self.best_action_distance);
+        candidate
+            .value
+            .penalize_delay(scaled(TEAM_ACTION_DELAY_PENALTY, action_delay));
+        let fewest_equivalent_connections = self
+            .values
             .iter()
             .filter_map(Option::as_ref)
             .filter(|other| other.has_same_clarity_outcome(value))
@@ -393,14 +492,51 @@ pub(super) fn apply_strategic_clue_values(
         let unnecessary_connections = value
             .new_connections
             .saturating_sub(fewest_equivalent_connections);
-        candidate.value.penalize_complexity(
-            UNNECESSARY_CONNECTION_COMPLEXITY_PENALTY
-                .saturating_mul(u16::try_from(unnecessary_connections).unwrap_or(u16::MAX)),
-        );
+        candidate.value.penalize_complexity(scaled(
+            UNNECESSARY_CONNECTION_COMPLEXITY_PENALTY,
+            unnecessary_connections,
+        ));
     }
-    // Semantic refinement overrides legacy base-category preferences only
-    // when all protected cards and public actions are unchanged. Process the
-    // strongest knowledge first so chains of refinements remain ordered.
+}
+
+/// Per target, the most actions an immediate Play Clue to them (or a clue
+/// that occupies their next turn) establishes.
+fn best_immediate_action_count_by_target(
+    source: &PlayerView,
+    baselines: &[ProjectedLineState],
+    candidates: &[ClueProposal],
+    values: &[Option<LineOutcome>],
+) -> Vec<Option<usize>> {
+    let mut best_immediate_action_count_by_target: Vec<Option<usize>> =
+        vec![None; source.hands.len()];
+    for (candidate, value) in candidates.iter().zip(values) {
+        let Some(value) = value else {
+            continue;
+        };
+        if !candidate.immediate_play()
+            && !occupies_next_turn(
+                source,
+                baselines,
+                value,
+                candidate.target(),
+                source.stack_heights(),
+            )
+        {
+            continue;
+        }
+        let action_count = value.effective_action_count();
+        let best = &mut best_immediate_action_count_by_target[candidate.target().index()];
+        *best = Some(best.map_or(action_count, |prior| prior.max(action_count)));
+    }
+    best_immediate_action_count_by_target
+}
+
+/// Semantic refinement overrides legacy base-category preferences only when
+/// all protected cards and public actions are unchanged. Process the
+/// strongest knowledge first so chains of refinements remain ordered: each
+/// candidate ranks below the lowest-scoring clue to the same target that
+/// strictly improves its owner's knowledge.
+fn rank_below_owner_refinements(candidates: &mut [ClueProposal], values: &[Option<LineOutcome>]) {
     let mut order = (0..candidates.len()).collect::<Vec<_>>();
     order.sort_by_key(|index| {
         core::cmp::Reverse(
