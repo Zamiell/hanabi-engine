@@ -1,7 +1,7 @@
 //! Rules shared by authoritative and unknown-card public transitions.
 //! These functions neither inspect card identities nor perform convention inference.
 
-use crate::{EndReason, GameStatus, MAX_CLUE_TOKENS, MAX_STRIKES, PlayerId};
+use crate::{EndReason, GameStatus, MAX_CLUE_TOKENS, MAX_SCORE, MAX_STRIKES, PlayerId};
 
 #[must_use]
 pub fn refunded_clues(tokens: u8) -> u8 {
@@ -12,7 +12,7 @@ pub fn refunded_clues(tokens: u8) -> u8 {
 pub fn status_after_play(score: usize, strikes: u8) -> GameStatus {
     if strikes >= MAX_STRIKES {
         GameStatus::Finished(EndReason::TooManyStrikes)
-    } else if score == 25 {
+    } else if score == usize::from(MAX_SCORE) {
         GameStatus::Finished(EndReason::PerfectScore)
     } else {
         GameStatus::InProgress

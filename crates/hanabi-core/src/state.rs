@@ -4,13 +4,23 @@ use std::collections::VecDeque;
 use crate::{
     Action, Card, CardId, Clue, ClueFacts, ObservedEvent, ObservedHistoryEntry, PlayerId,
     PlayerView, Rank, Suit,
+    view::{push_legal_actions, record_clue_facts, stack_heights},
 };
 
+/// Clue tokens at the start of a game, and the most a team can hold.
 pub const MAX_CLUE_TOKENS: u8 = 8;
+/// Strikes that end a game.
 pub const MAX_STRIKES: u8 = 3;
-const MIN_PLAYERS: u8 = 2;
-const MAX_PLAYERS: u8 = 5;
-const STANDARD_DECK_SIZE: usize = 50;
+/// Fewest players in a standard game.
+pub const MIN_PLAYERS: u8 = 2;
+/// Most players in a standard game.
+pub const MAX_PLAYERS: u8 = 5;
+/// Physical cards in a standard five-suit deck.
+pub const STANDARD_DECK_SIZE: usize = 50;
+/// Distinct suit-rank identities in a standard deck; see [`Card::index`].
+pub const IDENTITY_COUNT: usize = 25;
+/// A perfect score: every stack complete.
+pub const MAX_SCORE: u8 = 25;
 
 /// Why a game ended.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -99,24 +109,16 @@ pub struct FullState {
 /// standard deck and every visible identity and direct clue constraint.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorldTemplate {
-    hands: Vec<Vec<CardId>>,
-    play_stacks: [Vec<CardId>; 5],
-    discard_pile: Vec<CardId>,
-    draw_pile: VecDeque<CardId>,
     observed_cards: Vec<(CardId, Option<Card>, ClueFacts)>,
     observed_history: Vec<ObservedHistoryEntry>,
-    clue_tokens: u8,
-    strikes: u8,
-    current_player: PlayerId,
-    turn: u32,
-    final_turns_remaining: Option<u8>,
-    status: GameStatus,
-    history: Vec<HistoryEntry>,
-    clue_facts: Vec<ClueFacts>,
+    /// The validated public state. Its card table is left empty: each
+    /// instantiation supplies the cards.
+    skeleton: FullState,
 }
 
 impl FullState {
-    /// Creates a dealt standard game from a complete, ordered 50-card deck.
+    /// Creates a dealt standard game from a complete, ordered
+    /// [`STANDARD_DECK_SIZE`]-card deck.
     /// The first card in `deck` is drawn first.
     ///
     /// # Errors
@@ -257,12 +259,36 @@ impl FullState {
     /// Panics only if an internally constructed standard stack exceeds five
     /// cards.
     pub fn score(&self) -> u8 {
-        self.play_stacks
-            .iter()
-            .map(|stack| {
-                u8::try_from(stack.len()).expect("a standard stack has at most five cards")
-            })
-            .sum()
+        self.stack_heights().into_iter().sum()
+    }
+
+    /// The height of each suit's play stack, indexed by [`Suit::index`].
+    ///
+    /// # Panics
+    ///
+    /// Panics only if an internally constructed standard stack exceeds five
+    /// cards.
+    #[must_use]
+    pub fn stack_heights(&self) -> [u8; 5] {
+        stack_heights(&self.play_stacks)
+    }
+
+    /// Copies of each identity in the discard pile (misplays included),
+    /// indexed by [`Card::index`].
+    #[must_use]
+    pub fn discarded_counts(&self) -> [u8; IDENTITY_COUNT] {
+        let mut counts = [0; IDENTITY_COUNT];
+        for id in &self.discard_pile {
+            counts[self.cards[id.index()].index()] += 1;
+        }
+        counts
+    }
+
+    /// The highest rank each suit can still reach; see
+    /// [`crate::max_reachable_ranks`].
+    #[must_use]
+    pub fn max_reachable_ranks(&self) -> [u8; 5] {
+        crate::max_reachable_ranks(self.stack_heights(), &self.discarded_counts())
     }
 
     /// Returns the official final score, where three strikes score zero.
@@ -298,47 +324,14 @@ impl FullState {
         if self.is_terminal() {
             return;
         }
-
-        let own_hand = &self.hands[self.current_player.index()];
-        actions.reserve(own_hand.len() * 2 + 40);
-        actions.extend(own_hand.iter().copied().map(Action::Play));
-        if self.clue_tokens < MAX_CLUE_TOKENS {
-            actions.extend(own_hand.iter().copied().map(Action::Discard));
-        }
-        if self.clue_tokens > 0 {
-            for (target_index, target_hand) in self.hands.iter().enumerate() {
-                if target_index == self.current_player.index() {
-                    continue;
-                }
-                let target = PlayerId::new(
-                    target_index
-                        .try_into()
-                        .expect("standard Hanabi has at most five players"),
-                );
-                for suit in Suit::ALL {
-                    if target_hand
-                        .iter()
-                        .any(|card| self.cards[card.index()].suit == suit)
-                    {
-                        actions.push(Action::Clue {
-                            target,
-                            clue: Clue::Suit(suit),
-                        });
-                    }
-                }
-                for rank in Rank::ALL {
-                    if target_hand
-                        .iter()
-                        .any(|card| self.cards[card.index()].rank == rank)
-                    {
-                        actions.push(Action::Clue {
-                            target,
-                            clue: Clue::Rank(rank),
-                        });
-                    }
-                }
-            }
-        }
+        push_legal_actions(
+            actions,
+            self.current_player,
+            self.clue_tokens,
+            &self.hands,
+            |card| *card,
+            |card| Some(self.cards[card.index()]),
+        );
     }
 
     /// Applies one complete player action and any resulting draw.
@@ -430,12 +423,14 @@ impl FullState {
     /// Returns [`InvariantViolation`] describing the first broken invariant.
     pub fn validate(&self) -> Result<(), InvariantViolation> {
         if !(usize::from(MIN_PLAYERS)..=usize::from(MAX_PLAYERS)).contains(&self.hands.len()) {
-            return Err(InvariantViolation("player count is outside 2..=5".into()));
+            return Err(InvariantViolation(format!(
+                "player count is outside {MIN_PLAYERS}..={MAX_PLAYERS}"
+            )));
         }
-        if self.cards.len() != 50 {
-            return Err(InvariantViolation(
-                "a standard game must contain 50 cards".into(),
-            ));
+        if self.cards.len() != STANDARD_DECK_SIZE {
+            return Err(InvariantViolation(format!(
+                "a standard game must contain {STANDARD_DECK_SIZE} cards"
+            )));
         }
         if self.clue_facts != derive_clue_facts(self.cards.len(), &self.history) {
             return Err(InvariantViolation(
@@ -446,10 +441,14 @@ impl FullState {
             return Err(InvariantViolation("current player is out of range".into()));
         }
         if self.clue_tokens > MAX_CLUE_TOKENS {
-            return Err(InvariantViolation("clue-token count exceeds eight".into()));
+            return Err(InvariantViolation(format!(
+                "clue-token count exceeds {MAX_CLUE_TOKENS}"
+            )));
         }
         if self.strikes > MAX_STRIKES {
-            return Err(InvariantViolation("strike count exceeds three".into()));
+            return Err(InvariantViolation(format!(
+                "strike count exceeds {MAX_STRIKES}"
+            )));
         }
         if self.final_turns_remaining.is_some() != self.draw_pile.is_empty() {
             return Err(InvariantViolation(
@@ -490,7 +489,7 @@ impl FullState {
 
         for suit in Suit::ALL {
             let stack = &self.play_stacks[suit.index()];
-            if stack.len() > 5 {
+            if stack.len() > Rank::ALL.len() {
                 return Err(InvariantViolation(format!(
                     "{suit} stack exceeds rank five"
                 )));
@@ -506,15 +505,15 @@ impl FullState {
         }
 
         match self.status {
-            GameStatus::Finished(EndReason::PerfectScore) if self.score() != 25 => {
-                return Err(InvariantViolation(
-                    "perfect-score ending requires a score of 25".into(),
-                ));
+            GameStatus::Finished(EndReason::PerfectScore) if self.score() != MAX_SCORE => {
+                return Err(InvariantViolation(format!(
+                    "perfect-score ending requires a score of {MAX_SCORE}"
+                )));
             }
             GameStatus::Finished(EndReason::TooManyStrikes) if self.strikes != MAX_STRIKES => {
-                return Err(InvariantViolation(
-                    "strike ending requires exactly three strikes".into(),
-                ));
+                return Err(InvariantViolation(format!(
+                    "strike ending requires exactly {MAX_STRIKES} strikes"
+                )));
             }
             GameStatus::Finished(EndReason::FinalRoundComplete)
                 if self.final_turns_remaining != Some(0) =>
@@ -587,12 +586,7 @@ impl FullState {
             .iter()
             .copied()
             .partition(|id| clue.matches(self.cards[id.index()]));
-        for card in &touched {
-            self.clue_facts[card.index()].record(clue, true);
-        }
-        for card in &untouched {
-            self.clue_facts[card.index()].record(clue, false);
-        }
+        record_clue_facts(&mut self.clue_facts, clue, &touched, &untouched);
         self.push_event(GameEvent::Clued {
             giver,
             target,
@@ -677,13 +671,22 @@ impl WorldTemplate {
         validate_history_card_ids(&view.history, STANDARD_DECK_SIZE)?;
         let history = reconstruct_history(&view.history);
         let clue_facts = derive_clue_facts(STANDARD_DECK_SIZE, &history);
-        let template = Self {
+
+        // Known stack identities are sufficient for validating every
+        // card-dependent structural invariant. All other placeholder
+        // identities are ignored by `FullState::validate`.
+        let mut placeholder_cards = vec![Card::new(Suit::Red, Rank::One); STANDARD_DECK_SIZE];
+        for (id, identity, _) in &observed_cards {
+            if let Some(identity) = identity {
+                placeholder_cards[id.index()] = *identity;
+            }
+        }
+        let mut skeleton = FullState {
+            cards: placeholder_cards,
+            draw_pile,
             hands,
             play_stacks,
             discard_pile,
-            draw_pile,
-            observed_cards,
-            observed_history: view.history.clone(),
             clue_tokens: view.clue_tokens,
             strikes: view.strikes,
             current_player: view.current_player,
@@ -693,21 +696,15 @@ impl WorldTemplate {
             history,
             clue_facts,
         };
-
-        // Known stack identities are sufficient for validating every
-        // card-dependent structural invariant. All other placeholder
-        // identities are ignored by `FullState::validate`.
-        let mut placeholder_cards = vec![Card::new(Suit::Red, Rank::One); STANDARD_DECK_SIZE];
-        for (id, identity, _) in &template.observed_cards {
-            if let Some(identity) = identity {
-                placeholder_cards[id.index()] = *identity;
-            }
-        }
-        template
-            .build_state(placeholder_cards)
+        skeleton
             .validate()
             .map_err(WorldConstructionError::InvalidState)?;
-        Ok(template)
+        skeleton.cards = Vec::new();
+        Ok(Self {
+            observed_cards,
+            observed_history: view.history.clone(),
+            skeleton,
+        })
     }
 
     /// Creates a complete world using the template's already-validated public
@@ -731,30 +728,17 @@ impl WorldTemplate {
             }
         }
         validate_history_identities(&self.observed_history, &cards)?;
-        Ok(self.build_state(cards))
-    }
-
-    fn build_state(&self, cards: Vec<Card>) -> FullState {
-        FullState {
+        Ok(FullState {
             cards,
-            draw_pile: self.draw_pile.clone(),
-            hands: self.hands.clone(),
-            play_stacks: self.play_stacks.clone(),
-            discard_pile: self.discard_pile.clone(),
-            clue_tokens: self.clue_tokens,
-            strikes: self.strikes,
-            current_player: self.current_player,
-            turn: self.turn,
-            final_turns_remaining: self.final_turns_remaining,
-            status: self.status,
-            history: self.history.clone(),
-            clue_facts: self.clue_facts.clone(),
-        }
+            ..self.skeleton.clone()
+        })
     }
 }
 
+/// Cards dealt to each player: five with two or three players, four with
+/// four or five.
 #[must_use]
-const fn hand_size(num_players: u8) -> usize {
+pub const fn hand_size(num_players: u8) -> usize {
     if num_players <= 3 { 5 } else { 4 }
 }
 
@@ -912,20 +896,14 @@ fn reconstruct_history(history: &[ObservedHistoryEntry]) -> Vec<HistoryEntry> {
 fn derive_clue_facts(card_count: usize, history: &[HistoryEntry]) -> Vec<ClueFacts> {
     let mut facts = vec![ClueFacts::default(); card_count];
     for entry in history {
-        let GameEvent::Clued {
+        if let GameEvent::Clued {
             clue,
             touched,
             untouched,
             ..
         } = &entry.event
-        else {
-            continue;
-        };
-        for card in touched {
-            facts[card.index()].record(*clue, true);
-        }
-        for card in untouched {
-            facts[card.index()].record(*clue, false);
+        {
+            record_clue_facts(&mut facts, *clue, touched, untouched);
         }
     }
     facts
@@ -951,7 +929,7 @@ impl fmt::Display for SetupError {
             Self::InvalidPlayerCount(count) => {
                 write!(
                     formatter,
-                    "standard Hanabi requires 2 to 5 players, got {count}"
+                    "standard Hanabi requires {MIN_PLAYERS} to {MAX_PLAYERS} players, got {count}"
                 )
             }
             Self::InvalidDeckSize { expected, actual } => {
@@ -1047,7 +1025,10 @@ impl fmt::Display for RuleError {
                 write!(formatter, "{card} is not in the current player's hand")
             }
             Self::DiscardAtMaximumClues => {
-                formatter.write_str("discarding is illegal at eight clue tokens")
+                write!(
+                    formatter,
+                    "discarding is illegal at {MAX_CLUE_TOKENS} clue tokens"
+                )
             }
             Self::NoClueTokens => formatter.write_str("giving a clue requires a clue token"),
             Self::InvalidPlayer(player) => write!(formatter, "invalid target player {player}"),

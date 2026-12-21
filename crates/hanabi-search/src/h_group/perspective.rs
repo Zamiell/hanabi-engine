@@ -624,9 +624,9 @@ impl ProspectiveTransition {
             after.strikes = after.strikes.saturating_add(1);
         }
         if !play || successful && identity.rank == Rank::Five {
-            after.clue_tokens = hanabi_core::public_transition::refunded_clues(after.clue_tokens);
+            after.clue_tokens = hanabi_core::refunded_clues(after.clue_tokens);
         }
-        after.status = hanabi_core::public_transition::status_after_play(
+        after.status = hanabi_core::status_after_play(
             after.play_stacks.iter().map(Vec::len).sum(),
             after.strikes,
         );
@@ -662,7 +662,7 @@ impl ProspectiveTransition {
             after.current_player,
             after.status,
             after.final_turns_remaining,
-        ) = hanabi_core::public_transition::finish_public_turn(
+        ) = hanabi_core::finish_public_turn(
             actor,
             u8::try_from(source.hands.len()).expect("standard player count"),
             after.status,
