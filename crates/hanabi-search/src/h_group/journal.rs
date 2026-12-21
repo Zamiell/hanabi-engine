@@ -1,6 +1,10 @@
+//! The convention journal: recognized signals and the facts they establish.
+
 use core::ops::Deref;
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
+
+use hanabi_core::{Card, CardId, ObservedHistoryEntry, PlayerId};
 
 use super::{CompactIdHasher, ConventionFacts, HGroupMoveKind, HGroupSignal};
 
@@ -62,20 +66,6 @@ impl Deref for SignalHistory {
 
     fn deref(&self) -> &Self::Target {
         &self.signals
-    }
-}
-
-/// A recognized signal on its way into a [`ConventionJournal`]. Kept as the
-/// entry point of [`ConventionReducer::apply`]; [`ConventionJournal::record`]
-/// applies the signal's effects directly.
-#[derive(Clone, Debug)]
-pub(super) struct EffectBatch {
-    signal: HGroupSignal,
-}
-
-impl EffectBatch {
-    pub(super) const fn recognized(signal: HGroupSignal) -> Self {
-        Self { signal }
     }
 }
 
@@ -184,18 +174,28 @@ impl ConventionJournal {
     }
 }
 
-pub(super) struct ConventionReducer;
-
-impl ConventionReducer {
-    pub(super) fn apply(batch: EffectBatch, journal: &mut ConventionJournal) {
-        journal.record(batch.signal);
-    }
+/// Records a signal recognized while reducing `entry`.
+pub(super) fn push_signal(
+    signals: &mut ConventionJournal,
+    entry: &ObservedHistoryEntry,
+    actor: PlayerId,
+    target: Option<PlayerId>,
+    kind: HGroupMoveKind,
+    cards: Vec<CardId>,
+    identity: Option<Card>,
+) {
+    signals.record(HGroupSignal {
+        turn: entry.turn,
+        actor,
+        target,
+        kind,
+        cards,
+        identity,
+    });
 }
 
 #[cfg(test)]
 mod tests {
-    use hanabi_core::{CardId, PlayerId};
-
     use super::*;
     use crate::h_group::HGroupMoveKind;
 

@@ -89,7 +89,7 @@ card, and identity. The original legal `PlayerView` is never modified.
   and immutable provenance, including its creation turn, actor, focus, expected
   identity, and connection kind. It also removes stale candidates from blocked
   later layers and rejects duplicate obligations.
-- `ConnectionPlanningContext` in `h_group.rs` is the shared read-only planner
+- `ConnectionPlanningContext` in `connection_planning.rs` is the shared read-only planner
   for a clue's delayed connection. It distinguishes cards promptable before the
   clue from cards touched by the current clue, simulates every focus identity
   without mutation, and commits the selected branch exactly once. Its event turn
@@ -106,7 +106,7 @@ card, and identity. The original legal `PlayerView` is never modified.
 - `primary.rs` is the one primary clue-precedence resolver. Fixes, 5 Chop Moves,
   low-score 5 handling, stalls, saves, and ordinary Play meanings are resolved
   once before secondary connections and named explanations run.
-- `effects.rs` owns `ConventionJournal` and reduces recognized journal effects
+- `journal.rs` owns `ConventionJournal` and reduces recognized journal effects
   idempotently. Materialized rule changes are committed at the rule boundary,
   where the ledger attaches the rule source and records an exact delta; direct
   mutation of an unsourced final state fails validation.
@@ -170,7 +170,7 @@ card, and identity. The original legal `PlayerView` is never modified.
   Recognizers mutate only through the single `HGroupRuleEffects` capability, and
   the resulting delta is the authoritative account of what that transaction
   changed.
-- `event_reducer.rs` owns the mutable capability passed to recognizers.
+- `rule_effects.rs` owns the mutable capability passed to recognizers.
   `RuleExecutionContext` binds an immutable turn context, observer view, and
   profile into one value, preventing mismatched temporal or perspective
   arguments at the dispatch boundary.
@@ -320,8 +320,8 @@ card, and identity. The original legal `PlayerView` is never modified.
   `HGroupRuleId` (for example `emergency_discards.rs`, `context.rs`,
   `five_tech.rs`, `priority.rs`); Extras are grouped by family under
   `recognition/extras/`. Observer knowledge derivation and candidate validation
-  likewise live in focused `interpretation/` modules. `h_group.rs` retains
-  connection scheduling; the event dispatcher lives in `history_reducer.rs`.
+  likewise live in focused `interpretation/` modules. `connection_planning.rs`
+  owns connection scheduling; the event dispatcher lives in `history_reducer.rs`.
 - `transition.rs` is the production causal boundary. Every retained public event
   has an exact compact `ConventionTransitionDelta` of materialized card facts
   and owner-knowledge effects; rule proposals also retain exact card

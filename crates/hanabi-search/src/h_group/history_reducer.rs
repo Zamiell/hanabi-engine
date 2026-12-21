@@ -22,6 +22,7 @@ mod clue_reading;
 mod direct_play_declines;
 mod permission_to_discard;
 mod play_discard;
+mod public_layers;
 
 pub(super) use checkpoints::clear_checkpoints;
 use checkpoints::{

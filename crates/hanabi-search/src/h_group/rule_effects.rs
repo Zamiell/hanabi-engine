@@ -1,3 +1,5 @@
+//! The mutable capability post-event recognizers act through.
+
 use hanabi_core::CardId;
 
 use super::{

@@ -5,8 +5,8 @@ use hanabi_core::{CardId, PlayerId};
 use super::ReplayReducer;
 use crate::h_group::{
     connection::ConnectionManager,
-    effects::ConventionJournal,
     identity::is_playable_at,
+    journal::ConventionJournal,
     model::{CardSet, HGroupClueInterpretation, HGroupClueKind},
     move_kind::HGroupMoveKind,
 };

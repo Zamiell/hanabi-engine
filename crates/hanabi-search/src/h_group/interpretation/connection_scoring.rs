@@ -4,9 +4,12 @@
 use super::{
     Card, CardId, CardSet, Clue, ClueFacts, ConnectionManager, ConventionFacts,
     HGroupCardInference, HGroupMoveKind, HGroupProfile, HGroupRuleId, HGroupState, HistoricalView,
-    IdentitySet, KNOWN_TRASH_COLLATERAL_BONUS, ObservedCard, PlayerId, PlayerView, Rank,
-    RequiredFix, clue_score, is_eventually_useful, is_playable_at, is_playable_now, rule_enabled,
+    IdentitySet, ObservedCard, PlayerId, PlayerView, Rank, RequiredFix, clue_score,
+    is_eventually_useful, is_playable_at, is_playable_now, rule_enabled,
 };
+
+/// Score added per already-known trash card a Play Clue also touches.
+const KNOWN_TRASH_COLLATERAL_BONUS: u16 = 80;
 
 /// The pre-clue promises a Play Clue's connection is scored against.
 #[derive(Clone, Copy)]

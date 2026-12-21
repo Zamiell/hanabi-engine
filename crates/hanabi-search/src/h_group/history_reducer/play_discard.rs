@@ -5,8 +5,8 @@ use crate::h_group::{
     Card, CardId, CardSet, ClueConnectionStep, ClueInterpretationHypothesis, ConnectionObligation,
     ConnectionTransitionReason, EffectSource, HGroupClueKind, HGroupConnectionKind, HGroupMoveKind,
     HGroupRuleId, IdentitySet, ObservedEvent, ObservedHistoryEntry, PlayerId, PromiseId, Rank,
-    SubjectiveReplayRequest, chop, finesse_position_id, public_layers, push_signal, remove_card,
-    rule_enabled, subjective_action_context_before, unique_in_order, was_clued_before,
+    SubjectiveReplayRequest, chop, finesse_position_id, push_signal, remove_card, rule_enabled,
+    subjective_action_context_before, unique_in_order, was_clued_before,
 };
 
 impl ReplayReducer {
@@ -87,17 +87,7 @@ impl ReplayReducer {
         } = &event;
 
         if rule_enabled(profile, HGroupRuleId::SpecialFinesses)
-            && let Some(proof) = public_layers::demonstrated_hidden_layer(
-                view,
-                entry,
-                &self.hands,
-                &self.clues,
-                &self.facts,
-                &self.cards.explicitly_clued,
-                &self.cards.forced_playable,
-                &self.pending_connections,
-                self.stack_heights,
-            )
+            && let Some(proof) = self.demonstrated_hidden_layer(view, entry)
         {
             let clue = &mut self.clues[proof.clue_index];
             self.pending_connections.cancel_where(

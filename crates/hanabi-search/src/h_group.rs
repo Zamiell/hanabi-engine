@@ -39,10 +39,8 @@ mod decision;
 mod distribution;
 mod draw_distribution;
 mod duplicate_touch;
-mod effects;
 mod efficiency;
 mod epistemic;
-mod event_reducer;
 mod facts;
 mod frontier_value;
 mod hand;
@@ -54,6 +52,7 @@ mod inspect;
 mod interpretation;
 mod interpretation_resolution;
 mod inverse_planning;
+mod journal;
 mod knowledge_effects;
 mod ledger;
 mod levels;
@@ -70,9 +69,9 @@ mod principle_validation;
 mod private_policy;
 mod projection_requirements;
 mod prospective;
-mod public_layers;
 mod recognition;
 mod replay_memo;
+mod rule_effects;
 mod rule_engine;
 mod rules;
 mod same_move;
@@ -106,9 +105,7 @@ pub use decision::infer_h_group;
 #[cfg(test)]
 use decision::ordered_h_group_actions;
 use decision::{infer_h_group_from_replay, preferred_due_play_card, select_h_group_action};
-use effects::{ConventionJournal, ConventionReducer, EffectBatch, SignalHistory};
 use epistemic::{EpistemicState, owner_knowledge_read_model};
-use event_reducer::HGroupRuleEffects;
 use facts::{ConventionFacts, IdentityClaimRelation};
 use hand::{
     chop, double_discard_identity, finesse_position, finesse_position_id, five_chop_moved_card,
@@ -130,6 +127,7 @@ use interpretation::{
     recipient_replay_assessment, snapshot_good_touch_identities, snapshot_play_identities,
     snapshot_save_identities,
 };
+use journal::{ConventionJournal, SignalHistory, push_signal};
 use knowledge_effects::{CardKnowledgeEffect, ConventionKnowledge, KnowledgeSource};
 use ledger::{
     ConventionCardSetSnapshot, EffectSource, ProvenancedCardSet,
@@ -175,6 +173,7 @@ use prospective::{
     prospective_team_clue_signal_kinds, subjective_action_context_before,
     subjective_convention_cards, subjective_playable_cards, with_prospective_analysis_cache,
 };
+use rule_effects::HGroupRuleEffects;
 use rule_engine::{RuleExecutionContext, apply_post_event_rules};
 use rules::{HGroupRuleId, RulePhase, rule_enabled};
 use strategic_value::apply_strategic_clue_values;
@@ -201,8 +200,6 @@ pub use move_kind::HGroupMoveKind;
 use play_order::has_higher_basic_priority;
 pub(crate) use replay_memo::{ReplayMemoKey, begin_analysis_replay_memo};
 use replay_memo::{replay_h_group_inner, replay_memo_active, with_replay_memo};
-
-const KNOWN_TRASH_COLLATERAL_BONUS: u16 = 80;
 
 /// Replays the observer's history under `profile`, reading nested recipients'
 /// perspectives, and resolves the interpretation hypotheses for the player
@@ -261,28 +258,6 @@ fn h_group_phase_at(
     } else {
         HGroupPhase::Normal
     }
-}
-
-fn push_signal(
-    signals: &mut ConventionJournal,
-    entry: &ObservedHistoryEntry,
-    actor: PlayerId,
-    target: Option<PlayerId>,
-    kind: HGroupMoveKind,
-    cards: Vec<CardId>,
-    identity: Option<Card>,
-) {
-    ConventionReducer::apply(
-        EffectBatch::recognized(HGroupSignal {
-            turn: entry.turn,
-            actor,
-            target,
-            kind,
-            cards,
-            identity,
-        }),
-        signals,
-    );
 }
 
 fn was_clued_before(view: &PlayerView, turn: u32, card: CardId) -> bool {
