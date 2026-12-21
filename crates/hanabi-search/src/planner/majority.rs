@@ -665,11 +665,12 @@ mod tests {
         );
         let d = LogicalDeductions::new(source.clone()).unwrap();
         assert_eq!(
-            super::super::choose_projected_follow_up_from(
+            crate::h_group::choose_follow_up(
                 &source,
                 &d,
                 HGroupProfile::Max,
-                &AnalysisControl::default()
+                &AnalysisControl::default(),
+                &[],
             )
             .unwrap(),
             Some(play_action)
@@ -769,11 +770,12 @@ mod tests {
             }
             let d = LogicalDeductions::new(actor).unwrap();
             let (action, decisions) = crate::diagnostics::capture_decisions(|| {
-                super::super::choose_projected_follow_up_from(
+                crate::h_group::choose_follow_up(
                     &source,
                     &d,
                     HGroupProfile::Max,
                     &AnalysisControl::default(),
+                    &[],
                 )
                 .unwrap()
             });

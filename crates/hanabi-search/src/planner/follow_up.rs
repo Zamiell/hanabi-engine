@@ -10,38 +10,29 @@ use super::{
 };
 
 /// One bounded strategic choice inside a forecast. Uses the same candidate
-/// admission and endpoint comparator as the root; its leaf policy does not
-/// recursively invoke this chooser.
-#[cfg(test)]
-pub(crate) fn choose_projected_follow_up(
-    deductions: &LogicalDeductions,
-    profile: crate::HGroupProfile,
-    control: &crate::AnalysisControl,
-) -> Result<Option<Action>, crate::AnalysisStopped> {
-    choose_projected_follow_up_from(deductions.view(), deductions, profile, control)
-}
-
-/// Preserve the original observer separately from the modeled actor. The
-/// optional majority response is a conditional forecast choice, not a change
-/// to admission, card knowledge, or exact-search outcomes.
-pub(crate) fn choose_projected_follow_up_from(
-    source: &PlayerView,
-    deductions: &LogicalDeductions,
-    profile: crate::HGroupProfile,
-    control: &crate::AnalysisControl,
-) -> Result<Option<Action>, crate::AnalysisStopped> {
-    choose_projected_follow_up_excluding(source, deductions, profile, control, &[])
-}
-
-/// As [`choose_projected_follow_up_from`], without the `excluded` actions: a
-/// forecast drops a teammate's clue it cannot evaluate, because the response
-/// runs through cards the forecaster cannot see, and takes their next choice.
-pub(crate) fn choose_projected_follow_up_excluding(
+/// admission and endpoint comparator as the root; `project_leaf` forecasts
+/// each candidate with a leaf policy that does not recursively invoke this
+/// chooser. The H-Group caller (`h_group::choose_follow_up`) supplies it, so
+/// the planner does not depend on the forecast that calls it.
+///
+/// `source` is the original observer, kept separate from the modeled actor.
+/// The optional majority response is a conditional forecast choice, not a
+/// change to admission, card knowledge, or exact-search outcomes. A forecast
+/// drops the `excluded` actions (a teammate's clue it cannot evaluate,
+/// because the response runs through cards the forecaster cannot see) and
+/// takes the actor's next choice.
+pub(crate) fn choose_forecast_action(
     source: &PlayerView,
     deductions: &LogicalDeductions,
     profile: crate::HGroupProfile,
     control: &crate::AnalysisControl,
     excluded: &[Action],
+    mut project_leaf: impl FnMut(
+        Action,
+    ) -> Result<
+        (crate::SymbolicLineOutcome, crate::ProjectionEvidence),
+        crate::AnalysisStopped,
+    >,
 ) -> Result<Option<Action>, crate::AnalysisStopped> {
     let convention = SupportedConvention::HGroup(profile);
     let analysis = convention.analyze(deductions);
@@ -68,13 +59,7 @@ pub(crate) fn choose_projected_follow_up_excluding(
         control.checkpoint()?;
         let mut evaluation =
             with_same_move_preferences(symbolic_evaluation(deductions, candidate), &analysis);
-        (evaluation.symbolic_line, evaluation.projection) =
-            crate::h_group::symbolic_line::project_leaf_projection(
-                deductions.view(),
-                profile,
-                candidate.action,
-                control,
-            )?;
+        (evaluation.symbolic_line, evaluation.projection) = project_leaf(candidate.action)?;
         evaluation.projection_evaluated = true;
         let perfect = has_unconditional_perfect_finish(&evaluation);
         evaluations.push(evaluation);

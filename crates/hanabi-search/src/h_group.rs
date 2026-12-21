@@ -75,7 +75,7 @@ mod rule_engine;
 mod rules;
 mod same_move;
 mod strategic_value;
-pub(crate) mod symbolic_line;
+mod symbolic_line;
 mod transition;
 mod turn_context;
 
@@ -175,6 +175,8 @@ use rule_engine::{RuleExecutionContext, apply_post_event_rules};
 use rules::{HGroupRuleId, RulePhase, rule_enabled};
 use strategic_value::apply_strategic_clue_values;
 pub(crate) use symbolic_line::project_h_group_projection;
+#[cfg(test)]
+pub(crate) use symbolic_line::{choose_follow_up, project_leaf_projection};
 #[cfg(test)]
 use transition::FactChangeKind;
 use transition::{

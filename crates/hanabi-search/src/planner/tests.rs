@@ -565,16 +565,18 @@ fn reviewed_endgame_followup_stops_at_a_certified_perfect_finish() {
         let deductions = LogicalDeductions::new(view).unwrap();
         let profile = crate::HGroupProfile::Max;
         let control = crate::AnalysisControl::default();
-        let action = choose_projected_follow_up(&deductions, profile, &control)
-            .unwrap()
-            .unwrap();
-        let (line, projection) = crate::h_group::symbolic_line::project_leaf_projection(
+        let action = crate::h_group::choose_follow_up(
             deductions.view(),
+            &deductions,
             profile,
-            action,
             &control,
+            &[],
         )
+        .unwrap()
         .unwrap();
+        let (line, projection) =
+            crate::h_group::project_leaf_projection(deductions.view(), profile, action, &control)
+                .unwrap();
         assert_eq!(line.position_value.unwrap().score, 25);
         assert_eq!(line.strikes, 0);
         assert_eq!(projection.frontier, crate::PlanFrontier::Terminal);
@@ -2130,7 +2132,7 @@ fn delayed_known_bdr_is_not_avoidance_at_the_shared_cutoff() {
     // must not erase already demonstrated progress (p4v0s1 turn 23).
     let mut uncertain_early = resource_rich.clone();
     let mut uncertain_later = safer_prefix.clone();
-    let (_, unknown) = crate::h_group::symbolic_line::project_leaf_projection(
+    let (_, unknown) = crate::h_group::project_leaf_projection(
         d.view(),
         crate::HGroupProfile::Max,
         early.action,

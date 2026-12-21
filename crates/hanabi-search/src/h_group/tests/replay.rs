@@ -1079,10 +1079,12 @@ fn first_seed_tempo_does_not_exchange_purple_four_for_red_three() {
         clue: Clue::Rank(Rank::Two),
     };
     assert_ne!(
-        crate::planner::choose_projected_follow_up(
+        crate::h_group::choose_follow_up(
+            d.view(),
             &d,
             HGroupProfile::Max,
-            &crate::AnalysisControl::default()
+            &crate::AnalysisControl::default(),
+            &[],
         )
         .unwrap(),
         Some(action)
@@ -1119,10 +1121,12 @@ fn first_seed_tempo_does_not_exchange_purple_four_for_red_three() {
         let (d, _) = PerspectiveProjector::new(&branch, HGroupProfile::Max)
             .project(branch.current_player, PerspectiveDepth::NestedRecipients)
             .unwrap();
-        let selected = crate::planner::choose_projected_follow_up(
+        let selected = crate::h_group::choose_follow_up(
+            d.view(),
             &d,
             HGroupProfile::Max,
             &crate::AnalysisControl::default(),
+            &[],
         )
         .unwrap();
         assert_eq!(
@@ -1170,10 +1174,12 @@ fn first_seed_projected_bob_plays_blue_one_before_queueing_yellow_two() {
         .project(view.current_player, PerspectiveDepth::NestedRecipients)
         .unwrap();
     assert_eq!(
-        crate::planner::choose_projected_follow_up(
+        crate::h_group::choose_follow_up(
+            deductions.view(),
             &deductions,
             HGroupProfile::Max,
             &crate::AnalysisControl::default(),
+            &[],
         )
         .unwrap(),
         Some(Action::Play(CardId::new(4))),
@@ -2260,10 +2266,12 @@ fn fourth_replay_green_continuation_plays_instead_of_inventing_an_urgent_ejectio
         Some(&Action::Play(CardId::new(11)))
     );
     assert_eq!(
-        crate::planner::choose_projected_follow_up(
+        crate::h_group::choose_follow_up(
+            d.view(),
             &d,
             HGroupProfile::Max,
-            &crate::AnalysisControl::default()
+            &crate::AnalysisControl::default(),
+            &[],
         )
         .unwrap(),
         Some(Action::Play(CardId::new(11)))
@@ -2283,10 +2291,12 @@ fn fourth_replay_green_continuation_plays_instead_of_inventing_an_urgent_ejectio
         Some(Action::Play(CardId::new(14))),
         "{inferred:#?}"
     );
-    let decision = crate::planner::choose_projected_follow_up(
+    let decision = crate::h_group::choose_follow_up(
+        donald.view(),
         &donald,
         HGroupProfile::Max,
         &crate::AnalysisControl::default(),
+        &[],
     )
     .unwrap();
     // Alice's partial-world forecast need not choose Donald's actual replay
@@ -5134,10 +5144,12 @@ fn cathy_does_not_stomp_donalds_pending_purple_finesse() {
         "the Early Save stays admitted, but must not displace the playable-chop clue"
     );
     assert_eq!(
-        crate::planner::choose_projected_follow_up(
+        crate::h_group::choose_follow_up(
+            deductions.view(),
             &deductions,
             HGroupProfile::Max,
-            &crate::AnalysisControl::default()
+            &crate::AnalysisControl::default(),
+            &[],
         )
         .unwrap(),
         Some(Action::Clue {
@@ -5789,10 +5801,12 @@ fn first_seed_projected_purple_retains_critical_save_alternative() {
         .iter()
         .any(|c| c.action == purple);
     assert_eq!(
-        crate::planner::choose_projected_follow_up(
+        crate::h_group::choose_follow_up(
+            d.view(),
             &d,
             HGroupProfile::Max,
-            &crate::AnalysisControl::default()
+            &crate::AnalysisControl::default(),
+            &[],
         )
         .unwrap(),
         Some(purple)
@@ -7281,11 +7295,12 @@ fn reviewed_fours_bluff_requires_known_yellow_three_for_collateral() {
     assert!(rejected.iter().any(|c| c.action == action));
     assert_ne!(select_h_group_action(&d, HGroupProfile::Max), Some(action));
     assert_ne!(
-        crate::planner::choose_projected_follow_up_from(
+        crate::h_group::choose_follow_up(
             &root,
             &d,
             HGroupProfile::Max,
-            &crate::AnalysisControl::default()
+            &crate::AnalysisControl::default(),
+            &[],
         )
         .unwrap(),
         Some(action)

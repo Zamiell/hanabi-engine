@@ -170,6 +170,28 @@ pub(crate) fn project_leaf_projection(
     Ok((plan.summarize(), plan.into_evidence()))
 }
 
+/// One bounded strategic choice for a modeled player inside a forecast,
+/// from `source`, the original observer: the planner's root comparator over
+/// the actor's admitted candidates, each forecast by the leaf policy (which
+/// never recursively calls this chooser). See
+/// [`crate::planner::choose_forecast_action`] for `excluded`.
+pub(crate) fn choose_follow_up(
+    source: &PlayerView,
+    deductions: &LogicalDeductions,
+    profile: HGroupProfile,
+    control: &crate::AnalysisControl,
+    excluded: &[Action],
+) -> Result<Option<Action>, crate::AnalysisStopped> {
+    crate::planner::choose_forecast_action(
+        source,
+        deductions,
+        profile,
+        control,
+        excluded,
+        |action| project_leaf_projection(deductions.view(), profile, action, control),
+    )
+}
+
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn continue_plan<const REUSE_SELECTED: bool>(
     source: &PlayerView,
@@ -307,7 +329,7 @@ fn continue_plan<const REUSE_SELECTED: bool>(
                         (check.verdict == crate::PrincipleVerdict::Unresolved)
                             == (check.principle == crate::CluePrinciple::ResponseSafety)
                     })
-                    && let Some(choice) = crate::planner::choose_projected_follow_up_excluding(
+                    && let Some(choice) = choose_follow_up(
                         &public,
                         &actor_deductions,
                         profile,
@@ -410,9 +432,7 @@ fn continue_plan<const REUSE_SELECTED: bool>(
                                         PerspectiveDepth::NestedRecipients,
                                     )
                                     .map(|(d, _)| {
-                                        crate::planner::choose_projected_follow_up_from(
-                                            &after, &d, profile, control,
-                                        )
+                                        choose_follow_up(&after, &d, profile, control, &[])
                                     })
                                     .transpose()?
                                     .flatten()
@@ -643,12 +663,7 @@ fn continue_plan<const REUSE_SELECTED: bool>(
         plan.record_assumptions(&projected.assumptions);
         assumed = false;
         action = if strategic {
-            crate::planner::choose_projected_follow_up_from(
-                &public,
-                &projected.deductions,
-                profile,
-                control,
-            )?
+            choose_follow_up(&public, &projected.deductions, profile, control, &[])?
         } else {
             select_h_group_action(&projected.deductions, profile)
         };
@@ -983,10 +998,12 @@ mod tests {
             validation.checks.good_touch.verdict,
             crate::PrincipleVerdict::Fail
         );
-        let action = crate::planner::choose_projected_follow_up(
+        let action = choose_follow_up(
+            d.view(),
             &d,
             HGroupProfile::Max,
             &crate::AnalysisControl::default(),
+            &[],
         )
         .unwrap();
         assert_eq!(
@@ -1106,10 +1123,12 @@ mod tests {
         let (d, _) = PerspectiveProjector::new(&view, HGroupProfile::Max)
             .project(view.current_player, PerspectiveDepth::NestedRecipients)
             .unwrap();
-        let selected = crate::planner::choose_projected_follow_up(
+        let selected = choose_follow_up(
+            d.view(),
             &d,
             HGroupProfile::Max,
             &crate::AnalysisControl::default(),
+            &[],
         )
         .unwrap();
         assert!(

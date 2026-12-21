@@ -18,9 +18,7 @@ use crate::{
     SupportedConvention, WorldCount, assess_card,
 };
 
-#[cfg(test)]
-pub(crate) use follow_up::choose_projected_follow_up;
-pub(crate) use follow_up::{choose_projected_follow_up_excluding, choose_projected_follow_up_from};
+pub(crate) use follow_up::choose_forecast_action;
 pub use position_value::ProjectedPositionValue;
 pub use types::{
     CandidateComparison, ComparisonAuthority, ComparisonBasis, ComparisonReason, ComparisonStage,
