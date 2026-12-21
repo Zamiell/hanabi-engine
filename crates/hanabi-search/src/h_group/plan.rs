@@ -230,7 +230,7 @@ pub struct DiscardRevealBranch {
 }
 
 impl ProjectionEvidence {
-    pub(crate) fn branches(&self) -> impl Iterator<Item = &Self> {
+    pub(crate) fn branches(&self) -> impl DoubleEndedIterator<Item = &Self> {
         self.clue_branches
             .iter()
             .map(|branch| &branch.continuation)
@@ -476,16 +476,22 @@ impl ProjectionEvidence {
     }
 
     pub(crate) fn checkpoints_at(&self, actions: u8) -> Vec<crate::RotationCheckpoint> {
-        if self.has_branches() {
-            self.branches()
-                .flat_map(|branch| branch.checkpoints_at(actions))
-                .collect()
+        self.iter_checkpoints_at(actions).collect()
+    }
+
+    /// [`Self::checkpoints_at`] without collecting: every branch's
+    /// checkpoints after `actions` moves, depth first in branch order.
+    pub(crate) fn iter_checkpoints_at(&self, actions: u8) -> CheckpointsAt<'_> {
+        // An unbranched line, the common case, needs no pending stack.
+        let (pending, current) = if self.has_branches() {
+            (vec![self], [].iter())
         } else {
-            self.checkpoints
-                .iter()
-                .filter(|checkpoint| checkpoint.actions == actions)
-                .copied()
-                .collect()
+            (Vec::new(), self.checkpoints.iter())
+        };
+        CheckpointsAt {
+            actions,
+            pending,
+            current,
         }
     }
 
@@ -548,6 +554,35 @@ impl ProjectionEvidence {
             .max()
             .unwrap_or(0)
             .max(prefix)
+    }
+}
+
+/// See [`ProjectionEvidence::iter_checkpoints_at`].
+pub(crate) struct CheckpointsAt<'a> {
+    actions: u8,
+    /// Evidence still to visit, the next one last.
+    pending: Vec<&'a ProjectionEvidence>,
+    current: core::slice::Iter<'a, crate::RotationCheckpoint>,
+}
+
+impl Iterator for CheckpointsAt<'_> {
+    type Item = crate::RotationCheckpoint;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some(checkpoint) = self
+                .current
+                .find(|checkpoint| checkpoint.actions == self.actions)
+            {
+                return Some(*checkpoint);
+            }
+            let evidence = self.pending.pop()?;
+            if evidence.has_branches() {
+                self.pending.extend(evidence.branches().rev());
+            } else {
+                self.current = evidence.checkpoints.iter();
+            }
+        }
     }
 }
 
@@ -688,11 +723,10 @@ impl ConditionalPlan {
     }
     pub(super) fn record_branch_rotation(&mut self, actions: u8) {
         if self.first_rotation.is_none() && self.evidence.common_horizon() >= actions {
-            let checkpoints = self.evidence.checkpoints_at(actions);
+            let mut checkpoints = self.evidence.iter_checkpoints_at(actions);
             self.first_rotation = checkpoints
-                .first()
-                .filter(|first| checkpoints.iter().all(|other| other == *first))
-                .copied();
+                .next()
+                .filter(|first| checkpoints.all(|other| other == *first));
         }
     }
     pub(super) fn record_checkpoint(&mut self, value: Option<crate::ProjectedPositionValue>) {

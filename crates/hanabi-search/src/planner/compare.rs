@@ -525,13 +525,19 @@ pub(super) fn compare_at_common_horizon(
                 }
                 let mut ahead = false;
                 for turn in 1..=horizon {
-                    let a = a.projection.checkpoints_at(turn);
-                    let b = b.projection.checkpoints_at(turn);
-                    if a.is_empty() || b.is_empty() {
+                    let minimum = a
+                        .projection
+                        .iter_checkpoints_at(turn)
+                        .map(|v| v.value.score)
+                        .min();
+                    let maximum = b
+                        .projection
+                        .iter_checkpoints_at(turn)
+                        .map(|v| v.value.score)
+                        .max();
+                    let (Some(minimum), Some(maximum)) = (minimum, maximum) else {
                         return false;
-                    }
-                    let minimum = a.iter().map(|v| v.value.score).min().unwrap();
-                    let maximum = b.iter().map(|v| v.value.score).max().unwrap();
+                    };
                     if minimum < maximum {
                         return false;
                     }
