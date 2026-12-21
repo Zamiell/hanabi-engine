@@ -1,7 +1,7 @@
 use super::{
-    CardId, Clue, ConventionJournal, HGroupClueInterpretation, HGroupMoveKind, HGroupRuleEffects,
-    HGroupTurnContext, IdentitySet, ObservedEvent, PlayerView, Rank, chop, is_trash_at,
-    protected_cards, push_signal,
+    CardId, Clue, ConventionJournal, HGroupClueInterpretation, HGroupMoveKind, HGroupProfile,
+    HGroupRuleEffects, HGroupRuleId, HGroupTurnContext, IdentitySet, ObservedEvent, PlayerView,
+    Rank, chop, is_trash_at, protected_cards, push_signal, rule_enabled,
 };
 use crate::h_group::hand::hand_size_for;
 
@@ -11,12 +11,13 @@ use crate::h_group::hand::hand_size_for;
 /// plays first, then newly drawn 1s from newest to oldest, then starting-hand
 /// 1s from oldest to newest (the UI's right-to-left order). Skipping `n` cards
 /// Chop Moves the player `n` seats after the actor.
-pub(in crate::h_group) fn apply_order_chop_move_effects(
+pub(super) fn apply_order_chop_move_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,
     effects: &mut HGroupRuleEffects<'_>,
-    extras_enabled: bool,
+    profile: HGroupProfile,
 ) {
+    let extras_enabled = rule_enabled(profile, HGroupRuleId::Extras);
     // Sources:
     // - https://hanabi.github.io/level-4/#the-order-chop-move-ocm
     // - https://hanabi.github.io/extras/chop-moves/#double-order-chop-move-for-3-player-games

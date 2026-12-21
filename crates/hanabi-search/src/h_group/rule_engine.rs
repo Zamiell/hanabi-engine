@@ -9,23 +9,21 @@ use hanabi_core::PlayerView;
 
 use super::model::FixObligation;
 use super::recognition::{
-    apply_bluff_effects, apply_charm_effects, apply_chop_move_effects, apply_context_effects,
+    apply_bluff_effects, apply_charm_effects, apply_chop_move_rule, apply_context_effects,
     apply_double_bluff_effects, apply_duplication_effects, apply_ejection_discharge_effects,
     apply_elimination_effects, apply_elimination_resolution_effects,
     apply_emergency_discard_effects, apply_extra_effects, apply_five_tech_effects,
     apply_ignition_effects, apply_intermediate_bluff_effects, apply_level_three_effects,
-    apply_level_two_effects, apply_max_special_effects, apply_order_chop_move_effects,
-    apply_out_of_order_effects, apply_phantom_effects, apply_positional_effects,
-    apply_priority_effects, apply_resolved_bluff_effects, apply_special_finesse_discard_effects,
-    apply_stall_effects, apply_tempo_effects, apply_transfer_effects,
-    apply_trash_connection_refinements, apply_trash_effects, apply_unnecessary_move_effects,
-    lie_component_fix_connection,
+    apply_level_two_effects, apply_max_special_effects, apply_out_of_order_effects,
+    apply_phantom_effects, apply_positional_effects, apply_priority_effects,
+    apply_resolved_bluff_effects, apply_special_finesse_discard_effects, apply_stall_effects,
+    apply_tempo_effects, apply_transfer_effects, apply_trash_connection_refinements,
+    apply_trash_effects, apply_unnecessary_move_effects,
 };
 use super::rules::POST_EVENT_RULES;
 use super::{
-    ConventionTransitionDelta, ConventionTransitionResult, HGroupPhase, HGroupProfile,
-    HGroupRuleEffects, HGroupRuleId, HGroupTurnContext, MutationDomain, MutationSet, RuleProposal,
-    h_group_phase_at, rule_enabled,
+    ConventionTransitionDelta, ConventionTransitionResult, HGroupProfile, HGroupRuleEffects,
+    HGroupRuleId, HGroupTurnContext, MutationDomain, MutationSet, RuleProposal, rule_enabled,
 };
 
 /// Capability bundle for one rule-engine pass. Callers cannot accidentally
@@ -59,7 +57,6 @@ pub(super) fn apply_post_event_rules(
 ) -> ConventionTransitionResult {
     let context = execution.turn;
     let profile = execution.profile;
-    debug_assert!(registry_is_valid());
     let mut proposals = Vec::new();
     // The reducer has already classified a fully clued terminal position.
     // No later recognizer may reinterpret its Burn as a new play/save signal.
@@ -76,13 +73,12 @@ pub(super) fn apply_post_event_rules(
     for spec in POST_EVENT_RULES {
         if rule_enabled(profile, spec.id) {
             let before = RuleStateFingerprint::capture(effects);
-            let card_before = effects.card_snapshot();
             let signal_start = effects.signals.len();
             let promise_start = effects.pending.transitions().len();
             apply_rule(spec.id, execution, effects);
             effects.reconcile_connection_lifecycles(promise_start);
             effects.reconcile_card_sources(
-                &card_before,
+                &before.cards,
                 super::EffectSource::Rule {
                     turn: context.entry.turn,
                     rule: spec.id,
@@ -183,20 +179,6 @@ impl RuleStateFingerprint {
     }
 }
 
-fn registry_is_valid() -> bool {
-    POST_EVENT_RULES.iter().enumerate().all(|(index, spec)| {
-        index
-            .checked_sub(1)
-            .is_none_or(|prior| POST_EVENT_RULES[prior].phase <= spec.phase)
-            && spec.depends_on.iter().all(|dependency| {
-                POST_EVENT_RULES[..index]
-                    .iter()
-                    .any(|candidate| candidate.id == *dependency)
-            })
-    })
-}
-
-#[allow(clippy::too_many_lines)]
 fn apply_rule(
     rule: HGroupRuleId,
     execution: &RuleExecutionContext<'_>,
@@ -206,60 +188,18 @@ fn apply_rule(
     let view = execution.view;
     let profile = execution.profile;
     match rule {
-        HGroupRuleId::Priority => {
-            if h_group_phase_at(
-                view.hands.len(),
-                context.before.early_game,
-                context.before.deck_size,
-                context.before.stack_heights,
-            ) != HGroupPhase::EndGame
-            {
-                apply_priority_effects(
-                    context,
-                    view,
-                    effects.explicitly_clued,
-                    effects.pending,
-                    effects.forced_playable,
-                    effects.signals,
-                );
-            }
-        }
+        HGroupRuleId::Priority => apply_priority_effects(context, view, effects),
         HGroupRuleId::BasicMoves => apply_level_two_effects(context, view, effects),
         HGroupRuleId::BasicStrategy => apply_level_three_effects(context, view, effects),
         HGroupRuleId::Elimination => {
             apply_elimination_effects(context, view, effects);
             apply_elimination_resolution_effects(context, view, effects);
         }
-        HGroupRuleId::ChopMoves => {
-            if !rule_enabled(profile, HGroupRuleId::EndGame)
-                || h_group_phase_at(
-                    view.hands.len(),
-                    context.after.early_game,
-                    context.after.deck_size,
-                    context.after.stack_heights,
-                ) != HGroupPhase::EndGame
-            {
-                apply_order_chop_move_effects(
-                    context,
-                    view,
-                    effects,
-                    rule_enabled(profile, HGroupRuleId::Extras),
-                );
-                apply_chop_move_effects(context, view, effects);
-            }
+        HGroupRuleId::ChopMoves => apply_chop_move_rule(context, view, effects, profile),
+        HGroupRuleId::TempoCluesAndClarity => apply_tempo_effects(context, view, effects, profile),
+        HGroupRuleId::EmergencyDiscards => {
+            apply_emergency_discard_effects(context, view, effects, profile);
         }
-        HGroupRuleId::TempoCluesAndClarity => apply_tempo_effects(
-            context,
-            view,
-            effects,
-            rule_enabled(profile, HGroupRuleId::Extras),
-        ),
-        HGroupRuleId::EmergencyDiscards => apply_emergency_discard_effects(
-            context,
-            view,
-            effects,
-            rule_enabled(profile, HGroupRuleId::TrashMoves),
-        ),
         HGroupRuleId::PhantomPlayable => apply_phantom_effects(context, view, effects),
         HGroupRuleId::EndGame => apply_positional_effects(context, view, effects),
         HGroupRuleId::Stalling => apply_stall_effects(context, view, effects),
@@ -284,32 +224,14 @@ fn apply_rule(
             apply_trash_connection_refinements(context, effects);
         }
         HGroupRuleId::DoubleBluffs => apply_double_bluff_effects(context, view, effects),
-        HGroupRuleId::EjectionsAndDischarges => apply_ejection_discharge_effects(
-            context,
-            view,
-            effects,
-            rule_enabled(profile, HGroupRuleId::Extras),
-        ),
+        HGroupRuleId::EjectionsAndDischarges => {
+            apply_ejection_discharge_effects(context, view, effects, profile);
+        }
         HGroupRuleId::Duplication => apply_duplication_effects(context, view, effects),
         HGroupRuleId::FiveTech => apply_five_tech_effects(context, view, effects),
         HGroupRuleId::OutOfOrderPlay => apply_out_of_order_effects(context, view, effects),
         HGroupRuleId::Ignition => apply_ignition_effects(context, view, effects),
-        HGroupRuleId::Charms => {
-            let suppress_charm = match &context.entry.event {
-                hanabi_core::ObservedEvent::Clued {
-                    giver,
-                    target,
-                    clue,
-                    touched,
-                    ..
-                } => {
-                    lie_component_fix_connection(context, effects, *giver, *target, *clue, touched)
-                        .is_some()
-                }
-                _ => false,
-            };
-            apply_charm_effects(context, view, effects, suppress_charm);
-        }
+        HGroupRuleId::Charms => apply_charm_effects(context, view, effects),
         HGroupRuleId::UnnecessaryMoves => apply_unnecessary_move_effects(context, view, effects),
         HGroupRuleId::Extras => {
             apply_extra_effects(context, view, effects);

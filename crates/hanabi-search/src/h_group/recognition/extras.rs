@@ -21,7 +21,7 @@ use bluffs_charms::apply_bluff_and_charm_extras;
 use chop_moves::apply_chop_move_and_promise_extras;
 use ejections::apply_ejection_extensions;
 use finesse::apply_finesse_extras;
-pub(in crate::h_group) use lie_component::lie_component_fix_connection;
+pub(super) use lie_component::lie_component_fix_connection;
 use plays_discards::{apply_extra_discard_effects, apply_extra_play_effects};
 pub(in crate::h_group) use special::apply_max_special_effects;
 

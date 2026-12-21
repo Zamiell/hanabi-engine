@@ -4,9 +4,9 @@
 use super::{
     Card, CardId, CardSet, Clue, ClueFacts, ConnectionManager, ConnectionObligation,
     ConnectionTransitionReason, ConventionJournal, HGroupClueInterpretation, HGroupMoveKind,
-    HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent, ObservedHistoryEntry,
-    PlayerId, PlayerView, Rank, finesse_position_id, is_playable_at, is_trash_at, protected_cards,
-    push_signal, same_turn_signal, was_clued_before,
+    HGroupProfile, HGroupRuleEffects, HGroupRuleId, HGroupTurnContext, IdentitySet, ObservedEvent,
+    ObservedHistoryEntry, PlayerId, PlayerView, Rank, finesse_position_id, is_playable_at,
+    is_trash_at, protected_cards, push_signal, rule_enabled, same_turn_signal, was_clued_before,
 };
 use crate::h_group::{EffectSource, ProvenancedCardSet};
 
@@ -15,8 +15,9 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,
     effects: &mut HGroupRuleEffects<'_>,
-    extras_enabled: bool,
+    profile: HGroupProfile,
 ) {
+    let extras_enabled = rule_enabled(profile, HGroupRuleId::Extras);
     let entry: &ObservedHistoryEntry = context.entry;
     let hands_before: &[Vec<CardId>] = &context.before.hands;
     let older_play_obligations: &CardSet = &context.before.older_play_obligations;

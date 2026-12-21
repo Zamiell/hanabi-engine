@@ -2,9 +2,9 @@
 //! <https://hanabi.github.io/level-7/>
 
 use super::{
-    CardId, CardSet, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet,
-    ObservedEvent, PlayerId, PlayerView, Rank, chop, is_playable_at, is_trash_at, protected_cards,
-    push_signal,
+    CardId, CardSet, HGroupMoveKind, HGroupProfile, HGroupRuleEffects, HGroupRuleId,
+    HGroupTurnContext, IdentitySet, ObservedEvent, PlayerId, PlayerView, Rank, chop,
+    is_playable_at, is_trash_at, protected_cards, push_signal, rule_enabled,
 };
 
 #[allow(clippy::too_many_lines)]
@@ -12,8 +12,9 @@ pub(in crate::h_group) fn apply_emergency_discard_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,
     effects: &mut HGroupRuleEffects<'_>,
-    trash_order_enabled: bool,
+    profile: HGroupProfile,
 ) {
+    let trash_order_enabled = rule_enabled(profile, HGroupRuleId::TrashMoves);
     // Sources:
     // - https://hanabi.github.io/level-7/#the-scream-discard-chop-move-sdcm
     // - https://hanabi.github.io/level-7/#the-scream-discard-chop-move-with-known-trash

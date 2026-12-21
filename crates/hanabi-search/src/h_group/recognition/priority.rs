@@ -2,9 +2,9 @@
 //! <https://hanabi.github.io/level-25/>
 
 use super::{
-    CardId, CardSet, ConnectionManager, ConventionJournal, HGroupMoveKind, HGroupTurnContext,
-    IdentitySet, ObservedEvent, ObservedHistoryEntry, PlayerView, has_higher_basic_priority,
-    is_playable_at, is_trash_at, push_signal,
+    CardId, CardSet, ConventionJournal, HGroupMoveKind, HGroupPhase, HGroupRuleEffects,
+    HGroupTurnContext, IdentitySet, ObservedEvent, ObservedHistoryEntry, PlayerView,
+    h_group_phase_at, has_higher_basic_priority, is_playable_at, is_trash_at, push_signal,
 };
 use crate::h_group::unique_in_order;
 
@@ -72,10 +72,7 @@ pub(in crate::h_group) fn retract_loaded_priority(
 pub(in crate::h_group) fn apply_priority_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,
-    explicitly_clued: &CardSet,
-    pending: &ConnectionManager,
-    forced_playable: &mut CardSet,
-    signals: &mut ConventionJournal,
+    effects: &mut HGroupRuleEffects<'_>,
 ) {
     // Sources: https://hanabi.github.io/level-25/#the-priority-prompt--the-priority-finesse
     // https://hanabi.github.io/level-25/#the-priority-bluff
@@ -83,10 +80,24 @@ pub(in crate::h_group) fn apply_priority_effects(
     // https://hanabi.github.io/level-25/#the-load-clue
     // https://hanabi.github.io/level-25/#the-paused-priority-finesse
     // https://hanabi.github.io/level-25/#the-trust-finesse-a-priority-finesse-from-playing-an-unknown-card
+    // Priority recognition does not apply during the End-Game phase.
+    if h_group_phase_at(
+        view.hands.len(),
+        context.before.early_game,
+        context.before.deck_size,
+        context.before.stack_heights,
+    ) == HGroupPhase::EndGame
+    {
+        return;
+    }
     let entry = context.entry;
     let hands = &context.before.hands;
     let facts = &context.before.facts;
     let stack_heights = context.before.stack_heights;
+    let explicitly_clued: &CardSet = effects.explicitly_clued;
+    let pending = &*effects.pending;
+    let forced_playable: &mut CardSet = effects.forced_playable;
+    let signals = &mut *effects.signals;
     let ObservedEvent::Played {
         player,
         card,

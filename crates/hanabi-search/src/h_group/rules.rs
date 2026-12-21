@@ -58,10 +58,76 @@ pub(super) struct RuleSpec {
 }
 
 impl HGroupRuleId {
+    /// Every rule, in level order.
+    pub(super) const ALL: [Self; 26] = [
+        Self::Basic,
+        Self::BasicMoves,
+        Self::BasicStrategy,
+        Self::ChopMoves,
+        Self::SpecialFinesses,
+        Self::TempoCluesAndClarity,
+        Self::EmergencyDiscards,
+        Self::EndGame,
+        Self::Stalling,
+        Self::SpecialDiscards,
+        Self::Bluffs,
+        Self::Context,
+        Self::IntermediateBluffs,
+        Self::TrashMoves,
+        Self::DoubleBluffs,
+        Self::EjectionsAndDischarges,
+        Self::Duplication,
+        Self::Elimination,
+        Self::FiveTech,
+        Self::OutOfOrderPlay,
+        Self::Ignition,
+        Self::PhantomPlayable,
+        Self::Charms,
+        Self::UnnecessaryMoves,
+        Self::Priority,
+        Self::Extras,
+    ];
+
     const fn index(self) -> usize {
         self as usize - 1
     }
 }
+
+/// Checks at compile time that `ALL` is in level order (so `index` matches
+/// `H_GROUP_LEVELS`), that semantic phases never decrease along the registry,
+/// and that every dependency executes before its dependent.
+const fn registry_is_valid() -> bool {
+    let mut rule = 0;
+    while rule < HGroupRuleId::ALL.len() {
+        if HGroupRuleId::ALL[rule].index() != rule {
+            return false;
+        }
+        rule += 1;
+    }
+    let mut index = 0;
+    while index < POST_EVENT_RULES.len() {
+        let spec = POST_EVENT_RULES[index];
+        if index > 0 && POST_EVENT_RULES[index - 1].phase as u8 > spec.phase as u8 {
+            return false;
+        }
+        let mut dependency = 0;
+        while dependency < spec.depends_on.len() {
+            let required = spec.depends_on[dependency] as u8;
+            let mut earlier = 0;
+            while earlier < index && POST_EVENT_RULES[earlier].id as u8 != required {
+                earlier += 1;
+            }
+            if earlier == index {
+                return false;
+            }
+            dependency += 1;
+        }
+        index += 1;
+    }
+    true
+}
+
+const _: () = assert!(registry_is_valid());
 
 /// Rules whose semantics are part of the core clue/connection reducer rather
 /// than a post-event recognizer.
@@ -194,66 +260,22 @@ pub(super) const POST_EVENT_RULES: [RuleSpec; 24] = [
     },
 ];
 
-/// Registry-driven cumulative rule selection.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct HGroupRules {
-    profile: HGroupProfile,
-}
-
-impl HGroupRules {
-    pub(super) const fn new(profile: HGroupProfile) -> Self {
-        Self { profile }
-    }
-
-    pub(super) fn enabled(self, rule: HGroupRuleId) -> bool {
-        debug_assert!(
-            INLINE_RULES.contains(&rule) || POST_EVENT_RULES.iter().any(|spec| spec.id == rule)
-        );
-        let required = H_GROUP_LEVELS[rule.index()].profile.effective_level();
-        self.profile.effective_level() >= required
-    }
-}
-
+/// Whether the cumulative profile includes the level that introduces `rule`.
 pub(super) fn rule_enabled(profile: HGroupProfile, rule: HGroupRuleId) -> bool {
-    HGroupRules::new(profile).enabled(rule)
+    debug_assert!(
+        INLINE_RULES.contains(&rule) || POST_EVENT_RULES.iter().any(|spec| spec.id == rule)
+    );
+    let required = H_GROUP_LEVELS[rule.index()].profile.effective_level();
+    profile.effective_level() >= required
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const RULES: [HGroupRuleId; 26] = [
-        HGroupRuleId::Basic,
-        HGroupRuleId::BasicMoves,
-        HGroupRuleId::BasicStrategy,
-        HGroupRuleId::ChopMoves,
-        HGroupRuleId::SpecialFinesses,
-        HGroupRuleId::TempoCluesAndClarity,
-        HGroupRuleId::EmergencyDiscards,
-        HGroupRuleId::EndGame,
-        HGroupRuleId::Stalling,
-        HGroupRuleId::SpecialDiscards,
-        HGroupRuleId::Bluffs,
-        HGroupRuleId::Context,
-        HGroupRuleId::IntermediateBluffs,
-        HGroupRuleId::TrashMoves,
-        HGroupRuleId::DoubleBluffs,
-        HGroupRuleId::EjectionsAndDischarges,
-        HGroupRuleId::Duplication,
-        HGroupRuleId::Elimination,
-        HGroupRuleId::FiveTech,
-        HGroupRuleId::OutOfOrderPlay,
-        HGroupRuleId::Ignition,
-        HGroupRuleId::PhantomPlayable,
-        HGroupRuleId::Charms,
-        HGroupRuleId::UnnecessaryMoves,
-        HGroupRuleId::Priority,
-        HGroupRuleId::Extras,
-    ];
-
     #[test]
     fn executable_rule_order_matches_level_metadata() {
-        for (index, rule) in RULES.into_iter().enumerate() {
+        for (index, rule) in HGroupRuleId::ALL.into_iter().enumerate() {
             let descriptor = H_GROUP_LEVELS[index];
             assert!(rule_enabled(descriptor.profile, rule));
             if index > 0 {
@@ -269,7 +291,7 @@ mod tests {
             .chain(POST_EVENT_RULES.map(|spec| spec.id))
             .collect::<Vec<_>>();
         execution.sort_unstable_by_key(|rule| *rule as u8);
-        assert_eq!(execution, RULES);
+        assert_eq!(execution, HGroupRuleId::ALL);
     }
 
     #[test]

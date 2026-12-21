@@ -1,7 +1,7 @@
 use super::{
-    CardId, CardSet, HGroupConnectionKind, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext,
-    IdentitySet, MAX_CLUE_TOKENS, ObservedEvent, PlayerView, Rank, chop, focus, is_playable_at,
-    push_signal, was_clued_before,
+    CardId, CardSet, HGroupConnectionKind, HGroupMoveKind, HGroupProfile, HGroupRuleEffects,
+    HGroupRuleId, HGroupTurnContext, IdentitySet, MAX_CLUE_TOKENS, ObservedEvent, PlayerView, Rank,
+    chop, focus, is_playable_at, push_signal, rule_enabled, was_clued_before,
 };
 
 /// Whether the holder already knew this card was playable before the clue:
@@ -33,8 +33,9 @@ pub(in crate::h_group) fn apply_tempo_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,
     effects: &mut HGroupRuleEffects<'_>,
-    extras_enabled: bool,
+    profile: HGroupProfile,
 ) {
+    let extras_enabled = rule_enabled(profile, HGroupRuleId::Extras);
     // Sources:
     // - https://hanabi.github.io/level-6/#the-tempo-clue
     // - https://hanabi.github.io/level-6/#the-valuable-tempo-clue

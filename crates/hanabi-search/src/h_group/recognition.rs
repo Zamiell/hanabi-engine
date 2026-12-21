@@ -7,13 +7,14 @@
 use super::{
     BluffTargetKind, Card, CardId, CardSet, Clue, ClueFacts, ConnectionManager,
     ConnectionObligation, ConnectionTransitionReason, ConventionJournal, HGroupClueInterpretation,
-    HGroupClueKind, HGroupConnectionKind, HGroupMoveKind, HGroupRuleEffects, HGroupSaveKind,
-    HGroupTurnContext, HGroupTurnSnapshot, IdentitySet, MAX_CLUE_TOKENS, ObservedEvent,
-    ObservedHistoryEntry, PlayerId, PlayerView, PromiseId, Rank, RequiredFix, bluff_play_connects,
-    bluff_target_kind_at, bluff_target_order_is_legal, card_is_trash, chop, finesse_position_id,
-    five_chop_moved_card, five_pulled_card, focus, has_higher_basic_priority,
+    HGroupClueKind, HGroupConnectionKind, HGroupMoveKind, HGroupPhase, HGroupProfile,
+    HGroupRuleEffects, HGroupRuleId, HGroupSaveKind, HGroupTurnContext, HGroupTurnSnapshot,
+    IdentitySet, MAX_CLUE_TOKENS, ObservedEvent, ObservedHistoryEntry, PlayerId, PlayerView,
+    PromiseId, Rank, RequiredFix, bluff_play_connects, bluff_target_kind_at,
+    bluff_target_order_is_legal, card_is_trash, chop, finesse_position_id, five_chop_moved_card,
+    five_pulled_card, focus, h_group_phase_at, has_higher_basic_priority,
     is_card_identity_accounted_trash, is_critical_save_identity, is_playable_at, is_playable_now,
-    is_trash_at, protected_cards, push_signal, was_clued_before,
+    is_trash_at, protected_cards, push_signal, rule_enabled, was_clued_before,
 };
 
 mod basic;
@@ -44,7 +45,7 @@ mod unnecessary_moves;
 pub(super) use basic::{apply_level_three_effects, apply_level_two_effects};
 pub(super) use bluffs::{apply_bluff_effects, apply_resolved_bluff_effects};
 pub(super) use charms::apply_charm_effects;
-pub(super) use chop_moves::apply_chop_move_effects;
+pub(super) use chop_moves::apply_chop_move_rule;
 pub(super) use context::apply_context_effects;
 pub(super) use double_bluffs::apply_double_bluff_effects;
 pub(super) use duplication::apply_duplication_effects;
@@ -52,13 +53,10 @@ pub(super) use ejections::apply_ejection_discharge_effects;
 pub(super) use elimination::{apply_elimination_effects, apply_elimination_resolution_effects};
 pub(super) use emergency_discards::apply_emergency_discard_effects;
 pub(super) use end_game::apply_positional_effects;
-pub(super) use extras::{
-    apply_extra_effects, apply_max_special_effects, lie_component_fix_connection,
-};
+pub(super) use extras::{apply_extra_effects, apply_max_special_effects};
 pub(super) use five_tech::apply_five_tech_effects;
 pub(super) use ignition::apply_ignition_effects;
 pub(super) use intermediate_bluffs::apply_intermediate_bluff_effects;
-pub(super) use order_chop::apply_order_chop_move_effects;
 pub(super) use out_of_order::apply_out_of_order_effects;
 pub(super) use phantom::apply_phantom_effects;
 pub(super) use priority::{apply_priority_effects, retract_loaded_priority};

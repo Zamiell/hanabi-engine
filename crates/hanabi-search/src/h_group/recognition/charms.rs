@@ -1,6 +1,7 @@
 //! Charm recognition.
 //! <https://hanabi.github.io/level-23/>
 
+use super::extras::lie_component_fix_connection;
 use super::{
     Card, CardId, CardSet, Clue, ConnectionManager, ConnectionTransitionReason, ConventionJournal,
     HGroupClueInterpretation, HGroupClueKind, HGroupConnectionKind, HGroupMoveKind,
@@ -15,8 +16,19 @@ pub(in crate::h_group) fn apply_charm_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,
     effects: &mut HGroupRuleEffects<'_>,
-    suppress_charm: bool,
 ) {
+    // A clue that a Finesse with a Lie Component explains is not a Charm.
+    let suppress_charm = match &context.entry.event {
+        ObservedEvent::Clued {
+            giver,
+            target,
+            clue,
+            touched,
+            ..
+        } => lie_component_fix_connection(context, effects, *giver, *target, *clue, touched)
+            .is_some(),
+        _ => false,
+    };
     let entry: &ObservedHistoryEntry = context.entry;
     let hands_before: &[Vec<CardId>] = &context.before.hands;
     let hands: &[Vec<CardId>] = context.after.hands;

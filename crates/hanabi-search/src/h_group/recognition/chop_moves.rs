@@ -1,7 +1,8 @@
 use super::{
-    Clue, ConventionJournal, HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet,
-    ObservedEvent, PlayerId, PlayerView, Rank, five_chop_moved_card,
-    is_card_identity_accounted_trash, protected_cards, push_signal,
+    Clue, ConventionJournal, HGroupMoveKind, HGroupPhase, HGroupProfile, HGroupRuleEffects,
+    HGroupRuleId, HGroupTurnContext, IdentitySet, ObservedEvent, PlayerId, PlayerView, Rank,
+    five_chop_moved_card, h_group_phase_at, is_card_identity_accounted_trash, protected_cards,
+    push_signal, rule_enabled,
 };
 
 fn same_turn_signal_blocks_chop_move(
@@ -127,10 +128,32 @@ fn supersede_current_connections(
     }
 }
 
+/// Applies the Chop Moves rule: Order Chop Moves, then Trash and 5's Chop
+/// Moves. Once End-Game rules are active, the End-Game phase suppresses both.
+pub(in crate::h_group) fn apply_chop_move_rule(
+    context: &HGroupTurnContext<'_>,
+    view: &PlayerView,
+    effects: &mut HGroupRuleEffects<'_>,
+    profile: HGroupProfile,
+) {
+    if rule_enabled(profile, HGroupRuleId::EndGame)
+        && h_group_phase_at(
+            view.hands.len(),
+            context.after.early_game,
+            context.after.deck_size,
+            context.after.stack_heights,
+        ) == HGroupPhase::EndGame
+    {
+        return;
+    }
+    super::order_chop::apply_order_chop_move_effects(context, view, effects, profile);
+    apply_chop_move_effects(context, view, effects);
+}
+
 /// Recognizes Level-4 Trash and 5's Chop Moves from observer-relative clue
 /// facts. The recipient must not need the physical identity of their own
 /// touched card to understand the move.
-pub(crate) fn apply_chop_move_effects(
+fn apply_chop_move_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,
     effects: &mut HGroupRuleEffects<'_>,
