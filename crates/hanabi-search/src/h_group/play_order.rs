@@ -1,7 +1,8 @@
-use hanabi_core::{Card, CardId, Clue, ObservedCard, PlayerView, Rank};
+use hanabi_core::{Card, CardId, Clue, ClueFacts, ObservedCard, PlayerId, PlayerView, Rank};
 
 use super::{
-    CardSet, HGroupInferences, HGroupPhase, HGroupProfile, HGroupRuleId, IdentitySet, rule_enabled,
+    CardSet, HGroupInferences, HGroupPhase, HGroupProfile, HGroupRuleId, IdentitySet,
+    facts::ConventionFacts, identity::is_trash_at, rule_enabled,
 };
 
 /// Orders concurrently playable cards from the canonical action schedule and
@@ -219,4 +220,106 @@ pub(super) fn completes_own_terminal_chain(
         && Rank::ALL[identity.rank.index() + 1..]
             .iter()
             .all(|rank| owns_known(Card::new(identity.suit, *rank)))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn has_higher_basic_priority(
+    view: &PlayerView,
+    hands: &[Vec<CardId>],
+    facts: &[ClueFacts],
+    forced_playable: &CardSet,
+    explicitly_clued: &CardSet,
+    convention_facts: &ConventionFacts,
+    stack_heights: [u8; 5],
+    actor: PlayerId,
+    hand: &[CardId],
+    candidate: CardId,
+    candidate_identity: Card,
+    played: CardId,
+    played_identity: Card,
+) -> bool {
+    let priority_features = |card: CardId, identity: Card| {
+        let exact = facts[card.index()].pins(identity);
+        let blind = forced_playable.contains(&card) && !exact;
+        let next = identity.successor();
+        let leads_other = next.is_some_and(|next| {
+            hands
+                .iter()
+                .enumerate()
+                .filter(|(player, _)| *player != actor.index())
+                .flat_map(|(_, other_hand)| other_hand)
+                .any(|other| {
+                    view.identity(*other) == Some(next)
+                        && (forced_playable.contains(other)
+                            || (explicitly_clued.contains(other)
+                                && (convention_facts.known_identity(*other) == Some(next)
+                                    || IdentitySet::from_facts(facts[other.index()])
+                                        .iter()
+                                        .filter(|id| !is_trash_at(stack_heights, *id))
+                                        .collect::<Vec<_>>()
+                                        == [next])))
+                })
+        });
+        let terminal_chain = (candidate_identity.rank == Rank::Five
+            || played_identity.rank == Rank::Five)
+            && completes_own_terminal_chain(identity, |successor| {
+                hand.iter()
+                    .any(|other| facts[other.index()].pins(successor))
+            });
+        let leads_self = !terminal_chain
+            && next.is_some_and(|next| {
+                hand.iter().copied().any(|other| {
+                    other != card
+                        && (facts[other.index()].pins(next)
+                            || convention_facts.known_identity(other) == Some(next))
+                })
+            });
+        let position = hand
+            .iter()
+            .position(|in_hand| *in_hand == card)
+            .unwrap_or(0);
+        (blind, leads_other, leads_self, position)
+    };
+
+    let (candidate_blind, candidate_leads_other, candidate_leads_self, candidate_position) =
+        priority_features(candidate, candidate_identity);
+    let (played_blind, played_leads_other, played_leads_self, played_position) =
+        priority_features(played, played_identity);
+    if candidate_blind != played_blind {
+        return candidate_blind;
+    }
+    if candidate_blind {
+        // The ordering between multiple unresolved blind plays depends on the
+        // order of their originating Finesses. Do not invent a Priority signal
+        // when replay does not have enough evidence to distinguish them.
+        return false;
+    }
+    if candidate_leads_other != played_leads_other {
+        return candidate_leads_other;
+    }
+    if candidate_leads_other {
+        // The Level 25 flowchart explicitly gives equal Priority when both
+        // cards lead into Finessed or known clued cards in other hands.
+        return false;
+    }
+    if candidate_leads_self != played_leads_self {
+        return candidate_leads_self;
+    }
+    match (
+        candidate_identity.rank == Rank::Five,
+        played_identity.rank == Rank::Five,
+    ) {
+        (true, false) => return true,
+        (false, true) => return false,
+        _ => {}
+    }
+    match candidate_identity
+        .rank
+        .number()
+        .cmp(&played_identity.rank.number())
+    {
+        std::cmp::Ordering::Less => true,
+        std::cmp::Ordering::Greater => false,
+        std::cmp::Ordering::Equal => candidate_position > played_position,
+    }
 }

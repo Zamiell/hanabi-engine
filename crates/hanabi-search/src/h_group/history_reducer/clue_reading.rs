@@ -177,7 +177,7 @@ impl ReplayReducer {
                 promptable_before: PromptableBeforeClue(&previously_promptable),
                 protected_before: &gotten,
                 already_playing: &self.cards.already_playing,
-                declined_direct_plays: &self.declined_direct_plays,
+                declined_direct_plays: self.declined_direct_plays.cards(),
                 convention_facts: &convention_facts_before_clue,
                 chop_moved: &self.cards.chop_moved,
                 stack_heights: self.stack_heights,

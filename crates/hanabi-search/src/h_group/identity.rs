@@ -120,7 +120,7 @@ pub(super) fn card_is_trash(view: &PlayerView, identity: Card) -> bool {
     is_trash_at(view.stack_heights(), identity)
 }
 
-pub(super) fn is_eventually_useful(view: &PlayerView, identity: Card) -> bool {
+pub(crate) fn is_eventually_useful(view: &PlayerView, identity: Card) -> bool {
     let stack_height = view.stack_heights()[identity.suit.index()];
     identity.rank.number() > stack_height
         && identity

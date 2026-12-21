@@ -3,11 +3,10 @@ use super::{DiscardEvent, PlayEvent, ReplayEvent, ReplayReducer};
 use crate::h_group::identity::is_trash_at;
 use crate::h_group::{
     Card, CardId, CardSet, ClueConnectionStep, ClueInterpretationHypothesis, ConnectionObligation,
-    ConnectionTransitionReason, DirectPlayDeclines, EffectSource, HGroupClueKind,
-    HGroupConnectionKind, HGroupMoveKind, HGroupRuleId, IdentitySet, ObservedEvent,
-    ObservedHistoryEntry, PlayerId, PromiseId, Rank, SubjectiveReplayRequest, chop,
-    finesse_position_id, is_playable_at, public_layers, push_signal, record_declined_direct_plays,
-    remove_card, rule_enabled, subjective_action_context_before, unique_in_order, was_clued_before,
+    ConnectionTransitionReason, EffectSource, HGroupClueKind, HGroupConnectionKind, HGroupMoveKind,
+    HGroupRuleId, IdentitySet, ObservedEvent, ObservedHistoryEntry, PlayerId, PromiseId, Rank,
+    SubjectiveReplayRequest, chop, finesse_position_id, public_layers, push_signal, remove_card,
+    rule_enabled, subjective_action_context_before, unique_in_order, was_clued_before,
 };
 
 impl ReplayReducer {
@@ -457,42 +456,6 @@ impl ReplayReducer {
             known.is_some_and(|known| crate::h_group::is_playable_at(self.stack_heights, known))
         });
         next_has_known_play.then_some(identity)
-    }
-
-    /// `actor` acted at `turn` instead of making the direct plays promised in
-    /// their hand. `temporary_from_turn` is set for a discard, a one-round
-    /// hesitation; a clue declines until a later clue retouches the card.
-    pub(super) fn decline_direct_plays(
-        &mut self,
-        actor: PlayerId,
-        turn: u32,
-        temporary_from_turn: Option<u32>,
-    ) {
-        // Declining does not falsify an already exact, playable identity.
-        // Preserve the known play instead of requiring a redundant re-clue.
-        let known_playable = self.hands[actor.index()]
-            .iter()
-            .copied()
-            .filter(|card| {
-                self.signals
-                    .facts()
-                    .known_identity_before(*card, turn)
-                    .is_some_and(|identity| is_playable_at(self.stack_heights, identity))
-            })
-            .collect();
-        record_declined_direct_plays(
-            actor,
-            temporary_from_turn,
-            &self.hands,
-            &self.clues,
-            &self.cards.already_playing,
-            &self.pending_connections,
-            &mut DirectPlayDeclines {
-                cards: &mut self.declined_direct_plays,
-                turns: &mut self.declined_direct_play_turns,
-                known_playable,
-            },
-        );
     }
 
     /// Takes a played or discarded card out of `player`'s hand and out of

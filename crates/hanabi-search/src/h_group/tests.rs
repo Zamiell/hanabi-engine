@@ -2,6 +2,7 @@ use super::model::FixObligation;
 use super::*;
 use hanabi_core::{Action, FullState, GameEvent, PlayerView, standard_deck};
 use hanabi_protocol::HanabiLiveReplay;
+use std::collections::HashMap;
 
 const MAX_TEST_CONTINUATION_TURNS: usize = 512;
 

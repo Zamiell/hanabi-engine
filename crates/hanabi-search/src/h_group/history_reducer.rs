@@ -11,7 +11,7 @@ use super::{
     IdentitySet, LogicalDeductions, MAX_CLUE_TOKENS, ObservedEvent, ObservedHistoryEntry,
     PerspectiveDepth, PlayerId, PlayerSet, PlayerView, Rank, ReplayMemoKey, RuleExecutionContext,
     active_invisibly_clued, apply_post_event_rules, build_convention_knowledge,
-    clue_permits_direct_play_deferral, reconcile_connection_fact_lifecycles, rule_enabled,
+    reconcile_connection_fact_lifecycles, rule_enabled,
 };
 use hanabi_core::{IDENTITY_COUNT, STANDARD_DECK_SIZE};
 
@@ -19,6 +19,7 @@ mod checkpoints;
 mod clue_connections;
 mod clue_fix;
 mod clue_reading;
+mod direct_play_declines;
 mod permission_to_discard;
 mod play_discard;
 
@@ -28,6 +29,7 @@ use checkpoints::{
     entry_horizon, known_before_turn, store_checkpoint,
 };
 use clue_connections::frame_reread_double_finesse;
+use direct_play_declines::{DeclinedDirectPlays, clue_permits_direct_play_deferral};
 
 #[derive(Clone, Debug)]
 struct ReplayReducer {
@@ -50,8 +52,7 @@ struct ReplayReducer {
     /// copy (see `declined_two_save`).
     unneeded_two_saves: Vec<Card>,
     invalidated_focuses: CardSet,
-    declined_direct_plays: CardSet,
-    declined_direct_play_turns: Vec<(CardId, u32)>,
+    declined_direct_plays: DeclinedDirectPlays,
     implicit_saves: Vec<(CardId, IdentitySet)>,
     required_fixes: FixObligations,
     transitions: Vec<ConventionTransitionResult>,
@@ -176,8 +177,7 @@ impl ReplayReducer {
             must_clue: PlayerSet::default(),
             unneeded_two_saves: Vec::new(),
             invalidated_focuses: CardSet::default(),
-            declined_direct_plays: CardSet::default(),
-            declined_direct_play_turns: Vec::new(),
+            declined_direct_plays: DeclinedDirectPlays::default(),
             implicit_saves: Vec::new(),
             required_fixes: FixObligations::default(),
             transitions: Vec::new(),
@@ -537,12 +537,8 @@ impl ReplayReducer {
         // the direct interpretation becomes actionable again. A clue instead of
         // playing is an intentional deferral and therefore has no timestamp here;
         // it remains declined until a later clue retouches the card.
-        self.declined_direct_plays.retain(|card| {
-            self.declined_direct_play_turns
-                .iter()
-                .find_map(|(declined, turn)| (declined == card).then_some(*turn))
-                .is_none_or(|turn| view.turn < turn.saturating_add(u32::from(view.player_count())))
-        });
+        self.declined_direct_plays
+            .expire_hesitations(view.turn, view.player_count());
     }
 
     fn finish(self, deductions: &LogicalDeductions) -> HGroupState {
@@ -582,7 +578,7 @@ impl ReplayReducer {
                 discard_now,
                 forced_playable,
                 invalidated_focuses,
-                declined_direct_plays,
+                declined_direct_plays: declined_direct_plays.into_cards(),
                 facts: convention_facts,
             },
             clues,

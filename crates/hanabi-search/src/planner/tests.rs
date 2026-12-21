@@ -938,7 +938,7 @@ fn reviewed_turn_thirty_four_lets_the_player_without_useful_cards_discard() {
     .unwrap();
     let state = replay.state_at_turn(33).unwrap();
     let view = state.view_for(state.current_player()).unwrap();
-    let held = |player| crate::h_group::known_useful_cards(&view, PlayerId::new(player));
+    let held = |player| super::discard_assignment::known_useful_cards(&view, PlayerId::new(player));
     // Alice: red 5 and yellow 4. Cathy: red 4 and green 4. Donald: yellow 5.
     assert_eq!([held(0), held(1), held(2), held(3)], [2, 0, 2, 1]);
     let analysis = crate::analyze_position(
@@ -1010,8 +1010,11 @@ fn reviewed_turn_forty_two_discards_to_draw_the_missing_green_three() {
     };
     // Donald's unclued green 4 duplicates Cathy's clued one, so it is
     // neither a useful card of his nor a reason green 3 is slow for him.
-    assert_eq!(count(crate::h_group::known_useful_cards), [2, 1, 1, 1]);
-    assert_eq!(count(crate::h_group::slow_draws), [0, 0, 1, 0]);
+    assert_eq!(
+        count(super::discard_assignment::known_useful_cards),
+        [2, 1, 1, 1]
+    );
+    assert_eq!(count(super::discard_assignment::slow_draws), [0, 0, 1, 0]);
     let analysis = crate::analyze_position(
         &view,
         SupportedConvention::HGroup(crate::HGroupProfile::Max),

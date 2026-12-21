@@ -118,9 +118,7 @@ impl ReplayReducer {
         }
 
         for card in touched {
-            self.declined_direct_plays.remove(card);
-            self.declined_direct_play_turns
-                .retain(|(declined, _)| declined != card);
+            self.declined_direct_plays.retouch(*card);
         }
         let promised_card_fix = self.pending_connections.active().any(|connection| {
             connection.actor == target

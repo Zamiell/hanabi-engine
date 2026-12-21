@@ -1,6 +1,8 @@
 //! Cache invariants and differential checks use reviewed replay inputs, not
 //! newly invented convention expectations.
 use super::*;
+use crate::h_group::replay_memo::test_knobs::{BYPASS_REQUEST_REPLAY_MEMO, LEGACY_REPLAY_MEMO};
+use crate::h_group::replay_memo::{H_GROUP_REPLAY_MEMO, ReplayMemo, begin_replay_memo};
 
 struct BypassGuard(bool);
 
