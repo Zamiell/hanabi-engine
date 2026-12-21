@@ -1,4 +1,8 @@
-use hanabi_core::{Card, CardId, ClueFacts, ObservedEvent, ObservedHistoryEntry, PlayerView};
+use std::rc::Rc;
+
+use hanabi_core::{
+    Card, CardId, ClueFacts, ObservedEvent, ObservedHistoryEntry, PlayerId, PlayerView,
+};
 
 use super::CardSet;
 
@@ -7,65 +11,124 @@ use super::CardSet;
 /// This deliberately has no escape hatch to the current/future identity table.
 /// Rules that interpret an old event receive this view, which prevents a later
 /// play, discard, or draw from changing the meaning assigned to that event.
-#[derive(Clone, Copy)]
+///
+/// Construction indexes every card's answer in one pass over the view, so
+/// [`Self::identity`] is a table lookup rather than a scan of the history.
+#[derive(Clone)]
 pub(super) struct HistoricalView<'a> {
     source: &'a PlayerView,
     turn: u32,
+    identities: Rc<[Option<Card>]>,
+}
+
+/// What one pass over a view records for a card; see [`HistoricalView::new`].
+#[derive(Clone, Copy, Default)]
+struct CardRecord {
+    /// The first draw of the card: its turn and drawer.
+    draw: Option<(u32, PlayerId)>,
+    /// The first play or discard of the card before the view's turn.
+    removed_before: Option<Card>,
+    /// Whether the card was found in a hand.
+    in_hand: bool,
+    /// The face of the card's first copy in a hand, when visible.
+    hand_face: Option<Card>,
+    /// The first stack or discard-pile entry for the card.
+    stacked_or_discarded: Option<Card>,
+    /// The first history entry revealing the card's face.
+    revealed: Option<Card>,
+}
+
+impl CardRecord {
+    fn of(records: &mut Vec<Self>, card: CardId) -> &mut Self {
+        if records.len() <= card.index() {
+            records.resize(card.index() + 1, Self::default());
+        }
+        &mut records[card.index()]
+    }
 }
 
 impl<'a> HistoricalView<'a> {
-    pub(super) const fn new(source: &'a PlayerView, turn: u32) -> Self {
-        Self { source, turn }
-    }
-
-    pub(super) fn identity(self, card: CardId) -> Option<Card> {
-        let hand_size = super::hand::hand_size_for(self.source.hands.len());
-        let initial_cards = hand_size * self.source.hands.len();
-        let draw = self
-            .source
-            .history
-            .iter()
-            .find_map(|entry| match entry.event {
+    pub(super) fn new(source: &'a PlayerView, turn: u32) -> Self {
+        let mut records = Vec::<CardRecord>::new();
+        for entry in &source.history {
+            match entry.event {
                 ObservedEvent::Drew {
                     player,
-                    card: candidate,
-                    ..
-                } if candidate == card => Some((entry.turn, player)),
-                _ => None,
-            });
-        let owner = match draw {
-            Some((draw_turn, _)) if draw_turn >= self.turn => return None,
-            Some((_, player)) => player,
-            None if card.index() < initial_cards => {
-                hanabi_core::PlayerId::from_index(card.index() / hand_size)
-            }
-            None => return None,
-        };
-
-        if owner == self.source.observer {
-            return self.source.history.iter().find_map(|entry| {
-                (entry.turn < self.turn).then(|| match entry.event {
-                    ObservedEvent::Played {
-                        card: candidate,
-                        identity,
-                        ..
+                    card,
+                    identity,
+                } => {
+                    let record = CardRecord::of(&mut records, card);
+                    record.draw.get_or_insert((entry.turn, player));
+                    if let Some(identity) = identity {
+                        record.revealed.get_or_insert(identity);
                     }
-                    | ObservedEvent::Discarded {
-                        card: candidate,
-                        identity,
-                        ..
-                    } if candidate == card => Some(identity),
-                    _ => None,
-                })?
-            });
+                }
+                ObservedEvent::Played { card, identity, .. }
+                | ObservedEvent::Discarded { card, identity, .. } => {
+                    let record = CardRecord::of(&mut records, card);
+                    record.revealed.get_or_insert(identity);
+                    if entry.turn < turn {
+                        record.removed_before.get_or_insert(identity);
+                    }
+                }
+                ObservedEvent::Clued { .. } => {}
+            }
+        }
+        for (card, identity) in source
+            .play_stacks
+            .iter()
+            .flatten()
+            .chain(&source.discard_pile)
+        {
+            CardRecord::of(&mut records, *card)
+                .stacked_or_discarded
+                .get_or_insert(*identity);
+        }
+        for card in source.hands.iter().flatten() {
+            let record = CardRecord::of(&mut records, card.id);
+            if !record.in_hand {
+                record.in_hand = true;
+                record.hand_face = card.identity;
+            }
         }
 
-        self.source.identity(card)
+        let hand_size = super::hand::hand_size_for(source.hands.len());
+        let initial_cards = hand_size * source.hands.len();
+        let identities = records
+            .iter()
+            .enumerate()
+            .map(|(index, record)| {
+                let owner = match record.draw {
+                    Some((draw_turn, _)) if draw_turn >= turn => return None,
+                    Some((_, player)) => player,
+                    None if index < initial_cards => PlayerId::from_index(index / hand_size),
+                    None => return None,
+                };
+                if owner == source.observer {
+                    return record.removed_before;
+                }
+                // `PlayerView::identity`: a hand's face, then the stacks and
+                // discard pile, then the history.
+                record
+                    .hand_face
+                    .or(record.stacked_or_discarded)
+                    .or(record.revealed)
+            })
+            .collect();
+        Self {
+            source,
+            turn,
+            identities,
+        }
+    }
+
+    pub(super) fn identity(&self, card: CardId) -> Option<Card> {
+        self.identities.get(card.index()).copied().flatten()
     }
 
     /// Whether an unknown card can still be this identity at this history turn.
     /// Count only then-visible cards and already revealed plays/discards.
-    pub(super) fn has_unseen_copy(self, identity: Card, hands: &[Vec<CardId>]) -> bool {
+    pub(super) fn has_unseen_copy(&self, identity: Card, hands: &[Vec<CardId>]) -> bool {
         let visible = hands
             .iter()
             .flatten()
@@ -153,6 +216,73 @@ mod tests {
     use hanabi_core::{ClueFacts, GameStatus, ObservedCard, PlayerId, Rank, Suit};
 
     use super::*;
+
+    /// The history scan `HistoricalView::identity` performed before it was
+    /// indexed, kept as the reference its table must reproduce.
+    fn scanned_identity(source: &PlayerView, turn: u32, card: CardId) -> Option<Card> {
+        let hand_size = crate::h_group::hand::hand_size_for(source.hands.len());
+        let initial_cards = hand_size * source.hands.len();
+        let draw = source.history.iter().find_map(|entry| match entry.event {
+            ObservedEvent::Drew {
+                player,
+                card: candidate,
+                ..
+            } if candidate == card => Some((entry.turn, player)),
+            _ => None,
+        });
+        let owner = match draw {
+            Some((draw_turn, _)) if draw_turn >= turn => return None,
+            Some((_, player)) => player,
+            None if card.index() < initial_cards => PlayerId::from_index(card.index() / hand_size),
+            None => return None,
+        };
+        if owner == source.observer {
+            return source.history.iter().find_map(|entry| {
+                (entry.turn < turn).then(|| match entry.event {
+                    ObservedEvent::Played {
+                        card: candidate,
+                        identity,
+                        ..
+                    }
+                    | ObservedEvent::Discarded {
+                        card: candidate,
+                        identity,
+                        ..
+                    } if candidate == card => Some(identity),
+                    _ => None,
+                })?
+            });
+        }
+        source.identity(card)
+    }
+
+    #[test]
+    fn indexed_identities_match_the_history_scan() {
+        let path = format!(
+            "{}/../hanabi-protocol/tests/fixtures/game-p4v0s415.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let replay =
+            hanabi_protocol::HanabiLiveReplay::from_json(&std::fs::read_to_string(path).unwrap())
+                .unwrap();
+        for position in (1..=u32::try_from(replay.actions.len()).unwrap()).step_by(5) {
+            let state = replay.state_at_turn(position).unwrap();
+            for observer in 0..4 {
+                let view = state.view_for(PlayerId::new(observer)).unwrap();
+                for turn in (0..=view.turn + 1).step_by(3) {
+                    let historical = HistoricalView::new(&view, turn);
+                    for index in 0..64 {
+                        let card = CardId::new(index);
+                        assert_eq!(
+                            historical.identity(card),
+                            scanned_identity(&view, turn, card),
+                            "position {position}, observer {observer}, turn {turn}, {card:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn future_reveals_and_draws_do_not_leak_into_an_earlier_turn() {

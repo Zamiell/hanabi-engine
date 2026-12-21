@@ -1451,7 +1451,7 @@ pub(in crate::h_group) fn snapshot_play_identities(
             snapshot_playable(
                 cx,
                 *identity,
-                Some(HistoricalView::new(view, historical_turn)),
+                Some(&HistoricalView::new(view, historical_turn)),
             )
         })
         .collect::<IdentitySet>();
@@ -1489,7 +1489,7 @@ pub(in crate::h_group) fn snapshot_play_identities(
 pub(in crate::h_group) fn snapshot_playable(
     cx: &SnapshotContext<'_>,
     identity: Card,
-    historical_view: Option<HistoricalView<'_>>,
+    historical_view: Option<&HistoricalView<'_>>,
 ) -> bool {
     let SnapshotContext {
         profile,

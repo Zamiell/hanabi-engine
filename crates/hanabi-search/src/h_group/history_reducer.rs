@@ -496,7 +496,7 @@ impl ReplayReducer {
             allow_blind_reverse_empathy,
             entry_index,
             entry,
-            historical,
+            historical: historical.clone(),
             before: &before,
             clue_tokens_before,
             action_is_settled,
@@ -844,7 +844,7 @@ impl ReplayReducer {
                     &conditional,
                     Some(&self.hands),
                     Some(&self.facts),
-                    Some(HistoricalView::new(&conditional, prior.turn)),
+                    Some(&HistoricalView::new(&conditional, prior.turn)),
                     prior.giver,
                     prior.target,
                     prior.focus,
@@ -1102,7 +1102,7 @@ impl ReplayReducer {
         let profile = frame.profile;
         let allow_blind_reverse_empathy = frame.allow_blind_reverse_empathy;
         let entry = frame.entry;
-        let historical = frame.historical;
+        let historical = &frame.historical.clone();
         let before = frame.before;
         let clue_tokens_before = frame.clue_tokens_before;
         let ObservedEvent::Clued {
@@ -1176,7 +1176,7 @@ impl ReplayReducer {
                 claimed_identities = claimed_identities_at_clue(
                     focus,
                     &self.hands,
-                    &historical,
+                    historical,
                     &self.facts,
                     self.signals.facts(),
                     &self.clues,
@@ -1637,7 +1637,7 @@ impl ReplayReducer {
     fn non_focus_readings(
         &self,
         context: &ConnectionPlanningContext<'_>,
-        historical: HistoricalView<'_>,
+        historical: &HistoricalView<'_>,
         new_non_focus: &[CardId],
         focus_identities: IdentitySet,
         completes_suit: bool,
@@ -1721,7 +1721,7 @@ impl ReplayReducer {
     fn three_bluff_targets(
         &self,
         context: &ConnectionPlanningContext<'_>,
-        historical: HistoricalView<'_>,
+        historical: &HistoricalView<'_>,
         focus_identities: IdentitySet,
     ) -> IdentitySet {
         let clue = context.clue;
@@ -1763,7 +1763,7 @@ impl ReplayReducer {
     fn eight_clue_save_identities(
         &self,
         context: &ConnectionPlanningContext<'_>,
-        historical: HistoricalView<'_>,
+        historical: &HistoricalView<'_>,
         focus_identities: IdentitySet,
     ) -> IdentitySet {
         let focus = context.focus;
@@ -1817,7 +1817,7 @@ impl ReplayReducer {
     fn primary_reading(
         &self,
         context: &ConnectionPlanningContext<'_>,
-        historical: HistoricalView<'_>,
+        historical: &HistoricalView<'_>,
         focus_was_chop: bool,
         focus_identities: IdentitySet,
         play_identities: IdentitySet,
@@ -1931,7 +1931,7 @@ impl ReplayReducer {
     fn visible_finesse_prefix(
         &self,
         connection_context: &ConnectionPlanningContext<'_>,
-        historical: HistoricalView<'_>,
+        historical: &HistoricalView<'_>,
         previously_promptable: &CardSet,
     ) -> Vec<ClueConnectionStep> {
         let view = connection_context.view;
@@ -1996,7 +1996,7 @@ impl ReplayReducer {
         &mut self,
         giver: PlayerId,
         touched: &[CardId],
-        historical: HistoricalView<'_>,
+        historical: &HistoricalView<'_>,
         turn: u32,
     ) {
         let displaced_connections = self
@@ -2053,7 +2053,7 @@ impl ReplayReducer {
         let profile = frame.profile;
         let allow_blind_reverse_empathy = frame.allow_blind_reverse_empathy;
         let entry = frame.entry;
-        let historical = frame.historical;
+        let historical = &frame.historical;
         let before = frame.before;
         let ObservedEvent::Clued {
             giver,
@@ -2106,7 +2106,7 @@ impl ReplayReducer {
                 &self.hands,
                 gotten,
                 &self.already_playing,
-                &historical,
+                historical,
                 self.facts[focus.index()],
             )
         {
@@ -2313,7 +2313,7 @@ impl ReplayReducer {
     ) -> (IdentitySet, IdentitySet) {
         let view = frame.view;
         let profile = frame.profile;
-        let historical = frame.historical;
+        let historical = &frame.historical;
         let ObservedEvent::Clued {
             giver,
             target,
@@ -2679,7 +2679,7 @@ impl ReplayReducer {
         let view = frame.view;
         let profile = frame.profile;
         let entry = frame.entry;
-        let historical = frame.historical;
+        let historical = &frame.historical;
         let ObservedEvent::Clued {
             giver,
             target,
@@ -2859,7 +2859,7 @@ impl ReplayReducer {
                     view,
                     Some(&self.hands),
                     Some(&self.facts),
-                    Some(HistoricalView::new(view, prior.turn)),
+                    Some(&HistoricalView::new(view, prior.turn)),
                     prior.giver,
                     prior.target,
                     prior.focus,
