@@ -29,6 +29,18 @@ class LiveGame:
     engine_initialized: bool = False
     engine: EngineSession | None = None
 
+    def awaiting_our_move(self, turn: int) -> bool:
+        """Whether we are seated, it is our turn `turn`, and we have not yet moved on it."""
+        return (
+            not self.spectating
+            and not self.replay
+            and self.action_list_loaded
+            and not self.terminal
+            and self.turn == turn
+            and self.current_player == self.our_player_index
+            and self.last_decided_turn != turn
+        )
+
     def reset_engine(self) -> EngineSession | None:
         old = self.engine
         self.engine = None

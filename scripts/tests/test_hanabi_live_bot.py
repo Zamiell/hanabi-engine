@@ -19,7 +19,9 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 
 import hanabi_live_bot as bridge  # noqa: E402
-import hanabi_live_engine as engine_process  # noqa: E402
+from hanabi_live_bot import EngineSettings, HanabiEngineBot  # noqa: E402
+from hanabi_live_engine import EngineProcessError  # noqa: E402
+from hanabi_live_trace import NullTraceRecorder, TraceRecorder  # noqa: E402
 
 
 class FakeWebSocket:
@@ -101,7 +103,7 @@ class FailingEngine(RecordingEngine):
         self.payloads.append(payload)
         if self.__class__.failures_remaining > 0:
             self.__class__.failures_remaining -= 1
-            raise bridge.EngineProcessError("simulated engine crash")
+            raise EngineProcessError("simulated engine crash")
         table_id = payload["snapshot"]["tableID"]
         return {"tableID": table_id, "type": 0, "target": 0}
 
@@ -117,6 +119,26 @@ def init_message(table_id: int) -> dict[str, Any]:
     }
 
 
+def turn_action(num: int, current_player: int) -> dict[str, Any]:
+    return {"type": "turn", "num": num, "currentPlayerIndex": current_player}
+
+
+def start_game(
+    bot: HanabiEngineBot,
+    table_id: int,
+    actions: list[dict[str, Any]] | None = None,
+) -> None:
+    """Delivers `init` and then the action list (by default, our turn 0)."""
+    bot.handle_init(init_message(table_id))
+    bot.handle_game_action_list(
+        {"tableID": table_id, "list": actions if actions is not None else [turn_action(0, 0)]}
+    )
+
+
+def play_action(bot: HanabiEngineBot, table_id: int, action: dict[str, Any]) -> None:
+    bot.handle_game_action({"tableID": table_id, "action": action})
+
+
 def wait_until(predicate: Callable[[], object], timeout: float = 2.0) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -128,12 +150,12 @@ def wait_until(predicate: Callable[[], object], timeout: float = 2.0) -> None:
 
 def make_bot(
     engine_factory: Any,
-    trace_recorder: bridge.TraceRecorder | None = None,
-    engine_command: list[str] | None = None,
-) -> tuple[bridge.HanabiEngineBot, FakeWebSocket]:
-    bot = bridge.HanabiEngineBot(
+    trace_recorder: TraceRecorder | NullTraceRecorder | None = None,
+    convention: str = "none",
+) -> tuple[HanabiEngineBot, FakeWebSocket]:
+    bot = HanabiEngineBot(
         base_url="http://example.invalid",
-        engine_command=engine_command or ["fake-engine", "live-session"],
+        settings=EngineSettings(engine=Path("fake-engine"), convention=convention),
         username="Bot",
         password="secret",
         debug=False,
@@ -146,78 +168,94 @@ def make_bot(
     return bot, socket
 
 
-class PersistentEngineTests(unittest.TestCase):
-    def test_versioned_handshake_accepts_only_supported_protocol(self) -> None:
-        for version, accepted in [(1, True), (2, False), (True, False)]:
-            response = mock.Mock(
-                returncode=0,
-                stderr="",
-                stdout=json.dumps(
-                    {
-                        "protocol": "hanabi-live-session",
-                        "version": version,
-                        "capabilities": ["planning-details", "exact-budgets"],
-                    }
-                ),
-            )
-            with mock.patch.object(engine_process.subprocess, "run", return_value=response) as run:
-                if accepted:
-                    bridge.validate_engine_binary(Path("engine"))
-                else:
-                    with self.assertRaises(bridge.EngineProcessError):
-                        bridge.validate_engine_binary(Path("engine"))
-            self.assertEqual(run.call_args.args[0], ["engine", "protocol-info"])
-
-    def test_closed_engine_cannot_restart(self) -> None:
-        engine = bridge.PersistentEngine(["unused-engine"], 1)
-        engine.close()
-        with self.assertRaisesRegex(bridge.EngineProcessError, "session is closed"):
-            engine.request({"kind": "initialize"})
-
-    def test_rejects_a_stale_engine_before_connecting(self) -> None:
-        stale = mock.Mock()
-        stale.returncode = 0
-        stale.stdout = "hanabi-engine live-action [options] < live-snapshot.json\n"
-        stale.stderr = ""
-        with (
-            mock.patch.object(engine_process.subprocess, "run", return_value=stale) as run,
-            mock.patch.dict(
-                bridge.os.environ,
-                {"HANABI_USERNAME": "Bot", "HANABI_PASSWORD": "secret"},
-            ),
-            self.assertRaisesRegex(bridge.EngineProcessError, "cargo build --release"),
-        ):
-            bridge.validate_engine_binary(Path("/tmp/hanabi-engine"))
-
-        environment = run.call_args.kwargs["env"]
-        self.assertNotIn("HANABI_USERNAME", environment)
-        self.assertNotIn("HANABI_PASSWORD", environment)
-
-    def test_reuses_one_child_process_for_multiple_requests(self) -> None:
-        program = (
-            "import json,sys\n"
-            "for line in sys.stdin:\n"
-            " request=json.loads(line)\n"
-            " table=request.get('tableID', request.get('snapshot',{}).get('tableID'))\n"
-            " print(json.dumps({'tableID':table,'type':0,'target':0}), flush=True)\n"
+class SettingsTests(unittest.TestCase):
+    def test_command_uses_the_game_level_only_with_h_group(self) -> None:
+        settings = EngineSettings(
+            engine=Path("/bin/engine"),
+            exact_world_limit=10,
+            exact_node_limit=20,
+            objective="expected-score",
+            h_group_level="5",
         )
-        engine = bridge.PersistentEngine([sys.executable, "-u", "-c", program], 2)
-        try:
-            first = engine.request({"kind": "initialize", "snapshot": {"tableID": 7}})
-            assert engine.process is not None
-            process_id = engine.process.pid
-            second = engine.request({"kind": "append", "tableID": 7, "actions": []})
-            self.assertEqual(first["tableID"], 7)
-            self.assertEqual(second["tableID"], 7)
-            assert engine.process is not None
-            self.assertEqual(engine.process.pid, process_id)
-        finally:
-            engine.close()
+        base = [
+            "/bin/engine",
+            "live-session",
+            "--exact-world-limit",
+            "10",
+            "--exact-node-limit",
+            "20",
+            "--convention",
+            "h-group",
+            "--objective",
+            "expected-score",
+            "--include-planning-details",
+        ]
+        self.assertEqual(settings.default_h_group_level, "5")
+        self.assertEqual(settings.command(), [*base, "--h-group-level", "5"])
+        self.assertEqual(settings.command("max"), [*base, "--h-group-level", "max"])
 
+        none = EngineSettings(engine=Path("/bin/engine"), convention="none", h_group_level="5")
+        self.assertIsNone(none.default_h_group_level)
+        self.assertNotIn("--h-group-level", none.command())
+        self.assertEqual(none.command()[none.command().index("--convention") + 1], "none")
+
+    def test_level_choices(self) -> None:
+        self.assertEqual(bridge.H_GROUP_LEVELS[0], "1")
+        self.assertEqual(bridge.H_GROUP_LEVELS[-2:], ("25", "max"))
+        self.assertEqual(len(bridge.H_GROUP_LEVELS), 26)
+
+
+class ConnectionTests(unittest.TestCase):
     def test_reconnect_delay_is_bounded_and_resets_after_stability(self) -> None:
         self.assertEqual(bridge.next_reconnect_delay(1, 0), 2)
         self.assertEqual(bridge.next_reconnect_delay(30, 0), 30)
         self.assertEqual(bridge.next_reconnect_delay(16, 30), 1)
+
+    def test_run_backs_off_and_resets_after_a_stable_connection(self) -> None:
+        attempts = 0
+        delays: list[float] = []
+
+        def authenticator(_base_url: str, _username: str, _password: str) -> tuple[str, str]:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 3:
+                # The third connection stays open long enough to count as stable.
+                bot.opened_at = time.monotonic() - bridge.STABLE_CONNECTION_SECONDS
+                return "ws://local.test/ws", "session=1"
+            raise OSError("unreachable")
+
+        class ClosingWebSocket:
+            def __init__(self, _url: str, **_callbacks: Any) -> None:
+                pass
+
+            def run_forever(self) -> None:
+                pass
+
+            def close(self) -> None:
+                pass
+
+        bot = HanabiEngineBot(
+            base_url="http://local.test",
+            settings=EngineSettings(engine=Path("fake-engine")),
+            username="Bot",
+            password="secret",
+            debug=False,
+            authenticator=authenticator,
+        )
+
+        def wait(delay: float) -> bool:
+            delays.append(delay)
+            return len(delays) == 5
+
+        fake_websocket = types.SimpleNamespace(WebSocketApp=ClosingWebSocket)
+        with (
+            mock.patch.object(bridge, "websocket", fake_websocket),
+            mock.patch.object(bridge, "log"),
+            mock.patch.object(bot.stop_event, "wait", side_effect=wait),
+        ):
+            bot.run()
+
+        self.assertEqual(delays, [1, 2, 1, 2, 4])
 
     def test_authenticates_again_before_each_reconnect(self) -> None:
         authentications: list[str] = []
@@ -229,7 +267,7 @@ class PersistentEngineTests(unittest.TestCase):
 
         class ReconnectingWebSocket:
             instances: list[ReconnectingWebSocket] = []
-            bot: bridge.HanabiEngineBot
+            bot: HanabiEngineBot
 
             def __init__(self, _url: str, **callbacks: Any) -> None:
                 self.cookie = callbacks["cookie"]
@@ -244,9 +282,9 @@ class PersistentEngineTests(unittest.TestCase):
             def close(self) -> None:
                 pass
 
-        bot = bridge.HanabiEngineBot(
+        bot = HanabiEngineBot(
             base_url="http://local.test",
-            engine_command=["fake-engine"],
+            settings=EngineSettings(engine=Path("fake-engine")),
             username="Bot",
             password="secret",
             debug=False,
@@ -287,9 +325,9 @@ class PersistentEngineTests(unittest.TestCase):
             def close(self) -> None:
                 self.__class__.closed = True
 
-        bot = bridge.HanabiEngineBot(
+        bot = HanabiEngineBot(
             base_url="http://local.test",
-            engine_command=["fake-engine"],
+            settings=EngineSettings(engine=Path("fake-engine")),
             username="Bot",
             password="secret",
             debug=False,
@@ -343,12 +381,17 @@ class PersistentEngineTests(unittest.TestCase):
         self.assertEqual(form["version"], ["bot"])
 
 
-class BotConcurrencyTests(unittest.TestCase):
+class GameHandlingTests(unittest.TestCase):
+    def setUp(self) -> None:
+        RecordingEngine.instances = []
+
     def test_submission_is_atomic_and_rejects_duplicates_and_stale_results(self) -> None:
         bot, socket = make_bot(RecordingEngine)
         try:
             bot.handle_init(init_message(7))
             game = bot.games[7]
+            # Load the action list directly, so no decision is started.
+            game.load_actions([turn_action(0, 0)], game.generation)
             acquired: list[bool] = []
 
             def probe_lock() -> None:
@@ -373,9 +416,6 @@ class BotConcurrencyTests(unittest.TestCase):
             self.assertEqual(acquired, [False])
         finally:
             bot.shutdown()
-
-    def setUp(self) -> None:
-        RecordingEngine.instances = []
 
     def test_welcome_reattends_an_ongoing_game(self) -> None:
         bot, socket = make_bot(RecordingEngine)
@@ -409,17 +449,7 @@ class BotConcurrencyTests(unittest.TestCase):
             bot.shutdown()
 
     def test_private_level_message_configures_the_game_engine(self) -> None:
-        bot, socket = make_bot(
-            RecordingEngine,
-            engine_command=[
-                "fake-engine",
-                "live-session",
-                "--convention",
-                "h-group",
-                "--h-group-level",
-                "max",
-            ],
-        )
+        bot, socket = make_bot(RecordingEngine, convention="h-group")
         try:
             bot.handle_init(init_message(7))
             bot.handle_chat({"recipient": "Bot", "who": "Alice", "msg": "/level 3"})
@@ -434,12 +464,7 @@ class BotConcurrencyTests(unittest.TestCase):
                 "Current H-Group level: level 3.",
             )
 
-            bot.handle_game_action_list(
-                {
-                    "tableID": 7,
-                    "list": [{"type": "turn", "num": 0, "currentPlayerIndex": 0}],
-                }
-            )
+            bot.handle_game_action_list({"tableID": 7, "list": [turn_action(0, 0)]})
             wait_until(lambda: len(socket.actions()) == 1)
             command = RecordingEngine.instances[0].command
             self.assertEqual(command[command.index("--h-group-level") + 1], "3")
@@ -447,42 +472,16 @@ class BotConcurrencyTests(unittest.TestCase):
             bot.shutdown()
 
     def test_changing_level_restarts_only_that_games_engine(self) -> None:
-        bot, socket = make_bot(
-            RecordingEngine,
-            engine_command=[
-                "fake-engine",
-                "live-session",
-                "--convention",
-                "h-group",
-                "--h-group-level",
-                "max",
-            ],
-        )
+        bot, socket = make_bot(RecordingEngine, convention="h-group")
         try:
-            bot.handle_init(init_message(7))
-            bot.handle_game_action_list(
-                {
-                    "tableID": 7,
-                    "list": [{"type": "turn", "num": 0, "currentPlayerIndex": 0}],
-                }
-            )
+            start_game(bot, 7)
             wait_until(lambda: len(socket.actions()) == 1)
             original = RecordingEngine.instances[0]
 
             bot.handle_chat({"recipient": "Bot", "who": "Alice", "msg": "/level 3"})
             self.assertTrue(original.closed)
-            bot.handle_game_action(
-                {
-                    "tableID": 7,
-                    "action": {"type": "turn", "num": 1, "currentPlayerIndex": 1},
-                }
-            )
-            bot.handle_game_action(
-                {
-                    "tableID": 7,
-                    "action": {"type": "turn", "num": 2, "currentPlayerIndex": 0},
-                }
-            )
+            play_action(bot, 7, turn_action(1, 1))
+            play_action(bot, 7, turn_action(2, 0))
             wait_until(lambda: len(socket.actions()) == 2)
             self.assertEqual(len(RecordingEngine.instances), 2)
             replacement = RecordingEngine.instances[1]
@@ -512,17 +511,7 @@ class BotConcurrencyTests(unittest.TestCase):
             bot.shutdown()
 
     def test_bare_level_reports_the_default_without_restarting(self) -> None:
-        bot, socket = make_bot(
-            RecordingEngine,
-            engine_command=[
-                "fake-engine",
-                "live-session",
-                "--convention",
-                "h-group",
-                "--h-group-level",
-                "max",
-            ],
-        )
+        bot, socket = make_bot(RecordingEngine, convention="h-group")
         try:
             bot.handle_init(init_message(7))
             bot.handle_chat({"recipient": "Bot", "who": "Alice", "msg": "/level"})
@@ -537,35 +526,11 @@ class BotConcurrencyTests(unittest.TestCase):
     def test_uses_initial_snapshot_then_only_new_actions(self) -> None:
         bot, socket = make_bot(RecordingEngine)
         try:
-            bot.handle_init(init_message(7))
-            bot.handle_game_action_list(
-                {
-                    "tableID": 7,
-                    "list": [{"type": "turn", "num": 0, "currentPlayerIndex": 0}],
-                }
-            )
+            start_game(bot, 7)
             wait_until(lambda: len(socket.actions()) == 1)
 
-            bot.handle_game_action(
-                {
-                    "tableID": 7,
-                    "action": {
-                        "type": "turn",
-                        "num": 1,
-                        "currentPlayerIndex": 1,
-                    },
-                }
-            )
-            bot.handle_game_action(
-                {
-                    "tableID": 7,
-                    "action": {
-                        "type": "turn",
-                        "num": 2,
-                        "currentPlayerIndex": 0,
-                    },
-                }
-            )
+            play_action(bot, 7, turn_action(1, 1))
+            play_action(bot, 7, turn_action(2, 0))
             wait_until(lambda: len(socket.actions()) == 2)
 
             self.assertEqual(len(RecordingEngine.instances), 1)
@@ -579,7 +544,7 @@ class BotConcurrencyTests(unittest.TestCase):
 
     def test_writes_player_safe_decision_trace(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
-            recorder = bridge.TraceRecorder(
+            recorder = TraceRecorder(
                 Path(temporary_directory),
                 {
                     "username": "Bot",
@@ -588,7 +553,6 @@ class BotConcurrencyTests(unittest.TestCase):
             )
             bot, socket = make_bot(DetailedRecordingEngine, recorder)
             try:
-                bot.handle_init(init_message(7))
                 actions = [
                     {
                         "type": "draw",
@@ -597,9 +561,9 @@ class BotConcurrencyTests(unittest.TestCase):
                         "suitIndex": -1,
                         "rank": -1,
                     },
-                    {"type": "turn", "num": 0, "currentPlayerIndex": 0},
+                    turn_action(0, 0),
                 ]
-                bot.handle_game_action_list({"tableID": 7, "list": actions})
+                start_game(bot, 7, actions)
                 wait_until(lambda: len(socket.actions()) == 1)
 
                 table_directory = recorder.run_directory / "tables" / "7"
@@ -650,6 +614,20 @@ class BotConcurrencyTests(unittest.TestCase):
             finally:
                 bot.shutdown()
 
+    def test_trace_write_failures_do_not_interrupt_play(self) -> None:
+        recorder = NullTraceRecorder()
+        bot, socket = make_bot(RecordingEngine, recorder)
+        try:
+            with (
+                mock.patch.object(recorder, "begin_decision", side_effect=OSError("disk full")),
+                mock.patch.object(bridge, "log") as log,
+            ):
+                start_game(bot, 7)
+                wait_until(lambda: len(socket.actions()) == 1)
+            log.assert_any_call("Could not write Hanabi Live trace data: disk full")
+        finally:
+            bot.shutdown()
+
     def test_plans_on_two_tables_without_blocking_callbacks(self) -> None:
         BlockingEngine.instances = []
         BlockingEngine.started = threading.Barrier(3)
@@ -658,19 +636,7 @@ class BotConcurrencyTests(unittest.TestCase):
         try:
             started = time.monotonic()
             for table_id in (7, 8):
-                bot.handle_init(init_message(table_id))
-                bot.handle_game_action_list(
-                    {
-                        "tableID": table_id,
-                        "list": [
-                            {
-                                "type": "turn",
-                                "num": 0,
-                                "currentPlayerIndex": 0,
-                            }
-                        ],
-                    }
-                )
+                start_game(bot, table_id)
             elapsed = time.monotonic() - started
             self.assertLess(elapsed, 0.5)
             BlockingEngine.started.wait(timeout=2)
@@ -686,13 +652,7 @@ class BotConcurrencyTests(unittest.TestCase):
         FailingEngine.failures_remaining = 1
         bot, socket = make_bot(FailingEngine)
         try:
-            bot.handle_init(init_message(7))
-            bot.handle_game_action_list(
-                {
-                    "tableID": 7,
-                    "list": [{"type": "turn", "num": 0, "currentPlayerIndex": 0}],
-                }
-            )
+            start_game(bot, 7)
             wait_until(lambda: len(socket.actions()) == 1)
             self.assertEqual(len(FailingEngine.instances), 2)
             self.assertEqual(
@@ -707,16 +667,10 @@ class BotConcurrencyTests(unittest.TestCase):
         FailingEngine.instances = []
         FailingEngine.failures_remaining = 1
         with tempfile.TemporaryDirectory() as temporary_directory:
-            recorder = bridge.TraceRecorder(Path(temporary_directory), {})
+            recorder = TraceRecorder(Path(temporary_directory), {})
             bot, socket = make_bot(FailingEngine, recorder)
             try:
-                bot.handle_init(init_message(7))
-                bot.handle_game_action_list(
-                    {
-                        "tableID": 7,
-                        "list": [{"type": "turn", "num": 0, "currentPlayerIndex": 0}],
-                    }
-                )
+                start_game(bot, 7)
                 wait_until(lambda: len(socket.actions()) == 1)
 
                 table_directory = recorder.run_directory / "tables" / "7"

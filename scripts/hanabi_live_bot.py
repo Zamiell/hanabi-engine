@@ -14,8 +14,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from hanabi_live_engine import (
     EngineProcessError,
@@ -24,7 +26,15 @@ from hanabi_live_engine import (
     validate_engine_binary,
 )
 from hanabi_live_game import LiveGame
-from hanabi_live_trace import TraceRecorder, close_log_file, configure_log_file, log
+from hanabi_live_trace import (
+    DecisionContext,
+    NullTraceRecorder,
+    TraceRecorder,
+    close_log_file,
+    configure_log_file,
+    log,
+)
+from repo import ROOT, engine_binary
 
 if TYPE_CHECKING:
     from websocket import WebSocketApp
@@ -45,6 +55,46 @@ DEFAULT_ENGINE_TIMEOUT = 180.0
 INITIAL_RECONNECT_DELAY = 1.0
 MAX_RECONNECT_DELAY = 30.0
 STABLE_CONNECTION_SECONDS = 30.0
+DEFAULT_TRACE_DIR = ROOT / "logs" / "hanabi-live"
+H_GROUP_LEVELS = (*(str(level) for level in range(1, 26)), "max")
+
+T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class EngineSettings:
+    """How to run `hanabi-engine live-session`; each game may override the H-Group level."""
+
+    engine: Path
+    exact_world_limit: int = DEFAULT_EXACT_WORLD_LIMIT
+    exact_node_limit: int = DEFAULT_EXACT_NODE_LIMIT
+    convention: str = "h-group"
+    objective: str = "perfect-score"
+    h_group_level: str = "max"
+    timeout: float = DEFAULT_ENGINE_TIMEOUT
+
+    @property
+    def default_h_group_level(self) -> str | None:
+        """The level a new game starts at, or None without the H-Group convention."""
+        return self.h_group_level if self.convention == "h-group" else None
+
+    def command(self, h_group_level: str | None = None) -> list[str]:
+        command = [
+            str(self.engine),
+            "live-session",
+            "--exact-world-limit",
+            str(self.exact_world_limit),
+            "--exact-node-limit",
+            str(self.exact_node_limit),
+            "--convention",
+            self.convention,
+            "--objective",
+            self.objective,
+            "--include-planning-details",
+        ]
+        if self.convention == "h-group":
+            command += ["--h-group-level", h_group_level or self.h_group_level]
+        return command
 
 
 class WebSocketConnection(Protocol):
@@ -108,28 +158,22 @@ class HanabiEngineBot:
     def __init__(
         self,
         base_url: str,
-        engine_command: list[str],
+        settings: EngineSettings,
         username: str,
         password: str,
         debug: bool,
-        engine_timeout: float = DEFAULT_ENGINE_TIMEOUT,
         authenticator: Callable[[str, str, str], tuple[str, str]] = authenticate,
         engine_factory: Callable[[list[str], float], EngineSession] = PersistentEngine,
-        trace_recorder: TraceRecorder | None = None,
+        trace_recorder: TraceRecorder | NullTraceRecorder | None = None,
     ) -> None:
         self.base_url = base_url
         self.username = username
         self.password = password
-        self.engine_command = engine_command
+        self.settings = settings
         self.debug = debug
-        self.engine_timeout = engine_timeout
         self.authenticator = authenticator
         self.engine_factory = engine_factory
-        self.trace_recorder = trace_recorder
-        self.default_h_group_level = self._command_option(
-            engine_command,
-            "--h-group-level",
-        )
+        self.trace_recorder = trace_recorder or NullTraceRecorder()
         self.game_levels: dict[int, str] = {}
         self.tables: dict[int, dict[str, Any]] = {}
         self.games: dict[int, LiveGame] = {}
@@ -145,7 +189,7 @@ class HanabiEngineBot:
         )
 
     def run(self) -> None:
-        reconnect_delay = INITIAL_RECONNECT_DELAY
+        reconnect_delay: float | None = None
         try:
             while not self.stop_event.is_set():
                 try:
@@ -178,15 +222,14 @@ class HanabiEngineBot:
 
                 if self.stop_event.is_set():
                     break
-                if connected_seconds >= STABLE_CONNECTION_SECONDS:
-                    reconnect_delay = INITIAL_RECONNECT_DELAY
+                reconnect_delay = (
+                    INITIAL_RECONNECT_DELAY
+                    if reconnect_delay is None
+                    else next_reconnect_delay(reconnect_delay, connected_seconds)
+                )
                 log(f"Reconnecting in {reconnect_delay:g} seconds.")
                 if self.stop_event.wait(reconnect_delay):
                     break
-                reconnect_delay = next_reconnect_delay(
-                    reconnect_delay,
-                    0,
-                )
         finally:
             self.shutdown()
 
@@ -319,15 +362,10 @@ class HanabiEngineBot:
             return
         query = len(parts) == 1
         level = None if query else parts[1].lower()
-        if level is not None and level != "max":
-            try:
-                number = int(level)
-            except ValueError:
-                number = 0
-            if not 1 <= number <= 25 or level != str(number):
-                self.reply(requester, "Level must be 1 through 25, or max.")
-                return
-        if self.default_h_group_level is None:
+        if level is not None and level not in H_GROUP_LEVELS:
+            self.reply(requester, "Level must be 1 through 25, or max.")
+            return
+        if self.settings.default_h_group_level is None:
             self.reply(requester, "This bot is not running the H-Group convention.")
             return
 
@@ -343,7 +381,7 @@ class HanabiEngineBot:
             current_level = (
                 game.h_group_level
                 if game is not None
-                else self.game_levels.get(active_table, self.default_h_group_level)
+                else self.game_levels.get(active_table, self.settings.default_h_group_level)
             )
             if query:
                 display = self._level_display(str(current_level))
@@ -428,7 +466,7 @@ class HanabiEngineBot:
                 options=data["options"],
                 h_group_level=self.game_levels.get(
                     table_id,
-                    self.default_h_group_level,
+                    self.settings.default_h_group_level,
                 ),
                 generation=self.game_generation,
             )
@@ -472,20 +510,12 @@ class HanabiEngineBot:
             game = self.games.get(table_id)
             if game is None:
                 return
-            if (
-                game.spectating
-                or game.replay
-                or not game.action_list_loaded
-                or game.terminal
-                or game.current_player != int(game.our_player_index)
-                or game.last_decided_turn == game.turn
-                or game.in_flight
-            ):
+            if game.in_flight or not game.awaiting_our_move(game.turn):
                 return
             game.in_flight = True
-            turn = int(game.turn)
+            turn = game.turn
             action_count = len(game.actions)
-            generation = int(game.generation)
+            generation = game.generation
             snapshot = game.snapshot(action_count)
         try:
             self.executor.submit(
@@ -510,53 +540,27 @@ class HanabiEngineBot:
         generation: int,
         snapshot: dict[str, Any],
     ) -> None:
-        trace_context = None
+        trace = self.trace_recorder
+        context: DecisionContext | None = None
         try:
-            trace_context = self._trace(
-                "begin_decision",
-                table_id,
-                turn,
-                action_count,
-                generation,
-                snapshot,
+            context = self._trace(
+                partial(trace.begin_decision, table_id, turn, action_count, generation, snapshot)
             )
-            engine_response = self._request_action(
-                table_id,
-                action_count,
-                generation,
-                trace_context,
-            )
-            action_value = engine_response.get("action", engine_response)
-            if not isinstance(action_value, dict):
+            engine_response = self._request_action(table_id, action_count, generation, context)
+            action = engine_response.get("action", engine_response)
+            if not isinstance(action, dict):
                 raise EngineProcessError("engine response action is not a JSON object")
-            action = action_value
-            current = self._send_current_action(table_id, turn, generation, action)
-            if not current:
+            if self._send_current_action(table_id, turn, generation, action):
+                status = "sent"
+            else:
                 log(f"Discarding stale engine result for table {table_id}, turn {turn}.")
-                if trace_context is not None:
-                    self._trace(
-                        "finish_decision",
-                        trace_context,
-                        "stale",
-                        action=action,
-                    )
-                return
-            if trace_context is not None:
-                self._trace(
-                    "finish_decision",
-                    trace_context,
-                    "sent",
-                    action=action,
-                )
+                status = "stale"
+            if context is not None:
+                self._trace(partial(trace.finish_decision, context, status, action=action))
         except (EngineProcessError, OSError, TypeError, ValueError) as error:
             log(f"Engine failed on table {table_id}, turn {turn}: {error}")
-            if trace_context is not None:
-                self._trace(
-                    "finish_decision",
-                    trace_context,
-                    "failed",
-                    error=error,
-                )
+            if context is not None:
+                self._trace(partial(trace.finish_decision, context, "failed", error=error))
         finally:
             with self.lock:
                 game = self.games.get(table_id)
@@ -572,10 +576,7 @@ class HanabiEngineBot:
             if (
                 game is None
                 or game.generation != generation
-                or game.turn != turn
-                or game.current_player != game.our_player_index
-                or game.terminal
-                or game.last_decided_turn == turn
+                or not game.awaiting_our_move(turn)
                 or self.stop_event.is_set()
             ):
                 return False
@@ -591,8 +592,9 @@ class HanabiEngineBot:
         table_id: int,
         action_count: int,
         generation: int,
-        trace_context: dict[str, Any] | None = None,
+        trace_context: DecisionContext | None = None,
     ) -> dict[str, Any]:
+        trace = self.trace_recorder
         last_error: EngineProcessError | None = None
         for attempt in range(1, 3):
             with self.lock:
@@ -602,8 +604,8 @@ class HanabiEngineBot:
                 engine = game.engine
                 if engine is None:
                     engine = self.engine_factory(
-                        self._engine_command_for_game(game),
-                        self.engine_timeout,
+                        self.settings.command(game.h_group_level),
+                        self.settings.timeout,
                     )
                     game.engine = engine
                     game.engine_initialized = False
@@ -620,18 +622,13 @@ class HanabiEngineBot:
                     snapshot = game.snapshot(action_count)
                     payload = {"kind": "initialize", "snapshot": snapshot}
             if trace_context is not None:
-                self._trace("record_request", trace_context, attempt, payload)
+                self._trace(partial(trace.record_request, trace_context, attempt, payload))
             try:
                 response = engine.request(payload)
             except EngineProcessError as error:
                 last_error = error
                 if trace_context is not None:
-                    self._trace(
-                        "record_engine_error",
-                        trace_context,
-                        attempt,
-                        error,
-                    )
+                    self._trace(partial(trace.record_engine_error, trace_context, attempt, error))
                 with self.lock:
                     game = self.games.get(table_id)
                     if game is not None and game.engine is engine:
@@ -639,12 +636,7 @@ class HanabiEngineBot:
                 engine.close()
                 continue
             if trace_context is not None:
-                self._trace(
-                    "record_response",
-                    trace_context,
-                    attempt,
-                    response,
-                )
+                self._trace(partial(trace.record_response, trace_context, attempt, response))
             with self.lock:
                 game = self.games.get(table_id)
                 if game is None or game.generation != generation:
@@ -655,11 +647,11 @@ class HanabiEngineBot:
         assert last_error is not None
         raise last_error
 
-    def _trace(self, method: str, *args: Any, **kwargs: Any) -> Any:
-        if self.trace_recorder is None:
-            return None
+    @staticmethod
+    def _trace(record: Callable[[], T]) -> T | None:
+        """Runs one trace write; a failed write is logged and never interrupts play."""
         try:
-            return getattr(self.trace_recorder, method)(*args, **kwargs)
+            return record()
         except OSError as error:
             log(f"Could not write Hanabi Live trace data: {error}")
             return None
@@ -668,29 +660,6 @@ class HanabiEngineBot:
     def _close_game_engine(game: LiveGame | None) -> None:
         if game is not None:
             game.close_engine()
-
-    @staticmethod
-    def _command_option(command: list[str], option: str) -> str | None:
-        try:
-            index = command.index(option)
-        except ValueError:
-            return None
-        if index + 1 >= len(command):
-            return None
-        return command[index + 1]
-
-    def _engine_command_for_game(self, game: LiveGame) -> list[str]:
-        command = self.engine_command.copy()
-        level = game.h_group_level
-        if level is None:
-            return command
-        try:
-            index = command.index("--h-group-level")
-        except ValueError:
-            command.extend(["--h-group-level", str(level)])
-        else:
-            command[index + 1] = str(level)
-        return command
 
     def _reset_connection(self) -> None:
         with self.lock:
@@ -720,8 +689,7 @@ class HanabiEngineBot:
 
 
 def parse_arguments() -> argparse.Namespace:
-    repository = Path(__file__).resolve().parents[1]
-    default_engine = repository / "target" / "release" / "hanabi-engine"
+    default_engine = engine_binary("release")
     parser = argparse.ArgumentParser(
         description="Run Hanabi Engine as a player-safe Hanabi Live bot."
     )
@@ -767,8 +735,14 @@ def parse_arguments() -> argparse.Namespace:
     )
     parser.add_argument(
         "--h-group-level",
-        choices=tuple(str(level) for level in range(1, 26)) + ("max",),
+        choices=H_GROUP_LEVELS,
         default="max",
+    )
+    parser.add_argument(
+        "--trace-dir",
+        type=Path,
+        default=Path(os.getenv("HANABI_TRACE_DIR", DEFAULT_TRACE_DIR)),
+        help="directory for per-run player-safe traces (default: logs/hanabi-live)",
     )
     parser.add_argument("--debug", action="store_true")
     return parser.parse_args()
@@ -801,7 +775,6 @@ def run_with_signal_handlers(bot: HanabiEngineBot) -> None:
 
 def main() -> int:
     arguments = parse_arguments()
-    repository = Path(__file__).resolve().parents[1]
     if websocket is None:
         log(
             "error: websocket-client is not installed; run "
@@ -828,52 +801,43 @@ def main() -> int:
     if arguments.engine_timeout <= 0:
         log("error: the engine timeout must be positive")
         return 2
-    engine_command = [
-        str(engine),
-        "live-session",
-        "--exact-world-limit",
-        str(arguments.exact_world_limit),
-        "--exact-node-limit",
-        str(arguments.exact_node_limit),
-        "--convention",
-        arguments.convention,
-        "--objective",
-        arguments.objective,
-        "--include-planning-details",
-    ]
-    if arguments.convention == "h-group":
-        engine_command.extend(["--h-group-level", arguments.h_group_level])
-
+    settings = EngineSettings(
+        engine=engine,
+        exact_world_limit=arguments.exact_world_limit,
+        exact_node_limit=arguments.exact_node_limit,
+        convention=arguments.convention,
+        objective=arguments.objective,
+        h_group_level=arguments.h_group_level,
+        timeout=arguments.engine_timeout,
+    )
     profile = (
         f"H-Group {arguments.h_group_level}"
         if arguments.convention == "h-group"
         else "no convention"
     )
-    trace_root = repository / "logs" / "hanabi-live"
     try:
         trace_recorder = TraceRecorder(
-            trace_root,
+            arguments.trace_dir.expanduser(),
             {
                 "baseURL": arguments.base_url,
                 "username": username,
                 "profile": profile,
-                "engineCommand": engine_command,
-                "engineTimeoutSeconds": arguments.engine_timeout,
+                "engineCommand": settings.command(),
+                "engineTimeoutSeconds": settings.timeout,
             },
         )
         configure_log_file(trace_recorder.run_directory / "bot.log")
     except OSError as error:
-        log(f"error: could not create the default trace directory: {error}")
+        log(f"error: could not create the trace directory: {error}")
         return 2
     log(f"Connecting to {arguments.base_url} with {profile}.")
     log(f"Writing player-safe traces to {trace_recorder.run_directory}.")
     bot = HanabiEngineBot(
         base_url=arguments.base_url,
-        engine_command=engine_command,
+        settings=settings,
         username=username,
         password=password,
         debug=arguments.debug,
-        engine_timeout=arguments.engine_timeout,
         trace_recorder=trace_recorder,
     )
     try:

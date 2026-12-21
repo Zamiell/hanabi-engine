@@ -7,7 +7,7 @@ import subprocess
 import threading
 from collections import deque
 from pathlib import Path
-from typing import Any, Protocol, TextIO
+from typing import Any, NoReturn, Protocol, TextIO
 
 
 class EngineSession(Protocol):
@@ -81,58 +81,48 @@ class PersistentEngine:
 
     def request(self, payload: dict[str, Any]) -> dict[str, Any]:
         with self.request_lock:
-            self._ensure_started()
-            assert self.process is not None
-            assert self.process.stdin is not None
-            process = self.process
+            process = self._ensure_started()
             stdin = process.stdin
             assert stdin is not None
-            responses = self.responses
             try:
                 stdin.write(json.dumps(payload, separators=(",", ":")) + "\n")
                 stdin.flush()
-            except (BrokenPipeError, OSError) as error:
-                detail = self._failure_detail()
-                self._stop()
-                raise EngineProcessError(f"engine input failed: {detail}") from error
+            except OSError as error:
+                self._fail(f"engine input failed: {self._failure_detail()}", error)
 
             try:
-                line = responses.get(timeout=self.timeout)
+                line = self.responses.get(timeout=self.timeout)
             except queue.Empty as error:
-                self._stop()
-                raise EngineProcessError(
-                    f"engine did not respond within {self.timeout:g} seconds"
-                ) from error
+                self._fail(f"engine did not respond within {self.timeout:g} seconds", error)
             if line is None:
-                detail = self._failure_detail()
-                self._stop()
-                raise EngineProcessError(f"engine exited without a response: {detail}")
+                self._fail(f"engine exited without a response: {self._failure_detail()}")
             try:
                 response = json.loads(line)
             except json.JSONDecodeError as error:
-                self._stop()
-                raise EngineProcessError(f"engine returned invalid JSON: {error}") from error
+                self._fail(f"engine returned invalid JSON: {error}", error)
             if not isinstance(response, dict):
-                self._stop()
-                raise EngineProcessError("engine response is not a JSON object")
+                self._fail("engine response is not a JSON object")
             if "error" in response:
-                message = str(response["error"])
-                self._stop()
-                raise EngineProcessError(message)
+                self._fail(str(response["error"]))
             return response
+
+    def _fail(self, message: str, cause: BaseException | None = None) -> NoReturn:
+        """Stops the process, so the next request starts a fresh one, and raises."""
+        self._stop()
+        raise EngineProcessError(message) from cause
 
     def close(self) -> None:
         self.closed.set()
         self._stop()
 
-    def _ensure_started(self) -> None:
+    def _ensure_started(self) -> subprocess.Popen[str]:
         with self.process_lock:
             if self.closed.is_set():
                 raise EngineProcessError("engine session is closed")
             if self.process is not None and self.process.poll() is None:
-                return
+                return self.process
             try:
-                self.process = subprocess.Popen(
+                process = subprocess.Popen(
                     self.command,
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
@@ -143,25 +133,25 @@ class PersistentEngine:
                 )
             except OSError as error:
                 raise EngineProcessError(f"could not start engine: {error}") from error
+            self.process = process
             self.responses = queue.Queue()
             self.stderr.clear()
-            assert self.process.stdout is not None
-            assert self.process.stderr is not None
             stdout_thread = threading.Thread(
                 target=self._read_stdout,
-                args=(self.process.stdout, self.responses),
+                args=(process.stdout, self.responses),
                 name="hanabi-engine-stdout",
                 daemon=True,
             )
             stderr_thread = threading.Thread(
                 target=self._read_stderr,
-                args=(self.process.stderr,),
+                args=(process.stderr,),
                 name="hanabi-engine-stderr",
                 daemon=True,
             )
             self.reader_threads = [stdout_thread, stderr_thread]
             stdout_thread.start()
             stderr_thread.start()
+            return process
 
     @staticmethod
     def _read_stdout(stream: TextIO, responses: queue.Queue[str | None]) -> None:
