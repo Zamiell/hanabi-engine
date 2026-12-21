@@ -38,11 +38,66 @@ fn can_play_soon(view: &PlayerView, domain: IdentitySet, secured: IdentitySet) -
     })
 }
 
+/// The opportunities a root clue creates or forgoes. They depend on the
+/// root position alone, not on any frontier, so a line computes them at most
+/// once, on its first evaluated checkpoint.
+pub(super) struct RootOpportunities<'a> {
+    source: &'a PlayerView,
+    profile: HGroupProfile,
+    root: Action,
+    value: std::cell::OnceCell<Option<ProjectedPositionValue>>,
+}
+
+impl<'a> RootOpportunities<'a> {
+    pub(super) fn new(source: &'a PlayerView, profile: HGroupProfile, root: Action) -> Self {
+        Self {
+            source,
+            profile,
+            root,
+            value: std::cell::OnceCell::new(),
+        }
+    }
+
+    /// Adds the root's opportunities to `value`; `None` when they cannot be
+    /// assessed.
+    fn add_to(&self, value: &mut ProjectedPositionValue) -> Option<()> {
+        let opportunities = self.value.get_or_init(|| {
+            let mut opportunities = ProjectedPositionValue::default();
+            add_root_opportunities(self.source, self.profile, self.root, &mut opportunities)
+                .map(|()| opportunities)
+        });
+        let opportunities = opportunities.as_ref()?;
+        value.foregone_blind_plays = opportunities.foregone_blind_plays;
+        value.conditional_prompt_chains = opportunities.conditional_prompt_chains;
+        value.finesse_opportunities = opportunities.finesse_opportunities;
+        value.save_pressure = opportunities.save_pressure;
+        value.foregone_touch_opportunities = opportunities.foregone_touch_opportunities;
+        Some(())
+    }
+}
+
+/// [`evaluate_with`] for a single frontier of `root`'s line.
+#[cfg(test)]
 pub(super) fn evaluate(
     source: &PlayerView,
     frontier: &PlayerView,
     profile: HGroupProfile,
     root: Action,
+) -> Option<ProjectedPositionValue> {
+    evaluate_with(
+        source,
+        frontier,
+        profile,
+        &RootOpportunities::new(source, profile, root),
+    )
+}
+
+/// As [`evaluate`], with the root's opportunities shared across a line.
+pub(super) fn evaluate_with(
+    source: &PlayerView,
+    frontier: &PlayerView,
+    profile: HGroupProfile,
+    root: &RootOpportunities<'_>,
 ) -> Option<ProjectedPositionValue> {
     // Private-world hypotheses can change a teammate's action and the
     // resulting losses. They are not new knowledge earned by the original
@@ -80,7 +135,7 @@ fn evaluate_observed(
     source: &PlayerView,
     frontier: &PlayerView,
     profile: HGroupProfile,
-    root: Action,
+    root: &RootOpportunities<'_>,
 ) -> Option<ProjectedPositionValue> {
     let mut value = ProjectedPositionValue {
         score: narrow(frontier.play_stacks.iter().map(Vec::len).sum()),
@@ -346,7 +401,7 @@ fn evaluate_observed(
             }
         }
     }
-    add_root_opportunities(source, profile, root, &mut value)?;
+    root.add_to(&mut value)?;
     // Reserve a productive clue only for an evidenced opportunity, not an
     // invented identity on a future draw. Saves/repairs are reserved separately.
     let productive_clue = value.conditional_successors > 0

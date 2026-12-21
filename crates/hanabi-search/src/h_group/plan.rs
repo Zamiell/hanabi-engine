@@ -32,6 +32,17 @@ pub struct ProjectedConsequences {
     pub possible_bottom_deck_risk: Option<Card>,
 }
 
+impl ProjectedConsequences {
+    /// A discard, which refunds a clue unless the tokens are already full.
+    pub(crate) fn discard(clue_tokens: u8) -> Self {
+        Self {
+            discards: 1,
+            clues_gained: u8::from(clue_tokens < MAX_CLUE_TOKENS),
+            ..Self::default()
+        }
+    }
+}
+
 /// Important-card loss established in the projection's source perspective.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SavePrincipleViolation {
@@ -727,6 +738,10 @@ impl ConditionalPlan {
         alternative.after_step = self.evidence.steps.len();
         alternative.follow_up.depends_on = Some(alternative.after_step);
         self.evidence.alternatives.push(alternative);
+    }
+
+    pub(super) const fn first_rotation(&self) -> Option<crate::RotationCheckpoint> {
+        self.first_rotation
     }
 
     pub(super) fn assess(&mut self, value: Option<crate::ProjectedPositionValue>) {
