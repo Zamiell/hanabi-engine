@@ -240,7 +240,7 @@ impl LogicalDeductions {
             )
             .chain(view.discard_pile.iter().map(|(_, identity)| *identity))
         {
-            let count = &mut remaining_counts[identity_index(identity)];
+            let count = &mut remaining_counts[identity.index()];
             if *count == 0 {
                 return Err(InformationSetError::TooManyVisibleCopies(identity));
             }
@@ -341,7 +341,7 @@ fn visit_assignments(
         .find_map(|(candidate, identities)| (*candidate == card).then_some(*identities))
         .unwrap_or_default();
     for identity in identities.iter() {
-        let count = &mut remaining[identity_index(identity)];
+        let count = &mut remaining[identity.index()];
         if *count == 0 {
             continue;
         }
@@ -358,7 +358,7 @@ fn visit_assignments(
             result,
         );
         assignment.pop();
-        remaining[identity_index(identity)] += 1;
+        remaining[identity.index()] += 1;
         if result.end != HandAssignmentVisitEnd::Exhausted {
             return;
         }
@@ -797,7 +797,7 @@ fn set_known_identity(
 fn standard_counts() -> Counts {
     let mut counts = [0; IDENTITY_COUNT];
     for identity in all_identities() {
-        counts[identity_index(identity)] = identity.rank.copies();
+        counts[identity.index()] = identity.rank.copies();
     }
     counts
 }
@@ -806,10 +806,6 @@ fn all_identities() -> impl Iterator<Item = Card> {
     Suit::ALL
         .into_iter()
         .flat_map(|suit| Rank::ALL.into_iter().map(move |rank| Card::new(suit, rank)))
-}
-
-fn identity_index(card: Card) -> usize {
-    card.index()
 }
 
 fn identity_from_index(index: usize) -> Card {

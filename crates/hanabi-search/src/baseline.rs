@@ -1,6 +1,6 @@
 use core::fmt;
 
-use hanabi_core::{Action, CardId, GameStatus, MAX_CLUE_TOKENS, ObservedCard, PlayerId, Rank};
+use hanabi_core::{Action, CardId, GameStatus, MAX_CLUE_TOKENS, ObservedCard, PlayerId};
 
 use crate::{IdentitySet, LogicalDeductions};
 
@@ -33,46 +33,22 @@ struct AssessmentContext {
 
 impl AssessmentContext {
     fn new(view: &hanabi_core::PlayerView) -> Self {
-        let stack_heights = std::array::from_fn(|suit| {
-            u8::try_from(view.play_stacks[suit].len())
-                .expect("a standard stack has at most five cards")
-        });
-        let mut discarded_counts = [0_u8; 25];
-        for (_, card) in &view.discard_pile {
-            discarded_counts[card.suit.index() * 5 + card.rank.index()] += 1;
-        }
-        Self::from_counts(stack_heights, discarded_counts)
-    }
-
-    fn from_counts(stack_heights: [u8; 5], discarded_counts: [u8; 25]) -> Self {
-        let maximum_reachable_ranks = std::array::from_fn(|suit| {
-            let stack_height = stack_heights[suit];
-            Rank::ALL
-                .into_iter()
-                .find(|rank| {
-                    rank.number() > stack_height
-                        && discarded_counts[suit * 5 + rank.index()] == rank.copies()
-                })
-                .map_or(5, |rank| rank.number() - 1)
-        });
         Self {
-            stack_heights,
-            maximum_reachable_ranks,
+            stack_heights: view.stack_heights(),
+            maximum_reachable_ranks: view.max_reachable_ranks(),
         }
     }
 
     fn assess(&self, possibilities: IdentitySet) -> CardAssessment {
         CardAssessment {
-            certainly_playable: !possibilities.is_empty()
-                && possibilities
-                    .iter()
-                    .all(|card| card.rank.number() == self.stack_heights[card.suit.index()] + 1),
-            certainly_useless: !possibilities.is_empty()
-                && possibilities.iter().all(|card| {
-                    let rank = card.rank.number();
-                    rank <= self.stack_heights[card.suit.index()]
-                        || rank > self.maximum_reachable_ranks[card.suit.index()]
-                }),
+            certainly_playable: possibilities.all_nonempty(|card| {
+                card.rank.number() == self.stack_heights[card.suit.index()] + 1
+            }),
+            certainly_useless: possibilities.all_nonempty(|card| {
+                let rank = card.rank.number();
+                rank <= self.stack_heights[card.suit.index()]
+                    || rank > self.maximum_reachable_ranks[card.suit.index()]
+            }),
         }
     }
 }

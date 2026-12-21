@@ -7,7 +7,7 @@ use core::{
     cmp::{Ordering, Reverse},
     fmt,
 };
-use hanabi_core::Rank;
+use hanabi_core::{IDENTITY_COUNT, Rank};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct FutureCardQuality {
@@ -70,7 +70,7 @@ impl PartialOrd for FutureCardQuality {
 /// prevents many weak promises from being summed into one strong promise.
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
 pub struct SecuredCardQuality {
-    cards: [Option<FutureCardQuality>; 25],
+    cards: [Option<FutureCardQuality>; IDENTITY_COUNT],
 }
 
 impl fmt::Debug for SecuredCardQuality {

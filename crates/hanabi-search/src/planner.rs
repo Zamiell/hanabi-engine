@@ -4,7 +4,7 @@ mod majority;
 use core::{cmp::Ordering, fmt, str::FromStr};
 use std::{borrow::Cow, collections::HashMap};
 
-use hanabi_core::{Action, Clue, FullState, GameStatus, PlayerView, Rank, RuleError, Suit};
+use hanabi_core::{Action, Clue, FullState, GameStatus, MAX_SCORE, PlayerView, RuleError};
 
 use crate::{
     ConventionAction, ConventionAnalysis, ConventionPolicyTier, EnumerateWorldsError,
@@ -61,22 +61,7 @@ impl std::error::Error for ParsePlanningObjectiveError {}
 /// Highest score still reachable after accounting for exhausted identities.
 #[must_use]
 fn score_ceiling(state: &FullState) -> u8 {
-    let mut discarded = [[0_u8; 5]; 5];
-    for id in state.discard_pile() {
-        if let Some(card) = state.card(*id) {
-            discarded[card.suit.index()][card.rank.index()] += 1;
-        }
-    }
-    Suit::ALL
-        .iter()
-        .map(|suit| {
-            let played = state.play_stacks()[suit.index()].len();
-            let blocked = Rank::ALL.iter().position(|rank| {
-                rank.index() >= played && discarded[suit.index()][rank.index()] >= rank.copies()
-            });
-            u8::try_from(blocked.unwrap_or(5)).unwrap_or(5)
-        })
-        .sum()
+    state.max_reachable_ranks().iter().sum()
 }
 
 /// Deterministic belief-state planner configuration.
@@ -396,7 +381,7 @@ impl ProjectedPositionValue {
     }
     fn funded_completion_reserve(self, rotation: u8) -> Option<u8> {
         if rotation == 0
-            || self.score.saturating_add(self.secured_future_plays) != 25
+            || self.score.saturating_add(self.secured_future_plays) != MAX_SCORE
             || self.blocked_clued_cards != 0
             || self.exposed_critical_chops != 0
         {
@@ -1006,7 +991,7 @@ fn plan_move_inner(
             .iter()
             .map(Vec::len)
             .sum::<usize>()
-            == 24
+            == usize::from(MAX_SCORE) - 1
     {
         let proof = try_terminal_perfect_proof(
             information_set,
@@ -1412,7 +1397,7 @@ fn prove_unanimous_terminal_perfect(
             crate::budget::checkpoint();
             let mut advanced = world.clone();
             advanced.apply(evaluation.action)?;
-            if advanced.final_score() != Some(25) {
+            if advanced.final_score() != Some(MAX_SCORE) {
                 unanimous = false;
                 break;
             }
@@ -1503,6 +1488,7 @@ fn clue_effects(view: &PlayerView, target: usize, clue: Clue) -> (u8, u8, u8, bo
         return (0, 0, 0, false);
     };
     let oldest = hand.first().map(|card| card.id);
+    let stack_heights = view.stack_heights();
     hand.iter()
         .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
         .fold((0_u8, 0_u8, 0_u8, false), |value, card| {
@@ -1511,12 +1497,7 @@ fn clue_effects(view: &PlayerView, target: usize, clue: Clue) -> (u8, u8, u8, bo
             (
                 new + u8::from(!card.clues.has_positive_clue(clue)),
                 playable
-                    + u8::from(
-                        identity.rank.number()
-                            == u8::try_from(view.play_stacks[identity.suit.index()].len())
-                                .expect("a standard stack has at most five cards")
-                                + 1,
-                    ),
+                    + u8::from(identity.rank.number() == stack_heights[identity.suit.index()] + 1),
                 critical + u8::from(is_publicly_critical(view, identity)),
                 touched_oldest || oldest == Some(card.id),
             )
@@ -1527,12 +1508,7 @@ fn is_publicly_critical(view: &PlayerView, identity: hanabi_core::Card) -> bool 
     if view.play_stacks[identity.suit.index()].len() >= usize::from(identity.rank.number()) {
         return false;
     }
-    let discarded = view
-        .discard_pile
-        .iter()
-        .filter(|(_, card)| *card == identity)
-        .count();
-    discarded + 1 >= usize::from(identity.rank.copies())
+    view.is_last_copy(identity)
 }
 
 #[cfg(test)]
@@ -1772,7 +1748,7 @@ fn perfect_finish_actions(p: &crate::ProjectionEvidence) -> Option<usize> {
         && p.maximum_strikes() == 0
         && p.checkpoints
             .last()
-            .is_some_and(|point| point.value.score == 25))
+            .is_some_and(|point| point.value.score == MAX_SCORE))
     .then_some(p.steps.len())
 }
 
@@ -3180,7 +3156,7 @@ fn exact_value_upper_bound(worlds: &[FullState]) -> ExactActionValue {
         let ceiling = u64::from(score_ceiling(world));
         let reachable = final_round_score_bound(world).map_or(ceiling, |value| ceiling.min(value));
         bound.worlds += 1;
-        bound.perfect_worlds += u64::from(reachable == 25);
+        bound.perfect_worlds += u64::from(reachable == u64::from(MAX_SCORE));
         bound.score_sum += reachable;
         bound.score_ceiling_sum += ceiling;
     }
@@ -3189,10 +3165,7 @@ fn exact_value_upper_bound(worlds: &[FullState]) -> ExactActionValue {
 
 fn final_round_score_bound(world: &FullState) -> Option<u64> {
     let remaining = world.final_turns_remaining()?;
-    let heights = world
-        .play_stacks()
-        .each_ref()
-        .map(|stack| u8::try_from(stack.len()).expect("standard stack"));
+    let heights = world.stack_heights();
     Some(
         u64::from(world.score())
             + u64::from(final_round_max_plays(
@@ -3259,7 +3232,7 @@ fn terminal_value(state: &FullState) -> ExactActionValue {
         .expect("terminal states have an official score");
     ExactActionValue {
         worlds: 1,
-        perfect_worlds: u64::from(score == 25),
+        perfect_worlds: u64::from(score == MAX_SCORE),
         score_sum: u64::from(score),
         strikeout_worlds: u64::from(matches!(
             state.status(),
@@ -3328,6 +3301,7 @@ impl std::error::Error for PlannerError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hanabi_core::{Rank, Suit};
 
     /// The values at the 7-action checkpoint of the p4v0s1 #24 Chop Move
     /// Ignition branch. The 5 line is a point ahead with a token for its

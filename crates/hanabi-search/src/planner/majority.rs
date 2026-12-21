@@ -46,7 +46,7 @@ pub(super) fn probability(
     }) {
         return Ok(None);
     }
-    let mut counts = [0_u64; 25];
+    let mut counts = [0_u64; hanabi_core::IDENTITY_COUNT];
     for suit in hanabi_core::Suit::ALL {
         for rank in Rank::ALL {
             counts[Card::new(suit, rank).index()] = u64::from(rank.copies());
