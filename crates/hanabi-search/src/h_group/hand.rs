@@ -2,6 +2,12 @@ use hanabi_core::{Card, CardId, Clue, ObservedCard, ObservedEvent, PlayerId, Pla
 
 use super::CardSet;
 
+/// The starting hand size ([`hanabi_core::hand_size`]) at a table of
+/// `players`, as views count them.
+pub(crate) fn hand_size_for(players: usize) -> usize {
+    hanabi_core::hand_size(u8::try_from(players).unwrap_or(u8::MAX))
+}
+
 /// The cards in `target`'s hand that `clue` would touch, as `view` sees them.
 /// Cards whose identity the view does not show (the observer's own) are left
 /// out.
