@@ -33,7 +33,6 @@ pub(super) fn scheduled_clue_outcome(
     )
 }
 
-#[allow(clippy::too_many_lines)]
 pub(super) fn clue_line_value(
     source: &PlayerView,
     profile: HGroupProfile,
@@ -49,7 +48,54 @@ pub(super) fn clue_line_value(
     compiled.outcome(source, profile, baselines, canonical_kind)
 }
 
-#[allow(clippy::too_many_lines)]
+/// An exact commitment for a card in a hand the giver sees.
+fn exact_commitment(source: &PlayerView, card: CardId, identity: Card) -> Option<ActionCommitment> {
+    card_owner(source, card).map(|owner| ActionCommitment::exact(card, owner, identity))
+}
+
+/// Which consequences the clue itself causes, from the giver's view.
+struct ClueCause<'a> {
+    source: &'a PlayerView,
+    touched: &'a [CardId],
+    ignition_cards: &'a [CardId],
+}
+
+impl ClueCause<'_> {
+    /// The card is touched, or an earlier card of its suit is touched or ignited.
+    fn caused(&self, card: CardId, identity: Card) -> bool {
+        self.touched.contains(&card)
+            || self
+                .touched
+                .iter()
+                .chain(self.ignition_cards)
+                .copied()
+                .any(|touched_card| {
+                    super::sight_of(self.source, touched_card).is_seen_as(|touched_identity| {
+                        touched_identity.suit == identity.suit
+                            && touched_identity.rank.number() < identity.rank.number()
+                    })
+                })
+    }
+
+    /// The identity connects to a later touched card of its suit.
+    fn connects_to_focus(&self, identity: Card) -> bool {
+        self.touched.iter().copied().any(|touched_card| {
+            super::sight_of(self.source, touched_card).is_seen_as(|focus_identity| {
+                focus_identity.suit == identity.suit
+                    && identity.rank.number() < focus_identity.rank.number()
+            })
+        })
+    }
+}
+
+/// The outcome under construction, plus the giver's own action list and the
+/// connection cards any observer provisionally adds.
+struct OutcomeDraft {
+    value: LineOutcome,
+    giver_public_actions: Vec<ActionCommitment>,
+    provisional_connection_cards: super::CardSet,
+}
+
 pub(super) fn compile_uncached(
     source: &PlayerView,
     profile: HGroupProfile,
@@ -61,111 +107,237 @@ pub(super) fn compile_uncached(
         return None;
     };
     let touched = super::hand::touched_cards(source, target, clue);
-    let after_clue = compiled.after();
     let response_effects = demonstrated_response(source, profile, compiled, target, &touched);
-    let mut value = LineOutcome {
-        demonstrated_trash: response_effects.trash,
-        public_actions: response_effects.actions.clone(),
-        ..LineOutcome::default()
-    };
     let evidence = compiled.line_evidence(source, canonical_kind)?;
     debug_assert_eq!(evidence.observer, source.observer);
-    let ignition_cards = &evidence.ignition_cards;
-    let charm_focus = evidence.charm_focus;
-    let mut giver_public_actions = response_effects.actions;
-    let caused_by_clue = |card: CardId, identity: Card| {
-        touched.contains(&card)
-            || touched
-                .iter()
-                .chain(ignition_cards)
-                .copied()
-                .any(|touched_card| {
-                    super::sight_of(source, touched_card).is_seen_as(|touched_identity| {
-                        touched_identity.suit == identity.suit
-                            && touched_identity.rank.number() < identity.rank.number()
-                    })
-                })
+    let mut draft = OutcomeDraft {
+        value: LineOutcome {
+            demonstrated_trash: response_effects.trash,
+            public_actions: response_effects.actions.clone(),
+            ..LineOutcome::default()
+        },
+        giver_public_actions: response_effects.actions,
+        provisional_connection_cards: super::CardSet::default(),
     };
-    let connects_to_clue_focus = |identity: Card| {
-        touched.iter().copied().any(|touched_card| {
-            super::sight_of(source, touched_card).is_seen_as(|focus_identity| {
-                focus_identity.suit == identity.suit
-                    && identity.rank.number() < focus_identity.rank.number()
-            })
-        })
+    let cause = ClueCause {
+        source,
+        touched: &touched,
+        ignition_cards: &evidence.ignition_cards,
     };
-    let mut provisional_connection_cards = super::CardSet::default();
     for (player, baseline) in baselines.iter().enumerate() {
         let observer = PlayerId::from_index(player);
-        let projection = compiled.projection(observer)?;
-        let conflicts_with_giver = evidence.conflicting_observers.contains(&observer);
-        let after = projected_line_state(after_clue, &projection);
-        for belief in after.epistemic.own_beliefs() {
-            if let Some(old) = baseline.epistemic.belief(belief.card)
-                && old.identities != belief.identities
+        record_observer_delta(
+            &mut draft,
+            &cause,
+            profile,
+            compiled,
+            target,
+            observer,
+            baseline,
+            evidence.conflicting_observers.contains(&observer),
+        )?;
+    }
+    let OutcomeDraft {
+        mut value,
+        mut giver_public_actions,
+        provisional_connection_cards,
+    } = draft;
+    giver_public_actions.extend(
+        evidence
+            .ignition_cards
+            .iter()
+            .copied()
+            .filter_map(|card| exact_commitment(source, card, source.identity(card)?)),
+    );
+    if let Some(focus) = evidence.charm_focus {
+        // A Charm immediately schedules the Fourth-Finesse-Position card.
+        // Its untouched 4 remains a valuable long-term promise, but is not a
+        // deterministic continuation until the intervening 1, 2, and 3 are
+        // secured. Keep it in owner knowledge/protection without inflating
+        // immediate team-action coverage.
+        giver_public_actions.retain(|commitment| commitment.card != focus);
+        value
+            .public_actions
+            .retain(|commitment| commitment.card != focus);
+    }
+    let canonical_cards = evidence
+        .named
+        .as_ref()
+        .and_then(|line| line.playable_cards.as_ref());
+    retain_canonical_line(
+        source,
+        &mut value,
+        &mut giver_public_actions,
+        canonical_cards,
+        canonical_kind,
+        &touched,
+        &provisional_connection_cards,
+    );
+    // A canonical blind-play line commits to playing these slots, not to
+    // their provisional imagined identities. For example, p2 imagined on a
+    // visibly green 1 still produces a green-1 play in a Double Bluff. Count
+    // the compiled behavioral consequence instead of losing both actions
+    // when the provisional Finesse promises are filtered above.
+    if let Some(line) = &evidence.named {
+        for card in &line.blind_play_cards {
+            if let Some(commitment) = source
+                .identity(*card)
+                .filter(|identity| is_eventually_useful(source, *identity))
+                .and_then(|identity| exact_commitment(source, *card, identity))
             {
-                value
-                    .knowledge_changes
-                    .push(super::outcome::KnowledgeChange {
-                        owner: observer,
-                        card: belief.card,
-                        before: old.identities,
-                        after: belief.identities,
-                    });
+                giver_public_actions.push(commitment);
+                value.public_actions.push(commitment);
             }
         }
-        value.newly_playable.extend(
-            after
-                .playable_now
-                .iter()
-                .filter(|card| !baseline.playable_now.contains(card))
-                .map(|card| (observer, *card)),
-        );
-        if let Some(card) = baseline.chop
-            && (after.owner_promises.iter().any(|(known, _)| *known == card)
-                || after.chop_moved.contains(&card))
-        {
-            let distance = source
-                .current_player
-                .turns_until(observer, source.hands.len());
-            value.protection.push(super::outcome::ProtectionEffect {
-                owner: observer,
-                card,
-                deadline: source.turn + u32::try_from(distance).ok()?,
-            });
-        }
+    }
+    giver_public_actions
+        .sort_unstable_by_key(|commitment| (commitment.card.index(), commitment.owner.index()));
+    giver_public_actions.dedup();
+    record_recipient_consequences(source, &mut value);
+    value.action_coverage = giver_public_actions.len();
+    record_efficiency(
+        source,
+        profile,
+        compiled,
+        baselines,
+        &touched,
+        canonical_cards,
+        &giver_public_actions,
+        &mut value,
+    );
+    if let Some(line) = &evidence.named {
+        record_convention_line(&mut value, line, canonical_kind);
+    }
+    value.normalize();
+    Some(value)
+}
 
-        if baseline.chop != after.chop {
-            let safe_discard = super::decision::convention_known_trash_discard(
-                projection.deductions.view(),
-                &projection.inferred,
-            )
-            .is_some();
-            // Only protection-driven chop changes are an exchange. A clue
-            // causing an ordinary play is valued by the ensuing line.
-            if baseline
-                .chop
-                .is_some_and(|card| after.chop_moved.contains(&card))
-                && !safe_discard
-                && super::decision::fresh_trash_chop_move_focus(
-                    projection.deductions.view(),
-                    &projection.replay,
-                )
-                .is_none()
-                && super::frontier_value::worsened_chop_exposure(
-                    source,
-                    after_clue,
-                    profile,
-                    baseline.chop,
-                    after.chop,
-                )
-                .is_some()
-            {
-                value.worsened_chop_exposure = true;
-            }
+/// Records the size of the canonical named convention line. A fill-in may
+/// improve timing, but does not obtain a previously saved card again. Keep
+/// that benefit in actions/tempo, never invent a 1-for-1.
+fn record_convention_line(
+    value: &mut LineOutcome,
+    line: &super::compiled_line::NamedLineEvidence,
+    canonical_kind: Option<HGroupMoveKind>,
+) {
+    let action_count = line.secured_actions;
+    let connection_steps = line.connection_steps;
+    value.convention_action_count = Some(if canonical_kind == Some(HGroupMoveKind::PlayClue) {
+        // A normal Play line earns only its newly secured cards, not
+        // older scheduled predecessors or every alternative blind slot.
+        // Cap by the named line's size so unrelated downstream benefits
+        // do not become extra steps in that convention line.
+        // A compiled cross-suit line has explicit connector evidence;
+        // do not reconstruct it with the ordinary same-suit fallback.
+        let mut secured = value
+            .public_actions
+            .iter()
+            .map(|action| action.card)
+            .chain(value.protected_cards.iter().copied())
+            .collect::<Vec<_>>();
+        secured.sort_unstable();
+        secured.dedup();
+        secured.len().min(action_count)
+    } else {
+        action_count
+    });
+    value.convention_connection_steps = Some(connection_steps);
+}
+
+/// Records what the clue changes in one observer's projected line: their
+/// knowledge, new plays, protection, chop exposure, commitments, and new
+/// connection. Returns `None` when the observer's projection is missing.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one observer's delta reads the whole compiled clue context"
+)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one pass over the observer's before/after line states"
+)]
+fn record_observer_delta(
+    draft: &mut OutcomeDraft,
+    cause: &ClueCause<'_>,
+    profile: HGroupProfile,
+    compiled: &super::CompiledProspectiveClue,
+    target: PlayerId,
+    observer: PlayerId,
+    baseline: &ProjectedLineState,
+    conflicts_with_giver: bool,
+) -> Option<()> {
+    let source = cause.source;
+    let touched = cause.touched;
+    let after_clue = compiled.after();
+    let projection = compiled.projection(observer)?;
+    let after = projected_line_state(after_clue, &projection);
+    let value = &mut draft.value;
+    for belief in after.epistemic.own_beliefs() {
+        if let Some(old) = baseline.epistemic.belief(belief.card)
+            && old.identities != belief.identities
+        {
+            value
+                .knowledge_changes
+                .push(super::outcome::KnowledgeChange {
+                    owner: observer,
+                    card: belief.card,
+                    before: old.identities,
+                    after: belief.identities,
+                });
         }
-        record_clued_superpositions(&mut value, observer, &after);
-        let changed_connection_cards = after
+    }
+    value.newly_playable.extend(
+        after
+            .playable_now
+            .iter()
+            .filter(|card| !baseline.playable_now.contains(card))
+            .map(|card| (observer, *card)),
+    );
+    if let Some(card) = baseline.chop
+        && (after.owner_promises.iter().any(|(known, _)| *known == card)
+            || after.chop_moved.contains(&card))
+    {
+        let distance = source
+            .current_player
+            .turns_until(observer, source.hands.len());
+        value.protection.push(super::outcome::ProtectionEffect {
+            owner: observer,
+            card,
+            deadline: source.turn + u32::try_from(distance).ok()?,
+        });
+    }
+
+    if baseline.chop != after.chop {
+        let safe_discard = super::decision::convention_known_trash_discard(
+            projection.deductions.view(),
+            &projection.inferred,
+        )
+        .is_some();
+        // Only protection-driven chop changes are an exchange. A clue
+        // causing an ordinary play is valued by the ensuing line.
+        if baseline
+            .chop
+            .is_some_and(|card| after.chop_moved.contains(&card))
+            && !safe_discard
+            && super::decision::fresh_trash_chop_move_focus(
+                projection.deductions.view(),
+                &projection.replay,
+            )
+            .is_none()
+            && super::frontier_value::worsened_chop_exposure(
+                source,
+                after_clue,
+                profile,
+                baseline.chop,
+                after.chop,
+            )
+            .is_some()
+        {
+            value.worsened_chop_exposure = true;
+        }
+    }
+    record_clued_superpositions(value, observer, &after);
+    let changed_connection_cards =
+        after
             .connection_lines
             .iter()
             .flat_map(|(actor, focus, expected, cards)| {
@@ -179,129 +351,105 @@ pub(super) fn compile_uncached(
                 })
             })
             .collect::<super::CardSet>();
-        provisional_connection_cards.extend(changed_connection_cards.iter().copied());
-        let commitment_caused = |card: CardId, identity: Card| {
-            caused_by_clue(card, identity)
-                || after.causal_cards.contains(&card)
-                || changed_connection_cards.contains(&card)
-        };
-        let baseline_public_commitments = baseline.closed_public_commitments(source);
-        if observer == target {
-            giver_public_actions.extend(
-                after
-                    .closed_public_commitments(source)
-                    .iter()
-                    .copied()
-                    .filter(|commitment| !baseline_public_commitments.contains(commitment))
-                    .filter(|(card, identity)| commitment_caused(*card, *identity))
-                    .filter_map(|(card, identity)| {
-                        card_owner(source, card)
-                            .map(|owner| ActionCommitment::exact(card, owner, identity))
-                    }),
-            );
-            giver_public_actions.extend(changed_connection_cards.iter().copied().filter_map(
-                |card| {
+    draft
+        .provisional_connection_cards
+        .extend(changed_connection_cards.iter().copied());
+    let commitment_caused = |card: CardId, identity: Card| {
+        cause.caused(card, identity)
+            || after.causal_cards.contains(&card)
+            || changed_connection_cards.contains(&card)
+    };
+    let baseline_public_commitments = baseline.closed_public_commitments(source);
+    let new_public_commitments = || {
+        after
+            .closed_public_commitments(source)
+            .into_iter()
+            .filter(|commitment| !baseline_public_commitments.contains(commitment))
+            .filter(|(card, identity)| commitment_caused(*card, *identity))
+            .filter_map(|(card, identity)| exact_commitment(source, card, identity))
+            .collect::<Vec<_>>()
+    };
+    let new_public_commitments = (observer == target || !conflicts_with_giver)
+        .then(new_public_commitments)
+        .unwrap_or_default();
+    if observer == target {
+        let giver_public_actions = &mut draft.giver_public_actions;
+        giver_public_actions.extend(new_public_commitments.iter().copied());
+        giver_public_actions.extend(changed_connection_cards.iter().copied().filter_map(|card| {
+            source
+                .identity(card)
+                .filter(|identity| is_eventually_useful(source, *identity))
+                .filter(|identity| !baseline_public_commitments.contains(&(card, *identity)))
+                .and_then(|identity| exact_commitment(source, card, identity))
+        }));
+        giver_public_actions.extend(
+            after
+                .connection_lines
+                .iter()
+                .flat_map(|(_, _, _, cards)| cards.iter().copied())
+                .filter_map(|card| {
                     source
                         .identity(card)
-                        .filter(|identity| is_eventually_useful(source, *identity))
+                        .filter(|identity| {
+                            cause.caused(card, *identity)
+                                || cause.connects_to_focus(*identity)
+                                || changed_connection_cards.contains(&card)
+                        })
                         .filter(|identity| {
                             !baseline_public_commitments.contains(&(card, *identity))
                         })
-                        .and_then(|identity| {
-                            card_owner(source, card)
-                                .map(|owner| ActionCommitment::exact(card, owner, identity))
-                        })
-                },
-            ));
-            giver_public_actions.extend(
-                after
-                    .connection_lines
-                    .iter()
-                    .flat_map(|(_, _, _, cards)| cards.iter().copied())
-                    .filter_map(|card| {
-                        source
-                            .identity(card)
-                            .filter(|identity| {
-                                caused_by_clue(card, *identity)
-                                    || connects_to_clue_focus(*identity)
-                                    || changed_connection_cards.contains(&card)
-                            })
-                            .filter(|identity| {
-                                !baseline_public_commitments.contains(&(card, *identity))
-                            })
-                            .and_then(|identity| {
-                                card_owner(source, card)
-                                    .map(|owner| ActionCommitment::exact(card, owner, identity))
-                            })
-                    }),
-            );
-        }
-        if !conflicts_with_giver {
-            value.public_actions.extend(
-                after
-                    .closed_public_commitments(source)
-                    .iter()
-                    .copied()
-                    .filter(|commitment| !baseline_public_commitments.contains(commitment))
-                    .filter(|(card, identity)| commitment_caused(*card, *identity))
-                    .filter_map(|(card, identity)| {
-                        card_owner(source, card)
-                            .map(|owner| ActionCommitment::exact(card, owner, identity))
-                    }),
-            );
-        }
-        let baseline_owner_commitments = baseline.closed_owner_commitments(source);
-        let new_actions = after
+                        .and_then(|identity| exact_commitment(source, card, identity))
+                }),
+        );
+    }
+    let value = &mut draft.value;
+    if !conflicts_with_giver {
+        value.public_actions.extend(new_public_commitments);
+    }
+    let baseline_owner_commitments = baseline.closed_owner_commitments(source);
+    value.owner_actions.extend(
+        after
             .closed_owner_commitments(source)
-            .iter()
-            .copied()
+            .into_iter()
             .filter(|commitment| !baseline_owner_commitments.contains(commitment))
             .filter(|(card, identity)| commitment_caused(*card, *identity))
-            .filter_map(|(card, identity)| {
-                card_owner(source, card).map(|owner| ActionCommitment::exact(card, owner, identity))
-            })
-            .collect::<Vec<_>>();
-        value.owner_actions.extend(new_actions);
-        value
-            .protected_cards
-            .extend(
-                after
-                    .owner_promises
-                    .iter()
-                    .filter_map(|(card, identities)| {
-                        (!baseline.owner_promises.iter().any(|(old, _)| old == card)
-                            // A connection can list alternative hidden slots.
-                            // The giver must not count every visible face in
-                            // that list as secured by the expected identity.
-                            && (touched.contains(card)
-                                || after.chop_moved.contains(card)
-                                || !changed_connection_cards.contains(card)
-                                || super::sight_of(source, *card).may_be(|actual| {
-                                    after.connection_lines.iter().any(|(_, _, expected, cards)| {
-                                        *expected == actual && cards.contains(card)
-                                    })
-                                }))
-                            && identities
-                                .iter()
-                                .any(|identity| commitment_caused(*card, identity)))
-                        .then_some(*card)
-                    }),
-            );
-        // A demonstrated trash clue protects unlabelled cards without
-        // making exact identity promises. Do not pool other observers'
-        // provisional chop-move alternatives into the chosen meaning.
-        if observer == target
-            && !touched.is_empty()
-            && touched.iter().all(|card| {
-                projection.knows_trash(
-                    *card,
-                    &baseline
-                        .giver_visible_promises
-                        .iter()
-                        .map(|(id, _)| *id)
-                        .collect(),
-                )
-            })
+            .filter_map(|(card, identity)| exact_commitment(source, card, identity)),
+    );
+    value.protected_cards.extend(
+        after
+            .owner_promises
+            .iter()
+            .filter_map(|(card, identities)| {
+                (!baseline.owner_promises.iter().any(|(old, _)| old == card)
+                        // A connection can list alternative hidden slots.
+                        // The giver must not count every visible face in
+                        // that list as secured by the expected identity.
+                        && (touched.contains(card)
+                            || after.chop_moved.contains(card)
+                            || !changed_connection_cards.contains(card)
+                            || super::sight_of(source, *card).may_be(|actual| {
+                                after.connection_lines.iter().any(|(_, _, expected, cards)| {
+                                    *expected == actual && cards.contains(card)
+                                })
+                            }))
+                        && identities
+                            .iter()
+                            .any(|identity| commitment_caused(*card, identity)))
+                .then_some(*card)
+            }),
+    );
+    // A demonstrated trash clue protects unlabelled cards without
+    // making exact identity promises. Do not pool other observers'
+    // provisional chop-move alternatives into the chosen meaning.
+    if observer == target && !touched.is_empty() {
+        let giver_visible_promises = baseline
+            .giver_visible_promises
+            .iter()
+            .map(|(id, _)| *id)
+            .collect::<super::CardSet>();
+        if touched
+            .iter()
+            .all(|card| projection.knows_trash(*card, &giver_visible_promises))
         {
             value.protected_cards.extend(
                 after
@@ -311,63 +459,54 @@ pub(super) fn compile_uncached(
                     .filter(|card| !baseline.chop_moved.contains(card)),
             );
         }
-        value
-            .known_trash
-            .extend(after.epistemic.own_beliefs().filter_map(|belief| {
-                if !touched.contains(&belief.card) {
-                    return None;
-                }
-                belief
-                    .known_identity()
-                    .filter(|identity| card_is_trash(source, *identity))
-                    .and_then(|_| {
-                        baseline
-                            .epistemic
-                            .belief(belief.card)
-                            .is_none_or(|prior| prior.known_identity().is_none())
-                            .then_some(belief.card)
-                    })
-            }));
-        if let Some(connection) = (!conflicts_with_giver)
-            .then_some(after.connection)
-            .flatten()
-            .filter(|connection| {
-                baseline
-                    .connection
-                    .is_none_or(|prior| prior.card != connection.card)
-                    && !baseline_public_commitments.iter().any(|(card, identity)| {
-                        *card == connection.card && *identity == connection.identity
-                    })
-            })
-        {
-            record_new_connection(&mut value, source, connection);
-        }
     }
-    giver_public_actions.extend(ignition_cards.iter().copied().filter_map(|card| {
-        source
-            .identity(card)
-            .and_then(|identity| card_owner(source, card).map(|owner| (card, owner, identity)))
-            .map(|(card, owner, identity)| ActionCommitment::exact(card, owner, identity))
-    }));
-    if let Some(focus) = charm_focus {
-        // A Charm immediately schedules the Fourth-Finesse-Position card.
-        // Its untouched 4 remains a valuable long-term promise, but is not a
-        // deterministic continuation until the intervening 1, 2, and 3 are
-        // secured. Keep it in owner knowledge/protection without inflating
-        // immediate team-action coverage.
-        giver_public_actions.retain(|commitment| commitment.card != focus);
-        value
-            .public_actions
-            .retain(|commitment| commitment.card != focus);
+    value
+        .known_trash
+        .extend(after.epistemic.own_beliefs().filter_map(|belief| {
+            if !touched.contains(&belief.card) {
+                return None;
+            }
+            belief
+                .known_identity()
+                .filter(|identity| card_is_trash(source, *identity))
+                .and_then(|_| {
+                    baseline
+                        .epistemic
+                        .belief(belief.card)
+                        .is_none_or(|prior| prior.known_identity().is_none())
+                        .then_some(belief.card)
+                })
+        }));
+    if let Some(connection) = (!conflicts_with_giver)
+        .then_some(after.connection)
+        .flatten()
+        .filter(|connection| {
+            baseline
+                .connection
+                .is_none_or(|prior| prior.card != connection.card)
+                && !baseline_public_commitments.iter().any(|(card, identity)| {
+                    *card == connection.card && *identity == connection.identity
+                })
+        })
+    {
+        record_new_connection(value, source, connection);
     }
-    // An observer's alternative Finesse reading is not an additional action
-    // in the canonical Bluff/Clandestine line. Keep only that line's cards,
-    // and never count two different identities on the same visible card.
-    // https://hanabi.github.io/level-11/#mistaking-a-layered-finesse-for-a-bluff
-    let canonical_cards = evidence
-        .named
-        .as_ref()
-        .and_then(|line| line.playable_cards.as_ref());
+    Some(())
+}
+
+/// An observer's alternative Finesse reading is not an additional action in
+/// the canonical Bluff/Clandestine line. Keep only that line's cards, and
+/// never count two different identities on the same visible card.
+/// <https://hanabi.github.io/level-11/#mistaking-a-layered-finesse-for-a-bluff>
+fn retain_canonical_line(
+    source: &PlayerView,
+    value: &mut LineOutcome,
+    giver_public_actions: &mut Vec<ActionCommitment>,
+    canonical_cards: Option<&Vec<CardId>>,
+    canonical_kind: Option<HGroupMoveKind>,
+    touched: &[CardId],
+    provisional_connection_cards: &super::CardSet,
+) {
     let consistent = |commitment: &ActionCommitment| {
         canonical_cards.is_none_or(|cards| {
             cards.contains(&commitment.card)
@@ -397,27 +536,11 @@ pub(super) fn compile_uncached(
                 || canonical_cards.is_none_or(|cards| cards.contains(card))
         });
     }
-    // A canonical blind-play line commits to playing these slots, not to
-    // their provisional imagined identities. For example, p2 imagined on a
-    // visibly green 1 still produces a green-1 play in a Double Bluff. Count
-    // the compiled behavioral consequence instead of losing both actions
-    // when the provisional Finesse promises are filtered above.
-    if let Some(line) = &evidence.named {
-        for card in &line.blind_play_cards {
-            if let Some((identity, owner)) = source
-                .identity(*card)
-                .filter(|identity| is_eventually_useful(source, *identity))
-                .zip(card_owner(source, *card))
-            {
-                let commitment = ActionCommitment::exact(*card, owner, identity);
-                giver_public_actions.push(commitment);
-                value.public_actions.push(commitment);
-            }
-        }
-    }
-    giver_public_actions
-        .sort_unstable_by_key(|commitment| (commitment.card.index(), commitment.owner.index()));
-    giver_public_actions.dedup();
+}
+
+/// Derives the behavioral consequences from the public actions, known
+/// trash, and protected cards.
+fn record_recipient_consequences(source: &PlayerView, value: &mut LineOutcome) {
     value
         .recipient_consequences
         .extend(value.public_actions.iter().map(|commitment| {
@@ -435,27 +558,44 @@ pub(super) fn compile_uncached(
                 },
             }
         }));
-    value
-        .recipient_consequences
-        .extend(value.known_trash.iter().filter_map(|card| {
-            card_owner(source, *card).map(|owner| RecipientCardConsequence {
-                card: *card,
-                owner,
-                identities: IdentitySet::default(),
-                disposition: RecipientCardDisposition::KnownTrash,
-            })
-        }));
-    value
-        .recipient_consequences
-        .extend(value.protected_cards.iter().filter_map(|card| {
-            card_owner(source, *card).map(|owner| RecipientCardConsequence {
-                card: *card,
-                owner,
-                identities: IdentitySet::default(),
-                disposition: RecipientCardDisposition::Protected,
-            })
-        }));
-    value.action_coverage = giver_public_actions.len();
+    let unlabelled = |card: &CardId, disposition| {
+        card_owner(source, *card).map(|owner| RecipientCardConsequence {
+            card: *card,
+            owner,
+            identities: IdentitySet::default(),
+            disposition,
+        })
+    };
+    value.recipient_consequences.extend(
+        value
+            .known_trash
+            .iter()
+            .filter_map(|card| unlabelled(card, RecipientCardDisposition::KnownTrash)),
+    );
+    value.recipient_consequences.extend(
+        value
+            .protected_cards
+            .iter()
+            .filter_map(|card| unlabelled(card, RecipientCardDisposition::Protected)),
+    );
+}
+
+/// Records the cards this clue newly obtains (Minimum Clue Value) and the
+/// hidden acquisitions whose identities remain unresolved.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "efficiency reads the compiled clue, baselines, and canonical line"
+)]
+fn record_efficiency(
+    source: &PlayerView,
+    profile: HGroupProfile,
+    compiled: &super::CompiledProspectiveClue,
+    baselines: &[ProjectedLineState],
+    touched: &[CardId],
+    canonical_cards: Option<&Vec<CardId>>,
+    giver_public_actions: &[ActionCommitment],
+    value: &mut LineOutcome,
+) {
     // Efficiency counts cards obtained by this clue, not already-clued
     // successors that become playable automatically. Those successors keep
     // their separate tempo/endpoint value. A red-2 Finesse through red 1 is
@@ -540,34 +680,6 @@ pub(super) fn compile_uncached(
         .collect();
     value.clue_efficiency =
         super::admission::minimum_clue_value(source, &previously_secured, directly_secured);
-    // A fill-in may improve timing, but does not obtain a previously saved
-    // card again. Keep that benefit in actions/tempo, never invent a 1-for-1.
-    if let Some(line) = &evidence.named {
-        let action_count = line.secured_actions;
-        let connection_steps = line.connection_steps;
-        value.convention_action_count = Some(if canonical_kind == Some(HGroupMoveKind::PlayClue) {
-            // A normal Play line earns only its newly secured cards, not
-            // older scheduled predecessors or every alternative blind slot.
-            // Cap by the named line's size so unrelated downstream benefits
-            // do not become extra steps in that convention line.
-            // A compiled cross-suit line has explicit connector evidence;
-            // do not reconstruct it with the ordinary same-suit fallback.
-            let mut secured = value
-                .public_actions
-                .iter()
-                .map(|action| action.card)
-                .chain(value.protected_cards.iter().copied())
-                .collect::<Vec<_>>();
-            secured.sort_unstable();
-            secured.dedup();
-            secured.len().min(action_count)
-        } else {
-            action_count
-        });
-        value.convention_connection_steps = Some(connection_steps);
-    }
-    value.normalize();
-    Some(value)
 }
 
 fn record_clued_superpositions(
@@ -653,7 +765,19 @@ fn demonstrated_response(
         return DemonstratedResponse::default();
     };
     let notes = super::convention_card_inferences(&deductions, &replay);
-    let inferred = super::infer_h_group_from_replay(&deductions, replay.clone(), profile);
+    let trash = trash
+        .into_iter()
+        .filter(|card| {
+            replay.cards.discard_now.contains(card)
+                || notes.iter().any(|note| {
+                    note.card == *card
+                        && note
+                            .identities
+                            .all_nonempty(|id| !is_eventually_useful(&after, id))
+                })
+        })
+        .collect();
+    let inferred = super::infer_h_group_from_replay(&deductions, replay, profile);
     let actions = compiled.projection(target).map_or_else(Vec::new, |before| {
         inferred
             .playable_now
@@ -668,18 +792,6 @@ fn demonstrated_response(
             })
             .collect()
     });
-    let trash = trash
-        .into_iter()
-        .filter(|card| {
-            replay.cards.discard_now.contains(card)
-                || notes.iter().any(|note| {
-                    note.card == *card
-                        && note
-                            .identities
-                            .all_nonempty(|id| !is_eventually_useful(&after, id))
-                })
-        })
-        .collect();
     DemonstratedResponse { trash, actions }
 }
 
