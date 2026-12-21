@@ -35,7 +35,6 @@ mod constraints;
 #[cfg(test)]
 mod coverage;
 mod decision;
-mod distribution;
 mod draw_distribution;
 mod duplicate_touch;
 mod efficiency;

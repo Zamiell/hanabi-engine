@@ -1,5 +1,8 @@
 //! Phase 1 of a clue: stalls that add only literal information, and
 //! required Fixes with the promises they repair.
+use crate::h_group::model::unique_in_order;
+use hanabi_core::ObservedEvent;
+
 use super::{ClueEvent, ReplayEvent, ReplayReducer};
 use crate::h_group::identity::is_trash_at;
 use crate::h_group::{
@@ -41,12 +44,7 @@ impl ReplayReducer {
         } = event;
 
         let priority_load = if rule_enabled(profile, HGroupRuleId::Priority) {
-            crate::h_group::recognition::retract_loaded_priority(
-                entry,
-                &self.hands,
-                &mut self.cards.forced_playable,
-                &mut self.signals,
-            )
+            self.retract_loaded_priority(entry)
         } else {
             IdentitySet::default()
         };
@@ -576,5 +574,67 @@ impl ReplayReducer {
                 None,
             );
         }
+    }
+}
+
+impl ReplayReducer {
+    /// Load Clues rewind provisional Priority notes before ordinary clue
+    /// meaning and Good Touch are computed, rather than after they have used
+    /// stale claims.
+    /// <https://hanabi.github.io/level-25/#the-load-clue>
+    fn retract_loaded_priority(&mut self, entry: &ObservedHistoryEntry) -> IdentitySet {
+        let hands = &self.hands;
+        let forced_playable: &mut CardSet = &mut self.cards.forced_playable;
+        let signals = &mut self.signals;
+        if let ObservedEvent::Clued {
+            target,
+            clue,
+            touched,
+            ..
+        } = &entry.event
+        {
+            // A clue matching a pending Priority connector but touching a
+            // different card is the Load Clue that disproves the provisional
+            // Finesse-Position interpretation.
+            let convention_facts = signals.facts();
+            let claims = convention_facts
+                .identity_claims()
+                .iter()
+                .filter(|claim| {
+                    claim.source == HGroupMoveKind::Priority
+                        && claim.cards.iter().any(|card| {
+                            hands[target.index()].contains(card)
+                                && convention_facts.active_priority().contains(card)
+                        })
+                        && claim.target == Some(*target)
+                        && clue.matches(claim.identity)
+                        && claim.cards.iter().all(|card| !touched.contains(card))
+                })
+                .collect::<Vec<_>>();
+            let canceled =
+                unique_in_order(claims.iter().flat_map(|claim| claim.cards.iter().copied()));
+            // Read live claims, not old journal entries for a card that may have
+            // received a different Priority promise after an earlier retraction.
+            let identities = claims
+                .iter()
+                .map(|claim| claim.identity)
+                .collect::<IdentitySet>();
+            for card in &canceled {
+                forced_playable.remove(card);
+            }
+            if !canceled.is_empty() {
+                push_signal(
+                    signals,
+                    entry,
+                    *target,
+                    Some(*target),
+                    HGroupMoveKind::Retraction,
+                    canceled,
+                    None,
+                );
+            }
+            return identities;
+        }
+        IdentitySet::default()
     }
 }

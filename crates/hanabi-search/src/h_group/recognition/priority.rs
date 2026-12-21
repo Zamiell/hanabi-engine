@@ -2,72 +2,11 @@
 //! <https://hanabi.github.io/level-25/>
 
 use super::{
-    CardId, CardSet, ConventionJournal, HGroupMoveKind, HGroupPhase, HGroupRuleEffects,
-    HGroupTurnContext, IdentitySet, ObservedEvent, ObservedHistoryEntry, PlayerView,
-    finesse_position_id, h_group_phase_at, is_playable_at, is_trash_at, push_signal,
+    CardSet, HGroupMoveKind, HGroupPhase, HGroupRuleEffects, HGroupTurnContext, IdentitySet,
+    ObservedEvent, PlayerView, finesse_position_id, h_group_phase_at, is_playable_at, is_trash_at,
+    push_signal,
 };
 use crate::h_group::play_order::BasicPriorityContext;
-use crate::h_group::unique_in_order;
-
-/// Load Clues rewind provisional Priority notes before ordinary clue meaning
-/// and Good Touch are computed, rather than after they have used stale claims.
-/// <https://hanabi.github.io/level-25/#the-load-clue>
-pub(in crate::h_group) fn retract_loaded_priority(
-    entry: &ObservedHistoryEntry,
-    hands: &[Vec<CardId>],
-    forced_playable: &mut CardSet,
-    signals: &mut ConventionJournal,
-) -> IdentitySet {
-    if let ObservedEvent::Clued {
-        target,
-        clue,
-        touched,
-        ..
-    } = &entry.event
-    {
-        // A clue matching a pending Priority connector but touching a
-        // different card is the Load Clue that disproves the provisional
-        // Finesse-Position interpretation.
-        let convention_facts = signals.facts();
-        let claims = convention_facts
-            .identity_claims()
-            .iter()
-            .filter(|claim| {
-                claim.source == HGroupMoveKind::Priority
-                    && claim.cards.iter().any(|card| {
-                        hands[target.index()].contains(card)
-                            && convention_facts.active_priority().contains(card)
-                    })
-                    && claim.target == Some(*target)
-                    && clue.matches(claim.identity)
-                    && claim.cards.iter().all(|card| !touched.contains(card))
-            })
-            .collect::<Vec<_>>();
-        let canceled = unique_in_order(claims.iter().flat_map(|claim| claim.cards.iter().copied()));
-        // Read live claims, not old journal entries for a card that may have
-        // received a different Priority promise after an earlier retraction.
-        let identities = claims
-            .iter()
-            .map(|claim| claim.identity)
-            .collect::<IdentitySet>();
-        for card in &canceled {
-            forced_playable.remove(card);
-        }
-        if !canceled.is_empty() {
-            push_signal(
-                signals,
-                entry,
-                *target,
-                Some(*target),
-                HGroupMoveKind::Retraction,
-                canceled,
-                None,
-            );
-        }
-        return identities;
-    }
-    IdentitySet::default()
-}
 
 #[expect(clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_priority_effects(

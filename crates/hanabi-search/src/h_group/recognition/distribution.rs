@@ -1,14 +1,14 @@
 //! Scheduling evidence for the intentional duplicate in a Distribution Clue.
 //! <https://hanabi.github.io/level-8/#the-distribution-clue>
 
-use super::{Card, PlayerId, Rank};
+use hanabi_core::{Card, PlayerId, Rank};
 
 pub(super) fn recognize(
-    context: &super::HGroupTurnContext<'_>,
-    view: &super::PlayerView,
-    effects: &mut super::HGroupRuleEffects<'_>,
+    context: &crate::h_group::HGroupTurnContext<'_>,
+    view: &crate::h_group::PlayerView,
+    effects: &mut crate::h_group::HGroupRuleEffects<'_>,
 ) {
-    let super::ObservedEvent::Clued {
+    let crate::h_group::ObservedEvent::Clued {
         giver,
         target,
         touched,
@@ -30,12 +30,14 @@ pub(super) fn recognize(
             hand.iter().filter_map(move |card| {
                 let committed = context.before.already_playing.contains(card)
                     || forced.contains(card)
-                    || super::was_clued_before(view, context.entry.turn, *card);
+                    || crate::h_group::was_clued_before(view, context.entry.turn, *card);
                 committed
                     .then(|| {
                         context.historical.identity(*card).or_else(|| {
-                            super::IdentitySet::from_facts(context.before.facts[card.index()])
-                                .single()
+                            crate::h_group::IdentitySet::from_facts(
+                                context.before.facts[card.index()],
+                            )
+                            .single()
                         })
                     })
                     .flatten()
@@ -44,22 +46,24 @@ pub(super) fn recognize(
         })
         .collect::<Vec<_>>();
     let hand = &context.before.hands[target.index()];
-    let mut gotten = super::protected_cards(
+    let mut gotten = crate::h_group::protected_cards(
         effects.explicitly_clued,
         effects.invisibly_clued,
         effects.chop_moved,
     );
     for card in touched {
-        if !super::was_clued_before(view, context.entry.turn, *card) {
+        if !crate::h_group::was_clued_before(view, context.entry.turn, *card) {
             gotten.remove(card);
         }
     }
-    let Some(focus) = super::focus(hand, touched, super::chop(hand, &gotten), &gotten) else {
+    let Some(focus) =
+        crate::h_group::focus(hand, touched, crate::h_group::chop(hand, &gotten), &gotten)
+    else {
         return;
     };
     let identities = context.historical.identity(focus).map_or_else(
-        || super::IdentitySet::from_facts(context.after.facts[focus.index()]),
-        super::IdentitySet::singleton,
+        || crate::h_group::IdentitySet::from_facts(context.after.facts[focus.index()]),
+        crate::h_group::IdentitySet::singleton,
     );
     let feasible = identities
         .iter()
@@ -79,12 +83,12 @@ pub(super) fn recognize(
         return;
     };
     effects.already_playing.insert(focus);
-    super::push_signal(
+    crate::h_group::push_signal(
         effects.signals,
         context.entry,
         *giver,
         Some(*target),
-        super::HGroupMoveKind::DistributionClue,
+        crate::h_group::HGroupMoveKind::DistributionClue,
         vec![focus],
         Some(*identity),
     );

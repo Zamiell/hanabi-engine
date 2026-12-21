@@ -28,7 +28,7 @@ pub(in crate::h_group) fn apply_positional_effects(
     let forced_playable = &mut *effects.forced_playable;
     let signals = &mut *effects.signals;
     if matches!(entry.event, ObservedEvent::Clued { .. }) {
-        crate::h_group::distribution::recognize(context, view, effects);
+        super::distribution::recognize(context, view, effects);
         return;
     }
     let (player, card, is_misplay) = match &entry.event {
