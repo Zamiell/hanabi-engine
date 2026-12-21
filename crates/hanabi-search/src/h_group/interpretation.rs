@@ -17,7 +17,7 @@ use super::{
     HGroupRuleId, HGroupState, HistoricalView, IdentityClaims, IdentitySet,
     KNOWN_TRASH_COLLATERAL_BONUS, LogicalDeductions, MAX_CLUE_TOKENS, MaterializedCardFact,
     ObservedCard, ObservedEvent, PlayerId, PlayerSet, PlayerView, Rank, RejectedConventionAction,
-    RequiredFix, StackTimeline, card_is_trash, chop, convention_information_value,
+    RequiredFix, StackTimeline, card_is_trash, chop, clue_score, convention_information_value,
     finesse_position, five_chop_moved_card, five_pulled_card, focus, infer_h_group_from_replay,
     is_convention_trash, is_critical_save_identity, is_eventually_useful, is_playable_at,
     is_playable_now, ordered_playable_cards, pending_card_allows_identity, preferred_due_play_card,
@@ -580,7 +580,8 @@ impl BasicClueContext<'_> {
             // and identity; hazard validation below still rejects unsafe team
             // projections.
             play_score = Some(
-                390 + 2 * u16::try_from(newly_informed.len()).unwrap_or(0)
+                clue_score::RECIPIENT_REPLAY_PLAY
+                    + 2 * u16::try_from(newly_informed.len()).unwrap_or(0)
                     + u16::from(matches!(clue, Clue::Suit(_))),
             );
         }
@@ -771,7 +772,7 @@ impl BasicClueContext<'_> {
                 Some(HGroupMoveKind::AnxietyPlay),
                 // Same base as one directly established play; let projected
                 // outcomes value the additionally protected/touched cards.
-                ClueValue::new(330 + u16::from(matches!(clue, Clue::Suit(_)))),
+                ClueValue::new(clue_score::DIRECT_PLAY + u16::from(matches!(clue, Clue::Suit(_)))),
                 CluePurpose::Advanced,
                 ClueSchedule::new(false, false),
                 0,
@@ -1739,7 +1740,7 @@ pub(super) fn advanced_clue_candidates(
         } else if rule_enabled(profile, HGroupRuleId::BasicStrategy) && fix {
             Some((HGroupMoveKind::FixClue, 500))
         } else if rule_enabled(profile, HGroupRuleId::EjectionsAndDischarges) && five_ejection {
-            Some((HGroupMoveKind::Ejection, 290))
+            Some((HGroupMoveKind::Ejection, clue_score::EJECTION))
         } else if rule_enabled(profile, HGroupRuleId::EjectionsAndDischarges) && unknown_discharge {
             Some((HGroupMoveKind::Discharge, 285))
         } else if rule_enabled(profile, HGroupRuleId::Elimination) && elimination {
@@ -1813,7 +1814,7 @@ pub(super) fn advanced_clue_candidates(
             && delayed.is_none()
             && reading.anyone_reads(view, HGroupMoveKind::Extra)
         {
-            Some((HGroupMoveKind::Extra, 145))
+            Some((HGroupMoveKind::Extra, clue_score::EXTRA))
         } else if off_chop_five
             && stalling
             && playable == 0
@@ -1865,7 +1866,8 @@ pub(super) fn advanced_clue_candidates(
         {
             classifications.push((
                 HGroupMoveKind::Bluff,
-                330 + 2 * u16::try_from(newly_touched.len().saturating_add(1)).unwrap_or(u16::MAX),
+                clue_score::BLUFF
+                    + 2 * u16::try_from(newly_touched.len().saturating_add(1)).unwrap_or(u16::MAX),
             ));
         }
         classifications.extend(classification);
@@ -2106,7 +2108,7 @@ const fn named_extra_score(kind: HGroupMoveKind) -> u16 {
         kind,
         HGroupMoveKind::SelfColorBluff | HGroupMoveKind::SelfColorDoubleBluff
     ) {
-        330
+        clue_score::BLUFF
     } else if matches!(
         kind,
         HGroupMoveKind::OutOfPositionEjection
@@ -2125,9 +2127,9 @@ const fn named_extra_score(kind: HGroupMoveKind) -> u16 {
             | HGroupMoveKind::ReplayEjection
             | HGroupMoveKind::PokeEjection
     ) {
-        290
+        clue_score::EJECTION
     } else {
-        145
+        clue_score::EXTRA
     }
 }
 
@@ -2345,7 +2347,7 @@ fn advanced_proposal(
         // needed only when the clue must beat the giver's otherwise-due
         // play; without that conflict, Clarity prefers an available
         // ordinary Save over the more complicated Ejection line.
-        score = score.max(450);
+        score = score.max(clue_score::URGENT_SAVE);
     }
     let score_is_low = view.play_stacks.iter().map(Vec::len).sum::<usize>() < 10;
     let unsafe_unsuppressed_play = (kind == HGroupMoveKind::ChopMove && !all_trash)
@@ -2661,7 +2663,11 @@ pub(super) fn save_clue_score(
     // not merely a seat. An occupied player can safely wait for their Save.
     // Whether the Save may preempt an existing play obligation is represented
     // separately on `ClueProposal`.
-    Some(if immediate_deadline { 450 } else { 400 })
+    Some(if immediate_deadline {
+        clue_score::URGENT_SAVE
+    } else {
+        clue_score::SAVE
+    })
 }
 
 /// The pre-clue promises a Play Clue's connection is scored against.
@@ -2752,7 +2758,7 @@ pub(super) fn play_clue_score(
         }
     }
     let base = if rank == height + 1 {
-        330
+        clue_score::DIRECT_PLAY
     } else {
         delayed_connection_score(
             cx,
@@ -2973,7 +2979,11 @@ pub(super) fn delayed_connection_score(
         let all_before_target = focus_identity.connectors(stack_height).all(|needed| {
             identity_plays_before_target(view, target, already_playing, pending_connections, needed)
         });
-        if all_before_target { 390 } else { 330 }
+        if all_before_target {
+            clue_score::QUEUED_DELAYED_PLAY
+        } else {
+            clue_score::DIRECT_PLAY
+        }
     };
     if pending_wholly_queued {
         if explicitly_clued.contains(&focus) && !focus_was_fixed {

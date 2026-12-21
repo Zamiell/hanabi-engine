@@ -52,7 +52,7 @@ pub(super) fn discard_priority(
     if (best.purpose() == CluePurpose::Save || best.score() < 425)
         && unloaded_hand_handoff(deductions, inferred, profile, best, discard)
     {
-        return Some(101 + i32::from(best.score()));
+        return Some(super::priority::CLUE_TIEBREAK + i32::from(best.score()));
     }
     let heights = view.stack_heights();
     let missing = Suit::ALL
@@ -108,7 +108,7 @@ pub(super) fn discard_priority(
     }
     // No current play is available (guarded above). This chooses who gives
     // the same funded clue before its recipient's turn, not whether to save.
-    Some(101 + i32::from(best.score()))
+    Some(super::priority::CLUE_TIEBREAK + i32::from(best.score()))
 }
 
 /// Prefer drawing into the hand with less known useful work, but only when

@@ -13,7 +13,7 @@ use super::{
     finesse_position, h_group_clue_candidates_from_replay, h_group_phase,
     h_group_rejected_clues_from_replay, infer_clue_to_self, is_convention_trash,
     is_critical_save_identity, is_eventually_useful, is_playable_now, ordered_playable_cards,
-    owner_knowledge_read_model, projected_h_group_replay, prospective_clue_primary_kind,
+    owner_knowledge_read_model, priority, projected_h_group_replay, prospective_clue_primary_kind,
     prospective_clue_view, prospective_play_has_unsafe_inference,
     prospective_team_clue_signal_kinds, replay_h_group, rule_enabled, was_clued_before,
 };
@@ -34,8 +34,6 @@ struct EndgameCompletionPlan {
     unresolved_cards: Vec<CardId>,
     known_plays: Vec<(PlayerId, Card)>,
 }
-
-const KNOWN_PLAY_PRIORITY: i32 = 525;
 
 pub(super) fn build_h_group_analysis(
     deductions: &LogicalDeductions,
@@ -1538,12 +1536,9 @@ fn positional_discard_is_valid_for(view: &PlayerView, player: PlayerId, discard:
 }
 
 /// A chop discard in a Double Discard situation could throw away the last
-/// copy just exposed by the previous discard; the team stalls instead. The
-/// priority is below every clue (100 + score), so any stall wins, while the
-/// discard stays legal when no clue exists.
+/// copy just exposed by the previous discard; the team stalls instead (see
+/// [`priority::DOUBLE_DISCARD`]).
 /// <https://hanabi.github.io/level-9/#double-discard-situations--double-discard-avoidance-dda-severity-2-stalling>
-const DOUBLE_DISCARD_PRIORITY: i32 = 50;
-
 fn double_discard_chop(view: &PlayerView, inferred: &HGroupInferences, card: CardId) -> bool {
     view.clue_tokens > 0
         && inferred.chops[view.observer.index()] == Some(card)
@@ -2192,12 +2187,12 @@ fn selected_discard_priority(
         return None;
     }
     if double_discard_chop(deductions.view(), inferred, card) {
-        return Some(DOUBLE_DISCARD_PRIORITY);
+        return Some(priority::DOUBLE_DISCARD);
     }
     if direct_play_completes_without_extra_token(deductions, profile, analysis, card) {
         // A valid transfer remains a candidate, but a surplus
         // token cannot outweigh the simpler funded completion.
-        return Some(KNOWN_PLAY_PRIORITY - 1);
+        return Some(priority::KNOWN_PLAY - 1);
     }
     early_game_clue_handoff_priority(deductions, profile, analysis, card)
         .or_else(|| {
@@ -2210,7 +2205,7 @@ fn selected_discard_priority(
             )
         })
         .or_else(|| deferred_teamwork_priority(deductions, profile, analysis, card))
-        .or(Some(100 + i32::from(score)))
+        .or(Some(priority::CLUE_BASE + i32::from(score)))
 }
 
 fn raw_h_group_action_priority(
@@ -2223,19 +2218,19 @@ fn raw_h_group_action_priority(
     if let Action::Play(card) = action
         && inferred.is_forced_play(card)
     {
-        return 900;
+        return priority::FORCED_PLAY;
     }
     if inferred
         .connection
         .is_some_and(|connection| action == Action::Play(connection.card))
     {
-        return 800;
+        return priority::CONNECTION_PLAY;
     }
     if inferred.connection.is_some_and(|connection| {
         paused_priority_play(deductions.view(), inferred, profile, connection)
             .is_some_and(|card| action == Action::Play(card))
     }) {
-        return 825;
+        return priority::PAUSED_PRIORITY_PLAY;
     }
     if inferred.connection.is_some_and(|connection| {
         analysis_clue_candidates(deductions, profile, analysis)
@@ -2254,23 +2249,21 @@ fn raw_h_group_action_priority(
         // Starting another valid connection is the strongest permitted
         // deferral: it creates multiple future plays while the demonstrated
         // layer remains safely parked.
-        return 850;
+        return priority::DEFERRING_CONNECTION_CLUE;
     }
     if inferred
         .discard_now
         .iter()
         .any(|card| action == Action::Discard(*card))
     {
-        return 600;
+        return priority::REQUIRED_DISCARD;
     }
     if inferred
         .playable_now
         .iter()
         .any(|card| action == Action::Play(*card))
     {
-        // A guaranteed play should beat a non-urgent save (score 400), while
-        // an emergency save for the very next player (450+) still preempts it.
-        return KNOWN_PLAY_PRIORITY;
+        return priority::KNOWN_PLAY;
     }
     if let Action::Discard(card) = action
         && let Some(priority) = selected_discard_priority(deductions, profile, analysis, card)
@@ -2280,9 +2273,9 @@ fn raw_h_group_action_priority(
     let clue_candidate = analysis_clue_candidates(deductions, profile, analysis)
         .iter()
         .find(|candidate| candidate.action == action);
-    let clue_priority = clue_candidate.map_or(25, |candidate| {
+    let clue_priority = clue_candidate.map_or(priority::UNADMITTED_CLUE, |candidate| {
         endgame_progress(deductions, profile, analysis, candidate).map_or_else(
-            || 100 + i32::from(candidate.score()),
+            || priority::CLUE_BASE + i32::from(candidate.score()),
             TerminalPlanProgress::encoded_priority,
         )
     });
@@ -2323,7 +2316,7 @@ fn adjust_clue_priority(
         // A Bluff/Ejection play is a demonstrated convention obligation, not
         // an ordinary exact play that may be parked for a more efficient clue.
         // Only a genuinely hard Fix or endangered Save can interrupt it.
-        clue_priority.min(500)
+        clue_priority.min(priority::YIELDING_CLUE_CAP)
     } else if !inferred.playable_now.is_empty()
         && clue_candidate.is_some_and(|candidate| {
             (candidate_can_preempt_current_play(candidate, inferred, &analysis.replay)
@@ -2336,7 +2329,7 @@ fn adjust_clue_priority(
         if clue_candidate.is_some_and(|candidate| {
             play_preserves_clue_for_free_teammate(deductions, profile, analysis, candidate)
         }) {
-            return clue_priority.min(KNOWN_PLAY_PRIORITY - 1);
+            return clue_priority.min(priority::KNOWN_PLAY - 1);
         }
         // A semantically strong setup clue can occupy several teammates while
         // the giver's exact play remains safely parked. Treating every known
@@ -2354,7 +2347,7 @@ fn adjust_clue_priority(
                         .filter(|identity| is_eventually_useful(deductions.view(), *identity))
                         .count(),
                 )
-                .unwrap_or(i32::MAX - 550)
+                .unwrap_or(i32::MAX - priority::PREEMPTING_CLUE_FLOOR)
             } else {
                 i32::from(matches!(
                     action,
@@ -2364,7 +2357,7 @@ fn adjust_clue_priority(
                     }
                 ))
             };
-        clue_priority.max(550 + preemption_value)
+        clue_priority.max(priority::PREEMPTING_CLUE_FLOOR + preemption_value)
     } else if !inferred.playable_now.is_empty()
         && clue_candidate.is_some_and(|candidate| {
             let view = deductions.view();
@@ -2384,7 +2377,7 @@ fn adjust_clue_priority(
         // to a valuable ordinary 2 Save for the next player as well as to an
         // off-turn clue; only a genuinely urgent Save or immediate occupancy
         // clue may preempt the obligation.
-        clue_priority.min(500)
+        clue_priority.min(priority::YIELDING_CLUE_CAP)
     } else {
         clue_priority
     }
@@ -2609,7 +2602,7 @@ fn early_game_clue_handoff_priority(
     }
     // Carry the value of the preserved clue, then apply only a one-point
     // scheduling tiebreak. Do not make safe trash intrinsically worth more.
-    Some(101 + i32::from(best.score()))
+    Some(priority::CLUE_TIEBREAK + i32::from(best.score()))
 }
 
 /// Values passing the final clue token when the next player can use the
@@ -2664,10 +2657,10 @@ fn deferred_teamwork_priority(
     }
     let best_immediate_clue = current_candidates
         .iter()
-        .map(|candidate| 100 + i32::from(candidate.score()))
+        .map(|candidate| priority::CLUE_BASE + i32::from(candidate.score()))
         .max()
         .unwrap_or(0);
-    Some(best_immediate_clue + 40 * i32::from(extra_actions))
+    Some(best_immediate_clue + priority::DEFERRED_TEAMWORK_PER_ACTION * i32::from(extra_actions))
 }
 
 /// Counts only a convention-established multi-action line when deciding

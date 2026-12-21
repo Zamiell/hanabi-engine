@@ -82,13 +82,13 @@ mod turn_context;
 use crate::ClueRecognition;
 use action_analysis::{CompiledHGroupAction, HGroupActionKind, HGroupActionSet};
 pub use action_preference::ActionPreference;
-use action_preference::TerminalPlanProgress;
+use action_preference::{TerminalPlanProgress, priority};
 use action_schedule::{ActionSchedule, StackTimeline};
 pub use action_schedule::{ActionWindow, TurnCommitment};
 use bluff::{
     BluffTargetKind, bluff_play_connects, bluff_target_kind_at, bluff_target_order_is_legal,
 };
-use candidate::{ClueProposal, CluePurpose, ClueSchedule, ClueValue};
+use candidate::{ClueProposal, CluePurpose, ClueSchedule, ClueValue, clue_score};
 use candidate_pipeline::CompiledClueAction;
 use claims::{IdentityClaims, claimed_identities_at_clue};
 use connection::{

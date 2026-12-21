@@ -3,6 +3,38 @@ use hanabi_core::{Action, CardId, PlayerId};
 use super::HGroupMoveKind;
 use crate::ClueRecognition;
 
+/// Base clue scores that several conventions share or compare against. Higher
+/// scores are preferred; [`super::priority::CLUE_BASE`] places them in the
+/// action-priority ladder. Kind-specific scores used once stay beside their
+/// move kind in `interpretation`.
+pub(super) mod clue_score {
+    /// A clue establishing one direct play. An Anxiety Play and a delayed
+    /// clue that waits a rotation start from the same base so that neither
+    /// outranks it.
+    pub(in crate::h_group) const DIRECT_PLAY: u16 = 330;
+    /// A Bluff's base before its touched-card bonus; Self Color Bluffs share
+    /// it.
+    pub(in crate::h_group) const BLUFF: u16 = 330;
+    /// A delayed Play Clue whose queued connectors all play before its
+    /// recipient's turn.
+    pub(in crate::h_group) const QUEUED_DELAYED_PLAY: u16 = 390;
+    /// A Play meaning reconstructed only by the recipient's replay, before
+    /// its informed-card and color bonuses.
+    pub(in crate::h_group) const RECIPIENT_REPLAY_PLAY: u16 = 390;
+    /// An Ejection; blind-play Extras conventions share it.
+    pub(in crate::h_group) const EJECTION: u16 = 290;
+    /// An Extra clue; the remaining Extras conventions share it.
+    pub(in crate::h_group) const EXTRA: u16 = 145;
+    /// A Save without an immediate deadline. A clue flagged as an urgent Save
+    /// keeps its urgency only at this strength or above.
+    pub(in crate::h_group) const SAVE: u16 = 400;
+    /// A Save whose recipient would otherwise lose the card on their next
+    /// turn. Clues at this score (protection bonus aside) are urgent for the
+    /// next player, and an Ejection that also protects a critical chop is
+    /// raised to it.
+    pub(in crate::h_group) const URGENT_SAVE: u16 = 450;
+}
+
 /// The proposed convention role; this label grants no principle exception.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum CluePurpose {
@@ -306,7 +338,7 @@ impl ClueProposal {
     pub(super) fn is_urgent_save(self) -> bool {
         // Comparative Teamwork and delay penalties order otherwise-valid
         // clues; they must not erase the semantic urgency of a critical Save.
-        self.semantics.schedule.urgent_save && self.value.semantic_strength() >= 400
+        self.semantics.schedule.urgent_save && self.value.semantic_strength() >= clue_score::SAVE
     }
 
     /// A non-immediate setup clue that may interrupt a demonstrated layer.
@@ -332,7 +364,7 @@ impl ClueProposal {
 
     /// A time-sensitive clue to the next player that may preempt occupancy.
     pub(super) fn is_urgent_for_next_player(self) -> bool {
-        self.score().saturating_sub(self.value.protection_bonus) >= 450
+        self.score().saturating_sub(self.value.protection_bonus) >= clue_score::URGENT_SAVE
             && (self.semantics.schedule.urgent_save || self.semantics.schedule.immediate_play)
     }
 
