@@ -2,7 +2,7 @@
 use super::{
     Action, ClueProposal, CluePurpose, HGroupMoveKind, HGroupProfile, HGroupState, LineOutcome,
     LogicalDeductions, MAX_CLUE_TOKENS, Rank, compiled_baseline_team, compiled_prospective_clue,
-    is_playable_now, next_player,
+    is_playable_now,
 };
 use crate::{CluePrincipleCheck, ConventionRejectionReason, PrincipleVerdict};
 
@@ -194,11 +194,7 @@ fn minimum_value(
     let Action::Clue { target, clue } = proposal.action else {
         unreachable!("clue proposal")
     };
-    let touched = source.hands[target.index()]
-        .iter()
-        .filter(|card| card.identity.is_some_and(|id| clue.matches(id)))
-        .map(|card| card.id)
-        .collect::<Vec<_>>();
+    let touched = super::hand::touched_cards(source, target, clue);
     let compiled = compiled_prospective_clue(source, profile, target, clue, &touched);
     let allowed_stall = permits_stall(deductions, replay, proposal);
     let mut mcv = match outcome {
@@ -287,11 +283,7 @@ fn good_touch(
     let Action::Clue { target, clue } = proposal.action else {
         unreachable!("clue proposal")
     };
-    let touched = source.hands[target.index()]
-        .iter()
-        .filter(|card| card.identity.is_some_and(|id| clue.matches(id)))
-        .map(|card| card.id)
-        .collect::<Vec<_>>();
+    let touched = super::hand::touched_cards(source, target, clue);
     let compiled = compiled_prospective_clue(source, profile, target, clue, &touched);
     let allowed_stall = permits_stall(deductions, replay, proposal);
     let promptable = replay.promptable();
@@ -460,13 +452,9 @@ fn response_safety(
     let Action::Clue { target, clue } = proposal.action else {
         unreachable!("clue proposal")
     };
-    let touched = source.hands[target.index()]
-        .iter()
-        .filter(|card| card.identity.is_some_and(|id| clue.matches(id)))
-        .map(|card| card.id)
-        .collect::<Vec<_>>();
+    let touched = super::hand::touched_cards(source, target, clue);
     let compiled = compiled_prospective_clue(source, profile, target, clue, &touched);
-    let reactor = next_player(source.current_player, source.hands.len());
+    let reactor = source.current_player.next_player(source.hands.len());
     let mut response = check(
         "responseSafety",
         PrincipleVerdict::Pass,

@@ -17,7 +17,7 @@ pub(super) fn scheduled_clue_outcome(
     let team = compiled_baseline_team(source, profile);
     let baselines = (0..source.hands.len())
         .map(|player| {
-            let observer = PlayerId::new(u8::try_from(player).ok()?);
+            let observer = PlayerId::from_index(player);
             Some(projected_line_state(
                 source,
                 team.projection(observer)?.as_ref(),
@@ -44,11 +44,7 @@ pub(super) fn clue_line_value(
     let Action::Clue { target, clue } = action else {
         return None;
     };
-    let touched = source.hands[target.index()]
-        .iter()
-        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-        .map(|card| card.id)
-        .collect::<Vec<_>>();
+    let touched = super::hand::touched_cards(source, target, clue);
     let compiled = compiled_prospective_clue(source, profile, target, clue, &touched)?;
     compiled.outcome(source, profile, baselines, canonical_kind)
 }
@@ -64,11 +60,7 @@ pub(super) fn compile_uncached(
     let Action::Clue { target, clue } = compiled.action() else {
         return None;
     };
-    let touched = source.hands[target.index()]
-        .iter()
-        .filter(|card| card.identity.is_some_and(|id| clue.matches(id)))
-        .map(|card| card.id)
-        .collect::<Vec<_>>();
+    let touched = super::hand::touched_cards(source, target, clue);
     let after_clue = compiled.after();
     let response_effects = demonstrated_response(source, profile, compiled, target, &touched);
     let mut value = LineOutcome {
@@ -133,18 +125,13 @@ pub(super) fn compile_uncached(
             && (after.owner_promises.iter().any(|(known, _)| *known == card)
                 || after.chop_moved.contains(&card))
         {
-            let distance = (observer.index() + source.hands.len() - source.current_player.index())
-                % source.hands.len();
+            let distance = source
+                .current_player
+                .turns_until(observer, source.hands.len());
             value.protection.push(super::outcome::ProtectionEffect {
                 owner: observer,
                 card,
-                deadline: source.turn
-                    + u32::try_from(if distance == 0 {
-                        source.hands.len()
-                    } else {
-                        distance
-                    })
-                    .ok()?,
+                deadline: source.turn + u32::try_from(distance).ok()?,
             });
         }
 
@@ -438,11 +425,9 @@ pub(super) fn compile_uncached(
                 card: commitment.card,
                 owner: commitment.owner,
                 identities: commitment.identities,
-                disposition: if !commitment.identities.is_empty()
-                    && commitment
-                        .identities
-                        .iter()
-                        .all(|identity| is_playable_now(source, identity))
+                disposition: if commitment
+                    .identities
+                    .all_nonempty(|identity| is_playable_now(source, identity))
                 {
                     RecipientCardDisposition::PlayNow
                 } else {
@@ -488,7 +473,7 @@ pub(super) fn compile_uncached(
     // An indirect clue may be unknown to its target until the next player
     // responds. Count that owner's newly established safe response, without
     // pooling every observer's provisional alternative connection.
-    let reactor = super::next_player(source.current_player, source.hands.len());
+    let reactor = source.current_player.next_player(source.hands.len());
     if let Some(response) = compiled.projection(reactor)
         && let Some(card) =
             super::preferred_due_play_card(response.deductions.view(), &response.inferred, profile)
@@ -643,7 +628,7 @@ fn demonstrated_response(
     if trash.is_empty() {
         return DemonstratedResponse::default();
     }
-    let actor = super::next_player(source.current_player, source.hands.len());
+    let actor = source.current_player.next_player(source.hands.len());
     if actor == target {
         return DemonstratedResponse::default();
     }
@@ -689,11 +674,9 @@ fn demonstrated_response(
             replay.cards.discard_now.contains(card)
                 || notes.iter().any(|note| {
                     note.card == *card
-                        && !note.identities.is_empty()
                         && note
                             .identities
-                            .iter()
-                            .all(|id| !is_eventually_useful(&after, id))
+                            .all_nonempty(|id| !is_eventually_useful(&after, id))
                 })
         })
         .collect();

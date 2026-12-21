@@ -3,8 +3,8 @@
 //! <https://hanabi.github.io/level-11/#bluffs-through-already-clued-cards>
 
 use super::{
-    Card, ClueProposal, CluePurpose, HGroupProfile, HGroupRuleId, IdentitySet, LogicalDeductions,
-    PlayerId, Rank, compiled_baseline_team, finesse_position, is_playable_now, rule_enabled,
+    ClueProposal, CluePurpose, HGroupProfile, HGroupRuleId, IdentitySet, LogicalDeductions,
+    PlayerId, compiled_baseline_team, finesse_position, is_playable_now, rule_enabled,
 };
 use hanabi_core::Action;
 
@@ -40,8 +40,9 @@ pub(super) fn evaluate(
             let projection = team.projection(actor)?;
             let card = finesse_position(hand, &projection.inferred.gotten(), 0)?;
             let identity = card.identity?;
-            let distance =
-                (index + source.hands.len() - source.current_player.index()) % source.hands.len();
+            let distance = source
+                .current_player
+                .seat_distance(actor, source.hands.len());
             (distance > 1
                 && is_playable_now(source, identity)
                 && !projection.inferred.playable_now.contains(&card.id))
@@ -70,18 +71,15 @@ pub(super) fn evaluate(
         .filter_map(|card| card.identity)
     {
         let rank = usize::from(saved.rank.number());
-        if !clue.matches(saved)
-            || rank < 2
-            || rank >= Rank::ALL.len()
-            || source.play_stacks[saved.suit.index()].len() + 2 != rank
-        {
+        let (Some(lower), Some(upper)) = (saved.predecessor(), saved.successor()) else {
+            continue;
+        };
+        if !clue.matches(saved) || source.play_stacks[saved.suit.index()].len() + 2 != rank {
             continue;
         }
-        let lower = Card::new(saved.suit, Rank::ALL[rank - 2]);
         if !anchors.iter().any(|(_, _, identity)| *identity == lower) {
             continue;
         }
-        let upper = Card::new(saved.suit, Rank::ALL[rank]);
         // The other copy may be in our own hand. Check its remaining physical
         // count and our legal domain; never inspect the simulator's hidden face.
         let accounted = source
@@ -102,13 +100,11 @@ pub(super) fn evaluate(
                     .is_some_and(|ids| ids.contains(upper))
                     && owner
                         .inferred
-                        .cards
-                        .iter()
-                        .find(|note| note.card == card.id)
+                        .card(card.id)
                         .is_none_or(|note| note.identities.contains(upper))
             })
         {
-            options = options.union(IdentitySet::singleton(saved));
+            options.insert(saved);
         }
     }
     // Alternatives, not independent promised points or a probability estimate.

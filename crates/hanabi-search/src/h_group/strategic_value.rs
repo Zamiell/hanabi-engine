@@ -121,10 +121,7 @@ pub(super) fn apply_strategic_clue_values(
         .filter(|value| value.convention_action_count.is_some())
         .map(|value| value.clue_efficiency)
         .max();
-    let current_stack_heights = std::array::from_fn(|suit| {
-        u8::try_from(source.play_stacks[suit].len())
-            .expect("a standard stack has at most five cards")
-    });
+    let current_stack_heights = source.stack_heights();
     let target_has_scheduled_play = |target: PlayerId| {
         scheduled_play_continuation_value(
             source,
@@ -288,19 +285,14 @@ pub(super) fn apply_strategic_clue_values(
         let giver_commitments =
             baselines[source.observer.index()].closed_public_commitments(source);
         let continues_established_suit = value.play_consequences().any(|consequence| {
-            let identity = consequence.identities.iter().next();
-            identity.is_some_and(|identity| {
-                consequence.identities.len() == 1
-                    && usize::from(identity.rank.number())
-                        > source.play_stacks[identity.suit.index()].len() + 1
-                    && ((source.play_stacks[identity.suit.index()].len() + 1)
-                        ..usize::from(identity.rank.number()))
-                        .all(|rank| {
-                            giver_commitments.iter().any(|(_, promised)| {
-                                promised.suit == identity.suit
-                                    && usize::from(promised.rank.number()) == rank
-                            })
-                        })
+            consequence.identities.single().is_some_and(|identity| {
+                let height = current_stack_heights[identity.suit.index()];
+                identity.rank.number() > height + 1
+                    && identity.connectors(height).all(|connector| {
+                        giver_commitments
+                            .iter()
+                            .any(|(_, promised)| *promised == connector)
+                    })
             })
         });
         if candidate.purpose() == super::CluePurpose::Play
@@ -451,9 +443,7 @@ fn bottom_deck_risk_protection(
     baselines: &[ProjectedLineState],
     value: &LineOutcome,
 ) -> usize {
-    let heights = std::array::from_fn(|suit| {
-        u8::try_from(source.play_stacks[suit].len()).expect("standard stack")
-    });
+    let heights = source.stack_heights();
     value
         .protected_cards
         .iter()
@@ -504,9 +494,7 @@ fn bottom_deck_risk_protection(
                     .count()
                     < usize::from(identity.rank.copies())
         })
-        .fold(IdentitySet::default(), |identities, identity| {
-            identities.union(IdentitySet::singleton(identity))
-        })
+        .collect::<IdentitySet>()
         .len()
 }
 
@@ -528,14 +516,10 @@ fn expiring_multi_card_opportunity(
     let Action::Clue { target, clue } = candidate.action else {
         return None;
     };
-    let touched = source.hands[target.index()]
-        .iter()
-        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-        .map(|card| card.id)
-        .collect::<Vec<_>>();
+    let touched = super::hand::touched_cards(source, target, clue);
     let evidence = compiled_prospective_clue(source, profile, target, clue, &touched)?
         .line_evidence(source, candidate.move_kind())?;
-    let reactor = super::next_player(source.current_player, source.hands.len());
+    let reactor = source.current_player.next_player(source.hands.len());
     let anchor = evidence.positional_anchor?;
     (card_owner(source, anchor) == Some(reactor)
         && super::sight_of(source, anchor).is_seen_as(|identity| is_playable_now(source, identity))
@@ -563,7 +547,7 @@ fn positional_opportunity_losses(
     if source.deck_size == 0 || !super::efficiency::needs_multi_card_clues(source) {
         return losses;
     }
-    let reactor = super::next_player(source.current_player, source.hands.len());
+    let reactor = source.current_player.next_player(source.hands.len());
     for alternative in candidates {
         if !matches!(
             alternative.move_kind(),
@@ -574,11 +558,7 @@ fn positional_opportunity_losses(
         let Action::Clue { target, clue } = alternative.action else {
             continue;
         };
-        let touched = source.hands[target.index()]
-            .iter()
-            .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-            .map(|card| card.id)
-            .collect::<Vec<_>>();
+        let touched = super::hand::touched_cards(source, target, clue);
         let Some(compiled) = compiled_prospective_clue(source, profile, target, clue, &touched)
         else {
             continue;
@@ -649,13 +629,11 @@ fn occupied_by_visible_connection(
     // the visible first layer succeeds without exposing it to its owner.
     replay
         .pending_connections
-        .iter()
+        .active()
         .filter(|connection| {
-            replay.pending_connections.is_active(connection)
-                && connection.cards.first().is_some_and(|card| {
-                    super::sight_of(source, *card)
-                        .is_seen_as(|actual| is_playable_now(source, actual))
-                })
+            connection.cards.first().is_some_and(|card| {
+                super::sight_of(source, *card).is_seen_as(|actual| is_playable_now(source, actual))
+            })
         })
         .map(|connection| connection.actor)
         .collect()
@@ -676,7 +654,7 @@ fn secured_critical_chop_deadline_value(
         .enumerate()
         .filter_map(|(player, baseline)| {
             let actor = PlayerId::from_index(player);
-            let distance = (player + player_count - source.current_player.index()) % player_count;
+            let distance = source.current_player.seat_distance(actor, player_count);
             if distance == 0
                 || occupied_by_connection.contains(&actor)
                 || scheduled_play_continuation_value(source, baseline, actor, stack_heights)
@@ -708,11 +686,11 @@ fn occupies_next_turn(
     mut heights: [u8; 5],
 ) -> bool {
     for offset in 1..source.hands.len() {
-        let seat = (source.current_player.index() + offset) % source.hands.len();
-        if seat == target.index() {
+        let seat = source.current_player.seat_after(offset, source.hands.len());
+        if seat == target {
             break;
         }
-        let state = &baselines[seat];
+        let state = &baselines[seat.index()];
         if let [card] = state.playable_now.as_slice()
             && let Some(identity) = source
                 .identity(*card)
@@ -724,11 +702,9 @@ fn occupies_next_turn(
     }
     value.play_consequences().any(|consequence| {
         consequence.owner == target
-            && !consequence.identities.is_empty()
             && consequence
                 .identities
-                .iter()
-                .all(|identity| is_playable_at(heights, identity))
+                .all_nonempty(|identity| is_playable_at(heights, identity))
     })
 }
 
@@ -766,15 +742,11 @@ fn preserves_visible_continuation(
         return false;
     }
     let player_count = source.hands.len();
-    let target_distance =
-        (target.index() + player_count - source.current_player.index()) % player_count;
+    let target_distance = source.current_player.seat_distance(target, player_count);
     if target_distance <= 1 {
         return false;
     }
-    let mut projected_heights = std::array::from_fn(|suit| {
-        u8::try_from(source.play_stacks[suit].len())
-            .expect("a standard stack has at most five cards")
-    });
+    let mut projected_heights = source.stack_heights();
     let Some((giver_value, _)) = scheduled_play_continuation_value(
         source,
         &baselines[source.current_player.index()],
@@ -785,8 +757,7 @@ fn preserves_visible_continuation(
     };
     let mut least_intervening_value = usize::MAX;
     for distance in 1..target_distance {
-        let player =
-            PlayerId::from_index((source.current_player.index() + distance) % player_count);
+        let player = source.current_player.seat_after(distance, player_count);
         let Some((value, identity)) = scheduled_play_continuation_value(
             source,
             &baselines[player.index()],
@@ -834,8 +805,7 @@ fn scheduled_play_continuation_value(
         state
             .owner_promises
             .iter()
-            .filter(|(_, identities)| identities.len() == 1)
-            .map(|(card, identities)| (*card, identities.iter().next().expect("singleton"))),
+            .filter_map(|(card, identities)| Some((*card, identities.single()?))),
     );
     commitments.extend(state.playable_now.iter().copied().filter_map(|card| {
         source
@@ -855,10 +825,9 @@ fn scheduled_play_continuation_value(
 
 fn visible_successor_depth(source: &PlayerView, identity: Card) -> usize {
     let mut depth = 0;
-    let mut rank = identity.rank.number();
-    while rank < Rank::Five.number() {
-        rank += 1;
-        let successor = Card::new(identity.suit, Rank::ALL[usize::from(rank - 1)]);
+    let mut card = identity;
+    while let Some(successor) = card.successor() {
+        card = successor;
         if !source
             .hands
             .iter()
@@ -880,11 +849,7 @@ fn clue_establishes_actor_recognized_action(
     let Action::Clue { target, clue } = action else {
         return Some(false);
     };
-    let touched = source.hands[target.index()]
-        .iter()
-        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-        .map(|card| card.id)
-        .collect::<Vec<_>>();
+    let touched = super::hand::touched_cards(source, target, clue);
     let compiled = compiled_prospective_clue(source, profile, target, clue, &touched)?;
     let baseline_team = compiled_baseline_team(source, profile);
     for player in 0..source.hands.len() {

@@ -302,7 +302,7 @@ fn continue_plan<const REUSE_SELECTED: bool>(
                     )
                     // Only the check the forecaster's own hidden card leaves
                     // open; other open checks still stop the forecast.
-                    && super::next_player(actor, public.hands.len()) == source.observer
+                    && actor.next_player(public.hands.len()) == source.observer
                     && checks.iter().all(|check| {
                         (check.verdict == crate::PrincipleVerdict::Unresolved)
                             == (check.principle == "responseSafety")
@@ -485,7 +485,7 @@ fn continue_plan<const REUSE_SELECTED: bool>(
                                 // Losing a last copy is a distinct critical-card
                                 // risk, not a risk that its other copy is bottom
                                 // deck. Do not count unknown 5s as BDR evidence.
-                                && !is_last_copy(&public, identity)
+                                && !public.is_last_copy(identity)
                                 && !public.hands.iter().flatten().any(|other| {
                                     other.id != card && (other.identity == Some(identity)
                                         || source_inferred.cards.iter().any(|note| {
@@ -704,7 +704,7 @@ pub(super) fn important_discard(
     if observed.is_some_and(|identity| !super::is_eventually_useful(source, identity)) {
         return (None, None);
     }
-    if observed.is_some_and(|identity| is_last_copy(source, identity)) {
+    if observed.is_some_and(|identity| source.is_last_copy(identity)) {
         return (Some(Loss::CriticalCard), None);
     }
     let Ok(deductions) = LogicalDeductions::new(source.clone()) else {
@@ -714,14 +714,9 @@ pub(super) fn important_discard(
     // A known replacement can support an intentional transfer. Merely having
     // an unknown slot which COULD contain another copy cannot justify a loss.
     let known = |id| {
-        source.identity(id).or_else(|| {
-            inferred
-                .cards
-                .iter()
-                .find(|note| note.card == id)
-                .filter(|note| note.identities.len() == 1)
-                .and_then(|note| note.identities.iter().next())
-        })
+        source
+            .identity(id)
+            .or_else(|| inferred.card(id).and_then(|note| note.identities.single()))
     };
     let Some(identity) = known(card) else {
         return (None, None);
@@ -729,7 +724,9 @@ pub(super) fn important_discard(
     if !super::is_eventually_useful(source, identity) {
         return (None, None);
     }
-    if is_last_copy(source, identity) {
+    // Physical last-copy loss includes 5s, unlike the non-5 Critical Save
+    // convention. BDR requires another copy that could be buried in the deck.
+    if source.is_last_copy(identity) {
         return (Some(Loss::CriticalCard), None);
     }
     if source
@@ -767,27 +764,14 @@ pub(super) fn important_discard(
         .collect::<Vec<_>>();
     // All intervening ranks must be clued/promised or on Finesse Position.
     // Mere visibility is only Phantom Playability and is not this invariant.
-    let save_violation = ((source.play_stacks[identity.suit.index()].len() + 1)
-        ..usize::from(identity.rank.number()))
-        .all(|rank| {
-            connectors.contains(&Card::new(identity.suit, hanabi_core::Rank::ALL[rank - 1]))
-        })
+    let save_violation = identity
+        .connectors(source.stack_heights()[identity.suit.index()])
+        .all(|connector| connectors.contains(&connector))
         .then_some(Loss::UniqueDelayedPlayable);
     // Even a distant connector can be stranded at the bottom of the deck.
     // Do not confuse absence of immediate Save urgency with a harmless loss.
     // https://hanabi.github.io/level-25/#the-load-clue
     (save_violation, Some(identity))
-}
-
-/// Physical last-copy loss includes 5s, unlike the non-5 Critical Save
-/// convention. BDR requires another copy that could be buried in the deck.
-fn is_last_copy(view: &PlayerView, identity: Card) -> bool {
-    view.discard_pile
-        .iter()
-        .filter(|(_, discarded)| *discarded == identity)
-        .count()
-        + 1
-        >= usize::from(identity.rank.copies())
 }
 
 fn final_assessment(
@@ -877,19 +861,12 @@ fn symbolic_identity(
 ) -> Option<Card> {
     source.identity(card).or_else(|| {
         inferences
-            .cards
-            .iter()
-            .find(|inference| inference.card == card)
-            .and_then(|inference| {
-                (inference.identities.len() == 1)
-                    .then(|| inference.identities.iter().next())
-                    .flatten()
-            })
+            .card(card)
+            .and_then(|inference| inference.identities.single())
             .or_else(|| {
                 deductions
                     .possible_identities(card)
-                    .filter(|identities| identities.len() == 1)
-                    .and_then(|identities| identities.iter().next())
+                    .and_then(crate::IdentitySet::single)
             })
     })
 }
@@ -906,18 +883,20 @@ fn safe_discard_domain(
     let deductions = LogicalDeductions::new(source.clone()).ok()?;
     let inferred = super::infer_h_group(&deductions, profile);
     let domain = super::chop_safety::discard_domain(&deductions, &inferred, profile, card)?;
-    (!domain.is_empty()
-        && domain.iter().all(|identity| {
+    domain
+        .all_nonempty(|identity| {
             !super::is_eventually_useful(source, identity)
                 || source
                     .hands
                     .iter()
                     .flatten()
                     .any(|held| held.id != card && held.identity == Some(identity))
-        }))
-    .then_some(domain)
+        })
+        .then_some(domain)
 }
 
+/// Unlike `hand::touched_cards`, a blank card counts as touched when its clue
+/// facts guarantee it; a blank card with contradictory facts gives `None`.
 fn touched_cards(source: &PlayerView, target: PlayerId, clue: Clue) -> Option<Vec<CardId>> {
     let hand = source.hands.get(target.index())?;
     let mut touched = Vec::new();
@@ -925,7 +904,7 @@ fn touched_cards(source: &PlayerView, target: PlayerId, clue: Clue) -> Option<Ve
         let matches = if let Some(identity) = card.identity {
             clue.matches(identity)
         } else {
-            let identities = crate::IdentitySet::from_mask(card.clues.identity_mask());
+            let identities = crate::IdentitySet::from_facts(card.clues);
             if identities.is_empty() {
                 return None;
             }

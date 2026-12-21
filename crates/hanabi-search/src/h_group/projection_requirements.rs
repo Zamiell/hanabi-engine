@@ -4,8 +4,7 @@
 use hanabi_core::{Action, Card, CardId, ObservedEvent, PlayerId, PlayerView};
 
 use super::{
-    HGroupInferences, HGroupMoveKind, HGroupPlayObligation, HiddenCardCondition, LogicalDeductions,
-    was_clued_before,
+    HGroupInferences, HGroupMoveKind, HiddenCardCondition, LogicalDeductions, was_clued_before,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -58,22 +57,19 @@ pub(super) fn compile(view: &PlayerView, notes: &HGroupInferences) -> Vec<Projec
     let mut requirements = Vec::new();
     for card in &view.hands[actor.index()] {
         // https://hanabi.github.io/level-25/#the-load-clue
-        if notes.cards.iter().any(|note| {
-            note.card == card.id && note.play_obligation == Some(HGroupPlayObligation::Forced)
-        }) && let Some(signal) = notes.signals.iter().rev().find(|signal| {
-            signal.kind == HGroupMoveKind::Priority
-                && signal.target == Some(actor)
-                && signal.cards.contains(&card.id)
-        }) && let Some(identity) = signal.identity
+        if notes.is_forced_play(card.id)
+            && let Some(signal) = notes.signals.iter().rev().find(|signal| {
+                signal.kind == HGroupMoveKind::Priority
+                    && signal.target == Some(actor)
+                    && signal.cards.contains(&card.id)
+            })
+            && let Some(identity) = signal.identity
         {
             // Later literal information can independently establish
             // the play. An old Priority signal must not keep a
             // superseded absence requirement alive after clarification.
-            let heights = std::array::from_fn(|suit| {
-                u8::try_from(view.play_stacks[suit].len())
-                    .expect("a Hanabi stack has at most five cards")
-            });
-            let useful_literal = crate::IdentitySet::from_mask(card.clues.identity_mask())
+            let heights = view.stack_heights();
+            let useful_literal = crate::IdentitySet::from_facts(card.clues)
                 .iter()
                 .filter(|possible| !super::is_trash_at(heights, *possible))
                 .collect::<Vec<_>>();
@@ -146,20 +142,7 @@ pub(super) fn assess(
 }
 
 fn all_copies_visible(view: &PlayerView, identity: Card) -> bool {
-    let accounted = view
-        .hands
-        .iter()
-        .flatten()
-        .filter(|card| card.identity == Some(identity))
-        .count()
-        + view
-            .play_stacks
-            .iter()
-            .flatten()
-            .chain(view.discard_pile.iter())
-            .filter(|(_, card)| *card == identity)
-            .count();
-    accounted >= usize::from(identity.rank.copies())
+    view.visible_copies(identity) >= identity.rank.copies()
 }
 
 fn assess_kind(view: &PlayerView, requirement: &ProjectionRequirement) -> DependencyStatus {

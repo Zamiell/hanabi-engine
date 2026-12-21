@@ -14,55 +14,28 @@ fn narrow(value: usize) -> u8 {
     u8::try_from(value).unwrap_or(u8::MAX)
 }
 
-fn unseen(view: &PlayerView, identity: Card) -> usize {
-    usize::from(identity.rank.copies()).saturating_sub(
-        view.hands
-            .iter()
-            .flatten()
-            .filter(|card| card.identity == Some(identity))
-            .count()
-            + view
-                .discard_pile
-                .iter()
-                .filter(|(_, card)| *card == identity)
-                .count()
-            + usize::from(
-                view.play_stacks[identity.suit.index()].len()
-                    >= usize::from(identity.rank.number()),
-            ),
-    )
-}
-
 fn critical(view: &PlayerView, identity: Card) -> bool {
-    is_eventually_useful(view, identity)
-        && view
-            .discard_pile
-            .iter()
-            .filter(|(_, card)| *card == identity)
-            .count()
-            + 1
-            >= usize::from(identity.rank.copies())
+    is_eventually_useful(view, identity) && view.is_last_copy(identity)
 }
 
 /// Feasibility, not a promise: all predecessors are played or visible.
 /// In particular, an ambiguous saved 2 is not a long-term hand burden when
 /// every remaining 1 is visible and can be obtained by the team.
 fn can_play_soon(view: &PlayerView, domain: IdentitySet, secured: IdentitySet) -> bool {
-    !domain.is_empty()
-        && domain.iter().all(|identity| {
-            !is_eventually_useful(view, identity)
-                || ((view.play_stacks[identity.suit.index()].len() + 1)
-                    ..usize::from(identity.rank.number()))
-                    .all(|rank| {
-                        let predecessor = Card::new(identity.suit, Rank::ALL[rank - 1]);
-                        secured.contains(predecessor)
-                            || view
-                                .hands
-                                .iter()
-                                .flatten()
-                                .any(|card| card.identity == Some(predecessor))
-                    })
-        })
+    let heights = view.stack_heights();
+    domain.all_nonempty(|identity| {
+        !is_eventually_useful(view, identity)
+            || identity
+                .connectors(heights[identity.suit.index()])
+                .all(|predecessor| {
+                    secured.contains(predecessor)
+                        || view
+                            .hands
+                            .iter()
+                            .flatten()
+                            .any(|card| card.identity == Some(predecessor))
+                })
+    })
 }
 
 pub(super) fn evaluate(
@@ -123,7 +96,7 @@ fn evaluate_observed(
     let mut mandatory_clues = 0_u8;
     let mut exposed_chops = IdentitySet::default();
     for player in 0..frontier.hands.len() {
-        let actor = PlayerId::new(narrow(player));
+        let actor = PlayerId::from_index(player);
         let (d, replay) = PerspectiveProjector::new(frontier, profile)
             .project(actor, PerspectiveDepth::NestedRecipients)?;
         let fresh_trash = super::decision::fresh_trash_chop_move_focus(d.view(), &replay).is_some();
@@ -151,7 +124,7 @@ fn evaluate_observed(
                 && old.is_some_and(|card| inferred.chop_moved.contains(&card))
                 && let Some(identity) = worsened_chop_exposure(source, frontier, profile, old, new)
             {
-                exposed_chops = exposed_chops.union(IdentitySet::singleton(identity));
+                exposed_chops.insert(identity);
             }
         }
         if let Some(identity) =
@@ -159,7 +132,7 @@ fn evaluate_observed(
                 .and_then(|card| card.identity)
                 .filter(|identity| is_playable_now(frontier, *identity))
         {
-            positional = positional.union(IdentitySet::singleton(identity));
+            positional.insert(identity);
         }
         if inferred.must_clue.contains(&actor) {
             mandatory_clues = mandatory_clues.saturating_add(1);
@@ -192,10 +165,9 @@ fn evaluate_observed(
             is_eventually_useful(frontier, identity)
                 && !frontier.hands.iter().flatten().any(|card| {
                     // The observer's own card counts when its clues name it.
-                    let known = card.identity.or_else(|| {
-                        let domain = IdentitySet::from_mask(card.clues.identity_mask());
-                        (domain.len() == 1).then(|| domain.iter().next()).flatten()
-                    });
+                    let known = card
+                        .identity
+                        .or_else(|| IdentitySet::from_facts(card.clues).single());
                     card.id != chop && known == Some(identity)
                 })
         }) {
@@ -224,11 +196,7 @@ fn evaluate_observed(
             });
         for card in &inferred.cards {
             let mut card_identified = false;
-            let established = card.promised_identity.or_else(|| {
-                (card.identities.len() == 1)
-                    .then(|| card.identities.iter().next())
-                    .flatten()
-            });
+            let established = card.promised_identity.or_else(|| card.identities.single());
             // A held, clued face is protected, but is not necessarily an
             // executable promise. Keep those concepts separate. Reviewed
             // p4v0s9 turn 10: 4s establishes p3 -> p4, whereas 2s merely
@@ -247,7 +215,7 @@ fn evaluate_observed(
                     super::sight_of(frontier, card.card).may_be(|actual| actual == *identity)
                 })
             {
-                committed = committed.union(IdentitySet::singleton(identity));
+                committed.insert(identity);
                 card_identified = true;
                 if bottom_deck_chop
                     && frontier.hands[player]
@@ -274,7 +242,7 @@ fn evaluate_observed(
                     super::sight_of(frontier, card.card).may_be(|actual| actual == *identity)
                 })
             {
-                secured = secured.union(IdentitySet::singleton(identity));
+                secured.insert(identity);
                 secured_by.push((card.card, identity));
                 if crate::diagnostics::enabled() {
                     secured_cards.push(crate::SecuredCard {
@@ -319,13 +287,14 @@ fn evaluate_observed(
     value.identified_future_plays = narrow(committed.len());
     // All prerequisites must also be established, not just visible, saved,
     // or guessed on a future draw. Count identities once across the team.
+    let frontier_heights = frontier.stack_heights();
     value.committed_future_plays = narrow(
         committed
             .iter()
             .filter(|identity| {
-                ((frontier.play_stacks[identity.suit.index()].len() + 1)
-                    ..usize::from(identity.rank.number()))
-                    .all(|rank| committed.contains(Card::new(identity.suit, Rank::ALL[rank - 1])))
+                identity
+                    .connectors(frontier_heights[identity.suit.index()])
+                    .all(|predecessor| committed.contains(predecessor))
             })
             .count(),
     );
@@ -360,10 +329,13 @@ fn evaluate_observed(
     );
     // Apply visible continuation value to every line, including root plays
     // and delayed clues, rather than granting a bonus only to direct clues.
+    let source_heights = source.stack_heights();
     for suit in Suit::ALL {
-        let height = frontier.play_stacks[suit.index()].len();
-        if height > source.play_stacks[suit.index()].len() && height < Rank::ALL.len() {
-            let next = Card::new(suit, Rank::ALL[height]);
+        let height = frontier_heights[suit.index()];
+        if height > source_heights[suit.index()]
+            && let Some(rank) = Rank::from_number(height + 1)
+        {
+            let next = Card::new(suit, rank);
             if frontier
                 .hands
                 .iter()
@@ -398,11 +370,12 @@ fn evaluate_observed(
 /// This measures remaining access, not the number of turns until a play.
 /// User-reviewed p4v0s1 opening comparison, September 15, 2026.
 fn secured_card_quality(frontier: &PlayerView, secured: IdentitySet) -> crate::SecuredCardQuality {
+    let heights = frontier.stack_heights();
     crate::SecuredCardQuality::from_cards(secured.iter().map(|identity| {
-        let missing_predecessors = ((frontier.play_stacks[identity.suit.index()].len() + 1)
-            ..usize::from(identity.rank.number()))
-            .filter(|rank| {
-                let predecessor = Card::new(identity.suit, Rank::ALL[*rank - 1]);
+        let missing_predecessors = identity
+            .connectors(heights[identity.suit.index()])
+            .filter(|predecessor| {
+                let predecessor = *predecessor;
                 !secured.contains(predecessor)
                     && !frontier
                         .hands
@@ -411,14 +384,13 @@ fn secured_card_quality(frontier: &PlayerView, secured: IdentitySet) -> crate::S
                         .any(|card| card.identity == Some(predecessor))
             })
             .count();
-        let visible_successor = identity.rank != Rank::Five
-            && frontier.hands.iter().flatten().any(|card| {
-                card.identity
-                    == Some(Card::new(
-                        identity.suit,
-                        Rank::ALL[identity.rank.index() + 1],
-                    ))
-            });
+        let visible_successor = identity.successor().is_some_and(|successor| {
+            frontier
+                .hands
+                .iter()
+                .flatten()
+                .any(|card| card.identity == Some(successor))
+        });
         crate::future_card_quality::FutureCardQuality {
             rank: identity.rank,
             missing_predecessors: narrow(missing_predecessors),
@@ -471,8 +443,8 @@ pub(super) fn conditional_successor(
     {
         return None;
     }
-    let successor = Card::new(played.suit, Rank::ALL[usize::from(played.rank.number())]);
-    if unseen(after, successor) == 0
+    let successor = played.successor()?;
+    if after.unseen_copies(successor) == 0
         || after
             .hands
             .iter()
@@ -588,10 +560,9 @@ fn add_root_opportunities(
             .filter_map(|card| card.identity)
             .filter(|identity| clue.matches(*identity) && is_playable_now(source, *identity))
         {
-            if touched.rank == Rank::Five {
+            let Some(next) = touched.successor() else {
                 continue;
-            }
-            let next = Card::new(touched.suit, Rank::ALL[usize::from(touched.rank.number())]);
+            };
             for (owner, hand) in source.hands.iter().enumerate() {
                 if hand.iter().any(|card| card.identity == Some(next)) {
                     // Conditional option: if this owner clues instead of
@@ -616,11 +587,7 @@ fn add_root_opportunities(
             .project(target, PerspectiveDepth::NestedRecipients)?;
         let owner = infer_h_group_from_replay(&owner_d, owner_replay, profile);
         let can_draw_before_discarding = !owner.playable_now.is_empty();
-        let touched = source.hands[target.index()]
-            .iter()
-            .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-            .map(|card| card.id)
-            .collect::<Vec<_>>();
+        let touched = super::hand::touched_cards(source, target, clue);
         let outcome = super::clue_outcome::scheduled_clue_outcome(source, profile, candidate)?;
         if outcome
             .newly_playable
@@ -642,18 +609,15 @@ fn add_root_opportunities(
         let critical_possible = match next_chop {
             Some(card) => card.identity.map_or_else(
                 || {
-                    IdentitySet::from_mask(card.clues.identity_mask())
-                        .iter()
-                        .any(|identity| unseen(source, identity) > 0 && critical(source, identity))
+                    IdentitySet::from_facts(card.clues).iter().any(|identity| {
+                        source.unseen_copies(identity) > 0 && critical(source, identity)
+                    })
                 },
                 |identity| critical(source, identity),
             ),
-            None => Suit::ALL.iter().any(|suit| {
-                Rank::ALL.iter().any(|rank| {
-                    let identity = Card::new(*suit, *rank);
-                    unseen(source, identity) > 0 && critical(source, identity)
-                })
-            }),
+            None => IdentitySet::all()
+                .iter()
+                .any(|identity| source.unseen_copies(identity) > 0 && critical(source, identity)),
         };
         if critical_possible {
             // Two Saves may be needed before the hand can safely discard.
@@ -663,13 +627,12 @@ fn add_root_opportunities(
         }
         if can_draw_before_discarding {
             value.foregone_touch_opportunities = narrow(
-                Suit::ALL
+                IdentitySet::all()
                     .iter()
-                    .flat_map(|suit| Rank::ALL.iter().map(move |rank| Card::new(*suit, *rank)))
                     .filter(|identity| {
                         clue.matches(*identity)
                             && is_eventually_useful(source, *identity)
-                            && unseen(source, *identity) > 0
+                            && source.unseen_copies(*identity) > 0
                             && !source.hands.iter().flatten().any(|card| {
                                 card.identity == Some(*identity)
                                     && was_clued_before(source, source.turn, card.id)
@@ -703,23 +666,19 @@ fn establishes_queued_play(
     let mut established = IdentitySet::default();
     for player in 0..source.hands.len() {
         let (d, replay) = PerspectiveProjector::new(source, profile).project(
-            PlayerId::new(narrow(player)),
+            PlayerId::from_index(player),
             PerspectiveDepth::NestedRecipients,
         )?;
         let inferred = infer_h_group_from_replay(&d, replay, profile);
         for card in &inferred.cards {
             if let Some(identity) = card
                 .promised_identity
-                .or_else(|| {
-                    (card.identities.len() == 1)
-                        .then(|| card.identities.iter().next())
-                        .flatten()
-                })
+                .or_else(|| card.identities.single())
                 .filter(|identity| {
                     super::sight_of(source, card.card).may_be(|actual| actual == *identity)
                 })
             {
-                established = established.union(IdentitySet::singleton(identity));
+                established.insert(identity);
             }
         }
     }
@@ -737,16 +696,14 @@ fn queued_play_from_knowledge(
     outcome: &super::LineOutcome,
     established: IdentitySet,
 ) -> bool {
+    let heights = source.stack_heights();
     let executable = |domain: IdentitySet| {
-        !domain.is_empty()
-            && domain.iter().all(|identity| {
-                is_eventually_useful(source, identity)
-                    && ((source.play_stacks[identity.suit.index()].len() + 1)
-                        ..usize::from(identity.rank.number()))
-                        .all(|rank| {
-                            established.contains(Card::new(identity.suit, Rank::ALL[rank - 1]))
-                        })
-            })
+        domain.all_nonempty(|identity| {
+            is_eventually_useful(source, identity)
+                && identity
+                    .connectors(heights[identity.suit.index()])
+                    .all(|predecessor| established.contains(predecessor))
+        })
     };
     outcome.knowledge_changes.iter().any(|change| {
         change.owner == target

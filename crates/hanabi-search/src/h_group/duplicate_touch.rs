@@ -36,11 +36,7 @@ pub(super) fn certify(
     let Action::Clue { target, clue } = proposal.action else {
         return None;
     };
-    let touched = source.hands[target.index()]
-        .iter()
-        .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
-        .map(|card| card.id)
-        .collect::<Vec<_>>();
+    let touched = super::hand::touched_cards(source, target, clue);
     let compiled = compiled_prospective_clue(source, profile, target, clue, &touched)?;
     let recipient = compiled.projection(target)?;
     let focus = recipient
@@ -181,34 +177,31 @@ fn safe_successor(
     let mut inferred = infer_h_group_from_replay(&d, replay, profile);
     if collateral.iter().any(|card| {
         !inferred
-            .cards
-            .iter()
-            .any(|note| note.card == *card && note.identities == IdentitySet::singleton(successor))
+            .card(*card)
+            .is_some_and(|note| note.identities == IdentitySet::singleton(successor))
     }) {
         return None;
     }
     let mut established = IdentitySet::default();
     for player in 0..public.hands.len() {
         let (d, replay) = PerspectiveProjector::new(public, profile).project(
-            PlayerId::new(u8::try_from(player).ok()?),
+            PlayerId::from_index(player),
             PerspectiveDepth::NestedRecipients,
         )?;
         let notes = infer_h_group_from_replay(&d, replay, profile);
         for note in &notes.cards {
-            if note.identities.len() == 1 {
-                let identity = note.identities.iter().next()?;
-                if super::sight_of(public, note.card).may_be(|actual| actual == identity) {
-                    established = established.union(note.identities);
-                }
+            if let Some(identity) = note.identities.single()
+                && super::sight_of(public, note.card).may_be(|actual| actual == identity)
+            {
+                established.insert(identity);
             }
         }
     }
-    for rank in
-        (public.play_stacks[successor.suit.index()].len() + 1)..usize::from(successor.rank.number())
+    if !successor
+        .connectors(public.stack_heights()[successor.suit.index()])
+        .all(|connector| established.contains(connector))
     {
-        if !established.contains(Card::new(successor.suit, super::Rank::ALL[rank - 1])) {
-            return None;
-        }
+        return None;
     }
     // Compare these indistinguishable notes with the normal play-order code;
     // a wrong first copy must fail, not be silently skipped using visible faces.
