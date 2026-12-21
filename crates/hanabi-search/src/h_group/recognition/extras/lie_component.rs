@@ -64,7 +64,7 @@ fn fix_clue_for_blockers(
 /// ordinary Play Clue, rather than being discarded or mislabeled as a Lie.
 ///
 /// Source: <https://hanabi.github.io/extras/special-finesses/#finesses-with-a-lie-component>
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(super) fn extended_finesse_plan(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,
@@ -290,7 +290,6 @@ pub(super) fn extended_finesse_plan(
     None
 }
 
-#[allow(clippy::too_many_lines)]
 pub(in crate::h_group::recognition) fn lie_component_fix_connection(
     context: &HGroupTurnContext<'_>,
     effects: &HGroupRuleEffects<'_>,

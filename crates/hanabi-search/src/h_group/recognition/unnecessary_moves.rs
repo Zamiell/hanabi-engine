@@ -8,9 +8,9 @@ use super::{
 };
 use crate::h_group::interpretation_resolution::supersedes;
 
-#[allow(clippy::too_many_lines)]
 /// Resolve the extra Ignition immediately: it can precede the Trash Push.
 /// <https://hanabi.github.io/level-24/#unnecessary-moves-with-known-trash--ignition>
+#[expect(clippy::too_many_lines)]
 fn apply_unnecessary_trash_push_at_clue(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,
@@ -158,7 +158,7 @@ fn apply_unnecessary_trash_push_at_clue(
     );
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_unnecessary_move_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,

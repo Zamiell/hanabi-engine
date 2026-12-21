@@ -7,7 +7,7 @@ use super::{
     is_playable_at, is_trash_at, push_signal, rule_enabled,
 };
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_emergency_discard_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,

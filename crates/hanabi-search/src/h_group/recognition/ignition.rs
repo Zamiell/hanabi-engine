@@ -9,7 +9,7 @@ use super::{
 use crate::h_group::interpretation_resolution::supersedes;
 use hanabi_core::MAX_CLUE_TOKENS;
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_ignition_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,

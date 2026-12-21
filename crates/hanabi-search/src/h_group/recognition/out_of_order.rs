@@ -8,7 +8,7 @@ use super::{
     protected_cards, push_signal, unassigned_finesse_ranks, was_clued_before,
 };
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_out_of_order_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,

@@ -10,7 +10,7 @@ use super::{
 };
 use crate::h_group::{EffectSource, ProvenancedCardSet};
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_ejection_discharge_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,

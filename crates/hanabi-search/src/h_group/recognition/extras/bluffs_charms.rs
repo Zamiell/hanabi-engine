@@ -9,7 +9,7 @@ use crate::h_group::interpretation_resolution::is_ignition;
 use hanabi_core::MAX_CLUE_TOKENS;
 
 /// Fake Saves, Self Color Bluffs, the trash Charms and the Trash Pull.
-#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+#[expect(clippy::too_many_lines)]
 pub(super) fn apply_bluff_and_charm_extras(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,

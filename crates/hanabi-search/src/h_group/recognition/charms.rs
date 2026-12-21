@@ -10,7 +10,7 @@ use super::{
     unassigned_finesse_ranks, was_clued_before,
 };
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_charm_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,

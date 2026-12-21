@@ -69,7 +69,7 @@ pub(in crate::h_group) fn retract_loaded_priority(
     IdentitySet::default()
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_priority_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,

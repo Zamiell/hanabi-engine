@@ -7,7 +7,7 @@ use super::{
     is_trash_at, push_signal,
 };
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_phantom_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,

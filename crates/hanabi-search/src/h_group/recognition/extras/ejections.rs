@@ -6,7 +6,7 @@ use super::{
 };
 
 /// The Ejection and Discharge extensions.
-#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+#[expect(clippy::too_many_lines)]
 pub(super) fn apply_ejection_extensions(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,

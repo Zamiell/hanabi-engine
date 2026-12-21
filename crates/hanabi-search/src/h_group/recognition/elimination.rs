@@ -109,7 +109,6 @@ fn another_copy_survives_discard(view: &PlayerView, turn: u32, identity: Card) -
     view.copies_removed_before(turn, identity) + 1 < identity.rank.copies()
 }
 
-#[allow(clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_elimination_resolution_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,

@@ -6,7 +6,7 @@ use super::{
     playable_at_finesse_position, push_signal,
 };
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_max_special_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,

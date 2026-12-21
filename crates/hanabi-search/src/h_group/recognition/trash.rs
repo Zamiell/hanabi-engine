@@ -94,7 +94,7 @@ pub(in crate::h_group) fn apply_trash_effects(
     }
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_trash_connection_refinements(
     context: &HGroupTurnContext<'_>,
     effects: &mut HGroupRuleEffects<'_>,

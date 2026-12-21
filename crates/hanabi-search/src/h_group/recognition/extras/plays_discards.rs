@@ -7,7 +7,7 @@ use super::{
 };
 
 /// Extras a play can carry.
-#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+#[expect(clippy::too_many_lines)]
 pub(super) fn apply_extra_play_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,

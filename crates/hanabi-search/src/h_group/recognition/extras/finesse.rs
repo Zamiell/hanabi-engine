@@ -10,7 +10,7 @@ use crate::h_group::EffectSource;
 use super::lie_component::{apply_lie_component_fix, extended_finesse_plan};
 
 /// Lie-component repairs, Continuation Clues and Just-in-Time Fixes.
-#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+#[expect(clippy::too_many_lines)]
 pub(super) fn apply_finesse_extras(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,

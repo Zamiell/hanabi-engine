@@ -6,7 +6,6 @@ use super::{
 };
 
 /// Transfer and Negative Self Chop Moves and the Promise Clue.
-#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 pub(super) fn apply_chop_move_and_promise_extras(
     context: &HGroupTurnContext<'_>,
     effects: &mut HGroupRuleEffects<'_>,

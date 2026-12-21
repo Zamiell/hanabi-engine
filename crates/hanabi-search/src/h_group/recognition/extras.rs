@@ -25,7 +25,6 @@ pub(super) use lie_component::lie_component_fix_connection;
 use plays_discards::{apply_extra_discard_effects, apply_extra_play_effects};
 pub(in crate::h_group) use special::apply_max_special_effects;
 
-#[allow(clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_extra_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,
@@ -138,7 +137,6 @@ pub(in crate::h_group) fn apply_extra_effects(
 }
 
 /// Extras a clue can carry.
-#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 fn apply_extra_clue_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,

@@ -7,7 +7,7 @@ use super::{
     previous_action, prior_superposition, push_signal, strictly_narrows,
 };
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_stall_effects(
     context: &HGroupTurnContext<'_>,
     view: &PlayerView,
