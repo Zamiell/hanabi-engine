@@ -183,11 +183,11 @@ card, and identity. The original legal `PlayerView` is never modified.
   also carry a lexicographic `ConventionPolicyTier`, so a heuristic number
   cannot outweigh a required action.
 - `perspective.rs` owns observer projection and hypothetical public transitions.
-  `TeamConventionSnapshot` groups lazy observer overlays for one coherent public
-  position, so candidate consumers share lifecycle state.
 - `prospective.rs` applies a proposed action once and shares its cached team
   snapshot between primary-meaning recognition, signal inspection, hazard
-  checks, and strategic evaluation.
+  checks, and strategic evaluation. In `prospective/snapshot.rs`,
+  `TeamConventionSnapshot` groups lazy observer overlays for one coherent public
+  position, so candidate consumers share lifecycle state.
 - `information_value.rs` compares valid alternative Fixes using the recipient's
   before/after identity domains. It prioritizes action certainty on
   convention-promised cards, estimated future clue savings, and identities
