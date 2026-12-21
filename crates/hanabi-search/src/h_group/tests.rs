@@ -579,7 +579,7 @@ fn final_play_clues_advance_the_plan_before_surplus_known_trash_discards() {
             "move {} should advance an outstanding final play ({expected_priority:?}) instead of creating a surplus clue token ({trash_priority:?})",
             turn + 1,
         );
-        assert_eq!(decision.preferred, Some(expected));
+        assert_eq!(decision.preferred_action, Some(expected));
     }
 }
 

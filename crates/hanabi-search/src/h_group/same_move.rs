@@ -142,7 +142,7 @@ pub(super) fn bottom_deck_chop_moves(
     analysis: &HGroupAnalysis,
 ) -> Vec<Action> {
     let view = deductions.view();
-    let already = super::infer_h_group(deductions, profile).chop_moved;
+    let already = &analysis.inferences().chop_moved;
     let known = |card: &hanabi_core::ObservedCard| {
         card.identity
             .or_else(|| crate::IdentitySet::from_facts(card.clues).single())

@@ -69,9 +69,6 @@ impl ConventionRequirements {
     }
 }
 
-/// The former name, kept until every caller says `ConventionRequirements`.
-pub(super) type ConventionConstraints = ConventionRequirements;
-
 #[cfg(test)]
 mod tests {
     use hanabi_core::CardId;

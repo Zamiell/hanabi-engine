@@ -448,18 +448,7 @@ impl SupportedConvention {
                 bottom_deck_chop_moves: Vec::new(),
             },
             Self::HGroup(profile) => {
-                let decision = crate::h_group::analyze_h_group_convention(deductions, profile);
-                ConventionAnalysis {
-                    clue_explanations: decision.clue_explanations,
-                    inferences: ConventionInferences::HGroup(Box::new(decision.inferences)),
-                    actions: decision.actions,
-                    rejected_actions: decision.rejected_actions,
-                    preferred_action: decision.preferred,
-                    forced_action: decision.forced,
-                    belief_constraints: decision.belief_constraints,
-                    same_move_preferences: decision.same_move_preferences,
-                    bottom_deck_chop_moves: decision.bottom_deck_chop_moves,
-                }
+                crate::h_group::analyze_h_group_convention(deductions, profile)
             }
         }
     }

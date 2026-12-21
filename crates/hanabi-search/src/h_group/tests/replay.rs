@@ -2775,7 +2775,7 @@ fn fifth_replay_bluff_interrupts_an_ordinary_clued_play() {
     ));
     let convention = analyze_h_group_convention(&d, HGroupProfile::Max);
     assert!(
-        convention.forced.is_none(),
+        convention.forced_action.is_none(),
         "an ordinary b5 play is not mandatory"
     );
     let analysis = crate::analyze_position(
@@ -6644,7 +6644,7 @@ fn reviewed_yellow_clue_cannot_duplicate_its_own_new_finesse() {
     assert!(!notes.discard_now.contains(&CardId::new(42)));
     assert!(notes.playable_now.contains(&CardId::new(42)));
     assert_eq!(
-        analyze_h_group_convention(&d, HGroupProfile::Max).preferred,
+        analyze_h_group_convention(&d, HGroupProfile::Max).preferred_action,
         Some(Action::Clue {
             target: PlayerId::new(1),
             clue: Clue::Rank(Rank::Five),
@@ -6713,7 +6713,7 @@ fn reviewed_yellow_out_of_order_fix_uses_bobs_connector() {
             assert!(notes.playable_now.contains(&CardId::new(43)));
             assert!(!notes.discard_now.contains(&CardId::new(43)));
             assert_eq!(
-                analyze_h_group_convention(&d, HGroupProfile::Max).preferred,
+                analyze_h_group_convention(&d, HGroupProfile::Max).preferred_action,
                 Some(Action::Play(CardId::new(43)))
             );
         }

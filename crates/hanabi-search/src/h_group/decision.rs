@@ -1,17 +1,16 @@
 use crate::ConventionPolicyTier;
 
 use super::{
-    Action, ActionPreference, ActionSchedule, BeliefConstraints, Card, CardId, CardSet, Clue,
-    CluePurpose, CompiledClueAction, CompiledHGroupAction, ConventionActionReason,
-    ConventionConstraintGraph, ConventionConstraints, ConventionRequirementKind, HGroupActionKind,
-    HGroupActionSet, HGroupClueKind, HGroupConnection, HGroupConnectionKind,
-    HGroupConnectionPromise, HGroupIdentityStatus, HGroupInferences, HGroupMoveKind, HGroupPhase,
-    HGroupPlayObligation, HGroupProfile, HGroupRuleId, HGroupState, IdentitySet, LogicalDeductions,
-    MAX_CLUE_TOKENS, ObservedEvent, OnceLock, PerspectiveDepth, PerspectiveProjector, PlayerId,
-    PlayerView, ProspectiveTransition, Rank, RejectedConventionAction, Suit,
-    TeamConventionSnapshot, TerminalPlanProgress, chop, convention_card_inferences,
-    finesse_position, h_group_clue_candidates_from_replay, h_group_phase,
-    h_group_rejected_clues_from_replay, infer_clue_to_self, is_convention_trash,
+    Action, ActionPreference, ActionSchedule, Card, CardId, CardSet, Clue, CluePurpose,
+    CompiledClueAction, CompiledHGroupAction, ConventionActionReason, ConventionRequirementKind,
+    ConventionRequirements, HGroupActionKind, HGroupActionSet, HGroupClueKind, HGroupConnection,
+    HGroupConnectionKind, HGroupConnectionPromise, HGroupIdentityStatus, HGroupInferences,
+    HGroupMoveKind, HGroupPhase, HGroupPlayObligation, HGroupProfile, HGroupRuleId, HGroupState,
+    IdentitySet, LogicalDeductions, MAX_CLUE_TOKENS, ObservedEvent, OnceLock, PerspectiveDepth,
+    PerspectiveProjector, PlayerId, PlayerView, ProspectiveTransition, Rank, Suit,
+    TeamConventionSnapshot, TerminalPlanProgress, chop, convention_belief_constraints,
+    convention_card_inferences, finesse_position, h_group_clue_candidates_from_replay,
+    h_group_phase, h_group_rejected_clues_from_replay, infer_clue_to_self, is_convention_trash,
     is_critical_save_identity, is_eventually_useful, is_playable_now, ordered_playable_cards,
     priority, projected_h_group_replay, prospective_clue_primary_kind, prospective_clue_view,
     prospective_play_has_unsafe_inference, prospective_team_clue_signal_kinds, replay_h_group,
@@ -35,6 +34,13 @@ struct EndgameCompletionPlan {
     /// `funded_completion_schedule`.
     unresolved_cards: Vec<CardId>,
     known_plays: Vec<(PlayerId, Card)>,
+}
+
+impl HGroupAnalysis {
+    /// The observer's inferences from this analysis's replay.
+    pub(super) const fn inferences(&self) -> &HGroupInferences {
+        &self.inferences
+    }
 }
 
 pub(super) fn build_h_group_analysis(
@@ -85,7 +91,10 @@ fn ranked_clue_candidates<'a>(
 
 /// Applies the implemented cumulative H-Group semantics to a logical view.
 #[must_use]
-pub fn infer_h_group(deductions: &LogicalDeductions, profile: HGroupProfile) -> HGroupInferences {
+pub(super) fn infer_h_group(
+    deductions: &LogicalDeductions,
+    profile: HGroupProfile,
+) -> HGroupInferences {
     build_h_group_analysis(deductions, profile).inferences
 }
 
@@ -983,24 +992,10 @@ fn pass_back_analysis(
 
 /// Constructs every convention-facing result from one history replay and one
 /// inference pass.
-pub(crate) struct HGroupConventionDecision {
-    pub(crate) clue_explanations: Vec<crate::ClueExplanation>,
-    pub(crate) inferences: HGroupInferences,
-    pub(crate) actions: Vec<crate::ConventionAction>,
-    pub(crate) rejected_actions: Vec<RejectedConventionAction>,
-    pub(crate) preferred: Option<Action>,
-    pub(crate) forced: Option<Action>,
-    pub(crate) belief_constraints: BeliefConstraints,
-    /// `(better, worse)` admitted clues that are the same convention move.
-    pub(crate) same_move_preferences: Vec<(Action, Action)>,
-    /// Admitted clues that Chop Move a bottom-deck risk.
-    pub(crate) bottom_deck_chop_moves: Vec<Action>,
-}
-
 pub(crate) fn analyze_h_group_convention(
     deductions: &LogicalDeductions,
     profile: HGroupProfile,
-) -> HGroupConventionDecision {
+) -> crate::ConventionAnalysis {
     let analysis = build_h_group_analysis(deductions, profile);
     let actions = analyze_h_group_actions_from_analysis(deductions, profile, &analysis);
     let admitted_actions = actions
@@ -1057,9 +1052,8 @@ pub(crate) fn analyze_h_group_convention(
             })
     });
     let belief_constraints =
-        ConventionConstraintGraph::from_replay(deductions, &analysis.replay, &analysis.inferences)
-            .into_belief_constraints();
-    HGroupConventionDecision {
+        convention_belief_constraints(deductions, &analysis.replay, &analysis.inferences);
+    crate::ConventionAnalysis {
         clue_explanations: if crate::diagnostics::enabled() {
             analysis_clue_candidates(deductions, profile, &analysis)
                 .iter()
@@ -1077,11 +1071,11 @@ pub(crate) fn analyze_h_group_convention(
         } else {
             Vec::new()
         },
-        inferences: analysis.inferences.clone(),
+        inferences: crate::ConventionInferences::HGroup(Box::new(analysis.inferences.clone())),
         actions: ranked,
         rejected_actions,
-        preferred,
-        forced,
+        preferred_action: preferred,
+        forced_action: forced,
         belief_constraints,
         same_move_preferences: super::same_move::same_move_preferences(
             deductions, profile, &analysis,
@@ -1148,7 +1142,7 @@ fn derive_preferred_action(
     profile: HGroupProfile,
     clues: &[CompiledClueAction],
     analyzed: &[CompiledHGroupAction],
-    constraints: &ConventionConstraints,
+    constraints: &ConventionRequirements,
 ) -> (Option<Action>, Option<ConventionRequirementKind>) {
     let mut candidates = analyzed
         .iter()
@@ -1173,9 +1167,9 @@ fn derive_convention_constraints(
     profile: HGroupProfile,
     clues: &[CompiledClueAction],
     analyzed: &[CompiledHGroupAction],
-) -> ConventionConstraints {
+) -> ConventionRequirements {
     if emergency_discard_is_required(view, inferred, replay, profile) {
-        return ConventionConstraints::require(
+        return ConventionRequirements::require(
             ConventionRequirementKind::UrgentProtection,
             analyzed.iter().filter_map(|candidate| {
                 matches!(candidate.action, Action::Discard(_)).then_some(candidate.action)
@@ -1191,7 +1185,7 @@ fn derive_convention_constraints(
         })
         .flatten()
     {
-        return ConventionConstraints::require(
+        return ConventionRequirements::require(
             ConventionRequirementKind::UrgentProtection,
             clues
                 .iter()
@@ -1206,13 +1200,13 @@ fn derive_convention_constraints(
     // used by ordered_h_group_actions_from_analysis: do not remove every
     // required clue merely because there is also a pending connection.
     if inferred.must_clue.contains(&view.observer) && !clues.is_empty() {
-        return ConventionConstraints::require(
+        return ConventionRequirements::require(
             ConventionRequirementKind::MustClue,
             clues.iter().map(|candidate| candidate.action),
         );
     }
     if inferred.connection.is_some() {
-        return ConventionConstraints::require(
+        return ConventionRequirements::require(
             ConventionRequirementKind::ConnectionResponse,
             analyzed
                 .iter()
@@ -1226,21 +1220,24 @@ fn derive_convention_constraints(
     if let Some(required) =
         required_first_five_stall_actions(view, inferred, replay, profile, clues)
     {
-        return ConventionConstraints::require(ConventionRequirementKind::EarlyFiveStall, required);
+        return ConventionRequirements::require(
+            ConventionRequirementKind::EarlyFiveStall,
+            required,
+        );
     }
     if !inferred.discard_now.is_empty() {
-        return ConventionConstraints::require(
+        return ConventionRequirements::require(
             ConventionRequirementKind::RequiredDiscard,
             inferred.discard_now.iter().copied().map(Action::Discard),
         );
     }
     if inferred.must_clue.contains(&view.observer) {
-        return ConventionConstraints::require(
+        return ConventionRequirements::require(
             ConventionRequirementKind::MustClue,
             clues.iter().map(|candidate| candidate.action),
         );
     }
-    ConventionConstraints::default()
+    ConventionRequirements::default()
 }
 
 /// Every clue that meets the hard protection obligation `urgent`, including

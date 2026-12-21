@@ -5,14 +5,14 @@ use crate::{HGroupLevel, HGroupProfile};
 
 /// Machine-readable coverage metadata for one cumulative learning-path level.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct HGroupLevelDescriptor {
-    pub profile: HGroupProfile,
-    pub title: &'static str,
-    pub effects: &'static [HGroupMoveKind],
+pub(super) struct HGroupLevelDescriptor {
+    pub(super) profile: HGroupProfile,
+    pub(super) title: &'static str,
+    pub(super) effects: &'static [HGroupMoveKind],
 }
 
 /// The cumulative learning path, with `max` represented as effective level 26.
-pub const H_GROUP_LEVELS: [HGroupLevelDescriptor; 26] = [
+pub(super) const H_GROUP_LEVELS: [HGroupLevelDescriptor; 26] = [
     HGroupLevelDescriptor {
         profile: HGroupProfile::Level(HGroupLevel::Level1),
         title: "Basic conventions",

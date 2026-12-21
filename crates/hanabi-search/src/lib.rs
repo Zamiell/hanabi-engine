@@ -32,14 +32,13 @@ pub use convention::{
 };
 pub use h_group::{
     ActionPreference, ActionWindow, ClueTouchBranch, ConditionalAlternative, DependencyAssessment,
-    DependencyStatus, DiscardRevealBranch, H_GROUP_LEVELS, HGroupCardInference,
-    HGroupClueInterpretation, HGroupClueKind, HGroupConnection, HGroupConnectionKind,
-    HGroupConnectionPromise, HGroupIdentityStatus, HGroupInferences, HGroupLevelDescriptor,
-    HGroupMoveKind, HGroupPhase, HGroupPlayObligation, HGroupSaveKind, HGroupSignal,
-    HiddenCardCondition, PerspectiveAssumption, PlanFrontier, PlanStep, PrivateHandBranch,
-    ProjectedAction, ProjectedConsequences, ProjectionEvidence, ProjectionRequirement,
-    ProjectionRequirementKind, ResourceSchedule, SavePrincipleViolation, TokenTransition,
-    TurnCommitment, describe_reading, infer_h_group,
+    DependencyStatus, DiscardRevealBranch, HGroupCardInference, HGroupClueInterpretation,
+    HGroupClueKind, HGroupConnection, HGroupConnectionKind, HGroupConnectionPromise,
+    HGroupIdentityStatus, HGroupInferences, HGroupMoveKind, HGroupPhase, HGroupPlayObligation,
+    HGroupSaveKind, HGroupSignal, HiddenCardCondition, PerspectiveAssumption, PlanFrontier,
+    PlanStep, PrivateHandBranch, ProjectedAction, ProjectedConsequences, ProjectionEvidence,
+    ProjectionRequirement, ProjectionRequirementKind, ResourceSchedule, SavePrincipleViolation,
+    TokenTransition, TurnCommitment, describe_reading,
 };
 pub use information_set::{
     BeliefConstraints, EnumerateWorldsError, IdentitySet, InformationSet, InformationSetError,

@@ -124,24 +124,6 @@ fn connection_promise_factor(
         .collect()
 }
 
-/// Compatibility wrapper for callers not yet moved to
-/// [`convention_belief_constraints`].
-pub(super) struct ConventionConstraintGraph(BeliefConstraints);
-
-impl ConventionConstraintGraph {
-    pub(super) fn from_replay(
-        deductions: &LogicalDeductions,
-        replay: &HGroupState,
-        inferred: &HGroupInferences,
-    ) -> Self {
-        Self(convention_belief_constraints(deductions, replay, inferred))
-    }
-
-    pub(super) fn into_belief_constraints(self) -> BeliefConstraints {
-        self.0
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use hanabi_core::{Card, Rank, Suit};

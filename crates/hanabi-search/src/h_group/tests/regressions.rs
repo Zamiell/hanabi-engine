@@ -706,7 +706,7 @@ fn alices_model_of_donald_keeps_his_finesse_and_prompt() {
             deductions,
             HGroupProfile::Max,
         );
-        (connections, double_bluff, decision.forced)
+        (connections, double_bluff, decision.forced_action)
     };
     let expected = (
         vec![(purple_two, purple(Rank::Two)), (clued_three, purple(Rank::Three))],

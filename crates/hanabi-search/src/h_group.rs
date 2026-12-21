@@ -98,10 +98,10 @@ use connection::{
     ConnectionClueMatch, ConnectionManager, ConnectionObligation, ConnectionTransitionReason,
     PromiseId,
 };
-use constraint_graph::ConventionConstraintGraph;
-use constraints::{ConventionConstraints, ConventionRequirementKind};
+use constraint_graph::convention_belief_constraints;
+use constraints::{ConventionRequirementKind, ConventionRequirements};
 pub(crate) use decision::analyze_h_group_convention;
-pub use decision::infer_h_group;
+use decision::infer_h_group;
 #[cfg(test)]
 use decision::ordered_h_group_actions;
 use decision::{infer_h_group_from_replay, preferred_due_play_card, select_h_group_action};
@@ -197,7 +197,7 @@ use connection_planning::{
     blind_reverse_finesse_is_eligible, pending_card_allows_identity, replay_identity_is_queued,
 };
 pub(crate) use identity::is_eventually_useful;
-pub use levels::{H_GROUP_LEVELS, HGroupLevelDescriptor};
+use levels::H_GROUP_LEVELS;
 pub use move_kind::HGroupMoveKind;
 pub(crate) use replay_memo::{ReplayMemoKey, begin_analysis_replay_memo};
 use replay_memo::{replay_h_group_inner, replay_memo_active, with_replay_memo};
