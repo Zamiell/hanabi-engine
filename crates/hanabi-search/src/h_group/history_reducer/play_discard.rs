@@ -234,11 +234,9 @@ impl ReplayReducer {
                         step: prior.step,
                     },
                 );
-                if promise != PromiseId::UNASSIGNED {
-                    self.cards
-                        .invisibly_clued
-                        .insert_from(EffectSource::Promise(promise), next_card);
-                }
+                self.cards
+                    .invisibly_clued
+                    .insert_from(EffectSource::Promise(promise), next_card);
             }
         }
         let advance = self.pending_connections.advance_play(

@@ -9,7 +9,7 @@ use super::{
     hand::finesse_position_id,
     identity::{is_playable_at, sight_of},
     interpretation::{
-        elimination_finesse_card, elimination_finesse_connection, loaded_connection_plan,
+        HistoricalHands, elimination_finesse_card, elimination_finesse_connection, loaded_plan,
     },
     ledger::{EffectSource, ProvenancedCardSet},
     model::{
@@ -112,11 +112,13 @@ impl ConnectionPlanningContext<'_> {
         invisibly_clued: &ProvenancedCardSet,
     ) -> ClueInterpretationHypothesis {
         let loaded = !self.convention_facts.fixed_cards().contains(&self.focus)
-            && loaded_connection_plan(
+            && loaded_plan(
                 self.view,
-                Some(self.hands),
-                Some(self.facts),
-                Some(&HistoricalView::new(self.view, self.turn)),
+                Some(HistoricalHands {
+                    hands: self.hands,
+                    facts: self.facts,
+                    view: &HistoricalView::new(self.view, self.turn),
+                }),
                 self.giver,
                 self.target,
                 self.focus,
@@ -152,15 +154,15 @@ impl ConnectionPlanningContext<'_> {
         }
     }
 
+    /// Commits the connections for `identity` exactly once.
     pub(super) fn commit(
         &self,
         identity: Option<Card>,
         pending: &mut ConnectionManager,
         invisibly_clued: &mut ProvenancedCardSet,
-    ) -> (Vec<ConnectionObligation>, Option<RequiredFix>) {
+    ) -> Vec<ConnectionObligation> {
         let mut required_fix = None;
-        let connections = self.schedule(identity, invisibly_clued, pending, &mut required_fix);
-        (connections, required_fix)
+        self.schedule(identity, invisibly_clued, pending, &mut required_fix)
     }
 }
 
@@ -254,14 +256,16 @@ impl ConnectionPlanningContext<'_> {
         // A previously fixed focus has no live Play obligation for a new clue to
         // load. Its physical clues remain, but the Fix retracted their convention
         // meaning; the new clue establishes a fresh interpretation instead.
-        let loaded_plan = (rule_enabled(profile, HGroupRuleId::Extras)
+        let loaded = (rule_enabled(profile, HGroupRuleId::Extras)
             && !convention_facts.fixed_cards().contains(&focus))
         .then(|| {
-            loaded_connection_plan(
+            loaded_plan(
                 view,
-                Some(hands),
-                Some(facts),
-                Some(&HistoricalView::new(view, turn)),
+                Some(HistoricalHands {
+                    hands,
+                    facts,
+                    view: &HistoricalView::new(view, turn),
+                }),
                 giver,
                 target,
                 focus,
@@ -272,10 +276,11 @@ impl ConnectionPlanningContext<'_> {
                 stack_heights,
             )
         });
-        if let Some(Some(Some(fix))) = loaded_plan {
+        let loaded = loaded.flatten();
+        if let Some(fix) = loaded.and_then(|plan| plan.required_fix) {
             *required_fix = Some(fix);
         }
-        let target_loaded = loaded_plan.is_some_and(|plan| plan.is_some())
+        let target_loaded = loaded.is_some()
             || (promptable_before_clue.contains(&focus)
                 && IdentitySet::from_facts(facts[focus.index()]).len() == 1);
         let connection_count = if rule_enabled(profile, HGroupRuleId::BasicMoves) {
@@ -917,9 +922,6 @@ impl ConnectionPlanningContext<'_> {
                     },
                 );
             }
-        }
-        if promise == PromiseId::UNASSIGNED {
-            return None;
         }
         if kind == HGroupConnectionKind::Finesse {
             invisibly_clued.extend_from(EffectSource::Promise(promise), connection_cards);

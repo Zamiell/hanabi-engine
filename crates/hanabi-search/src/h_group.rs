@@ -119,8 +119,8 @@ pub use inspect::describe_reading;
 #[cfg(test)]
 use interpretation::h_group_clue_candidates;
 use interpretation::{
-    SnapshotContext, build_convention_knowledge, convention_card_inferences,
-    elimination_finesse_card, h_group_clue_candidates_from_replay, loaded_connection_plan,
+    HistoricalHands, SnapshotContext, build_convention_knowledge, convention_card_inferences,
+    elimination_finesse_card, h_group_clue_candidates_from_replay, loaded_plan,
     recipient_replay_assessment, snapshot_good_touch_identities, snapshot_play_identities,
     snapshot_save_identities,
 };

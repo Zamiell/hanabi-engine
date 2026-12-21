@@ -4,9 +4,9 @@ use super::{ClueEvent, ReplayEvent, ReplayReducer};
 use crate::h_group::identity::is_trash_at;
 use crate::h_group::{
     Card, CardId, CardSet, Clue, ConnectionObligation, EffectSource, HGroupClueInterpretation,
-    HGroupClueKind, HGroupConnectionKind, HGroupMoveKind, HGroupRuleId, HistoricalView,
-    IdentitySet, MAX_CLUE_TOKENS, ObservedHistoryEntry, PlayerId, PlayerView, PromiseId, Rank,
-    SubjectiveReplayRequest, chop, is_playable_at, loaded_connection_plan, push_signal,
+    HGroupClueKind, HGroupConnectionKind, HGroupMoveKind, HGroupRuleId, HistoricalHands,
+    HistoricalView, IdentitySet, MAX_CLUE_TOKENS, ObservedHistoryEntry, PlayerId, PlayerView,
+    PromiseId, Rank, SubjectiveReplayRequest, chop, is_playable_at, loaded_plan, push_signal,
     rule_enabled, subjective_action_context_before, was_clued_before_with,
 };
 use hanabi_core::last_action;
@@ -196,11 +196,13 @@ impl ReplayReducer {
                     // exception.
                     return false;
                 }
-                loaded_connection_plan(
+                loaded_plan(
                     view,
-                    Some(&self.hands),
-                    Some(&self.facts),
-                    Some(&HistoricalView::new(view, prior.turn)),
+                    Some(HistoricalHands {
+                        hands: &self.hands,
+                        facts: &self.facts,
+                        view: &HistoricalView::new(view, prior.turn),
+                    }),
                     prior.giver,
                     prior.target,
                     prior.focus,
@@ -210,7 +212,7 @@ impl ReplayReducer {
                     &self.pending_connections,
                     self.stack_heights,
                 )
-                .flatten()
+                .and_then(|plan| plan.required_fix)
                 .is_some_and(|required| required.is_fixed_by(giver, target, clue, touched))
             })
         });
@@ -336,11 +338,13 @@ impl ReplayReducer {
                 })
             {
                 conditional.hands[target.index()][slot].identity = Some(identity);
-                if loaded_connection_plan(
+                if loaded_plan(
                     &conditional,
-                    Some(&self.hands),
-                    Some(&self.facts),
-                    Some(&HistoricalView::new(&conditional, prior.turn)),
+                    Some(HistoricalHands {
+                        hands: &self.hands,
+                        facts: &self.facts,
+                        view: &HistoricalView::new(&conditional, prior.turn),
+                    }),
                     prior.giver,
                     prior.target,
                     prior.focus,
@@ -350,7 +354,7 @@ impl ReplayReducer {
                     &self.pending_connections,
                     self.stack_heights,
                 )
-                .flatten()
+                .and_then(|plan| plan.required_fix)
                 .is_some_and(|required| {
                     required.actor == giver
                         && required.target == target

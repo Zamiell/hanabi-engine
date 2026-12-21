@@ -188,7 +188,7 @@ impl ReplayReducer {
             stack_heights: self.stack_heights,
             allow_blind_reverse_empathy,
         };
-        let (new_connections, _recomputed_fix) = committed_plan.commit(
+        let new_connections = committed_plan.commit(
             connection_identity,
             &mut self.pending_connections,
             &mut self.cards.invisibly_clued,
@@ -478,9 +478,6 @@ impl ReplayReducer {
                         step: u8::try_from(step_index).unwrap_or(u8::MAX),
                     },
                 );
-                if promise == PromiseId::UNASSIGNED {
-                    continue;
-                }
                 if step.kind == HGroupConnectionKind::Finesse {
                     self.cards
                         .invisibly_clued

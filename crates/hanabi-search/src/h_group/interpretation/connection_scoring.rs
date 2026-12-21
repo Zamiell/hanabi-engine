@@ -593,61 +593,24 @@ pub(super) fn delayed_connection_score(
 
 /// The hands and clue facts at a past clue, read through that turn's view.
 #[derive(Clone, Copy)]
-pub(super) struct HistoricalHands<'a> {
-    pub(super) hands: &'a [Vec<CardId>],
-    pub(super) facts: &'a [ClueFacts],
-    pub(super) view: &'a HistoricalView<'a>,
+pub(in crate::h_group) struct HistoricalHands<'a> {
+    pub(in crate::h_group) hands: &'a [Vec<CardId>],
+    pub(in crate::h_group) facts: &'a [ClueFacts],
+    pub(in crate::h_group) view: &'a HistoricalView<'a>,
 }
 
 /// A valid delayed line through an occupied player.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct LoadedPlan {
+pub(in crate::h_group) struct LoadedPlan {
     /// The one repairable lie inside the Finesse layer, if the line needs it.
-    pub(super) required_fix: Option<RequiredFix>,
-}
-
-/// Untyped form of [`loaded_plan`] for callers that still pass its historical
-/// inputs separately (all three or none).
-#[expect(clippy::option_option, clippy::too_many_arguments)]
-pub(in crate::h_group) fn loaded_connection_plan(
-    view: &PlayerView,
-    historical_hands: Option<&[Vec<CardId>]>,
-    historical_facts: Option<&[ClueFacts]>,
-    historical_view: Option<&HistoricalView<'_>>,
-    giver: PlayerId,
-    target: PlayerId,
-    focus: CardId,
-    focus_identity: Card,
-    gotten: &CardSet,
-    already_playing: &CardSet,
-    pending: &ConnectionManager,
-    stack_heights: [u8; 5],
-) -> Option<Option<RequiredFix>> {
-    let historical = match (historical_hands, historical_facts, historical_view) {
-        (Some(hands), Some(facts), Some(view)) => Some(HistoricalHands { hands, facts, view }),
-        (None, None, None) => None,
-        _ => unreachable!("callers pass every historical input or none"),
-    };
-    loaded_plan(
-        view,
-        historical,
-        giver,
-        target,
-        focus,
-        focus_identity,
-        gotten,
-        already_playing,
-        pending,
-        stack_heights,
-    )
-    .map(|plan| plan.required_fix)
+    pub(in crate::h_group) required_fix: Option<RequiredFix>,
 }
 
 /// Validates a delayed line through a player who is already occupied. Max
 /// permits one repairable lie inside the finesse layer when the next player
 /// can fill in that bad card before its owner acts.
 #[expect(clippy::too_many_arguments, clippy::too_many_lines)]
-pub(super) fn loaded_plan(
+pub(in crate::h_group) fn loaded_plan(
     view: &PlayerView,
     historical: Option<HistoricalHands<'_>>,
     giver: PlayerId,

@@ -59,11 +59,11 @@ pub(super) use candidate_validation::{
 };
 pub(super) use clue_to_self::infer_clue_to_self;
 use connection_scoring::{
-    ConnectionScoreContext, HistoricalHands, delayed_connection_score, finesse_reaches,
-    loaded_plan, play_clue_score, prompt_reaches,
+    ConnectionScoreContext, delayed_connection_score, finesse_reaches, play_clue_score,
+    prompt_reaches,
 };
 pub(super) use connection_scoring::{
-    elimination_finesse_card, elimination_finesse_connection, loaded_connection_plan,
+    HistoricalHands, elimination_finesse_card, elimination_finesse_connection, loaded_plan,
     visible_finesse_connects_at,
 };
 pub(super) use knowledge::{build_convention_knowledge, convention_card_inferences};

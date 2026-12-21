@@ -2,8 +2,8 @@
 
 use super::{
     CardId, CardSet, Clue, ConnectionObligation, ConnectionTransitionReason, HGroupConnectionKind,
-    HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, PlayerId, PlayerView, PromiseId,
-    push_signal, was_clued_before,
+    HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, PlayerId, PlayerView, push_signal,
+    was_clued_before,
 };
 use crate::h_group::EffectSource;
 
@@ -34,11 +34,9 @@ pub(super) fn apply_finesse_extras(
         for connection in plan.connections {
             let cards = connection.cards.clone();
             let promise = effects.pending.start(entry.turn, connection);
-            if promise != PromiseId::UNASSIGNED {
-                effects
-                    .invisibly_clued
-                    .extend_from(EffectSource::Promise(promise), cards.iter().copied());
-            }
+            effects
+                .invisibly_clued
+                .extend_from(EffectSource::Promise(promise), cards.iter().copied());
         }
         push_signal(
             effects.signals,
