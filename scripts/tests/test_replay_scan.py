@@ -28,6 +28,7 @@ class ReplayScanTests(unittest.TestCase):
         unbounded = {"reviewedThrough": None}
         self.assertEqual(replay_scan.scan_turns(1, None, unbounded, 40), range(1, 41))
         self.assertEqual(replay_scan.scan_turns(1, None, {"reviewedThrough": 36}, 40), range(1, 37))
+        self.assertEqual(replay_scan.scan_turns(1, None, {"reviewedThrough": 0}, 40), range(1, 41))
         self.assertEqual(replay_scan.scan_turns(5, 60, unbounded, 40), range(5, 41))
         self.assertEqual(replay_scan.scan_turns(0, 3, unbounded, 40), range(1, 4))
         self.assertFalse(replay_scan.scan_turns(41, None, unbounded, 40))

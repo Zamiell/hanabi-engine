@@ -6,7 +6,6 @@
 # --known-failures` runs only these, in CI's non-blocking job of that name, so
 # `scripts/workflow.py ci` can still report them. Remove an entry once its test
 # passes; scripts/tests/test_test_tiers.py keeps every entry in the slow tier.
-h_group::tests::replay::expert_parity::p4v0s415_matches_engine
 h_group::tests::replay::expert_parity::p4v0s9_matches_engine
 h_group::tests::replay::expert_parity::p4v0s2_matches_engine
 h_group::tests::replay::expert_parity::p4v0s3_matches_engine

@@ -8,6 +8,8 @@ use crate::{
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Review {
     seed: String,
+    /// How many of the fixture's moves the user has reviewed: every move when
+    /// absent, none when 0.
     reviewed_through: Option<usize>,
     continuation: String,
     profile: String,
@@ -60,7 +62,7 @@ const REVIEWED_ACTION_PARITY: &str = "reviewed-action-parity";
 
 /// The seeds that have a whole-replay parity test below. The manifest's
 /// `reviewed-action-parity` checks must name exactly these.
-const PARITY_TESTS: [&str; 4] = ["p4v0s415", "p4v0s9", "p4v0s2", "p4v0s3"];
+const PARITY_TESTS: [&str; 3] = ["p4v0s9", "p4v0s2", "p4v0s3"];
 
 /// Runs every manifest `checks` entry that is cheap enough for the standard
 /// tier, and routes the rest to their slow-tier tests: `legality` replays the
@@ -72,10 +74,10 @@ fn every_manifest_check_is_executed() {
     for review in expert_reviews() {
         assert_eq!(
             review.continuation,
-            if review.reviewed_through.is_some() {
-                "engine-generated"
-            } else {
-                "human-reviewed"
+            match review.reviewed_through {
+                None => "human-reviewed",
+                Some(0) => "unreviewed",
+                Some(_) => "engine-generated",
             },
             "{}",
             review.seed
@@ -186,12 +188,6 @@ fn assert_expert_replay_matches_engine(seed: &str) {
             analysis.planner.root_actions,
         );
     }
-}
-
-/// The active fixture contains the user-reviewed continuation through turn 46.
-#[test]
-fn p4v0s415_matches_engine() {
-    assert_expert_replay_matches_engine("p4v0s415");
 }
 
 #[test]

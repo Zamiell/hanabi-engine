@@ -21,24 +21,24 @@ away: it verifies the compiler result.
 
 ## Test categories
 
-| Category                        | Evidence and permitted assertions                                                                                                                                                                                                                                                                                              |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Reviewed expert replays         | `game-p4v0s415`: approved actions through move 36; `game-p4v0s1`: full user-supplied continuation revised from turn 18 on 2026-09-23; automated full-replay parity test removed at the user’s request; `game-p4v0s9`, `game-p4v0s2`, and `game-p4v0s3`: full action parity. All retain focused, reviewed interpretation tests. |
-| Replay-based hypotheses         | Alternative clues and hidden-world branches from identified reviewed positions; these are comparisons, not permission to rewrite the fixture.                                                                                                                                                                                  |
-| Superpositions and architecture | Reviewed snapshot expectations; incremental/replayed equivalence, perspective isolation, causal bookkeeping, and consistency invariants.                                                                                                                                                                                       |
-| Recorded self-play failures     | Specific established-rule failures and legality/consistency checks. Earlier moves and whole-game strategy are not certified.                                                                                                                                                                                                   |
-| Ordinary unit tests             | Game rules, seed generation, codecs, exact-search algorithms, identity sets, focus ordering, and data structures may use artificial inputs with independently defined expectations.                                                                                                                                            |
-| Completion smoke tests          | Generated games check legal actions and bounded completion across profiles; they do not prescribe moves, identities, or a target score.                                                                                                                                                                                        |
+| Category                        | Evidence and permitted assertions                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reviewed expert replays         | `game-p4v0s415`: no moves count as reviewed (user, 2026-12-22), legality only; `game-p4v0s1`: full user-supplied continuation revised from turn 18 on 2026-09-23; automated full-replay parity test removed at the user’s request; `game-p4v0s9`, `game-p4v0s2`, and `game-p4v0s3`: full action parity. All retain focused, reviewed interpretation tests. |
+| Replay-based hypotheses         | Alternative clues and hidden-world branches from identified reviewed positions; these are comparisons, not permission to rewrite the fixture.                                                                                                                                                                                                              |
+| Superpositions and architecture | Reviewed snapshot expectations; incremental/replayed equivalence, perspective isolation, causal bookkeeping, and consistency invariants.                                                                                                                                                                                                                   |
+| Recorded self-play failures     | Specific established-rule failures and legality/consistency checks. Earlier moves and whole-game strategy are not certified.                                                                                                                                                                                                                               |
+| Ordinary unit tests             | Game rules, seed generation, codecs, exact-search algorithms, identity sets, focus ordering, and data structures may use artificial inputs with independently defined expectations.                                                                                                                                                                        |
+| Completion smoke tests          | Generated games check legal actions and bounded completion across profiles; they do not prescribe moves, identities, or a target score.                                                                                                                                                                                                                    |
 
 The expensive `h_group_max_self_play_200` benchmark remains separate from
 `check.sh`. Its scores measure performance, not convention correctness.
 
 `crates/hanabi-protocol/tests/fixtures/expert-manifest.json` is the
 action-parity contract: it records each seed's reviewed boundary, continuation
-provenance, convention profile, objective, and checks. Four seeds check
-`reviewed-action-parity`; `p4v0s1` checks only `legality`. A standard-tier test
-executes every declared check: it replays each fixture whose checks include
-`legality` and requires exactly one slow-tier
+provenance, convention profile, objective, and checks. Three seeds check
+`reviewed-action-parity`; `p4v0s1` and `p4v0s415` check only `legality`. A
+standard-tier test executes every declared check: it replays each fixture whose
+checks include `legality` and requires exactly one slow-tier
 `replay::expert_parity::{seed}_matches_engine` test per `reviewed-action-parity`
 seed. The comparison helper loads the active `game-{seed}.json` itself, consumes
 the contract's values and prints the actual reviewed/total move counts. A
@@ -188,27 +188,27 @@ from the ordinary suite; the reviewed inverse-planning regression still runs
 normally. Perspective selection/execution reuse also has an ordinary
 differential test covering several projection horizons.
 
-## Pending continuation review: p4v0s415
+## Pending review: p4v0s415
 
-Move 35 is the user-approved purple clue to Alice; move 36 is the approved
-discard of Donald's purple 1 (#26). Moves 1–39 were preserved while moves 40–53
-were regenerated using H-Group Max, the perfect-score objective, and default
-planner limits. Every decision receives only the acting player's view. The
-revised game is legal and finishes with 24 points and no strikes; purple 5
-remains unplayed. Moves 37 onward are **not yet reviewed as optimal** (apart
-from the separately reviewed turn-43 5s clue). The full continuation is checked
-for legality, while action parity remains limited to the approved 36-move
-prefix.
+On 2026-12-22 the user could not recall how much of this replay they had
+reviewed, and asked for it to be marked as not reviewed at all: they will review
+it from scratch. The manifest therefore records `reviewedThrough: 0`, the replay
+is checked only for legality, and its whole-replay parity test was removed.
+Restore the parity check (the manifest's `checks`, `PARITY_TESTS` and a
+`p4v0s415_matches_engine` test) once a reviewed boundary exists. The recorded
+game has 46 moves and finishes with 25 points and no strikes.
+
+This covers the replay's moves, not the individual rulings the user gave on
+specific positions. Those keep their own quotes and status in
+`docs/replay-reviews/p4v0s415.json`, and their focused tests remain.
 
 `crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s415-reviewed-branch.json`
 preserves the previous rank-3 branch for existing position-specific convention
 tests and its reviewed superposition snapshot. These historical interpretations
 remain useful. On that branch the user ruled (2026-12-20) that 3 to Donald is
 better than 4 to Alice at turn 35: future efficiency is low, so tempo matters
-more than the extra Elimination Finesse. The
-`reviewed_rank_three_branch_p4v0s415` test helper explicitly loads that
-historical branch; the active action-parity test explicitly loads the protocol
-fixture.
+more than the extra Elimination Finesse. The `p4v0s415_reviewed_branch` fixture
+loader explicitly loads that historical branch.
 
 ## Synthetic corpus retirement (2026-09-05)
 

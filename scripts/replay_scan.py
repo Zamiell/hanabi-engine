@@ -91,7 +91,8 @@ def review_contract(seed: str) -> dict:
 
 def scan_turns(first: int, through: int | None, review: dict, action_count: int) -> range:
     """Hanab Live turns to analyze: from `first` through `through`, the manifest's
-    reviewed boundary, or the last action, never past the last action."""
+    reviewed boundary, or the last action, never past the last action. A fixture
+    with no reviewed moves (boundary 0) is scanned to its end, for its review."""
     last = through or review.get("reviewedThrough") or action_count
     return range(max(1, first), min(last, action_count) + 1)
 

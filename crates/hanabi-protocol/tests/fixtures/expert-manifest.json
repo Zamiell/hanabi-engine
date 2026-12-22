@@ -1,11 +1,11 @@
 [
   {
     "seed": "p4v0s415",
-    "reviewedThrough": null,
-    "continuation": "human-reviewed",
+    "reviewedThrough": 0,
+    "continuation": "unreviewed",
     "profile": "max",
     "objective": "perfect-score",
-    "checks": ["legality", "reviewed-action-parity"]
+    "checks": ["legality"]
   },
   {
     "seed": "p4v0s9",

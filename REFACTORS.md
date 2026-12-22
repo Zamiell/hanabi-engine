@@ -73,15 +73,16 @@ test) or a decision before the related refactor proceeds.
       `cargo nextest --profile slow`, which AGENTS.md forbids, with an inline
       exclusion list, so `workflow.py ci` cannot report these tests. Impact:
       high.
-- [ ] **p4v0s415 review boundary disagrees across sources (needs review).**
+- [x] **p4v0s415 review boundary disagrees across sources (needs review).**
       Files: `docs/testing.md:187,211-221`,
       `crates/hanabi-protocol/tests/fixtures/expert-manifest.json:2-8`,
       `htests/replay.rs:3535`, `docs/history/audit-implementation.md:62-63`.
       Change: confirm the actual boundary with the user, then make all four
       agree. Why: testing.md says the review covers moves through 36. The
       manifest says every move (`reviewedThrough: null`). The test comment says
-      "through turn 46". Impact: medium. Status (2026-12-21): needs user
-      decision.
+      "through turn 46". Impact: medium. Status (2026-12-22): the user asked to
+      mark the replay as not reviewed at all; the manifest, docs and tests now
+      say so.
 - [x] **Manifest `checks` field is never executed.** Files:
       `htests/replay.rs:3400-3458`, `expert-manifest.json`. Change: add a fast
       test that runs `replay.replay()` for every entry whose `checks` contains

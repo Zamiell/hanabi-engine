@@ -17,7 +17,6 @@ h_group::tests::architecture::every_legal_replay_clue_is_either_admitted_or_expl
 h_group::tests::regressions::a_blank_forecast_draw_keeps_what_the_observer_already_proved
 h_group::tests::replay::expert_parity::p4v0s2_matches_engine
 h_group::tests::replay::expert_parity::p4v0s3_matches_engine
-h_group::tests::replay::expert_parity::p4v0s415_matches_engine
 h_group::tests::replay::expert_parity::p4v0s9_matches_engine
 h_group::tests::replay::p4v0s1::bluff_interrupts_an_ordinary_clued_play
 h_group::tests::replay::p4v0s1::bluffs_through_the_givers_known_green_four

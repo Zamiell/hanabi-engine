@@ -435,10 +435,11 @@ checks.
 
 The five curated replays (`game-p4v0s415.json`, `game-p4v0s9.json`,
 `game-p4v0s2.json`, `game-p4v0s3.json`, and `game-p4v0s1.json`) are listed in
-`crates/hanabi-protocol/tests/fixtures/expert-manifest.json`. The first four are
-action-parity oracles: the planner must choose the fixture action at every
-reviewed position. `p4v0s1` is checked for legality only. Their decks are
-specified by seed; custom replay tests can still use explicit decks.
+`crates/hanabi-protocol/tests/fixtures/expert-manifest.json`. `p4v0s9`, `p4v0s2`
+and `p4v0s3` are action-parity oracles: the planner must choose the fixture
+action at every reviewed position. `p4v0s1` and `p4v0s415` (not yet reviewed)
+are checked for legality only. Their decks are specified by seed; custom replay
+tests can still use explicit decks.
 
 The Python checks run `ruff format --check` and `ruff check` (configured in
 `ruff.toml`), `ty check` (pinned in the development requirements; `ty.toml`

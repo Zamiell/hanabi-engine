@@ -397,10 +397,17 @@
       "preservation": "Turns1–26 and all earlier review anchors are unchanged. Preserve the former complete fixture for six position-specific historical regression tests, without changing their assertions.",
       "validation": "All46 actions replay to PerfectScore25 with zero strikes. Turn34 plays #5 from slot4; #6 remains for the turn38 discard."
     },
-    "regressions": [
-      "h_group::tests::replay::expert_parity::p4v0s415_matches_engine"
-    ],
-    "coverageNote": "Full reviewed parity test retained, not run for this fixture edit. Rules legality and physical copy/slot mapping validated; no new convention assertion added.",
+    "regressions": [],
+    "removedRegressions": {
+      "tests": [
+        "h_group::tests::replay::expert_parity::p4v0s415_matches_engine"
+      ],
+      "source": {
+        "conversation": "2026-12-22 current task, on how much of p4v0s415 was reviewed",
+        "quote": "i dont remember, ill just review it from scratch later, mark that it hasnt been reviewed at all"
+      }
+    },
+    "coverageNote": "The whole-replay parity test was not run for this fixture edit and has since been removed. Rules legality and physical copy/slot mapping validated; no new convention assertion added.",
     "continuationNote": "The accepted turn27 transfer and prefix through32 remain current. The recorded continuation from33 is superseded by t29-user-retains-gentlemans-discard-and-revises-continuation; preserve the historical 4s finesse explanation rather than re-anchor it."
   },
   {
@@ -578,10 +585,17 @@
       "validation": "46 actions, legal replay, score25, zero strikes, Finished(PerfectScore). Prefix through32 is unchanged.",
       "reviewAnchors": "Turn36’s former 4s-to-Bob finesse no longer occurs; its historical record is superseded without changing its hash. Earlier review positions through29 retain their anchors. Existing focused tests reference unchanged prefixes; no test assertions are altered."
     },
-    "regressions": [
-      "h_group::tests::replay::expert_parity::p4v0s415_matches_engine"
-    ],
-    "coverageNote": "Recorded parity test retained but not rerun for this fixture-only edit. Complete rules replay and affected card/slot mapping validated; no new optimal-strategy assertion."
+    "regressions": [],
+    "removedRegressions": {
+      "tests": [
+        "h_group::tests::replay::expert_parity::p4v0s415_matches_engine"
+      ],
+      "source": {
+        "conversation": "2026-12-22 current task, on how much of p4v0s415 was reviewed",
+        "quote": "i dont remember, ill just review it from scratch later, mark that it hasnt been reviewed at all"
+      }
+    },
+    "coverageNote": "The whole-replay parity test was not rerun for this fixture-only edit and has since been removed. Complete rules replay and affected card/slot mapping validated; no new optimal-strategy assertion."
   },
   {
     "id": "t32-purple-clue-touches-two-unidentified-purple-twos",
