@@ -127,6 +127,37 @@ fn reviewed_yellow_play_is_not_a_redundant_invisible_alternative() {
     );
 }
 
+/// p4v0s2 #8: Donald's slot 1 is promised as red 3, with his unclued slot 2 as
+/// the next Layered Finesse candidate. Slot 2 could be purple 3, but that is no
+/// Good Touch promise, so the fixture's purple to Alice's purple 3 is allowed.
+/// <https://hanabi.github.io/level-5/#the-layered-finesse>
+#[test]
+fn a_later_layer_is_not_a_good_touch_promise() {
+    let d = actor_deductions(&position(p4v0s2(), 8));
+    let replay = replay_h_group(&d, HGroupProfile::Max);
+    let layered = replay
+        .pending_connections
+        .iter()
+        .find(|connection| connection.actor == DONALD)
+        .unwrap();
+    let (first, second) = (layered.cards[0], layered.cards[1]);
+    let purple_three = Card::new(Suit::Purple, Rank::Three);
+    assert!(
+        convention_card_inferences(&d, &replay)
+            .iter()
+            .any(|note| note.card == second && note.identities.contains(purple_three))
+    );
+    let promptable = replay.promptable();
+    assert!(promptable.contains(&first) && !promptable.contains(&second));
+
+    let purple = replay_action_at_turn(p4v0s2(), 7);
+    assert!(
+        h_group_clue_candidates(&d, HGroupProfile::Max)
+            .iter()
+            .any(|candidate| candidate.action == purple)
+    );
+}
+
 /// User-reviewed p4v0s2 turn 8: Cathy supplies b2 behind a playable r1
 /// layer. Alice needs only b1 + b3, so 4s to Bob cannot be a 4 Charm.
 /// <https://hanabi.github.io/level-23/#the-4-charm>

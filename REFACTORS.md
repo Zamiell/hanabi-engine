@@ -44,17 +44,16 @@ test) or a decision before the related refactor proceeds.
       `p4v0s3` contract against `game-p4v0s3-before-turn1-purple-revision.json`.
       The active `game-p4v0s3.json` gets no parity check. Record the new result
       in the known-failure baseline. Impact: high.
-- [ ] **Good Touch filter never enforces its documented exception (needs
+- [x] **Good Touch filter never enforces its documented exception (needs
       review).** Files: `h_group/interpretation.rs:117-121,473-481`. Change:
       decide whether the comment's rule should be implemented. If not, delete
       `conditional_connection_cards` and the comment. Why:
       `(!conditional.contains(c) || promptable.contains(c)) && promptable.contains(c)`
       simplifies to `promptable.contains(c)`, so the set never affects a result.
       Implementing the comment would change behavior, which is a convention
-      question. Impact: medium. Status (2026-12-21): needs user decision.
-      `conditional_connection_cards` (now in
-      `interpretation/basic_candidates.rs`) is still computed and still has no
-      effect.
+      question. Impact: medium. Status (2026-12-22): deleted; no decision was
+      needed. The rule is already enforced by `active_invisibly_clued`, which
+      counts only the first card of a Finesse as promptable.
 - [x] **Review anchors are mostly stale because of format-only changes.** Files:
       `scripts/replay_reviews.py:14-37`, `docs/replay-reviews/README.md:14-19`.
       Change: hash a normalized position (decoded actions plus the materialized

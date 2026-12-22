@@ -73,11 +73,6 @@ pub(in crate::h_group) fn h_group_clue_candidates_from_replay_inner(
         .active()
         .flat_map(|connection| connection.cards.iter().copied())
         .collect::<CardSet>();
-    let conditional_connection_cards = replay
-        .pending_connections
-        .iter()
-        .flat_map(|connection| connection.cards.iter().skip(1).copied())
-        .collect::<CardSet>();
     baseline_playing.extend(active_connection_cards.iter().copied());
     let subjective = SubjectiveProjections::new(view, profile);
     let mut giver_has_playable_now = false;
@@ -121,7 +116,6 @@ pub(in crate::h_group) fn h_group_clue_candidates_from_replay_inner(
         giver_inferred,
         baseline_playing,
         promised_play_cards,
-        conditional_connection_cards,
         occupied_on_arrival,
         subjective,
     };
@@ -220,7 +214,6 @@ struct BasicClueContext<'a> {
     giver_inferred: HGroupInferences,
     baseline_playing: crate::h_group::ledger::ProvenancedCardSet,
     promised_play_cards: CardSet,
-    conditional_connection_cards: CardSet,
     occupied_on_arrival: PlayerSet,
     subjective: SubjectiveProjections<'a>,
 }
@@ -237,7 +230,6 @@ impl BasicClueContext<'_> {
             giver_inferred,
             baseline_playing,
             promised_play_cards,
-            conditional_connection_cards,
             occupied_on_arrival,
             subjective,
             ..
@@ -421,14 +413,10 @@ impl BasicClueContext<'_> {
             && !accounts_for_uncommitted_duplicate
             && (convention_cards.iter().any(|card| {
                 card.card != focus
-                    // Later cards in an ordered Finesse are conditional
-                    // alternatives, not independent Good Touch promises—unless
-                    // the card already carried physical clue information before
-                    // entering that later connection. In that case its older
-                    // Good Touch promise remains live and still forbids a
-                    // duplicate identity elsewhere.
-                    && (!conditional_connection_cards.contains(&card.card)
-                        || promptable.contains(&card.card))
+                    // Later unclued cards in a Layered Finesse are conditional
+                    // alternatives, not Good Touch promises: `promptable`
+                    // holds only the first card of a Finesse, plus every
+                    // physically clued card.
                     && promptable.contains(&card.card)
                     && view
                         .hands
