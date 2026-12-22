@@ -106,11 +106,11 @@ use epistemic::owner_knowledge_read_model;
 use facts::{ConventionFacts, IdentityClaimRelation};
 use hand::{
     chop, double_discard_identity, finesse_position, finesse_position_id, five_chop_moved_card,
-    five_pulled_card, focus, is_critical_save_identity, remove_card,
+    five_pulled_card, focus, remove_card,
 };
 use identity::{
-    card_is_trash, is_card_identity_accounted_trash, is_convention_trash, is_playable_at,
-    is_playable_now, is_trash_at, sight_of,
+    card_is_trash, is_card_identity_accounted_trash, is_convention_trash,
+    is_critical_save_identity, is_playable_at, is_playable_now, is_trash_at, sight_of,
 };
 use information_value::convention_information_value;
 pub use inspect::describe_reading;

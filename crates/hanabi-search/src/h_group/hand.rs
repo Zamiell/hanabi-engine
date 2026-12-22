@@ -1,4 +1,4 @@
-use hanabi_core::{Card, CardId, Clue, ObservedCard, PlayerId, PlayerView, Rank, last_action};
+use hanabi_core::{Card, CardId, Clue, ObservedCard, PlayerId, PlayerView, last_action};
 
 use super::CardSet;
 
@@ -126,13 +126,6 @@ pub(super) fn focus(
     }
 }
 
-/// Non-5 last copies eligible by identity for the Critical Save convention.
-/// This does not check chop position or clue legality. Unlike a physical
-/// last-copy predicate, it deliberately excludes 5s, which use 5 Saves.
-pub(super) fn is_critical_save_identity(view: &PlayerView, identity: Card) -> bool {
-    identity.rank != Rank::Five && view.discarded_copies(identity) + 1 == identity.rank.copies()
-}
-
 pub(super) fn remove_card(hand: &mut Vec<CardId>, card: CardId) {
     if let Some(position) = hand.iter().position(|candidate| *candidate == card) {
         hand.remove(position);
@@ -167,4 +160,14 @@ pub(super) fn double_discard_identity(view: &PlayerView, chop: Option<CardId>) -
         && !visible_elsewhere
         && chop.clues.allows(identity))
     .then_some(identity)
+}
+
+/// The player whose hand holds `card` in `source`.
+pub(super) fn card_owner(source: &PlayerView, card: CardId) -> Option<PlayerId> {
+    source
+        .hands
+        .iter()
+        .position(|hand| hand.iter().any(|candidate| candidate.id == card))
+        .and_then(|index| u8::try_from(index).ok())
+        .map(PlayerId::new)
 }

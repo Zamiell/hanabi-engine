@@ -1,5 +1,6 @@
 //! Canonical causal outcome compilation, independent of candidate preferences.
-use super::line_state::{ProjectedLineState, card_owner, projected_line_state};
+use super::hand::card_owner;
+use super::line_state::{ProjectedLineState, projected_line_state};
 use super::{
     Action, ActionCommitment, Card, CardId, ClueProposal, CluedCardSuperposition, HGroupConnection,
     HGroupMoveKind, HGroupProfile, IdentitySet, LineOutcome, PlayerId, PlayerView,

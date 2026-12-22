@@ -1,5 +1,6 @@
 use super::clue_outcome::clue_line_value;
-use super::line_state::{ProjectedLineState, card_owner, projected_line_state};
+use super::hand::card_owner;
+use super::line_state::{ProjectedLineState, projected_line_state};
 use super::{
     Action, Card, CardId, ClueProposal, CluePurpose, HGroupMoveKind, HGroupProfile, HGroupRuleId,
     IdentitySet, LineOutcome, LogicalDeductions, PlayerId, PlayerView, Rank,

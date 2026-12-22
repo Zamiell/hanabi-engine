@@ -1,17 +1,9 @@
 //! Pure observer-relative read model shared by line compilation and scoring.
+use super::hand::card_owner;
 use super::{
     Card, CardId, CompiledObserverProjection, EpistemicState, HGroupConnection, IdentitySet,
     PlayerId, PlayerView, is_eventually_useful, is_playable_now,
 };
-
-pub(super) fn card_owner(source: &PlayerView, card: CardId) -> Option<PlayerId> {
-    source
-        .hands
-        .iter()
-        .position(|hand| hand.iter().any(|candidate| candidate.id == card))
-        .and_then(|index| u8::try_from(index).ok())
-        .map(PlayerId::new)
-}
 
 #[derive(Clone)]
 pub(super) struct ProjectedLineState {
