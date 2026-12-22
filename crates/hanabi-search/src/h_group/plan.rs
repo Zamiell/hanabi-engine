@@ -37,7 +37,7 @@ impl ProjectedConsequences {
     pub(crate) fn discard(clue_tokens: u8) -> Self {
         Self {
             discards: 1,
-            clues_gained: u8::from(clue_tokens < MAX_CLUE_TOKENS),
+            clues_gained: hanabi_core::refunded_clues(clue_tokens).saturating_sub(clue_tokens),
             ..Self::default()
         }
     }
