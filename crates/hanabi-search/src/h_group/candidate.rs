@@ -204,7 +204,7 @@ pub(super) struct ClueProposal {
     semantics: CompiledClueSemantics,
     pub(super) value: ClueValue,
     recognition: ClueRecognition,
-    pub(super) required_response: Option<(PlayerId, CardId)>,
+    required_response: Option<(PlayerId, CardId)>,
 }
 
 impl ClueProposal {
@@ -234,6 +234,16 @@ impl ClueProposal {
             recognition: ClueRecognition::GeneratorProof,
             required_response: None,
         }
+    }
+
+    /// The blind play or prompt response this clue's meaning requires, which
+    /// the common validator must prove safe from the responder's view.
+    pub(super) const fn required_response(self) -> Option<(PlayerId, CardId)> {
+        self.required_response
+    }
+
+    pub(super) const fn set_required_response(&mut self, response: Option<(PlayerId, CardId)>) {
+        self.required_response = response;
     }
 
     pub(super) fn score(self) -> u16 {

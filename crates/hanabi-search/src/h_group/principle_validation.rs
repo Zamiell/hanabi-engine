@@ -500,7 +500,7 @@ fn response_safety(context: &ValidationContext<'_>) -> CluePrincipleCheck {
         response.verdict = PrincipleVerdict::Unresolved;
         response.evidence = "Response consequences could not be compiled.";
     }
-    if let Some((actor, card)) = proposal.required_response {
+    if let Some((actor, card)) = proposal.required_response() {
         match context.projection(actor) {
             Some(owner)
                 if super::preferred_due_play_card(

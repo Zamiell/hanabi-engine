@@ -564,7 +564,7 @@ fn clue_admission(
     let proceed = if crate::diagnostics::enabled() {
         ClueAdmission::Proceed {
             kind: admitted.and_then(|candidate| candidate.move_kind()),
-            response: admitted.and_then(|candidate| candidate.required_response),
+            response: admitted.and_then(|candidate| candidate.required_response()),
         }
     } else {
         ClueAdmission::Proceed {

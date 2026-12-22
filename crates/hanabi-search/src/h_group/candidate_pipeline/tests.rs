@@ -130,7 +130,7 @@ fn proposed_bluff_must_prove_its_declared_response() {
         super::super::ClueSchedule::new(false, false),
         0,
     );
-    proposal.required_response = Some((PlayerId::new(3), CardId::new(12)));
+    proposal.set_required_response(Some((PlayerId::new(3), CardId::new(12))));
     let batch = super::super::with_prospective_analysis_cache(d.view(), HGroupProfile::Max, || {
         validate_proposals(&d, HGroupProfile::Max, &replay, vec![proposal])
     });
@@ -154,7 +154,7 @@ fn proposed_bluff_must_prove_its_declared_response() {
     // connectors), so his Finesse plus Prompt complete the connection and
     // he has no pass-back. The response is therefore proven.
     // <https://hanabi.github.io/level-2/#the-prompt>
-    proposal.required_response = Some((PlayerId::new(3), CardId::new(15)));
+    proposal.set_required_response(Some((PlayerId::new(3), CardId::new(15))));
     let proven = validate_proposals(&d, HGroupProfile::Max, &replay, vec![proposal]);
     assert!(
         !proven

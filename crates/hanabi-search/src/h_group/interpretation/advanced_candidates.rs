@@ -1309,11 +1309,13 @@ fn advanced_proposal(
     );
     if kind == HGroupMoveKind::Bluff {
         let actor = view.current_player.next_player(view.hands.len());
-        proposal.required_response = view.hands[actor.index()]
-            .iter()
-            .rev()
-            .find(|card| !gotten.contains(&card.id))
-            .map(|card| (actor, card.id));
+        proposal.set_required_response(
+            view.hands[actor.index()]
+                .iter()
+                .rev()
+                .find(|card| !gotten.contains(&card.id))
+                .map(|card| (actor, card.id)),
+        );
     }
     if kind == HGroupMoveKind::FivePull {
         // The pull is a behavioral promise, not merely a label on a
@@ -1321,7 +1323,7 @@ fn advanced_proposal(
         // safety check as other blind plays. A connecting pull must
         // first demonstrate the forward Finesse.
         // https://hanabi.github.io/level-19/#the-5-pull-prompt--the-5-pull-finesse
-        proposal.required_response = five_pulled.and_then(|pulled| {
+        proposal.set_required_response(five_pulled.and_then(|pulled| {
             let identity = view.identity(pulled)?;
             if is_playable_now(view, identity) {
                 Some((target, pulled))
@@ -1329,7 +1331,7 @@ fn advanced_proposal(
                 let actor = view.current_player.next_player(view.hands.len());
                 finesse_position(&view.hands[actor.index()], gotten, 0).map(|card| (actor, card.id))
             }
-        });
+        }));
     }
     Some(proposal)
 }

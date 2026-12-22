@@ -1199,7 +1199,7 @@ fn reviewed_five_pull_requires_the_recipients_response() {
         &d, HGroupProfile::Max, &replay,
     );
     assert!(proposals.iter().filter(|candidate| candidate.action == action).all(|candidate| {
-        candidate.move_kind() != Some(HGroupMoveKind::FivePull) && candidate.required_response.is_none()
+        candidate.move_kind() != Some(HGroupMoveKind::FivePull) && candidate.required_response().is_none()
     }));
     let clues = h_group_clue_candidates(&d, HGroupProfile::Max);
     assert!(!clues.iter().any(|candidate| candidate.action == action));
