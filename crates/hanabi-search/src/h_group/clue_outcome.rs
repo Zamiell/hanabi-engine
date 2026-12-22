@@ -799,16 +799,12 @@ fn demonstrated_response(
 mod tests {
     use super::*;
     use hanabi_core::{Clue, Rank, Suit};
-    use hanabi_protocol::HanabiLiveReplay;
 
     #[test]
     fn reviewed_causal_outcomes_are_identical_with_and_without_cache() {
         // Reviewed p4v0s1 turns 19 and 21: two indirect acquisitions per clue.
         // Compare every field, including untouched knowledge and protection.
-        let fixture = HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s1-before-turn8-revision.json"
-        ))
-        .unwrap();
+        let fixture = crate::test_fixtures::p4v0s1_before_turn8();
         for (turn, target, clue) in [
             (18, PlayerId::new(0), Clue::Rank(Rank::Four)),
             (20, PlayerId::new(3), Clue::Suit(Suit::Purple)),

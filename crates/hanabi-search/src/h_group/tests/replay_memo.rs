@@ -19,7 +19,7 @@ impl Drop for BypassGuard {
 }
 
 fn compare_positions(turns: &[u32]) {
-    let fixture = expert_replay_p4v0s2();
+    let fixture = p4v0s2();
     let run = |bypass| {
         let _bypass = BypassGuard::new(bypass);
         inverse_planning::clear_test_caches();
@@ -75,7 +75,7 @@ fn request_memo_preserves_full_replay_analyses() {
 
 #[test]
 fn request_memo_is_bounded_nested_and_cleared_on_unwind() {
-    let fixture = expert_replay_p4v0s2();
+    let fixture = p4v0s2();
     let state = fixture.state_at_turn(1).unwrap();
     let expected = (0..4)
         .map(|observer| {
@@ -117,7 +117,7 @@ struct LegacyGuard(bool);
 
 #[test]
 fn generations_promote_hits_and_evict_only_older_entries() {
-    let state = expert_replay_p4v0s2().state_at_turn(0).unwrap();
+    let state = p4v0s2().state_at_turn(0).unwrap();
     let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
     let value = replay_h_group(&deductions, HGroupProfile::Max);
     let keys = (0..4)
@@ -179,7 +179,7 @@ impl Drop for LegacyGuard {
 fn benchmark_reviewed_replay_cache() {
     // No strategic expectations: compare complete inference and projections
     // from identical reviewed positions under the two cache policies.
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let turns = std::env::var("HANABI_CACHE_BENCH_TURNS").unwrap_or_else(|_| "20,31,32,41".into());
     let horizon =
         std::env::var("HANABI_CACHE_BENCH_HORIZON").map_or(4, |value| value.parse().unwrap());
@@ -235,7 +235,7 @@ fn benchmark_reviewed_replay_cache() {
 #[test]
 #[ignore = "full move cache benchmark, including the normal two-minute deadline"]
 fn benchmark_reviewed_move_cache() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let turns = std::env::var("HANABI_CACHE_BENCH_TURNS").unwrap_or_else(|_| "20,31,32,41".into());
     for turn in turns.split(',').map(|value| value.parse::<u32>().unwrap()) {
         let state = fixture.state_at_turn(turn - 1).unwrap();
@@ -284,7 +284,7 @@ fn benchmark_reviewed_move_cache() {
 
 #[test]
 fn cancellation_does_not_leave_a_request_memo() {
-    let fixture = expert_replay_p4v0s2();
+    let fixture = p4v0s2();
     let state = fixture.state_at_turn(0).unwrap();
     let cancellation = crate::CancellationToken::default();
     cancellation.cancel();
@@ -303,7 +303,7 @@ fn cancellation_does_not_leave_a_request_memo() {
 
 #[test]
 fn memo_key_distinguishes_observer_and_reasoning_stage() {
-    let fixture = expert_replay_p4v0s2();
+    let fixture = p4v0s2();
     let state = fixture.state_at_turn(1).unwrap();
     let key = ReplayMemoKey {
         view: state.view_for(PlayerId::new(0)).unwrap(),

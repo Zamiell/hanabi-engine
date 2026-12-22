@@ -166,10 +166,7 @@ mod tests {
     use hanabi_core::{Action, Clue, PlayerId, Rank, Suit};
 
     fn reviewed_window() -> (PlayerView, PlayerView) {
-        let fixture = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s9.json"
-        ))
-        .unwrap();
+        let fixture = crate::test_fixtures::p4v0s9();
         let source = fixture
             .state_at_turn(5)
             .unwrap()

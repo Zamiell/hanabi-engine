@@ -5,10 +5,7 @@ use hanabi_core::{Action, Card, CardId, Clue, PlayerId, Rank, Suit};
 fn reviewed_first_replay_five_stall_cannot_override_a_normal_play_clue() {
     // p4v0s415 T5: reviewed yellow to Cathy gets y3 and y5. The
     // alternative 5 Stall cannot use FPE: y3 is not currently playable.
-    let fixture = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"
-    ))
-    .unwrap();
+    let fixture = crate::test_fixtures::p4v0s415();
     let state = fixture.state_at_turn(4).unwrap();
     let view = state.view_for(state.current_player()).unwrap();
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
@@ -76,10 +73,7 @@ fn reviewed_first_replay_five_stall_cannot_override_a_normal_play_clue() {
 fn proposed_bluff_must_prove_its_declared_response() {
     // Counterfactual from recorded p4v0s1 turn 3, not an optimal-move oracle:
     // blue to Bob, 1s to Alice, y1, b1. Unknown draws remain blank.
-    let fixture = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
-    ))
-    .unwrap();
+    let fixture = crate::test_fixtures::p4v0s1();
     let state = fixture.state_at_turn(2).unwrap();
     let mut view = state.view_for(PlayerId::new(2)).unwrap();
     for (giver, target, clue, touched) in [

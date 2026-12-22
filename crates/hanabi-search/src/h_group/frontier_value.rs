@@ -834,10 +834,7 @@ mod tests {
     fn reviewed_delayed_five_clue_commits_play_and_identifies_purple_five() {
         // p4v0s415 T28, user review: 5s obtains b5 after established g4,
         // while filling in p5. No unseen replacement draw is assumed.
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s415();
         let state = replay.state_at_turn(27).unwrap();
         let source = state.view_for(state.current_player()).unwrap();
         let target = PlayerId::new(0);
@@ -879,10 +876,7 @@ mod tests {
     fn reviewed_red_line_save_credits_negative_information_play() {
         // Hypothetical continuation of the user's p4v0s1 turn-24 red clue,
         // not a preferred-move oracle: a 5 Save also disambiguates r4/r5.
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s1-before-turn19-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s1_before_turn19();
         let mut state = replay.state_at_turn(25).unwrap();
         state
             .apply(Action::Clue {
@@ -970,10 +964,7 @@ mod tests {
     fn reviewed_two_bluffs_secure_both_fours() {
         // User-reviewed p4v0s1 turn 19: 4s to Alice and purple to Donald
         // are both 2-for-1s. Releasing already-clued p3 is not a new card.
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s1-before-turn19-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s1_before_turn19();
         let source = replay
             .state_at_turn(18)
             .unwrap()
@@ -1037,10 +1028,7 @@ mod tests {
 
     #[test]
     fn reviewed_opening_distinguishes_the_saved_threes_and_fours() {
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s1-before-turn18-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s1_before_turn18();
         let root = replay.state_at_turn(0).unwrap();
         let bluff = replay.state_at_turn(2).unwrap();
         let mut charm = root.clone();
@@ -1098,10 +1086,7 @@ mod tests {
     fn reviewed_blue_two_opportunity_beats_a_surplus_five_token() {
         // User-reviewed p4v0s3 turn 36, before the 2026-09-17 turn-10 revision: Cathy can clue b3 if Donald has it;
         // otherwise she discards. His actual b3 is never supplied to planning.
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s3-before-turn10-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s3_before_turn10();
         let state = replay.state_at_turn(35).unwrap();
         let view = state.view_for(state.current_player()).unwrap();
         assert!(view.hands[3].iter().all(|card| card.identity.is_none()));
@@ -1213,10 +1198,7 @@ mod tests {
     fn reviewed_turn_eight_compares_productivity_and_waiting_options() {
         // All strategic expectations below were supplied by the user for
         // p4v0s2 turn 8; draw opportunities are not deterministic draws.
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s2();
         let state = replay.state_at_turn(7).unwrap();
         let view = state.view_for(state.current_player()).unwrap();
         let result = crate::analyze_position(
@@ -1290,10 +1272,7 @@ mod tests {
 
     #[test]
     fn promised_connector_in_own_hand_is_not_a_missing_predecessor() {
-        let mut replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
-        ))
-        .unwrap();
+        let mut replay = crate::test_fixtures::p4v0s2().clone();
         // Put the other y3 back in the deck to isolate the known, hidden
         // connector. This changes no clue touch or action in this prefix.
         replay.deck.swap(25, 39);

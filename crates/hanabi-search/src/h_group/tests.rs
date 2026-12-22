@@ -18,37 +18,14 @@ mod strategy;
 // convention scenarios. See docs/testing.md for the provenance policy.
 mod support;
 
-fn reviewed_rank_three_branch_p4v0s415() -> HanabiLiveReplay {
-    // Preserve the reviewed rank-3 branch for position-specific convention
-    // tests. The active fixture now has an unreviewed engine continuation.
-    HanabiLiveReplay::from_json(include_str!(
-        "tests/fixtures/game-p4v0s415-reviewed-branch.json"
-    ))
-    .expect("expert replay fixture is valid")
-}
-
-fn expert_replay_p4v0s9() -> HanabiLiveReplay {
-    HanabiLiveReplay::from_json(include_str!(
-        "../../../hanabi-protocol/tests/fixtures/game-p4v0s9.json"
-    ))
-    .expect("second expert replay fixture is valid")
-}
-
-// Positions reviewed before the user revised the p4v0s2 ending to clue 4s to
-// Alice on turn 39 (4ccf766, 2026-09-18).
-fn historical_replay_p4v0s2_before_turn39() -> HanabiLiveReplay {
-    HanabiLiveReplay::from_json(include_str!(
-        "tests/fixtures/game-p4v0s2-before-turn39-revision.json"
-    ))
-    .expect("pre-turn-39 p4v0s2 fixture is valid")
-}
+use crate::test_fixtures::*;
 
 /// The pre-revision line's original continuation from #40 (Donald clues
 /// green to Bob, then the green cleanup), after `actions` of its moves. The
 /// user later replaced it with a discard first (2026-12-10); these positions
 /// remain hypothetical branches for the inference tests written on them.
 fn p4v0s2_green_line_branch(actions: usize) -> FullState {
-    let mut state = historical_replay_p4v0s2_before_turn39()
+    let mut state = p4v0s2_before_turn39()
         .state_at_turn(39)
         .expect("p4v0s2 #40 exists");
     let line = [
@@ -71,48 +48,6 @@ fn p4v0s2_green_line_branch(actions: usize) -> FullState {
         state.apply(*action).expect("legal branch action");
     }
     state
-}
-
-fn expert_replay_p4v0s2() -> HanabiLiveReplay {
-    HanabiLiveReplay::from_json(include_str!(
-        "../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
-    ))
-    .expect("third expert replay fixture is valid")
-}
-
-fn expert_replay_p4v0s3() -> HanabiLiveReplay {
-    HanabiLiveReplay::from_json(include_str!(
-        "tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json"
-    ))
-    .expect("fourth expert replay fixture is valid")
-}
-
-// Positions reviewed before the user revised p4v0s1 from the turn-11 five
-// stall on 2026-09-18 (e91764f). Tests written against that line must keep
-// reading it rather than silently checking the revised game.
-fn historical_replay_p4v0s1_before_turn11() -> HanabiLiveReplay {
-    HanabiLiveReplay::from_json(include_str!(
-        "tests/fixtures/game-p4v0s1-before-turn11-revision.json"
-    ))
-    .expect("pre-turn-11 p4v0s1 fixture is valid")
-}
-
-// Positions reviewed on the 2026-09-19 green continuation (20134e7), before
-// p4v0s1 was revised from turn 34 (f4d8fb8).
-fn historical_replay_p4v0s1_before_turn34() -> HanabiLiveReplay {
-    HanabiLiveReplay::from_json(include_str!(
-        "tests/fixtures/game-p4v0s1-before-turn34-revision.json"
-    ))
-    .expect("pre-turn-34 p4v0s1 fixture is valid")
-}
-
-// Historical positions retain their reviewed regression assertions after the
-// user replaced the active continuation from turn 18 on 2026-09-23.
-fn historical_replay_p4v0s1() -> HanabiLiveReplay {
-    HanabiLiveReplay::from_json(include_str!(
-        "tests/fixtures/game-p4v0s1-before-turn18-revision.json"
-    ))
-    .expect("fifth expert replay fixture is valid")
 }
 
 fn replay_action_at_turn(replay: &HanabiLiveReplay, turn: u32) -> Action {
@@ -139,7 +74,7 @@ fn opening_delayed_play_clue_stays_in_superposition_until_the_finesse_is_demonst
     let unresolved = IdentitySet::singleton(yellow_one).union(IdentitySet::singleton(yellow_two));
 
     for turn in [2, 3] {
-        let state = reviewed_rank_three_branch_p4v0s415()
+        let state = p4v0s415_reviewed_branch()
             .state_at_turn(turn)
             .expect("fixture prefix is legal");
         let view = state.view_for(PlayerId::new(0)).expect("Alice has a view");
@@ -157,7 +92,7 @@ fn opening_delayed_play_clue_stays_in_superposition_until_the_finesse_is_demonst
         );
     }
 
-    let demonstrated = reviewed_rank_three_branch_p4v0s415()
+    let demonstrated = p4v0s415_reviewed_branch()
         .state_at_turn(4)
         .expect("fixture prefix is legal");
     let view = demonstrated
@@ -179,7 +114,7 @@ fn proven_layered_yellow_line_eliminates_yellow_one_from_the_new_focus() {
     let expected = IdentitySet::singleton(Card::new(Suit::Yellow, Rank::Three));
 
     for turn in [5, 6, 7, 8] {
-        let state = reviewed_rank_three_branch_p4v0s415()
+        let state = p4v0s415_reviewed_branch()
             .state_at_turn(turn)
             .expect("fixture prefix is legal");
         let view = state.view_for(PlayerId::new(2)).expect("Cathy has a view");
@@ -207,7 +142,7 @@ fn proven_layered_yellow_line_eliminates_yellow_one_from_the_new_focus() {
 
 #[test]
 fn move_33_does_not_treat_an_ungotten_card_as_a_green_five() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(32)
         .expect("fixture prefix is legal");
     let actor = state.current_player();
@@ -227,7 +162,7 @@ fn move_35_prefers_rank_three_to_donald() {
     // t35-branch-low-future-efficiency-prefers-tempo): future efficiency is
     // 0.31, so the extra Elimination Finesse of 4 to Alice is not needed and
     // the tempo of 3 to Donald matters more.
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(34)
         .expect("fixture prefix is legal");
     let view = state
@@ -255,7 +190,7 @@ fn move_35_prefers_rank_three_to_donald() {
 
 #[test]
 fn move_35_uses_the_oldest_matching_elimination_note() {
-    let replay_fixture = reviewed_rank_three_branch_p4v0s415();
+    let replay_fixture = p4v0s415_reviewed_branch();
     let state = replay_fixture
         .state_at_turn(34)
         .expect("fixture prefix is legal");
@@ -326,7 +261,7 @@ fn move_35_uses_the_oldest_matching_elimination_note() {
 
 #[test]
 fn move_36_compares_purple_and_four_after_good_touch_closure() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(35)
         .expect("fixture prefix is legal");
     let actor = state.current_player();
@@ -363,7 +298,7 @@ fn move_36_compares_purple_and_four_after_good_touch_closure() {
 
 #[test]
 fn move_41_plays_the_promised_purple_four_after_the_connection() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(40)
         .expect("fixture prefix is legal");
     let actor = state.current_player();
@@ -382,7 +317,7 @@ fn move_41_plays_the_promised_purple_four_after_the_connection() {
 
 #[test]
 fn move_45_plays_the_automatic_good_touch_purple_five() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(44)
         .expect("fixture prefix is legal");
     let actor = state.current_player();
@@ -408,7 +343,7 @@ fn move_45_plays_the_automatic_good_touch_purple_five() {
 
 #[test]
 fn final_move_exhausts_all_worlds_before_the_last_draw() {
-    let replay = reviewed_rank_three_branch_p4v0s415();
+    let replay = p4v0s415_reviewed_branch();
     let state = replay
         .state_at_turn(45)
         .expect("the final decision position is legal");
@@ -432,7 +367,7 @@ fn final_move_exhausts_all_worlds_before_the_last_draw() {
     assert!(analysis.planner.world_count.is_exact());
     assert_eq!(
         analysis.planner.best_action,
-        replay_action_at_turn(&replay, 45)
+        replay_action_at_turn(replay, 45)
     );
     let exact = analysis
         .planner
@@ -449,7 +384,7 @@ fn final_move_exhausts_all_worlds_before_the_last_draw() {
 
 #[test]
 fn move_43_prefers_the_final_play_clue_with_known_trash_collateral() {
-    let replay_fixture = reviewed_rank_three_branch_p4v0s415();
+    let replay_fixture = p4v0s415_reviewed_branch();
     let state = replay_fixture
         .state_at_turn(42)
         .expect("fixture prefix is legal");
@@ -532,7 +467,7 @@ fn move_43_prefers_the_final_play_clue_with_known_trash_collateral() {
 fn final_play_clues_advance_the_plan_before_surplus_known_trash_discards() {
     let cases = [
         (
-            reviewed_rank_three_branch_p4v0s415(),
+            p4v0s415_reviewed_branch(),
             42,
             Action::Clue {
                 target: PlayerId::new(1),
@@ -540,7 +475,7 @@ fn final_play_clues_advance_the_plan_before_surplus_known_trash_discards() {
             },
         ),
         (
-            expert_replay_p4v0s9(),
+            p4v0s9(),
             45,
             Action::Clue {
                 target: PlayerId::new(0),
@@ -652,7 +587,7 @@ fn third_replay_final_play_clues_advance_before_surplus_known_trash() {
 
 #[test]
 fn rejects_no_value_five_fill_in_before_move_32() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(31)
         .expect("fixture prefix is legal");
     let actor = state.current_player();
@@ -687,7 +622,7 @@ fn rejects_no_value_five_fill_in_before_move_32() {
 
 #[test]
 fn recognizes_expert_replay_opening_playable_chop() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(0)
         .expect("turn exists");
     let deductions = LogicalDeductions::new(
@@ -707,7 +642,7 @@ fn recognizes_expert_replay_opening_playable_chop() {
 
 #[test]
 fn recognizes_expert_replay_layered_reverse_finesse() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(1)
         .expect("turn exists");
     let view = state
@@ -736,7 +671,7 @@ fn recognizes_expert_replay_layered_reverse_finesse() {
 
 #[test]
 fn recognizes_expert_replay_queued_yellow_three() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(4)
         .expect("turn exists");
     let view = state
@@ -797,7 +732,7 @@ fn recognizes_expert_replay_queued_yellow_three() {
 
 #[test]
 fn out_of_order_fix_accepts_both_clues_and_prefers_color() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(6)
         .expect("turn exists");
     let deductions = LogicalDeductions::new(
@@ -871,7 +806,7 @@ fn out_of_order_fix_accepts_both_clues_and_prefers_color() {
 
 #[test]
 fn recognizes_expert_replay_play_after_out_of_order_fix() {
-    let before_fix = reviewed_rank_three_branch_p4v0s415()
+    let before_fix = p4v0s415_reviewed_branch()
         .state_at_turn(6)
         .expect("turn exists");
     let before_fix = LogicalDeductions::new(
@@ -895,7 +830,7 @@ fn recognizes_expert_replay_play_after_out_of_order_fix() {
         "{before_fix:#?}"
     );
 
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(8)
         .expect("turn exists");
     let deductions = LogicalDeductions::new(
@@ -912,7 +847,7 @@ fn recognizes_expert_replay_play_after_out_of_order_fix() {
 
 #[test]
 fn recognizes_expert_replay_priority_blue_three_line() {
-    let replay = reviewed_rank_three_branch_p4v0s415();
+    let replay = p4v0s415_reviewed_branch();
     let turn_nine = replay.state_at_turn(9).expect("turn exists");
     let deductions = LogicalDeductions::new(
         turn_nine
@@ -996,7 +931,7 @@ fn recognizes_expert_replay_priority_blue_three_line() {
 
 #[test]
 fn recognizes_expert_replay_red_three_continuation() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(14)
         .expect("turn exists");
     let deductions = LogicalDeductions::new(
@@ -1027,7 +962,7 @@ fn recognizes_expert_replay_red_three_continuation() {
 
 #[test]
 fn optimal_replay_move_26_compares_clarity_and_team_tempo() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(25)
         .expect("turn exists");
     let deductions = LogicalDeductions::new(
@@ -1097,7 +1032,7 @@ fn optimal_replay_move_26_compares_clarity_and_team_tempo() {
 
 #[test]
 fn optimal_replay_move_29_plays_into_the_visible_yellow_five() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(28)
         .expect("turn exists");
     let deductions = LogicalDeductions::new(
@@ -1126,7 +1061,7 @@ fn optimal_replay_move_29_plays_into_the_visible_yellow_five() {
 
 #[test]
 fn recognizes_expert_replay_rank_four_fill_in_after_green_fix() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(15)
         .expect("turn exists");
     let recipient_baseline = LogicalDeductions::new(
@@ -1200,7 +1135,7 @@ fn recognizes_expert_replay_rank_four_fill_in_after_green_fix() {
 
 #[test]
 fn recognizes_expert_replay_releases_unused_layer_candidate() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(16)
         .expect("turn exists");
     let deductions = LogicalDeductions::new(
@@ -1222,7 +1157,7 @@ fn recognizes_expert_replay_releases_unused_layer_candidate() {
 
 #[test]
 fn recognizes_expert_replay_green_layer_receiver() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(17)
         .expect("turn exists");
     let deductions = LogicalDeductions::new(
@@ -1242,7 +1177,7 @@ fn recognizes_expert_replay_green_layer_receiver() {
 
 #[test]
 fn recognizes_expert_replay_delayed_focus_after_connectors() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(19)
         .expect("turn exists");
     let deductions = LogicalDeductions::new(
@@ -1261,7 +1196,7 @@ fn recognizes_expert_replay_delayed_focus_after_connectors() {
 
 #[test]
 fn recognizes_expert_replay_second_green_layer_card() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(21)
         .expect("turn exists");
     let deductions = LogicalDeductions::new(
@@ -1280,7 +1215,7 @@ fn recognizes_expert_replay_second_green_layer_card() {
 
 #[test]
 fn recognizes_expert_replay_priority_finesse_on_later_player() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(22)
         .expect("turn exists");
     let deductions = LogicalDeductions::new(
@@ -1299,7 +1234,7 @@ fn recognizes_expert_replay_priority_finesse_on_later_player() {
 
 #[test]
 fn recognizes_expert_replay_yellow_two_priority() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(24)
         .expect("turn exists");
     let deductions = LogicalDeductions::new(
@@ -1322,7 +1257,7 @@ fn recognizes_expert_replay_yellow_two_priority() {
 
 #[test]
 fn fixer_understands_expert_red_four_lie() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(6)
         .expect("turn exists");
     let deductions =
@@ -1361,7 +1296,7 @@ fn fixer_understands_expert_red_four_lie() {
 
 #[test]
 fn recipient_keeps_the_red_four_repair_branch_conditional() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(6)
         .expect("turn exists");
     let deductions =
@@ -1401,7 +1336,7 @@ fn reviewed_paused_priority_play_into_a_loadable_successor_is_safe() {
     // Bob's non-Finesse Position and Alice acts first, so the team is
     // committed to a Load Clue rather than a misplay.
     // https://hanabi.github.io/level-25/#the-load-clue
-    let replay = reviewed_rank_three_branch_p4v0s415();
+    let replay = p4v0s415_reviewed_branch();
     let state = replay.state_at_turn(11).unwrap();
     let view = state.view_for(PlayerId::new(3)).unwrap();
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
@@ -1427,7 +1362,7 @@ fn reviewed_trash_chop_move_of_duplicate_purple_twos_has_no_value() {
     // already-played yellow 3 and yellow 2, so it would Trash Chop Move his two
     // purple 2s. A TCM pseudo-saves cards that cannot be clued directly; here
     // one purple 2 can be discarded and the other clued directly.
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(31)
         .expect("fixture prefix is legal");
     let view = state.view_for(state.current_player()).expect("view");

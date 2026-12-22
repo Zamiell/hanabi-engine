@@ -87,16 +87,12 @@ pub(super) fn needs_multi_card_clues(view: &PlayerView) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hanabi_protocol::HanabiLiveReplay;
 
     #[test]
     fn reviewed_low_future_efficiency_needs_no_multi_card_clues() {
         // User ruling at p4v0s2 #31: future efficiency 0.46 is low enough
         // that a 1-for-1 play clue carries no Pang of Guilt.
-        let replay = HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s2();
         let state = replay.state_at_turn(30).unwrap();
         let view = state.view_for(state.current_player()).unwrap();
         let efficiency = future_required_efficiency(&view).unwrap();
@@ -108,10 +104,7 @@ mod tests {
     fn starting_four_player_efficiency_matches_hanab_live() {
         // Hanab Live's 4-player 5-suit starting required efficiency is 1.00
         // (25 cards over 25 usable clues), per misc/efficiency.md.
-        let replay = HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s2();
         let state = replay.state_at_turn(0).unwrap();
         let view = state.view_for(state.current_player()).unwrap();
         let efficiency = future_required_efficiency(&view).unwrap();

@@ -17,7 +17,7 @@ fn learning_path_metadata_covers_every_cumulative_level() {
 fn opening_ejection_does_not_count_unconnected_blue_five_as_a_play() {
     // User-reviewed p4v0s9 turn 1: blue to Cathy ejects Bob's g1 (#6)
     // and protects b5 (#11). It does not establish the missing b1-b4.
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture.state_at_turn(0).unwrap();
     let deductions =
         LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();
@@ -39,12 +39,12 @@ fn opening_ejection_does_not_count_unconnected_blue_five_as_a_play() {
 
 #[test]
 fn level_thirteen_admits_the_opening_hard_three_self_bluff() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture.state_at_turn(0).expect("opening position exists");
     let actor = state.current_player();
     let deductions = LogicalDeductions::new(state.view_for(actor).expect("actor has a view"))
         .expect("valid deductions");
-    let bluff = replay_action_at_turn(&fixture, 0);
+    let bluff = replay_action_at_turn(fixture, 0);
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     assert!(
         candidates.iter().any(|candidate| candidate.action == bluff),
@@ -81,7 +81,7 @@ fn level_thirteen_admits_the_opening_hard_three_self_bluff() {
     let cathy_candidates = h_group_clue_candidates(&cathy_deductions, HGroupProfile::Max);
     assert_eq!(
         select_h_group_action(&cathy_deductions, HGroupProfile::Max),
-        Some(replay_action_at_turn(&fixture, 2)),
+        Some(replay_action_at_turn(fixture, 2)),
         "Cathy should give the efficient rank-1 clue after the Bluff resolves: {cathy_candidates:#?}"
     );
 
@@ -100,14 +100,14 @@ fn level_thirteen_admits_the_opening_hard_three_self_bluff() {
     assert!(donald_inferences.playable_now.contains(&CardId::new(13)));
     assert_eq!(
         select_h_group_action(&donald_deductions, HGroupProfile::Max),
-        Some(replay_action_at_turn(&fixture, 3)),
+        Some(replay_action_at_turn(fixture, 3)),
         "Donald should prefer the playable 1 that advances the opening line"
     );
 }
 
 #[test]
 fn second_replay_order_chop_move_protects_alices_red_two() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let after_skip = fixture
         .state_at_turn(4)
         .expect("the out-of-order red-1 play is legal");
@@ -154,7 +154,7 @@ fn second_replay_order_chop_move_protects_alices_red_two() {
     let alice_candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
-        Some(replay_action_at_turn(&fixture, 4)),
+        Some(replay_action_at_turn(fixture, 4)),
         "Alice must extinguish the available Play Clue before ending the Early Game: {alice_candidates:#?}",
     );
 
@@ -167,14 +167,14 @@ fn second_replay_order_chop_move_protects_alices_red_two() {
     let bob_candidates = h_group_clue_candidates(&bob_deductions, HGroupProfile::Max);
     assert_eq!(
         select_h_group_action(&bob_deductions, HGroupProfile::Max),
-        Some(replay_action_at_turn(&fixture, 5)),
+        Some(replay_action_at_turn(fixture, 5)),
         "the rank-2 clue must load Alice's green 2 behind Donald's promised green 1; candidates: {bob_candidates:#?}",
     );
 }
 
 #[test]
 fn second_replay_move_eight_keeps_the_promised_green_one() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture.state_at_turn(7).expect("move-8 position exists");
     let donald = state.current_player();
     let deductions = LogicalDeductions::new(state.view_for(donald).expect("Donald has a view"))
@@ -189,7 +189,7 @@ fn second_replay_move_eight_keeps_the_promised_green_one() {
 
 #[test]
 fn clue_giver_does_not_prompt_their_own_ambiguous_rank_three() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture
         .state_at_turn(13)
         .expect("the second replay prefix is legal");
@@ -207,13 +207,13 @@ fn clue_giver_does_not_prompt_their_own_ambiguous_rank_three() {
     );
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
-        Some(replay_action_at_turn(&fixture, 13))
+        Some(replay_action_at_turn(fixture, 13))
     );
 }
 
 #[test]
 fn second_replay_direct_blue_two_play_clue_persists_until_played() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let donald = PlayerId::new(3);
     let blue_two = Card::new(Suit::Blue, Rank::Two);
     let exact_blue_two = IdentitySet::singleton(blue_two);
@@ -275,7 +275,7 @@ fn second_replay_direct_blue_two_play_clue_persists_until_played() {
     assert!(play_inferences.playable_now.contains(&CardId::new(15)));
     assert_eq!(
         select_h_group_action(&play_deductions, HGroupProfile::Max),
-        Some(replay_action_at_turn(&fixture, 27))
+        Some(replay_action_at_turn(fixture, 27))
     );
 }
 
@@ -284,7 +284,7 @@ fn reviewed_cancelled_identity_cannot_turn_a_fresh_clue_into_a_fix() {
     // p4v0s9: the opening y2 layer was cancelled after the y1 Bluff.
     // Later, the p3 layer includes the same older cards as conditional
     // suffixes. Neither membership nor the old y2 claim revives a Fix.
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     for (clue, card) in [
         (Clue::Suit(Suit::Blue), CardId::new(15)),
         (Clue::Suit(Suit::Red), CardId::new(14)),
@@ -336,7 +336,7 @@ fn reviewed_cancelled_identity_cannot_turn_a_fresh_clue_into_a_fix() {
 
 #[test]
 fn second_replay_move_thirty_one_can_defer_to_a_more_efficient_clue() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture
         .state_at_turn(30)
         .expect("the position before move 31 exists");
@@ -430,7 +430,7 @@ fn second_replay_move_thirty_one_can_defer_to_a_more_efficient_clue() {
 fn second_replay_rank_four_preserves_the_givers_connector() {
     // Reviewed p4v0s9 turn 31: Cathy's line uses Donald's visible green 3,
     // not another observer's alternative Clandestine line through Bob.
-    let state = expert_replay_p4v0s9().state_at_turn(30).unwrap();
+    let state = p4v0s9().state_at_turn(30).unwrap();
     let view = state.view_for(state.current_player()).unwrap();
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
@@ -455,7 +455,7 @@ fn second_replay_rank_four_preserves_the_givers_connector() {
 
 #[test]
 fn second_replay_move_thirty_three_admits_the_rank_five_clue() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture
         .state_at_turn(32)
         .expect("the position before move 33 exists");
@@ -508,7 +508,7 @@ fn second_replay_move_thirty_three_admits_the_rank_five_clue() {
 
 #[test]
 fn second_replay_move_thirty_eight_keeps_the_layered_green_three_consistent() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture
         .state_at_turn(37)
         .expect("the position before move 38 exists");
@@ -531,7 +531,7 @@ fn second_replay_move_thirty_eight_keeps_the_layered_green_three_consistent() {
 
 #[test]
 fn second_replay_move_forty_one_keeps_the_rank_four_focus_due() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture
         .state_at_turn(40)
         .expect("the position before move 41 exists");
@@ -564,7 +564,7 @@ fn second_replay_move_forty_one_keeps_the_rank_four_focus_due() {
 
 #[test]
 fn second_replay_move_forty_two_prefers_both_playable_fives() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture
         .state_at_turn(41)
         .expect("the position before move 42 exists");
@@ -585,7 +585,7 @@ fn second_replay_move_forty_two_prefers_both_playable_fives() {
 
 #[test]
 fn second_replay_move_forty_four_plays_the_chop_focused_five_first() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture
         .state_at_turn(43)
         .expect("the position before move 44 exists");
@@ -602,7 +602,7 @@ fn second_replay_move_forty_four_plays_the_chop_focused_five_first() {
 
 #[test]
 fn purple_to_donald_does_not_promise_cathys_ambiguous_purple_four() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture
         .state_at_turn(9)
         .expect("the second replay prefix is legal");
@@ -645,7 +645,7 @@ fn purple_to_donald_does_not_promise_cathys_ambiguous_purple_four() {
 
 #[test]
 fn second_replay_rank_four_secures_more_than_purple_to_donald() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture
         .state_at_turn(9)
         .expect("the second replay prefix is legal");
@@ -655,14 +655,14 @@ fn second_replay_rank_four_secures_more_than_purple_to_donald() {
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
-        Some(replay_action_at_turn(&fixture, 9)),
+        Some(replay_action_at_turn(fixture, 9)),
         "rank 4 uniquely secures Cathy's purple 4 and must not receive a Clarity penalty: {candidates:#?}"
     );
 }
 
 #[test]
 fn second_replay_rank_one_trash_chop_move_is_admitted() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture
         .state_at_turn(14)
         .expect("the second replay prefix is legal");
@@ -734,21 +734,21 @@ fn second_replay_rank_one_trash_chop_move_is_admitted() {
     );
     assert!(
         candidates.iter().any(|candidate| {
-            candidate.action == replay_action_at_turn(&fixture, 14)
+            candidate.action == replay_action_at_turn(fixture, 14)
                 && candidate.recognition() == ClueRecognition::RecipientReplay
         }),
         "rank 1 on Alice's trash purple 1 must be admitted as a Trash Chop Move: {candidates:#?}"
     );
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
-        Some(replay_action_at_turn(&fixture, 14)),
+        Some(replay_action_at_turn(fixture, 14)),
         "the Trash Chop Move is the best remaining legal clue: {candidates:#?}"
     );
 }
 
 #[test]
 fn second_replay_off_chop_trash_moves_both_fours_before_move_twenty() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture
         .state_at_turn(19)
         .expect("the second replay prefix is legal");
@@ -796,14 +796,14 @@ fn second_replay_off_chop_trash_moves_both_fours_before_move_twenty() {
 
 #[test]
 fn second_replay_move_twenty_admits_the_visible_reverse_finesse() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture
         .state_at_turn(19)
         .expect("the second replay prefix is legal");
     let donald = state.current_player();
     let view = state.view_for(donald).expect("Donald has a view");
     let deductions = LogicalDeductions::new(view.clone()).expect("valid deductions");
-    let expected = replay_action_at_turn(&fixture, 19);
+    let expected = replay_action_at_turn(fixture, 19);
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     let touched = view.hands[0]
         .iter()
@@ -890,7 +890,7 @@ fn second_replay_move_twenty_admits_the_visible_reverse_finesse() {
 
 #[test]
 fn second_replay_move_twenty_two_rejects_a_good_touch_duplicate() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture
         .state_at_turn(21)
         .expect("the second replay prefix is legal");
@@ -938,7 +938,7 @@ fn second_replay_move_twenty_two_rejects_a_good_touch_duplicate() {
     );
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
-        Some(replay_action_at_turn(&fixture, 21)),
+        Some(replay_action_at_turn(fixture, 21)),
         "purple to Donald is the remaining valuable play clue: {candidates:#?}"
     );
 
@@ -959,7 +959,7 @@ fn second_replay_move_twenty_two_rejects_a_good_touch_duplicate() {
     );
     assert_eq!(
         select_h_group_action(&cathy_deductions, HGroupProfile::Max),
-        Some(replay_action_at_turn(&fixture, 22)),
+        Some(replay_action_at_turn(fixture, 22)),
         "Cathy must blind-play yellow 2 before taking an unrelated discard",
     );
 }
@@ -967,7 +967,7 @@ fn second_replay_move_twenty_two_rejects_a_good_touch_duplicate() {
 /// <https://hanabi.github.io/level-4/#the-5s-chop-move-5cm>
 #[test]
 fn second_replay_move_twenty_five_treats_rank_five_as_a_five_chop_move() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture
         .state_at_turn(24)
         .expect("the second replay prefix is legal");
@@ -1013,14 +1013,14 @@ fn second_replay_move_twenty_five_treats_rank_five_as_a_five_chop_move() {
     );
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
-        Some(replay_action_at_turn(&fixture, 24)),
+        Some(replay_action_at_turn(fixture, 24)),
         "rank 4 to Cathy is the first convention-valid line after rejecting the valueless 5CM: {candidates:#?}",
     );
 }
 
 #[test]
 fn second_replay_move_twenty_seven_keeps_the_rank_four_focus_due() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture.state_at_turn(26).expect("fixture prefix is legal");
     let cathy = state.current_player();
     let deductions = LogicalDeductions::new(state.view_for(cathy).expect("Cathy has a view"))
@@ -1040,7 +1040,7 @@ fn second_replay_move_twenty_seven_keeps_the_rank_four_focus_due() {
 
 #[test]
 fn second_replay_move_thirty_keeps_the_parked_yellow_three_prompt() {
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture.state_at_turn(29).expect("fixture prefix is legal");
     let bob = state.current_player();
     let deductions = LogicalDeductions::new(state.view_for(bob).expect("Bob has a view"))
@@ -1057,7 +1057,7 @@ fn second_replay_move_thirty_keeps_the_parked_yellow_three_prompt() {
     );
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
-        Some(replay_action_at_turn(&fixture, 29)),
+        Some(replay_action_at_turn(fixture, 29)),
         "the parked, physically clued yellow 3 has Priority over an invisible duplicate; excluded={:?}; claims={:#?}; pending={:#?}",
         replay.cards.facts.excluded_identities(CardId::new(4)),
         replay.cards.facts.identity_claims(),
@@ -1115,7 +1115,7 @@ fn focus_rules_cover_retouched_single_and_leftmost_new_cards() {
 fn reviewed_hard_three_retains_only_the_shared_first_response() {
     // Reviewed p4v0s9 T1: all five possible 3s require Bob's newest
     // card first. The second connector remains ambiguous and is not promised.
-    let fixture = expert_replay_p4v0s9();
+    let fixture = p4v0s9();
     let state = fixture.state_at_turn(1).unwrap();
     let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(1)).unwrap()).unwrap();
     let replay = replay_h_group(&deductions, HGroupProfile::Max);
@@ -1172,7 +1172,7 @@ fn reviewed_hard_three_retains_only_the_shared_first_response() {
     assert!(
         h_group_clue_candidates(&giver, HGroupProfile::Max)
             .iter()
-            .any(|candidate| candidate.action == replay_action_at_turn(&fixture, 0))
+            .any(|candidate| candidate.action == replay_action_at_turn(fixture, 0))
     );
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
@@ -1184,7 +1184,7 @@ fn reviewed_hard_three_retains_only_the_shared_first_response() {
 fn reviewed_projected_twos_respect_givers_ambiguous_good_touch() {
     // p4v0s9 T3 fixture forecast, hypothetical T6: Alice clues Bob's g2
     // at5. Bob knows y2/g2 and cannot safely touch Alice's r2 and g2.
-    let mut state = expert_replay_p4v0s9().state_at_turn(4).unwrap();
+    let mut state = p4v0s9().state_at_turn(4).unwrap();
     state
         .apply(Action::Clue {
             target: PlayerId::new(1),
@@ -1252,7 +1252,7 @@ fn reviewed_five_pull_requires_the_recipients_response() {
     // recipient interpreter reads a Stall. The generator takes the 5
     // technique from that reading, so it never claims a 5 Pull (or its
     // response) that no player reads, and the clue is not admitted.
-    let state = expert_replay_p4v0s9().state_at_turn(4).unwrap();
+    let state = p4v0s9().state_at_turn(4).unwrap();
     let d = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
     let action = Action::Clue {
         target: PlayerId::new(2),
@@ -1278,7 +1278,7 @@ fn reviewed_five_pull_requires_the_recipients_response() {
     assert!(
         clues
             .iter()
-            .any(|candidate| candidate.action == replay_action_at_turn(&expert_replay_p4v0s9(), 4))
+            .any(|candidate| candidate.action == replay_action_at_turn(p4v0s9(), 4))
     );
 }
 
@@ -1286,7 +1286,7 @@ fn reviewed_five_pull_requires_the_recipients_response() {
 fn reviewed_first_touch_of_chop_moved_collateral_keeps_good_touch() {
     // p4v0s9 T6: rank2 first touches Alice's OCM-protected r2 #0
     // alongside focus g2 #3. Branch follows the reported T6 projection.
-    let mut state = expert_replay_p4v0s9().state_at_turn(6).unwrap();
+    let mut state = p4v0s9().state_at_turn(6).unwrap();
     let before = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
     let replay = replay_h_group(&before, HGroupProfile::Max);
     let clue = replay.clues.iter().find(|clue| clue.turn == 5).unwrap();
@@ -1346,7 +1346,7 @@ fn reviewed_first_touch_of_chop_moved_collateral_keeps_good_touch() {
         assert!(note.identities.contains(Card::new(Suit::Red, Rank::Two)));
         assert!(inferred.playable_now.contains(&CardId::new(0)));
         // The untouched chop-moved card had no such Good Touch promise.
-        let untouched = expert_replay_p4v0s9().state_at_turn(5).unwrap();
+        let untouched = p4v0s9().state_at_turn(5).unwrap();
         let d = LogicalDeductions::new(untouched.view_for(PlayerId::new(0)).unwrap()).unwrap();
         let inferred = infer_h_group(&d, HGroupProfile::Max);
         assert!(!inferred.playable_now.contains(&CardId::new(0)));
@@ -1358,7 +1358,7 @@ fn reviewed_delayed_red_three_uses_givers_visible_nonduplicate() {
     // Human-reviewed p4v0s9 T6 projection, at Cathy's T15. The alternate
     // identities below explicitly condition on Bob not holding r3; they are
     // not changes to the fixture or identities Bob may assume in his forecast.
-    let mut state = expert_replay_p4v0s9().state_at_turn(6).unwrap();
+    let mut state = p4v0s9().state_at_turn(6).unwrap();
     for action in [
         Action::Clue {
             target: PlayerId::new(0),
@@ -1454,10 +1454,7 @@ fn turn_forty_six_play_clue_does_not_duplicate_a_clued_card() {
     // green 4, a duplicate of Cathy's clued green 4, which Good Touch forbids.
     // The clean clue must rank above it. Candidate scores only.
     // https://hanabi.github.io/level-1/#good-touch-principle
-    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
-    ))
-    .unwrap();
+    let replay = p4v0s1();
     let state = replay.state_at_turn(45).unwrap();
     let view = state.view_for(state.current_player()).unwrap();
     let deductions = LogicalDeductions::new(view).unwrap();
@@ -1486,10 +1483,7 @@ fn turn_fifty_burn_re_clues_a_known_playable_card() {
     // Donald fills in his clued, playable yellow 5. Green to Donald newly
     // touches his green 4, a duplicate of Cathy's clued green 4.
     // https://hanabi.github.io/level-8/#burning-end-game-stalling
-    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
-    ))
-    .unwrap();
+    let replay = p4v0s1();
     let state = replay.state_at_turn(49).unwrap();
     let view = state.view_for(state.current_player()).unwrap();
     let deductions = LogicalDeductions::new(view).unwrap();
@@ -1526,10 +1520,7 @@ fn locked_hand_fill_in_is_a_stall_not_a_finesse() {
     // that they are just giving a stall clue."
     // - https://hanabi.github.io/level-9/#stalling-situations
     // - https://hanabi.github.io/level-9/#the-fill-in-clue
-    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s3-before-turn10-play-revision.json"
-    ))
-    .unwrap();
+    let replay = p4v0s3_before_turn10_play();
     let after_clue = replay.state_at_turn(11).unwrap();
     for player in 0..4 {
         let view = after_clue.view_for(PlayerId::new(player)).unwrap();
@@ -1591,10 +1582,7 @@ fn double_discard_fill_in_is_a_stall_to_the_player_who_sees_no_better_clue() {
     // Fill-In and does not blind-play. Bob and Cathy see Donald's playable
     // green 1, a Play Clue Alice could have given, so they read a Finesse.
     // <https://hanabi.github.io/level-9/#double-discard-avoidance-dda>
-    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s3-before-turn10-play-revision.json"
-    ))
-    .unwrap();
+    let replay = p4v0s3_before_turn10_play();
     let mut state = replay.state_at_turn(12).unwrap();
     assert_eq!(state.current_player(), PlayerId::new(0));
     state
@@ -1641,10 +1629,7 @@ fn discard_ending_the_early_game_shows_a_two_needs_no_save() {
     // that takes precedence. But Bob has a known playable yellow 3, and
     // making him stop to save would lose too much tempo, so her discard
     // shows the Visible Rule applies: she sees the other purple 2.
-    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
-    ))
-    .unwrap();
+    let replay = p4v0s3();
     let purple_two = Card::new(Suit::Purple, Rank::Two);
     let unneeded = |state: &hanabi_core::FullState, player| {
         let deductions =
@@ -1708,10 +1693,7 @@ fn an_eight_clue_save_is_admitted_under_its_own_kind() {
     // explained as one (the user asked why, 2026-12-13). Only the naming is
     // asserted; the branch is not a reviewed line.
     // <https://hanabi.github.io/level-9/#the-8-clue-save-8cs>
-    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
-    ))
-    .unwrap();
+    let replay = p4v0s3();
     let mut state = replay.state_at_turn(6).unwrap();
     for action in [
         Action::Clue {

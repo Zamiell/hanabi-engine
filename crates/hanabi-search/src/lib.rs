@@ -17,6 +17,8 @@ mod h_group;
 mod information_set;
 mod planner;
 #[cfg(test)]
+mod test_fixtures;
+#[cfg(test)]
 mod test_profile;
 
 pub use analysis::{

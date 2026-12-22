@@ -18,10 +18,7 @@ const PRIVATE_WORLD_BUDGET: usize = 32;
 
 #[test]
 fn reviewed_turn_thirty_compares_equal_elapsed_time() {
-    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "tests/fixtures/game-p4v0s1-before-turn11-revision.json"
-    ))
-    .unwrap();
+    let replay = crate::test_fixtures::p4v0s1_before_turn11();
     let state = replay.state_at_turn(29).unwrap();
     let source = state.view_for(state.current_player()).unwrap();
     let roots = [
@@ -1045,10 +1042,7 @@ mod tests {
 
     #[test]
     fn first_seed_projected_follow_up_preserves_the_reviewed_discharge() {
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s1-before-turn18-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s1_before_turn18();
         let state = replay.state_at_turn(33).unwrap();
         let source = state.view_for(PlayerId::new(1)).unwrap();
         let d = LogicalDeductions::new(source.clone()).unwrap();
@@ -1128,10 +1122,7 @@ mod tests {
         // Counterfactual from reviewed p4v0s1 turn 29, not a new optimal-move
         // oracle: playing r2 and then cluing r4 Prompts Donald's clued r3.
         // That Prompt must not also manufacture a Bluff on Cathy's p5.
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s1-before-turn18-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s1_before_turn18();
         let state = replay.state_at_turn(28).unwrap();
         let mut view = state.view_for(PlayerId::new(0)).unwrap();
         for action in [
@@ -1194,10 +1185,7 @@ mod tests {
         // Real turn-23 alternative: the rank-2 line reaches Bob's turn 34
         // with Alice's critical y4 exposed. Do not treat a possible discard
         // later in the Save line as worse than a shorter unknown frontier.
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s1-before-turn18-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s1_before_turn18();
         let state = replay.state_at_turn(22).unwrap();
         let mut view = state.view_for(PlayerId::new(2)).unwrap();
         let actions = [
@@ -1247,10 +1235,7 @@ mod tests {
 
     #[test]
     fn first_seed_turn_35_eliminates_discard_risk_without_an_exact_face() {
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s1-before-turn18-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s1_before_turn18();
         let state = replay.state_at_turn(34).unwrap();
         let view = state.view_for(PlayerId::new(2)).unwrap();
         let deductions = LogicalDeductions::new(view.clone()).unwrap();
@@ -1344,10 +1329,7 @@ mod tests {
     fn reviewed_turn_eleven_distinguishes_blue_three_risk_from_yellow_trash() {
         // Human-reviewed p4v0s3 turn 11: 4s to Bob loses Donald's only
         // visible b3; the 3s Self-Bluff instead leaves Bob to discard y1.
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s3_before_turn1_purple();
         let state = replay.state_at_turn(10).unwrap();
         let source = state.view_for(state.current_player()).unwrap();
         assert_eq!(
@@ -1374,10 +1356,7 @@ mod tests {
     fn reviewed_fourth_replay_purple_allows_rank_three_self_bluff() {
         // Human-reviewed p4v0s3 turn 11: after Bob's purple clue, Cathy's
         // rank-3 clue to Donald is a Self-Bluff on Donald's newest card.
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s3_before_turn1_purple();
         let state = replay.state_at_turn(9).unwrap();
         let mut public = state.view_for(state.current_player()).unwrap();
         for clue in [
@@ -1416,10 +1395,7 @@ mod tests {
 
     #[test]
     fn reviewed_fourth_replay_turn_ten_projects_strategic_followups() {
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s3_before_turn1_purple();
         let state = replay.state_at_turn(9).unwrap();
         let source = state.view_for(state.current_player()).unwrap();
         for (target, suit) in [
@@ -1470,10 +1446,7 @@ mod tests {
 
     #[test]
     fn reviewed_purple_projection_does_not_invent_a_finesse_from_an_unseen_focus() {
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s3_before_turn1_purple();
         let state = replay.state_at_turn(9).unwrap();
         let source = state.view_for(state.current_player()).unwrap();
         let plan = project_h_group_plan(
@@ -1490,10 +1463,7 @@ mod tests {
 
     #[test]
     fn reviewed_purple_line_keeps_the_draw_blank() {
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s3_before_turn1_purple();
         let state = replay.state_at_turn(9).unwrap();
         let root = Action::Clue {
             target: PlayerId::new(3),
@@ -1577,10 +1547,7 @@ mod tests {
     fn priority_projection_does_not_prove_absence_from_a_blank_hand() {
         // Reviewed p4v0s415 turn 19, projected from Cathy: her hidden r5
         // cannot be used as either present or absent in Bob's visible hands.
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s415();
         let state = replay.state_at_turn(18).unwrap();
         let view = state.view_for(state.current_player()).unwrap();
         let (outcome, evidence) = project_h_group_projection(
@@ -1655,10 +1622,7 @@ mod tests {
 
     #[test]
     fn clue_givers_blank_hand_does_not_create_a_charm_branch() {
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s1-before-turn18-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s1_before_turn18();
         let state = replay.state_at_turn(0).unwrap();
         let view = state.view_for(state.current_player()).unwrap();
         let target = PlayerId::new(2);
@@ -1683,10 +1647,7 @@ mod tests {
     #[test]
     fn reviewed_save_continues_through_the_next_policy_choice() {
         // p4v0s2 turn 8: test projection mechanics, not optimality of the Save.
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s2();
         let state = replay.state_at_turn(7).unwrap();
         let view = state.view_for(state.current_player()).unwrap();
         let root = Action::Clue {
@@ -1702,10 +1663,7 @@ mod tests {
     fn reusing_selected_perspectives_preserves_complete_projection_evidence() {
         // A reviewed replay branch, used only to compare implementations, not
         // to assert that the Save is strategically preferred.
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s2();
         let state = replay.state_at_turn(7).unwrap();
         let view = state.view_for(state.current_player()).unwrap();
         let root = Action::Clue {

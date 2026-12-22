@@ -500,10 +500,7 @@ mod tests {
     use hanabi_core::{Clue, PlayerId, Suit};
 
     fn reviewed_source() -> PlayerView {
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s9.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s9();
         replay
             .state_at_turn(6)
             .unwrap()
@@ -598,10 +595,7 @@ mod tests {
         // p4v0s9 turn7: Cathy sees Bob's touched r3. The reviewed conditional
         // policy says to play p1 in this covered world, as well as when Bob's
         // forecast gives that world a strict majority.
-        let fixture = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s9.json"
-        ))
-        .unwrap();
+        let fixture = crate::test_fixtures::p4v0s9();
         let source = fixture
             .state_at_turn(6)
             .unwrap()

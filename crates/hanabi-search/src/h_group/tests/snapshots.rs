@@ -10,7 +10,7 @@ const UPDATE_ENVIRONMENT_VARIABLE: &str = "HANABI_UPDATE_SUPERPOSITIONS";
 
 #[test]
 fn trash_flags_only_record_convention_knowledge() {
-    let before_green_clue = reviewed_rank_three_branch_p4v0s415()
+    let before_green_clue = p4v0s415_reviewed_branch()
         .state_at_turn(42)
         .expect("fixture prefix is legal");
     let alice = player_snapshot(&before_green_clue, PlayerId::new(0));
@@ -24,7 +24,7 @@ fn trash_flags_only_record_convention_knowledge() {
         "public game state already proves card 37 is trash"
     );
 
-    let after_green_clue = reviewed_rank_three_branch_p4v0s415()
+    let after_green_clue = p4v0s415_reviewed_branch()
         .state_at_turn(43)
         .expect("fixture prefix is legal");
     let bob = player_snapshot(&after_green_clue, PlayerId::new(1));
@@ -44,7 +44,7 @@ fn clarity_resolves_turn_37_purple_focus_to_four() {
     let purple_four = Card::new(Suit::Purple, Rank::Four);
     let purple_five = Card::new(Suit::Purple, Rank::Five);
     for turn in [36, 40] {
-        let state = reviewed_rank_three_branch_p4v0s415()
+        let state = p4v0s415_reviewed_branch()
             .state_at_turn(turn)
             .expect("fixture prefix is legal");
         let view = state.view_for(PlayerId::new(0)).expect("Alice has a view");
@@ -76,7 +76,7 @@ fn clarity_resolves_turn_37_purple_focus_to_four() {
 
 #[test]
 fn focus_is_cleared_after_the_action_following_its_clue() {
-    let replay = reviewed_rank_three_branch_p4v0s415();
+    let replay = p4v0s415_reviewed_branch();
     for (turn, focused) in [(1, true), (2, false)] {
         let state = replay.state_at_turn(turn).expect("fixture prefix is legal");
         let view = state.view_for(PlayerId::new(2)).expect("Cathy has a view");
@@ -115,7 +115,7 @@ fn finesse_separates_its_exact_promise_from_successful_play_contingencies() {
     });
 
     for turn in [2, 3] {
-        let state = reviewed_rank_three_branch_p4v0s415()
+        let state = p4v0s415_reviewed_branch()
             .state_at_turn(turn)
             .expect("fixture prefix is legal");
         let view = state.view_for(PlayerId::new(3)).expect("Donald has a view");
@@ -142,7 +142,7 @@ fn finesse_separates_its_exact_promise_from_successful_play_contingencies() {
 
 #[test]
 fn good_touch_does_not_narrow_unclued_connection_suffix_cards() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(5)
         .expect("fixture prefix is legal");
     let view = state.view_for(PlayerId::new(3)).expect("Donald has a view");
@@ -168,7 +168,7 @@ fn good_touch_does_not_narrow_unclued_connection_suffix_cards() {
 
 #[test]
 fn deterministic_future_connection_steps_are_known_before_they_are_actionable() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(6)
         .expect("fixture prefix is legal");
     let view = state.view_for(PlayerId::new(2)).expect("Cathy has a view");
@@ -200,7 +200,7 @@ fn deterministic_future_connection_steps_are_known_before_they_are_actionable() 
 
 #[test]
 fn queued_ordered_connection_marks_its_first_candidate_before_activation() {
-    let replay = reviewed_rank_three_branch_p4v0s415();
+    let replay = p4v0s415_reviewed_branch();
     let expected = Card::new(Suit::Green, Rank::Three);
 
     for (turn, actionable) in [(16, false), (18, true)] {
@@ -228,7 +228,7 @@ fn queued_ordered_connection_marks_its_first_candidate_before_activation() {
 
 #[test]
 fn priority_play_contingencies_exclude_identities_promised_elsewhere() {
-    let replay = reviewed_rank_three_branch_p4v0s415();
+    let replay = p4v0s415_reviewed_branch();
     for (turn, expected) in [
         (
             20,
@@ -527,8 +527,8 @@ impl From<HGroupConnectionKind> for SnapshotConnectionKind {
 
 #[test]
 fn optimized_expert_replay_owner_superpositions_match_snapshot() {
-    let replay = reviewed_rank_three_branch_p4v0s415();
-    let actual = render_snapshot(&replay);
+    let replay = p4v0s415_reviewed_branch();
+    let actual = render_snapshot(replay);
     let path = snapshot_path();
 
     if std::env::var_os(UPDATE_ENVIRONMENT_VARIABLE).is_some() {
@@ -557,12 +557,12 @@ fn optimized_expert_replay_owner_superpositions_match_snapshot() {
 
 #[test]
 fn superposition_deltas_reconstruct_every_replay_position() {
-    let replay = reviewed_rank_three_branch_p4v0s415();
+    let replay = p4v0s415_reviewed_branch();
     let action_count = u32::try_from(replay.actions.len()).expect("replay length fits in u32");
-    let mut reconstructed = player_states(&replay, 0);
+    let mut reconstructed = player_states(replay, 0);
 
     for turn in 1..=action_count {
-        let expected = player_states(&replay, turn);
+        let expected = player_states(replay, turn);
         let delta = position_delta(&reconstructed, &expected);
         apply_position_delta(&mut reconstructed, &delta, &expected);
         assert_eq!(
@@ -574,8 +574,8 @@ fn superposition_deltas_reconstruct_every_replay_position() {
 
 #[test]
 fn snapshot_turns_match_hanabi_live_display_numbers() {
-    let replay = reviewed_rank_three_branch_p4v0s415();
-    let snapshot: serde_json::Value = serde_json::from_str(&render_snapshot(&replay)).unwrap();
+    let replay = p4v0s415_reviewed_branch();
+    let snapshot: serde_json::Value = serde_json::from_str(&render_snapshot(replay)).unwrap();
     let deltas = snapshot["turnDeltas"].as_array().unwrap();
 
     assert_eq!(deltas.first().unwrap()["turn"], 2);
@@ -587,8 +587,8 @@ fn snapshot_turns_match_hanabi_live_display_numbers() {
 
 #[test]
 fn snapshot_omits_turns_without_epistemic_changes() {
-    let replay = reviewed_rank_three_branch_p4v0s415();
-    let snapshot: serde_json::Value = serde_json::from_str(&render_snapshot(&replay)).unwrap();
+    let replay = p4v0s415_reviewed_branch();
+    let snapshot: serde_json::Value = serde_json::from_str(&render_snapshot(replay)).unwrap();
     let deltas = snapshot["turnDeltas"].as_array().unwrap();
 
     assert!(deltas.iter().all(|delta| {

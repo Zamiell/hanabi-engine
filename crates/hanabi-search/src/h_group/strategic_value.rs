@@ -1019,14 +1019,10 @@ fn clue_establishes_actor_recognized_action(
 mod tests {
     use super::*;
     use hanabi_core::{Clue, Suit};
-    use hanabi_protocol::HanabiLiveReplay;
 
     #[test]
     fn reviewed_turn_nineteen_counts_new_cards_not_old_connectors() {
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s1-before-turn27-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s1_before_turn27();
         let root = replay.state_at_turn(18).unwrap();
         let purple = Action::Clue {
             target: PlayerId::new(1),
@@ -1099,10 +1095,7 @@ mod tests {
         // User-reviewed p4v0s2 turn 5: red to Cathy secures r3 + r4;
         // red to Donald secures only r3. Older red-1 alternative slots
         // must not manufacture a separate red-4 promise.
-        let replay = HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s2();
         let state = replay.state_at_turn(4).unwrap();
         let source = state.view_for(state.current_player()).unwrap();
         let team = compiled_baseline_team(&source, HGroupProfile::Max);
@@ -1157,10 +1150,7 @@ mod tests {
     fn first_seed_delayed_red_five_protects_the_chop_before_its_deadline() {
         // Current reviewed fixture, turn 35: Donald's r4 will play before
         // Alice acts. A red clue gives Alice r5 to play, protecting y4 on chop.
-        let replay = HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s1-before-turn34-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s1_before_turn34();
         let state = replay.state_at_turn(34).unwrap();
         let source = state.view_for(state.current_player()).unwrap();
         let team = compiled_baseline_team(&source, HGroupProfile::Max);
@@ -1209,10 +1199,7 @@ mod tests {
     fn reviewed_yellow_five_protection_is_independent_of_clue_label() {
         // User-reviewed p4v0s3 turn 5: both clues protect y5 #8, but
         // yellow gives Cathy the exact identity and its future play.
-        let replay = HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s3_before_turn1_purple();
         let state = replay.state_at_turn(4).unwrap();
         let source = state.view_for(state.current_player()).unwrap();
         let team = compiled_baseline_team(&source, HGroupProfile::Max);
@@ -1293,10 +1280,7 @@ mod tests {
         // User-reviewed p4v0s1 turn 1: Bob's p1 position enables the 3
         // Bluff saving p3/r3. Blue plays b1 and draws over that position;
         // playing p1 first leaves both blue cards available for a later clue.
-        let replay = HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s1-before-turn18-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s1_before_turn18();
         let state = replay.state_at_turn(0).unwrap();
         let mut source = state.view_for(state.current_player()).unwrap();
         let deductions = LogicalDeductions::new(source.clone()).unwrap();
@@ -1360,10 +1344,7 @@ mod tests {
     fn reviewed_opening_does_not_merge_bluff_and_clandestine_alternatives() {
         // User-reviewed p4v0s2 turn 2: 3 Bluff is 2-for-1; the Reverse
         // Clandestine Finesse is 3-for-1. Neither invents extra purple plays.
-        let replay = HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s2();
         let state = replay.state_at_turn(1).unwrap();
         let source = state.view_for(state.current_player()).unwrap();
         let team = compiled_baseline_team(&source, HGroupProfile::Max);
@@ -1428,10 +1409,7 @@ mod tests {
     fn reviewed_turn_ten_credits_direct_and_indirect_purple_three_protection() {
         // User-reviewed p4v0s9 turn 10: both alternatives protect Donald's
         // p3 (#17), although the rank-4 clue only physically touches Cathy.
-        let replay = HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s9.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s9();
         let state = replay.state_at_turn(9).unwrap();
         let source = state.view_for(state.current_player()).unwrap();
         let team = compiled_baseline_team(&source, HGroupProfile::Max);
@@ -1481,10 +1459,7 @@ mod tests {
     fn reviewed_double_bluff_alternative_does_not_rescue_a_safe_red_two() {
         // Human-reviewed p4v0s1 turn 14: Cathy plays, rather than discards;
         // Alice or Bob has time to arrange the red-2 clue afterwards.
-        let replay = HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s1-before-turn18-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s1_before_turn18();
         let state = replay.state_at_turn(13).unwrap();
         let source = state.view_for(state.current_player()).unwrap();
         let team = compiled_baseline_team(&source, HGroupProfile::Max);

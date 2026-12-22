@@ -11,10 +11,7 @@ use crate::{HGroupProfile, LogicalDeductions, h_group::replay_h_group};
 fn reviewed_safe_discard_handoff_requires_early_game_and_safe_trash() {
     // User-reviewed p4v0s3 turn 9: Alice can pass green to Bob without
     // ending Early Game; Bob's ordinary chop discard would end it.
-    let fixture = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "../tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json"
-    ))
-    .expect("reviewed replay");
+    let fixture = crate::test_fixtures::p4v0s3_before_turn1_purple();
     let state = fixture.state_at_turn(8).expect("legal prefix");
     let deductions =
         LogicalDeductions::new(state.view_for(state.current_player()).expect("actor view"))
@@ -56,10 +53,7 @@ fn reviewed_safe_discard_handoff_requires_early_game_and_safe_trash() {
 fn reviewed_purple_play_clue_protects_the_endangered_five() {
     // Prior reviewed p4v0s1 turn 30: purple to Cathy protects p5 while
     // Donald holds its clued p3/p4 connectors. Test admission, not optimality.
-    let fixture = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "../tests/fixtures/game-p4v0s1-before-turn27-revision.json"
-    ))
-    .unwrap();
+    let fixture = crate::test_fixtures::p4v0s1_before_turn27();
     let state = fixture.state_at_turn(29).unwrap();
     let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(1)).unwrap()).unwrap();
     let analysis = build_h_group_analysis(&deductions, HGroupProfile::Max);
@@ -120,10 +114,7 @@ fn reviewed_purple_play_clue_protects_the_endangered_five() {
 
 #[test]
 fn reviewed_burn_certificate_requires_public_cards_funding_and_time() {
-    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"
-    ))
-    .unwrap();
+    let replay = crate::test_fixtures::p4v0s415();
     let state = replay.state_at_turn(43).unwrap();
     let view = state.view_for(state.current_player()).unwrap();
     let deductions = LogicalDeductions::new(view.clone()).unwrap();

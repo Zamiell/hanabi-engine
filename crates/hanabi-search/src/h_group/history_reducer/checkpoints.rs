@@ -129,20 +129,10 @@ mod prefix_reuse {
         begin_analysis_replay_memo,
     };
 
-    fn fixtures() -> Vec<(&'static str, hanabi_protocol::HanabiLiveReplay)> {
+    fn fixtures() -> Vec<(&'static str, &'static hanabi_protocol::HanabiLiveReplay)> {
         ["p4v0s1", "p4v0s2", "p4v0s3", "p4v0s9", "p4v0s415"]
             .into_iter()
-            .map(|name| {
-                let path = format!(
-                    "{}/../hanabi-protocol/tests/fixtures/game-{name}.json",
-                    env!("CARGO_MANIFEST_DIR")
-                );
-                let replay = hanabi_protocol::HanabiLiveReplay::from_json(
-                    &std::fs::read_to_string(path).unwrap(),
-                )
-                .unwrap();
-                (name, replay)
-            })
+            .map(|name| (name, crate::test_fixtures::active(name)))
             .collect()
     }
 

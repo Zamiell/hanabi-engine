@@ -1,7 +1,7 @@
 use super::*;
 #[test]
 fn a_finessed_player_still_has_an_unclued_chop() {
-    let state = reviewed_rank_three_branch_p4v0s415()
+    let state = p4v0s415_reviewed_branch()
         .state_at_turn(2)
         .expect("the position after the opening rank-2 clue exists");
     let donald = PlayerId::new(3);
@@ -23,12 +23,9 @@ fn a_finessed_player_still_has_an_unclued_chop() {
 /// Hypothetical continuations of reviewed p4v0s1 #19 (Cathy to act). They
 /// assert only documented rules, not which clue is best.
 fn p4v0s1_turn_nineteen_branch(actions: &[Action]) -> hanabi_core::FullState {
-    let mut state = HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s1-before-turn8-revision.json"
-    ))
-    .expect("p4v0s1 fixture is valid")
-    .state_at_turn(18)
-    .expect("p4v0s1 #19 exists");
+    let mut state = p4v0s1_before_turn8()
+        .state_at_turn(18)
+        .expect("p4v0s1 #19 exists");
     for action in actions {
         state.apply(*action).expect("legal hypothetical action");
     }
@@ -191,12 +188,9 @@ fn a_double_discard_situation_stalls_instead_of_discarding_chop() {
             selected,
         )
     };
-    let mut state = HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s3-before-turn1-purple-revision.json"
-    ))
-    .expect("p4v0s3 fixture is valid")
-    .state_at_turn(10)
-    .expect("p4v0s3 #11 exists");
+    let mut state = p4v0s3_before_turn1_purple()
+        .state_at_turn(10)
+        .expect("p4v0s3 #11 exists");
     let three = Action::Clue {
         target: PlayerId::new(3),
         clue: Clue::Rank(Rank::Three),
@@ -265,10 +259,7 @@ fn a_double_discard_situation_stalls_instead_of_discarding_chop() {
 /// <https://hanabi.github.io/level-11/#clue-interpretation--occams-razor>
 #[test]
 fn a_loaded_play_clue_does_not_connect_through_the_givers_unseen_card() {
-    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s1-before-turn8-revision.json"
-    ))
-    .unwrap();
+    let replay = p4v0s1_before_turn8();
     let mut state = replay.state_at_turn(18).unwrap();
     let red_one = CardId::new(21);
     for action in [
@@ -318,10 +309,7 @@ fn a_loaded_play_clue_does_not_connect_through_the_givers_unseen_card() {
 /// <https://hanabi.github.io/level-9/#permission-to-discard-ptd>
 #[test]
 fn permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits() {
-    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s1-before-turn8-revision.json"
-    ))
-    .unwrap();
+    let replay = p4v0s1_before_turn8();
     let card = |suit, rank| Card::new(suit, rank);
     let chop = CardId::new(9);
     let state = replay.state_at_turn(18).unwrap();
@@ -342,10 +330,7 @@ fn permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits() {
 
     // p4v0s3 #19: Bob plays while Donald's chop is blue 5. That obvious
     // 5 Save may have been left for Cathy, so she learns nothing.
-    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s3-before-turn1-purple-revision.json"
-    ))
-    .unwrap();
+    let replay = p4v0s3_before_turn1_purple();
     let state = replay.state_at_turn(18).unwrap();
     let cathy = state.view_for(PlayerId::new(2)).unwrap();
     let deductions = LogicalDeductions::new(cathy).unwrap();
@@ -360,7 +345,7 @@ fn permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits() {
     // p4v0s9 #5 (user ruling): Donald plays, but he sees clean Play Clues for
     // Alice to give (Bob's green 1, Cathy's purple 1 or red 1), so Alice
     // learns nothing about her chop.
-    let state = expert_replay_p4v0s9().state_at_turn(6).unwrap();
+    let state = p4v0s9().state_at_turn(6).unwrap();
     let alice = state.view_for(PlayerId::new(0)).unwrap();
     let deductions = LogicalDeductions::new(alice).unwrap();
     let replayed = replay_h_group(&deductions, HGroupProfile::Max);
@@ -379,10 +364,7 @@ fn a_chop_move_ignition_blind_play_tells_the_chop_moved_player_to_play() {
     // which Donald could have Play Clued directly, so it is a Chop Move
     // Ignition: Alice blind-plays purple 2, then Cathy plays the Chop Moved
     // card. <https://hanabi.github.io/level-21/#the-chop-move-ignition-cmi-with-1-card-chop-moved>
-    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s1-chop-move-ignition-branch.json"
-    ))
-    .unwrap();
+    let replay = p4v0s1_chop_move_ignition_branch();
     let mut state = replay.state_at_turn(23).unwrap();
     let five = Action::Clue {
         target: PlayerId::new(2),
@@ -405,7 +387,7 @@ fn a_chop_move_ignition_blind_play_tells_the_chop_moved_player_to_play() {
 
     // Negative control, p4v0s9 #16: Donald's blind-play completes the
     // Finesse from #10, so it is not a Chop Move Ignition of the #15 clue.
-    let state = expert_replay_p4v0s9().state_at_turn(19).unwrap();
+    let state = p4v0s9().state_at_turn(19).unwrap();
     let view = state.view_for(PlayerId::new(0)).unwrap();
     let replayed = replay_h_group(&LogicalDeductions::new(view).unwrap(), HGroupProfile::Max);
     assert!(
@@ -429,10 +411,7 @@ fn a_chop_move_ignition_blind_play_tells_the_chop_moved_player_to_play() {
 /// <https://hanabi.github.io/level-2/#the-reverse-finesse>
 #[test]
 fn red_to_cathy_queues_a_finesse_behind_alices_purple_two() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s1-before-turn8-revision.json"
-    ))
-    .expect("p4v0s1 fixture is valid");
+    let replay = p4v0s1_before_turn8();
     let state = replay.state_at_turn(19).expect("p4v0s1 #20 exists");
     let replay_for = |view: hanabi_core::PlayerView| {
         replay_h_group(&LogicalDeductions::new(view).unwrap(), HGroupProfile::Max)
@@ -507,10 +486,7 @@ fn red_to_cathy_queues_a_finesse_behind_alices_purple_two() {
 /// <https://hanabi.github.io/level-13/#the-3-bluff>
 #[test]
 fn three_bluff_names_only_the_blind_played_card() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s1-before-turn8-revision.json"
-    ))
-    .expect("p4v0s1 fixture is valid");
+    let replay = p4v0s1_before_turn8();
     let donalds_three = CardId::new(14);
     let bobs_purple_one = CardId::new(7);
     let purple_one = Card::new(Suit::Purple, Rank::One);
@@ -554,10 +530,7 @@ fn three_bluff_names_only_the_blind_played_card() {
 /// Source: <https://hanabi.github.io/level-2/#the-reverse-finesse>
 #[test]
 fn donalds_model_of_alice_keeps_her_purple_two_finesse() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s1-before-turn8-revision.json"
-    ))
-    .expect("p4v0s1 fixture is valid");
+    let replay = p4v0s1_before_turn8();
     let mut state = replay.state_at_turn(19).expect("p4v0s1 #20 exists");
     state
         .apply(Action::Clue {
@@ -601,10 +574,7 @@ fn donalds_model_of_alice_keeps_her_purple_two_finesse() {
 /// <https://hanabi.github.io/level-5/#the-queued-finesse>
 #[test]
 fn cathys_red_two_superposition_waits_for_the_queued_finesse() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s1-before-turn8-revision.json"
-    ))
-    .expect("p4v0s1 fixture is valid");
+    let replay = p4v0s1_before_turn8();
     let cathy = PlayerId::new(2);
     let red_two = CardId::new(18);
     let card = |suit, rank| Card::new(suit, rank);
@@ -664,10 +634,7 @@ fn cathys_red_two_superposition_waits_for_the_queued_finesse() {
 /// not paired with either.
 #[test]
 fn red_to_cathy_outranks_the_same_move_two_to_cathy() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s1-before-turn8-revision.json"
-    ))
-    .expect("p4v0s1 fixture is valid");
+    let replay = p4v0s1_before_turn8();
     let state = replay.state_at_turn(19).expect("p4v0s1 #20 exists");
     let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(3)).unwrap()).unwrap();
     let decision =
@@ -701,10 +668,7 @@ fn red_to_cathy_outranks_the_same_move_two_to_cathy() {
 /// <https://hanabi.github.io/level-2/#the-prompt>
 #[test]
 fn alices_model_of_donald_keeps_his_finesse_and_prompt() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
-    ))
-    .expect("p4v0s1 fixture is valid");
+    let replay = p4v0s1();
     let mut state = replay.state_at_turn(16).expect("p4v0s1 #17 exists");
     let purple = |rank| Card::new(Suit::Purple, rank);
     let (alice, bob, donald) = (PlayerId::new(0), PlayerId::new(1), PlayerId::new(3));
@@ -785,10 +749,7 @@ fn alices_model_of_donald_keeps_his_finesse_and_prompt() {
 /// - <https://hanabi.github.io/level-16/#the-5-color-ejection-5ce>
 #[test]
 fn donald_reads_the_double_finesse_on_his_own_hand() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s1-before-turn19-blue-five-revision.json"
-    ))
-    .expect("p4v0s1 fixture is valid");
+    let replay = p4v0s1_before_turn19_blue_five();
     let purple = |rank| Card::new(Suit::Purple, rank);
     let (bob, cathy, donald) = (PlayerId::new(1), PlayerId::new(2), PlayerId::new(3));
     let (purple_two, purple_four) = (CardId::new(24), CardId::new(12));
@@ -852,10 +813,7 @@ fn donald_reads_the_double_finesse_on_his_own_hand() {
 /// - <https://hanabi.github.io/level-2/#the-double-finesse--triple-finesse--quadruple-finesse>
 #[test]
 fn giver_admits_a_double_finesse_past_a_clued_card_that_sees_the_connector() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
-    ))
-    .expect("p4v0s1 fixture is valid");
+    let replay = p4v0s1();
     let state = replay.state_at_turn(17).expect("p4v0s1 #18 exists");
     let bob = PlayerId::new(1);
     assert_eq!(state.current_player(), bob);
@@ -892,10 +850,7 @@ fn giver_admits_a_double_finesse_past_a_clued_card_that_sees_the_connector() {
 /// - <https://hanabi.github.io/level-1/#minimum-clue-value-principle>
 #[test]
 fn giver_rejects_a_tempo_clue_whose_spillover_chop_moves_trash() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s1-before-turn19-blue-five-revision.json"
-    ))
-    .expect("p4v0s1 fixture is valid");
+    let replay = p4v0s1_before_turn19_blue_five();
     let state = replay.state_at_turn(18).expect("p4v0s1 #20 exists");
     let cathy = PlayerId::new(2);
     assert_eq!(state.current_player(), cathy);
@@ -929,10 +884,7 @@ fn giver_rejects_a_tempo_clue_whose_spillover_chop_moves_trash() {
 /// - <https://hanabi.github.io/beginner/finesse>
 #[test]
 fn clue_excluding_a_fallback_alternative_keeps_the_double_finesse() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s1-before-turn19-blue-five-revision.json"
-    ))
-    .expect("p4v0s1 fixture is valid");
+    let replay = p4v0s1_before_turn19_blue_five();
     let donald = PlayerId::new(3);
     let purple = |rank| Card::new(Suit::Purple, rank);
     let mut state = replay.state_at_turn(18).expect("p4v0s1 #20 exists");
@@ -973,10 +925,7 @@ fn clue_excluding_a_fallback_alternative_keeps_the_double_finesse() {
 /// - <https://hanabi.github.io/extras/chop-moves/#spillover-chop-move>
 #[test]
 fn tempo_clue_to_a_fully_gotten_hand_spills_the_chop_move_over() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s1-before-turn19-blue-five-revision.json"
-    ))
-    .expect("p4v0s1 fixture is valid");
+    let replay = p4v0s1_before_turn19_blue_five();
     let mut state = replay.state_at_turn(18).expect("p4v0s1 #20 exists");
     assert_eq!(state.current_player(), PlayerId::new(2));
     state
@@ -1023,23 +972,13 @@ fn tempo_clue_to_a_fully_gotten_hand_spills_the_chop_move_over() {
 #[test]
 fn admitted_clue_kinds_agree_with_the_readings() {
     let positions = [
-        (
-            include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"),
-            29,
-        ),
-        (
-            include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"),
-            30,
-        ),
-        (
-            include_str!("fixtures/game-p4v0s1-before-turn19-blue-five-revision.json"),
-            18,
-        ),
+        (p4v0s415(), 29),
+        (p4v0s415(), 30),
+        (p4v0s1_before_turn19_blue_five(), 18),
     ];
     let tempo_kinds = [HGroupMoveKind::TempoClue, HGroupMoveKind::TempoClueChopMove];
     let mut checked_tempo = 0;
-    for (json, turn) in positions {
-        let replay = HanabiLiveReplay::from_json(json).unwrap();
+    for (replay, turn) in positions {
         let state = replay.state_at_turn(turn).unwrap();
         let player = state.current_player();
         let deductions = LogicalDeductions::new(state.view_for(player).unwrap()).unwrap();
@@ -1122,10 +1061,7 @@ fn admitted_clue_kinds_agree_with_the_readings() {
 /// <https://hanabi.github.io/level-6/#the-tempo-clue-chop-move-tccm>
 #[test]
 fn a_tempo_clue_chop_move_onto_a_useful_card_has_value() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"
-    ))
-    .unwrap();
+    let replay = p4v0s415();
     let state = replay.state_at_turn(29).unwrap();
     let deductions =
         LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();
@@ -1160,11 +1096,11 @@ fn a_tempo_clue_chop_move_onto_a_useful_card_has_value() {
 #[test]
 fn bluff_variants_never_claim_their_focus_is_the_blind_identity() {
     let fixtures = [
-        include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"),
-        include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"),
-        include_str!("fixtures/game-p4v0s3-before-turn1-purple-revision.json"),
-        include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"),
-        include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s9.json"),
+        p4v0s1(),
+        p4v0s2(),
+        p4v0s3_before_turn1_purple(),
+        p4v0s415(),
+        p4v0s9(),
     ];
     let bluff_kinds = [
         HGroupMoveKind::Bluff,
@@ -1175,8 +1111,7 @@ fn bluff_variants_never_claim_their_focus_is_the_blind_identity() {
         HGroupMoveKind::GoodTouchBluff,
     ];
     let mut checked = 0;
-    for json in fixtures {
-        let replay = HanabiLiveReplay::from_json(json).unwrap();
+    for replay in fixtures {
         let last = u32::try_from(replay.actions.len()).unwrap();
         for turn in [last / 2, last] {
             let state = replay.state_at_turn(turn).unwrap();
@@ -1222,10 +1157,7 @@ fn bluff_variants_never_claim_their_focus_is_the_blind_identity() {
 /// <https://hanabi.github.io/level-2/#the-double-finesse--triple-finesse--quadruple-finesse>
 #[test]
 fn alice_reads_purple_five_when_she_sees_both_purple_fours() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s1-turn18-purple-double-finesse-branch.json"
-    ))
-    .unwrap();
+    let replay = p4v0s1_turn18_purple_double_finesse_branch();
     let purple = CardId::new(22);
     let alice = PlayerId::new(0);
     let state = replay.state_at_turn(24).unwrap();
@@ -1278,6 +1210,7 @@ fn alice_reads_purple_five_when_she_sees_both_purple_fours() {
 /// <https://hanabi.github.io/level-21/#the-replay-double-ignition-rdi>
 #[test]
 fn red_to_donald_after_the_double_finesse_is_a_tccm_on_his_chop() {
+    // Extends the raw branch JSON, so it reads the file rather than its loader.
     let mut fixture: serde_json::Value = serde_json::from_str(include_str!(
         "fixtures/game-p4v0s1-turn18-purple-double-finesse-branch.json"
     ))
@@ -1323,10 +1256,7 @@ fn red_to_donald_after_the_double_finesse_is_a_tccm_on_his_chop() {
 /// <https://hanabi.github.io/level-2/#the-reverse-finesse>
 #[test]
 fn cathy_keeps_her_red_four_finesse_behind_donalds_prompt() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
-    ))
-    .expect("p4v0s1 fixture is valid");
+    let replay = p4v0s1();
     let cathy = PlayerId::new(2);
     let red_four = CardId::new(28);
     for turn in [30_u32, 31, 32] {
@@ -1368,10 +1298,7 @@ fn cathy_keeps_her_red_four_finesse_behind_donalds_prompt() {
 /// <https://hanabi.github.io/level-15/#the-double-bluff>
 #[test]
 fn a_blind_play_behind_a_prompt_is_not_a_double_bluff() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
-    ))
-    .expect("p4v0s1 fixture is valid");
+    let replay = p4v0s1();
     let state = replay
         .state_at_turn(6)
         .expect("position after Bob's blue 1");
@@ -1420,12 +1347,9 @@ fn a_play_clue_on_the_endangered_chop_satisfies_the_save_before_a_due_play() {
         target: PlayerId::new(target),
         clue,
     };
-    let mut state = HanabiLiveReplay::from_json(include_str!(
-        "fixtures/game-p4v0s3-before-turn1-purple-revision.json"
-    ))
-    .expect("p4v0s3 fixture is valid")
-    .state_at_turn(0)
-    .expect("p4v0s3 #1 exists");
+    let mut state = p4v0s3_before_turn1_purple()
+        .state_at_turn(0)
+        .expect("p4v0s3 #1 exists");
     for action in [
         clue(2, Clue::Suit(Suit::Purple)),
         Action::Play(CardId::new(4)),
@@ -1469,10 +1393,7 @@ fn a_play_clue_on_the_endangered_chop_satisfies_the_save_before_a_due_play() {
 /// <https://hanabi.github.io/level-13/#example-5---number-3-with-suit-connect-valid>
 #[test]
 fn a_three_bluff_through_the_reactors_own_blind_cards_promises_nothing_more() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
-    ))
-    .expect("p4v0s2 fixture is valid");
+    let replay = p4v0s2();
     let mut state = replay.state_at_turn(1).expect("p4v0s2 #2 exists");
     let (alice, bob, cathy, donald) = (
         PlayerId::new(0),
@@ -1530,10 +1451,7 @@ fn a_three_bluff_through_the_reactors_own_blind_cards_promises_nothing_more() {
 /// <https://hanabi.github.io/beginner/chop-focus/>
 #[test]
 fn a_bluff_is_judged_on_the_chop_focus_not_the_leftmost_touched_card() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
-    ))
-    .expect("p4v0s1 fixture is valid");
+    let replay = p4v0s1();
     let mut state = replay.state_at_turn(13).expect("p4v0s1 #14 exists");
     let (alice, bob, cathy) = (PlayerId::new(0), PlayerId::new(1), PlayerId::new(2));
     assert_eq!(state.current_player(), bob);
@@ -1579,7 +1497,7 @@ fn a_bluff_is_judged_on_the_chop_focus_not_the_leftmost_touched_card() {
 /// <https://hanabi.github.io/level-11/#bluffs-through-already-clued-cards>
 #[test]
 fn the_giver_bluffs_through_a_clued_card_they_have_settled_for_themselves() {
-    let mut state = historical_replay_p4v0s1_before_turn11()
+    let mut state = p4v0s1_before_turn11()
         .state_at_turn(34)
         .expect("the old p4v0s1 line reaches #35");
     let (bob, cathy) = (PlayerId::new(1), PlayerId::new(2));
@@ -1623,10 +1541,7 @@ fn the_giver_bluffs_through_a_clued_card_they_have_settled_for_themselves() {
 /// card, so in the model he sees the promised red 3 there.
 #[test]
 fn a_modelled_teammate_leaves_the_forecasters_own_finesse_on_the_forecaster() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
-    ))
-    .expect("p4v0s2 fixture is valid");
+    let replay = p4v0s2();
     let state = replay.state_at_turn(7).expect("p4v0s2 #8 exists");
     let (bob, donald) = (PlayerId::new(1), PlayerId::new(3));
     assert_eq!(state.current_player(), donald);
@@ -1677,10 +1592,7 @@ fn a_modelled_teammate_leaves_the_forecasters_own_finesse_on_the_forecaster() {
 /// must not change what an earlier clue meant.
 #[test]
 fn a_later_play_does_not_relabel_the_clue_that_touched_the_played_card() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"
-    ))
-    .expect("p4v0s1 fixture is valid");
+    let replay = p4v0s1();
     let bob = PlayerId::new(1);
     let blue = |rank| Card::new(Suit::Blue, rank);
     for turn in [9, 10] {
@@ -1727,10 +1639,7 @@ fn a_later_play_does_not_relabel_the_clue_that_touched_the_played_card() {
 /// after a clue answers that clue.
 #[test]
 fn a_save_is_not_a_bluff_and_a_bluffed_play_demonstrates_no_older_layer() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
-    ))
-    .expect("p4v0s2 fixture is valid");
+    let replay = p4v0s2();
     let (alice, bob, cathy, donald) = (
         PlayerId::new(0),
         PlayerId::new(1),
@@ -1814,10 +1723,7 @@ fn a_save_is_not_a_bluff_and_a_bluffed_play_demonstrates_no_older_layer() {
 /// Position; an Ejection promises nothing about the Chop Moved card.
 #[test]
 fn an_ejection_is_not_read_as_a_chop_move_ignition() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
-    ))
-    .expect("p4v0s2 fixture is valid");
+    let replay = p4v0s2();
     let (bob, donald) = (PlayerId::new(1), PlayerId::new(3));
     let mut state = replay.state_at_turn(34).expect("p4v0s2 #35 exists");
     for action in [
@@ -1860,10 +1766,7 @@ fn an_ejection_is_not_read_as_a_chop_move_ignition() {
 /// focus used to cancel the Finesse, so Bob discarded his green 5 instead.
 #[test]
 fn a_discarded_duplicate_focus_keeps_the_finesse_it_promised() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
-    ))
-    .expect("p4v0s2 fixture is valid");
+    let replay = p4v0s2();
     let bob = PlayerId::new(1);
     for (discarded, kept) in [(39, 36), (36, 39)] {
         let mut state = replay.state_at_turn(40).expect("p4v0s2 #41 exists");
@@ -1891,10 +1794,7 @@ fn a_discarded_duplicate_focus_keeps_the_finesse_it_promised() {
 /// unresolved.
 #[test]
 fn a_blank_forecast_draw_keeps_what_the_observer_already_proved() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
-    ))
-    .expect("p4v0s2 fixture is valid");
+    let replay = p4v0s2();
     let alice = PlayerId::new(0);
     let bob = PlayerId::new(1);
     let yellow_four = Card::new(Suit::Yellow, Rank::Four);
@@ -1951,10 +1851,7 @@ fn a_blank_forecast_draw_keeps_what_the_observer_already_proved() {
 /// forecast keeps the moves before that clue and stops there.
 #[test]
 fn a_forecast_does_not_credit_a_clue_that_may_duplicate_the_forecasters_card() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
-    ))
-    .expect("p4v0s2 fixture is valid");
+    let replay = p4v0s2();
     let alice = PlayerId::new(0);
     let bob = PlayerId::new(1);
     let cathy = PlayerId::new(2);
@@ -2015,10 +1912,7 @@ fn a_forecast_does_not_credit_a_clue_that_may_duplicate_the_forecasters_card() {
 /// "green 3 or purple 3". Her other 3 is not the focus and stays unresolved.
 #[test]
 fn a_giver_cannot_promise_a_delayed_play_through_their_own_unknown_card() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
-    ))
-    .expect("p4v0s3 fixture is valid");
+    let replay = p4v0s3();
     let state = replay.state_at_turn(20).expect("p4v0s3 #21 exists");
     let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
     let reading = replay_h_group(&deductions, HGroupProfile::Max);
@@ -2046,10 +1940,7 @@ fn a_giver_cannot_promise_a_delayed_play_through_their_own_unknown_card() {
 /// move is her chop discard (red 4); the forecast must not stop on the clue.
 #[test]
 fn a_forecast_discards_instead_of_a_clue_through_the_forecasters_unseen_cards() {
-    let replay = HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s3.json"
-    ))
-    .expect("p4v0s3 fixture is valid");
+    let replay = p4v0s3();
     let (alice, bob, donald) = (PlayerId::new(0), PlayerId::new(1), PlayerId::new(3));
     let view = replay
         .state_at_turn(17)
@@ -2103,7 +1994,7 @@ fn a_forecast_discards_instead_of_a_clue_through_the_forecasters_unseen_cards() 
 /// Finesse as a guess, assume Alice would misread it, and have him discard.
 #[test]
 fn a_forecast_finesse_is_settled_when_only_the_givers_hand_is_hidden() {
-    let mut state = reviewed_rank_three_branch_p4v0s415()
+    let mut state = p4v0s415_reviewed_branch()
         .state_at_turn(34)
         .expect("p4v0s415 branch #35 exists");
     let (alice, bob, cathy) = (PlayerId::new(0), PlayerId::new(1), PlayerId::new(2));
@@ -2134,7 +2025,7 @@ fn a_forecast_finesse_is_settled_when_only_the_givers_hand_is_hidden() {
 /// <https://hanabi.github.io/level-1/#save-principle>
 #[test]
 fn a_due_play_that_gives_the_next_player_a_play_is_not_displaced_by_a_save() {
-    let mut state = expert_replay_p4v0s2().state_at_turn(1).unwrap();
+    let mut state = p4v0s2().state_at_turn(1).unwrap();
     let (cathy, donald) = (PlayerId::new(2), PlayerId::new(3));
     for action in [
         Action::Clue {

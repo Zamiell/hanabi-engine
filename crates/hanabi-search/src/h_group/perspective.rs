@@ -701,10 +701,7 @@ mod tests {
 
     #[test]
     fn reviewed_bluff_does_not_export_its_alternative_finesse_as_a_visible_card() {
-        let fixture = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s1-before-turn8-revision.json"
-        ))
-        .unwrap();
+        let fixture = crate::test_fixtures::p4v0s1_before_turn8();
         let state = fixture.state_at_turn(18).unwrap();
         let source = state.view_for(PlayerId::new(2)).unwrap();
         let source = ProspectiveTransition::clue_by(
@@ -778,10 +775,7 @@ mod tests {
     fn reviewed_false_promise_is_labeled_as_a_projection_assumption() {
         // p4v0s415, after move 6: Alice's g4 is promised as r1 until fixed.
         // Bob may model that promise, but Alice has never observed its face.
-        let fixture = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"
-        ))
-        .unwrap();
+        let fixture = crate::test_fixtures::p4v0s415();
         let state = fixture.state_at_turn(6).unwrap();
         let source = state.view_for(PlayerId::new(0)).unwrap();
         let snapshot = source.clone();
