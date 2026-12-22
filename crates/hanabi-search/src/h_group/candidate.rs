@@ -205,6 +205,9 @@ pub(super) struct ClueProposal {
     pub(super) value: ClueValue,
     recognition: ClueRecognition,
     required_response: Option<(PlayerId, CardId)>,
+    /// Positional opportunity value, recorded by the strategic pass so later
+    /// readers of the same compiled candidate do not recompute it.
+    positional: Option<super::positional_value::PositionalValue>,
 }
 
 impl ClueProposal {
@@ -233,6 +236,7 @@ impl ClueProposal {
             value,
             recognition: ClueRecognition::GeneratorProof,
             required_response: None,
+            positional: None,
         }
     }
 
@@ -244,6 +248,19 @@ impl ClueProposal {
 
     pub(super) const fn set_required_response(&mut self, response: Option<(PlayerId, CardId)>) {
         self.required_response = response;
+    }
+
+    /// The positional value the strategic pass computed for this candidate
+    /// from the same deductions, when that pass ran.
+    pub(super) const fn positional(self) -> Option<super::positional_value::PositionalValue> {
+        self.positional
+    }
+
+    pub(super) const fn set_positional(
+        &mut self,
+        positional: super::positional_value::PositionalValue,
+    ) {
+        self.positional = Some(positional);
     }
 
     pub(super) fn score(self) -> u16 {

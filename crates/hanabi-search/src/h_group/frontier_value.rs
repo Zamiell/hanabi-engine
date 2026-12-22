@@ -660,7 +660,11 @@ fn add_root_opportunities(
     let candidate = candidates
         .iter()
         .find(|candidate| candidate.action == root)?;
-    let positional = super::positional_value::evaluate(&d, profile, **candidate);
+    // The strategic pass already evaluated this candidate from the same
+    // deductions; evaluate only when that pass did not run.
+    let positional = candidate
+        .positional()
+        .unwrap_or_else(|| super::positional_value::evaluate(&d, profile, **candidate));
     value.foregone_blind_plays = positional.foregone_blind_plays;
     value.conditional_prompt_chains = positional.conditional_prompt_chains;
     if candidate.immediate_play() {

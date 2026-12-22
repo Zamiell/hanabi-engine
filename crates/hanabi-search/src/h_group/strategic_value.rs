@@ -276,6 +276,7 @@ impl<'a> StrategicComparison<'a> {
         ));
         let positional =
             super::positional_value::evaluate(self.deductions, self.profile, *candidate);
+        candidate.set_positional(positional);
         candidate.value.penalize_opportunity(
             FOREGONE_BLIND_PLAY_PENALTY * u16::from(positional.foregone_blind_plays),
         );
