@@ -1602,7 +1602,7 @@
     },
     "regressions": [
       "planner::tests::reviewed_turn_eighteen_leaves_the_clue_to_a_teammate",
-      "h_group::symbolic_line::reviewed_turn_thirty_compares_equal_elapsed_time"
+      "h_group::symbolic_line::tests::reviewed_turn_thirty_compares_equal_elapsed_time"
     ],
     "coverageNote": "Focused current-turn coverage verifies certainty, the projected bluff and r1, comparison reason, downstream root choice, missing-evidence negative controls, and urgent-policy precedence. Historical turn 30 retains a reviewed case where the clue beats a playable b5 on endpoint evidence. Full active replay parity coverage remains intentionally removed at the user’s request. Validation limitation: the historical turn-30 test currently fails before its assertions, in PerspectiveProjector::project; reproduced on unchanged HEAD 898b3c1 as well as this fix. It is retained but cannot currently establish passing endpoint-precedence coverage."
   },
