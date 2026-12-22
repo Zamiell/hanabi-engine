@@ -43,11 +43,11 @@
       "coverageOptimization": "Owner replay is skipped for a clued literal domain containing only already-played identities: narrowing it cannot cover a missing rank. The coverage invariant exercises every degree of remaining-rank coverage and both possible dead singletons; this changes computation only, not convention admission."
     },
     "regressions": [
-      "h_group::tests::replay::reviewed_endgame_burn_is_not_blocked_by_a_removed_fix_focus",
+      "h_group::tests::replay::p4v0s1::reviewed_endgame_burn_is_not_blocked_by_a_removed_fix_focus",
       "planner::tests::reviewed_endgame_followup_stops_at_a_certified_perfect_finish",
       "planner::tests::reviewed_turn_forty_four_prefers_a_demonstrated_perfect_finish"
     ],
-    "coverageNote": "New lifecycle/Burn regression and two existing live-Fix controls pass. Fast validation passes. The historical fifth_replay_fully_clued_endgame_clues_are_all_burns fails for Bob’s owner perspective after a red clue; the same failure reproduces with this lifecycle cleanup disabled. Its assertions are retained."
+    "coverageNote": "New lifecycle/Burn regression and two existing live-Fix controls pass. Fast validation passes. The historical p4v0s1::fully_clued_endgame_clues_are_all_burns fails for Bob’s owner perspective after a red clue; the same failure reproduces with this lifecycle cleanup disabled. Its assertions are retained."
   },
   {
     "id": "t43-yellow-ooo-fix-and-promise-provenance",
@@ -71,10 +71,10 @@
       "boundaries": "The initial color clue alone does not make Bob play y3. The repair needs an active Finesse on the fixing player, a fresh clue that identifies its delayed focus, prior same-suit collateral, and an eligible compatible connector. Visible wrong cards cannot be skipped. All four observers agree after the Fix; Bob’s faces remain hidden. Root move strategy remains under investigation."
     },
     "regressions": [
-      "h_group::tests::replay::reviewed_yellow_clue_cannot_duplicate_its_own_new_finesse",
-      "h_group::tests::replay::reviewed_yellow_out_of_order_fix_uses_bobs_connector"
+      "h_group::tests::replay::p4v0s1::reviewed_yellow_clue_cannot_duplicate_its_own_new_finesse",
+      "h_group::tests::replay::p4v0s1::reviewed_yellow_out_of_order_fix_uses_bobs_connector"
     ],
-    "coverageNote": "The OOO regression branches from the reviewed root, checks absence of owner play before the Fix, correct connection and cancellation from every observer, hidden owner faces, and downstream y3 play. Existing Out-of-Order Fix and post-Fix play regressions pass. Broader related checks had nine passes and two pre-existing failures: first_expert_replay_reviewed_prefix_matches_engine (p4v0s415 turn5) and every_expert_replay_prefix_satisfies_state_and_knowledge_invariants (p4v0s3 turn16). Both reproduce with all production fixes from this session replaced by revision 1daf2bc. Fast checks pass after rerunning the sole failed formatting stage."
+    "coverageNote": "The OOO regression branches from the reviewed root, checks absence of owner play before the Fix, correct connection and cancellation from every observer, hidden owner faces, and downstream y3 play. Existing Out-of-Order Fix and post-Fix play regressions pass. Broader related checks had nine passes and two pre-existing failures: expert_parity::p4v0s415_matches_engine (p4v0s415 turn5) and every_expert_replay_prefix_satisfies_state_and_knowledge_invariants (p4v0s3 turn16). Both reproduce with all production fixes from this session replaced by revision 1daf2bc. Fast checks pass after rerunning the sole failed formatting stage."
   },
   {
     "id": "t43-demonstrated-bluff-retracts-hidden-connector",
@@ -94,9 +94,9 @@
       "boundaries": "No hidden face is supplied. Existing prior-obligation guards still stop unrelated promised plays from being misclassified as Bluffs. The green5 hypothetical is analyzed from Cathy’s incomplete perspective, not other players’ fully revealed actual hands."
     },
     "regressions": [
-      "h_group::tests::replay::reviewed_turn_forty_three_bluff_retracts_the_hidden_green_finesse"
+      "h_group::tests::replay::p4v0s1::reviewed_turn_forty_three_bluff_retracts_the_hidden_green_finesse"
     ],
-    "coverageNote": "Checks the demonstrated-Bluff signal, cancellation, owner playability/domain, and absence of the obsolete #40 identity in all three modeled teammate views. Seven of eight related checks pass; the older fifth_replay_bluffs_through_the_givers_known_green_four failure reproduces with this fix disabled. The three related planner failures likewise reproduce with PerfectFinish disabled. No assertions were removed."
+    "coverageNote": "Checks the demonstrated-Bluff signal, cancellation, owner playability/domain, and absence of the obsolete #40 identity in all three modeled teammate views. Seven of eight related checks pass; the older p4v0s1::bluffs_through_the_givers_known_green_four failure reproduces with this fix disabled. The three related planner failures likewise reproduce with PerfectFinish disabled. No assertions were removed."
   },
   {
     "id": "t44-demonstrated-perfect-finish-beats-unfinished-discard",
@@ -186,7 +186,7 @@
       "reviewBoundary": "The user accepted5s and replaced the continuation; this does not supply a general duplicate-Priority interpretation."
     },
     "regressions": [
-      "h_group::tests::replay::reviewed_clarification_releases_priority_projection_dependency"
+      "h_group::tests::replay::p4v0s1::reviewed_clarification_releases_priority_projection_dependency"
     ],
     "coverageNote": "No optimal-move assertion or new convention for duplicate Priority connectors. Built-in explanations include all root reveal branches and their stopping conditions."
   },
@@ -216,10 +216,10 @@
       "clarificationDependency": "Once a later 5 clue independently identifies the red card as r4 through literal exclusions and public Good Touch, its play no longer depends on the old Priority absence premise. The dependency compiler must drop that obsolete requirement."
     },
     "regressions": [
-      "h_group::tests::replay::reviewed_red_three_priority_prompt_reaches_cathy",
-      "h_group::tests::replay::reviewed_priority_requires_a_clued_teammate_successor",
+      "h_group::tests::replay::p4v0s1::reviewed_red_three_priority_prompt_reaches_cathy",
+      "h_group::tests::replay::p4v0s1::reviewed_priority_requires_a_clued_teammate_successor",
       "planner::tests::reviewed_turn_twenty_nine_clarification_preserves_save_timing",
-      "h_group::tests::replay::reviewed_clarification_releases_priority_projection_dependency"
+      "h_group::tests::replay::p4v0s1::reviewed_clarification_releases_priority_projection_dependency"
     ],
     "coverageNote": "Checks Bob, Cathy, and Donald’s independently compiled recognition and Cathy’s playable r4. Existing blind-play and unknown-hand Priority controls remain active."
   },
@@ -245,7 +245,7 @@
       ]
     },
     "regressions": [
-      "h_group::tests::replay::reviewed_lighter_hand_can_delegate_a_save_with_one_known_play"
+      "h_group::tests::replay::p4v0s1::reviewed_lighter_hand_can_delegate_a_save_with_one_known_play"
     ],
     "coverageNote": "Checks current handoff and downstream discard priority across all assessed safe reveal branches. Hiding Bob’s y5 equalizes known workloads and blocks the preference; hiding both5s also blocks it. Historical handoff tests retain their assertions and any pre-existing admission failures are reported separately."
   },
@@ -269,8 +269,8 @@
       "priorityBug": "After removing the false Prompt, action ordering still preferred p3 because it counted Bob’s unclued p4 as a teammate successor. Require clued or convention-promised successor evidence. The later Priority-flowchart investigation also distinguishes a known successor’s normal priority from an unknown clued successor that can be obtained through a Priority Prompt."
     },
     "regressions": [
-      "h_group::tests::replay::reviewed_known_purple_connector_is_not_a_new_prompt",
-      "h_group::tests::replay::reviewed_priority_requires_a_clued_teammate_successor"
+      "h_group::tests::replay::p4v0s1::reviewed_known_purple_connector_is_not_a_new_prompt",
+      "h_group::tests::replay::p4v0s1::reviewed_priority_requires_a_clued_teammate_successor"
     ],
     "coverageNote": "Verifies Donald knows p3 before and after the clue and has no new active Prompt. Related tests retain ambiguous/parked/visible-reverse Prompts and reject newly touched collateral Prompts; 17 focused related tests pass. Priority regression requires r3 first in the actual reviewed position, with a negative control hiding the red successor and restoring own-chain p3 priority."
   },
@@ -355,7 +355,7 @@
       "boundary": "This does not add speculative hidden connectors or assert a best turn29 root action. Ejection thresholds still require their actual missing blind ranks."
     },
     "regressions": [
-      "h_group::tests::replay::reviewed_purple_connectors_survive_their_public_plays"
+      "h_group::tests::replay::p4v0s1::reviewed_purple_connectors_survive_their_public_plays"
     ],
     "coverageNote": "Branches the reviewed turn29 state with both Donald r3-first and p3-first; verifies no false Ejection, retained p4 identity, and downstream commitment accounting. All seven assessed safe reveal branches of Alice’s unknown discard retain p4 and its downstream commitments, with no false Time Travel Chop Move. Removing the prior rank clue restores the missing blind-rank count; later revelation of the hidden card cannot replace clue-time evidence."
   },
@@ -379,9 +379,9 @@
       "supersedes": "t29-play-handoff-versus-five-save-with-purple-collateral"
     },
     "regressions": [
-      "h_group::tests::replay::reviewed_purple_play_with_known_duplicate_collateral"
+      "h_group::tests::replay::p4v0s1::reviewed_purple_play_with_known_duplicate_collateral"
     ],
-    "coverageNote": "Actual turn30 and projected post-p2 position: p3 remains possible, owner knows trash, normal Play admitted, Cathy discards p3. Negative controls remove duplicate evidence and check p5 is not trash. Historical first_seed_four_save_accounts_for_collateral_trash now explicitly retains the secured g4 possibility while still requiring every alternative to be dead or that visible clued g4; the former physically-dead-only assertion encoded the same invalid elimination."
+    "coverageNote": "Actual turn30 and projected post-p2 position: p3 remains possible, owner knows trash, normal Play admitted, Cathy discards p3. Negative controls remove duplicate evidence and check p5 is not trash. Historical p4v0s1::four_save_accounts_for_collateral_trash now explicitly retains the secured g4 possibility while still requiring every alternative to be dead or that visible clued g4; the former physically-dead-only assertion encoded the same invalid elimination."
   },
   {
     "id": "t29-play-handoff-versus-five-save-with-purple-collateral",
@@ -787,8 +787,8 @@
       "scope": "Do not force parity with a replay-specific score or change the reviewed discard. Replay-wide agreement is not claimed beyond turns1–25."
     },
     "regressions": [
-      "h_group::tests::replay::reviewed_turn_twenty_six_discard_has_no_bottom_deck_risk",
-      "h_group::tests::replay::reviewed_turn_thirty_known_trash_prevents_false_anxiety"
+      "h_group::tests::replay::p4v0s1::reviewed_turn_twenty_six_discard_has_no_bottom_deck_risk",
+      "h_group::tests::replay::p4v0s1::reviewed_turn_thirty_known_trash_prevents_false_anxiety"
     ],
     "coverageNote": "Safety and corrected follow-up have focused regressions. No new optimal-move assertion for this unresolved strategic comparison.",
     "supersededBy": "t26-user-accepts-purple-and-replaces-continuation"
@@ -811,8 +811,8 @@
       "documentation": "https://hanabi.github.io/level-9/#the-anxiety-play-forcing-a-locked-player-to-play"
     },
     "regressions": [
-      "h_group::tests::replay::reviewed_turn_thirty_known_trash_prevents_false_anxiety",
-      "h_group::tests::replay::fourth_replay_rank_four_locks_alice_into_the_leftmost_anxiety_play"
+      "h_group::tests::replay::p4v0s1::reviewed_turn_thirty_known_trash_prevents_false_anxiety",
+      "h_group::tests::replay::p4v0s3::rank_four_locks_alice_into_the_leftmost_anxiety_play"
     ],
     "coverageNote": "Checks admission and the actual recipient r2 discard, with hidden replacement draws. Existing genuine Anxiety regression protects the opposite case.",
     "historicalFixture": "crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-before-turn26-purple-revision.json",
@@ -957,7 +957,7 @@
       "supersedes": "t27-indirect-red-two-duplicates-givers-known-play"
     },
     "regressions": [
-      "h_group::tests::replay::reviewed_turn_twenty_seven_counts_givers_known_duplicate"
+      "h_group::tests::replay::p4v0s1::reviewed_turn_twenty_seven_counts_givers_known_duplicate"
     ],
     "coverageNote": "Existing regression verifies duplicate accounting. Full optimal-action parity remains an interactive scan, not a newly added golden test.",
     "historicalFixture": "crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-before-turn26-purple-revision.json",
@@ -996,8 +996,8 @@
       "question": "Does the extra Ignition have to obtain a genuinely new card, making 1s inadmissible despite the p2 Trash Push, or is it admissible but should lose strategically to playing r2 and arranging the teammate clue?"
     },
     "regressions": [
-      "h_group::tests::replay::reviewed_turn_twenty_seven_counts_givers_known_duplicate",
-      "h_group::tests::replay::reviewed_green_bluff_requires_minimum_clue_value",
+      "h_group::tests::replay::p4v0s1::reviewed_turn_twenty_seven_counts_givers_known_duplicate",
+      "h_group::tests::replay::p4v0s1::reviewed_green_bluff_requires_minimum_clue_value",
       "h_group::clue_outcome::tests::reviewed_causal_outcomes_are_identical_with_and_without_cache"
     ],
     "coverageNote": "Checks Cathy’s known own r2, corrected one-card MCV, and a pre-clue identity-knowledge ablation restoring the unresolved acquisition. No optimal-move or admission assertion is added for the unresolved convention question.",
@@ -1034,9 +1034,9 @@
       ]
     },
     "regressions": [
-      "h_group::tests::replay::reviewed_turn_twenty_six_discard_has_no_bottom_deck_risk",
-      "h_group::tests::replay::reviewed_save_principle_exclusions_apply_after_plays_and_clues",
-      "h_group::tests::replay::save_principle_does_not_infer_safe_chop_for_an_occupied_player"
+      "h_group::tests::replay::p4v0s1::reviewed_turn_twenty_six_discard_has_no_bottom_deck_risk",
+      "h_group::tests::replay::p4v0s1::reviewed_save_principle_exclusions_apply_after_plays_and_clues",
+      "h_group::tests::replay::p4v0s1::save_principle_does_not_infer_safe_chop_for_an_occupied_player"
     ],
     "coverageNote": "Checks y3/g3 exclusion, unchanged literal knowledge, zero conditional losses and the certain discard refund across reveal branches, plus missing-history and occupied-player negative controls. The historical matrix has a separately recorded pre-existing turn44 failure. Related focused run: five passes and the unchanged historical turn44 matrix failure, separately reproduced on starting baseline 7199261. Fast validation passes."
   },
@@ -1091,7 +1091,7 @@
       "implementation": "All ordinary, advanced, required Fix, and fallback proposals now pass common Minimum Clue Value, Good Touch, and response validation over compiled causal effects. Exceptions require evidence and a source; unavailable evidence remains conditional. No named convention label can bypass these checks."
     },
     "regressions": [
-      "h_group::tests::replay::reviewed_green_bluff_requires_minimum_clue_value",
+      "h_group::tests::replay::p4v0s1::reviewed_green_bluff_requires_minimum_clue_value",
       "h_group::strategic_value::tests::reviewed_turn_nineteen_counts_new_cards_not_old_connectors",
       "h_group::principle_validation::tests::principle_failures_and_unknowns_cannot_be_rescued_by_labels_or_scores"
     ],
@@ -1302,8 +1302,8 @@
       "boundary": "This corrects admission, not a claim that Cathy can know her own p5 at turn 19 or forecast the full actual continuation. Her forecast retains a conditional p2 interpretation of her hidden card #22."
     },
     "regressions": [
-      "h_group::tests::replay::current_turn_twenty_one_purple_bluffs_bobs_green_two",
-      "h_group::tests::replay::current_turn_nineteen_bluff_requires_the_reactors_response"
+      "h_group::tests::replay::p4v0s1::turn_twenty_one_purple_bluffs_bobs_green_two",
+      "h_group::tests::replay::p4v0s1::turn_nineteen_bluff_requires_the_reactors_response"
     ],
     "coverageNote": "Admission as Bluff with Alice’s hand hidden; derived nonplayable-g3 negative control; two-action projection plays Bob #25 with no strike. Turn-19 regression retains truthful-connection and valid-bluff controls."
   },
@@ -1354,12 +1354,12 @@
       "comparison": "Purple to Bob versus 4s to Alice: endpoint Incomparable, ConventionPreference, within a comparison cycle. At shared four-action checkpoint: purple score11 clues0 securedFuture4 committedFuture0; 4s score10 clues1 securedFuture6 committedFuture3. These are context, not a decisive resource dominance.",
       "heuristic": "Purple to Bob: base373 + scheduling100. 4s to Alice: base334 + protection80 - teamwork80 + scheduling100 =434. Purple setup distributes p2/p3/p4 across Alice/Donald/Bob; 4s gets r1 and protects y4 but receives fewer-player coverage penalty. No proven optimality.",
       "question": "What is the general strategic reason for preferring 4s here: securing Alice’s last y4, playing Donald’s r1 before developing purple, preserving Bob’s duplicate p4 as a discard, or a combination? Existing handoff ruling concerns Bob playing b5 instead of taking Cathy’s clue; it does not specify this Cathy-root clue tradeoff.",
-      "validation": "New regression and actual-reactor regression pass. Bluff-filter suite21 pass7 pre-existing failures (previously19 pass8 failures; first_replay_move_thirty_bluff_must_not_touch_played_purple_one now passes). Clippy and formatting pass. check.sh --fast stops at missing Python development dependencies and reports macOS ownership-script incompatibility; no full pass claimed.",
+      "validation": "New regression and actual-reactor regression pass. Bluff-filter suite21 pass7 pre-existing failures (previously19 pass8 failures; p4v0s415::move_thirty_bluff_must_not_touch_played_purple_one now passes). Clippy and formatting pass. check.sh --fast stops at missing Python development dependencies and reports macOS ownership-script incompatibility; no full pass claimed.",
       "projectionCorrection": "The user subsequently rejected the conditional Cathy-p2 branch as an explanation for Bob’s discard. See t19-projected-bluff-cannot-prove-its-own-alternative: the provisional identity was circular evidence, now fixed. Preserve this record’s old lines as diagnostic history, not current engine output."
     },
     "regressions": [
-      "h_group::tests::replay::current_turn_twenty_one_purple_bluffs_bobs_green_two",
-      "h_group::tests::replay::current_turn_nineteen_bluff_requires_the_reactors_response"
+      "h_group::tests::replay::p4v0s1::turn_twenty_one_purple_bluffs_bobs_green_two",
+      "h_group::tests::replay::p4v0s1::turn_nineteen_bluff_requires_the_reactors_response"
     ],
     "coverageNote": "No turn-19 optimal-action assertion: strategy weighting unresolved.",
     "supersededBy": "t19-two-bluffs-have-higher-clue-efficiency"
@@ -1431,7 +1431,7 @@
     },
     "regressions": [
       "planner::tests::reviewed_turn_eighteen_leaves_the_clue_to_a_teammate",
-      "h_group::tests::replay::current_turn_nineteen_bluff_requires_the_reactors_response"
+      "h_group::tests::replay::p4v0s1::turn_nineteen_bluff_requires_the_reactors_response"
     ],
     "coverageNote": "These regressions cover unchanged turn-18 scheduling and turn-19 Bluff interpretation, not action parity for the replacement continuation. The expert manifest retains legality-only coverage for p4v0s1; no optimal-move or full parity assertion has been added.",
     "supersededBy": "t19-user-replaces-continuation-with-purple-to-bob"
@@ -1484,7 +1484,7 @@
       "validation": "Reran current replay from turn 1 after the fix: turns 1–18 agree, first disagreement remains turn 19. New regression and Clippy pass. Related Bluff tests: 19 pass, eight fail; the same eight fail at unchanged HEAD 7759332. check.sh --fast passes Prettier but is incomplete: missing Python dev environment and GNU-stat ownership incompatibilities on macOS."
     },
     "regressions": [
-      "h_group::tests::replay::current_turn_nineteen_bluff_requires_the_reactors_response"
+      "h_group::tests::replay::p4v0s1::turn_nineteen_bluff_requires_the_reactors_response"
     ],
     "coverageNote": "The regression enforces the documented immediate-reactor condition and a genuine-Bluff control. It does not assert an unreviewed optimal turn-19 move. No fixture move was changed.",
     "supersededBy": "t19-user-replaces-continuation-with-four-bluff",
@@ -1693,7 +1693,7 @@
       "boundary": "Verify all eight actions from Donald's perspective and zero BDR through that prefix; this does not certify unsearched tails or assume Donald's hidden r4. Unfunded protection, actual losses, or superior realized outcomes remain reasons to choose another line."
     },
     "regressions": [
-      "h_group::tests::replay::first_seed_purple_four_progress_precedes_premature_protection"
+      "h_group::tests::replay::p4v0s1::purple_four_progress_precedes_premature_protection"
     ],
     "historicalFixture": "crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-before-turn18-revision.json",
     "fixtureRevisionNote": "The active continuation from turn 18 was replaced by the user on 2026-09-23. Original positionKey and reasoning are preserved for this historical fixture; do not apply this continuation to the current replay."
@@ -1738,7 +1738,7 @@
     },
     "regressions": [
       "h_group::symbolic_line::tests::first_seed_turn_35_eliminates_discard_risk_without_an_exact_face",
-      "h_group::tests::replay::first_seed_safe_discharge_beats_surplus_discard",
+      "h_group::tests::replay::p4v0s1::safe_discharge_beats_surplus_discard",
       "h_group::symbolic_line::tests::first_seed_projected_follow_up_preserves_the_reviewed_discharge",
       "h_group::symbolic_line::tests::first_seed_projected_save_is_not_penalized_for_an_extra_unknown_turn",
       "planner::tests::funded_progress_precedes_surplus_tokens_but_not_required_funding"
@@ -1770,8 +1770,8 @@
       "admissionRefactor": "The common admission validator exposed two missing causal facts: the actor-recognized r4 response was absent from the recipient-only efficiency count, and postponing the focus discard for the unnecessary r5 push erased trash knowledge. Compile newly obtained actions across consistent owner views; retain demonstrated trash knowledge independently of the discard schedule; verify the safe intervening response and resulting recipient knowledge before allowing the Good Touch exception."
     },
     "regressions": [
-      "h_group::tests::replay::first_seed_unknown_trash_discharge_and_unnecessary_push",
-      "h_group::tests::replay::first_seed_discharge_response_survives_bobs_projection",
+      "h_group::tests::replay::p4v0s1::unknown_trash_discharge_and_unnecessary_push",
+      "h_group::tests::replay::p4v0s1::discharge_response_survives_bobs_projection",
       "h_group::symbolic_line::tests::first_seed_projected_follow_up_preserves_the_reviewed_discharge"
     ],
     "historicalFixture": "crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-before-turn18-revision.json",
@@ -1819,7 +1819,7 @@
       "historicalAnchors": "Later records retain their old position keys and reasoning; their continuations have been superseded by this fixture edit. They are not re-anchored to the new history."
     },
     "regressions": [],
-    "coverageNote": "The later UTD clarification supersedes the old first_seed_red_four_progress_beats_an_early_save expectation. Its replacement, first_seed_four_save_projects_the_reviewed_discharge, checks both projected red plays and retained protection instead of asserting that the obsolete direct-clue choice wins.",
+    "coverageNote": "The later UTD clarification supersedes the old first_seed_red_four_progress_beats_an_early_save expectation. Its replacement, p4v0s1::four_save_projects_the_reviewed_discharge, checks both projected red plays and retained protection instead of asserting that the obsolete direct-clue choice wins.",
     "historicalFixture": "crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-before-turn18-revision.json",
     "fixtureRevisionNote": "The active continuation from turn 18 was replaced by the user on 2026-09-23. Original positionKey and reasoning are preserved for this historical fixture; do not apply this continuation to the current replay."
   },
@@ -1862,7 +1862,7 @@
       "implementation": "Allow a semantically equivalent Save handoff in useful-workload scheduling. Compare the longest common funded visible chain prefix when a later successor requires an unavailable additional clue. Do not credit an unfunded tail. Assistant note, 2026-12-20: the position value also counted Alice's clued 4 as a card blocking her hand, although every identity it could still have was either played or secured by Cathy's green 4. Such a duplicate no longer counts as blocked."
     },
     "regressions": [
-      "h_group::tests::replay::first_seed_unloaded_donald_draws_and_hands_save_to_alice"
+      "h_group::tests::replay::p4v0s1::unloaded_donald_draws_and_hands_save_to_alice"
     ],
     "historicalFixture": "crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-before-turn18-revision.json",
     "fixtureRevisionNote": "The active continuation from turn 18 was replaced by the user on 2026-09-23. Original positionKey and reasoning are preserved for this historical fixture; do not apply this continuation to the current replay."
@@ -1885,8 +1885,8 @@
       "boundary": "This settles the inference and zero BDR, not a new unconditional rule that every unknown card is trash. No fixture changes."
     },
     "regressions": [
-      "h_group::tests::replay::reviewed_save_principle_exclusions_apply_after_plays_and_clues",
-      "h_group::tests::replay::first_seed_donald_discard_does_not_invent_playable_three_risk"
+      "h_group::tests::replay::p4v0s1::reviewed_save_principle_exclusions_apply_after_plays_and_clues",
+      "h_group::tests::replay::p4v0s1::donald_discard_does_not_invent_playable_three_risk"
     ],
     "historicalFixture": "crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-before-turn18-revision.json",
     "fixtureRevisionNote": "The active continuation from turn 18 was replaced by the user on 2026-09-23. Original positionKey and reasoning are preserved for this historical fixture; do not apply this continuation to the current replay."
@@ -1930,8 +1930,8 @@
       "boundary": "This ruling establishes zero BDR for the discard; it does not by itself establish the final preference against every competing Save Clue. No fixture edit."
     },
     "regressions": [
-      "h_group::tests::replay::first_seed_chop_safety_survives_later_token_exhaustion",
-      "h_group::tests::replay::first_seed_missing_connectors_compare_both_drawers"
+      "h_group::tests::replay::p4v0s1::chop_safety_survives_later_token_exhaustion",
+      "h_group::tests::replay::p4v0s1::missing_connectors_compare_both_drawers"
     ],
     "coverageNote": "Additional engine scheduling check (not a new user ruling): with the same rank-4 Save funded and its useful meaning preserved when Cathy gives it, drawing y3 in either seat reaches Alice's y4 at offset 7. Drawing g3 as Bob reaches Cathy's g4 at offset 5 instead of 9. No unseen 5 is assigned to Bob. This supports the existing fixture discard without guessing the draw or waiving Save Principle.",
     "historicalFixture": "crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-before-turn18-revision.json",
@@ -1984,8 +1984,8 @@
       "implementationBoundary": "A conservative witness uses the immediately preceding ordinary clued play with a token available, the same exposed chop, and no recipient play/clue obligation. The absence of required protection excludes unique playable/2/last-copy possibilities for discard evaluation only. It does not infer the hidden face, change literal deductions, or mark all unclued cards trash. Handoff requires the same direct clue and scheduled outcome after every remaining discard identity."
     },
     "regressions": [
-      "h_group::tests::replay::first_seed_unloaded_hand_uses_declined_protection_to_draw_safely",
-      "h_group::tests::replay::first_seed_four_save_projects_the_reviewed_discharge"
+      "h_group::tests::replay::p4v0s1::unloaded_hand_uses_declined_protection_to_draw_safely",
+      "h_group::tests::replay::p4v0s1::four_save_projects_the_reviewed_discharge"
     ],
     "coverageNote": "Checks excluded needed identities, retained duplicate possibilities, unchanged literal domain, zero BDR and best discard; negative controls retain uncertainty without history or for a fresh non-chop card. The follow-up turn-34 regression now follows the later 4-to-Alice and UTD clarification; the former assertion preferring 4 to Donald is superseded, not a current strategic ruling.",
     "historicalFixture": "crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-before-turn18-revision.json",
@@ -2077,8 +2077,8 @@
       "warning": "Do not interpret the engine's current purple selection as user approval; the pairwise comparisons cycle and the continuation remains under investigation."
     },
     "regressions": [
-      "h_group::tests::replay::first_seed_fives_chop_move_prevents_critical_purple_five_loss",
-      "h_group::tests::replay::first_seed_known_five_refund_does_not_force_scream_discard"
+      "h_group::tests::replay::p4v0s1::fives_chop_move_prevents_critical_purple_five_loss",
+      "h_group::tests::replay::p4v0s1::known_five_refund_does_not_force_scream_discard"
     ],
     "historicalFixture": "crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-before-turn18-revision.json",
     "fixtureRevisionNote": "The active continuation from turn 18 was replaced by the user on 2026-09-23. Original positionKey and reasoning are preserved for this historical fixture; do not apply this continuation to the current replay."
@@ -2110,7 +2110,7 @@
       "fixtureRevision": "The later t23-rank-two-new-ending edit replaces the actual continuation from turn 23. This record describes a hypothetical branch, not the current fixture suffix; its unchanged root anchor does not establish agreement with the revised ending."
     },
     "regressions": [
-      "h_group::tests::replay::first_seed_generation_discard_projects_reviewed_direct_green_line"
+      "h_group::tests::replay::p4v0s1::generation_discard_projects_reviewed_direct_green_line"
     ],
     "historicalFixture": "crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-before-turn18-revision.json",
     "fixtureRevisionNote": "The active continuation from turn 18 was replaced by the user on 2026-09-23. Original positionKey and reasoning are preserved for this historical fixture; do not apply this continuation to the current replay."
@@ -2239,7 +2239,7 @@
         "Donald plays p4 #12"
       ],
       "question": "Should Donald's existing p3 Prompt make him defer the new r1 connection so that Alice Self-Finesses r1 #21, and what distinguishes this from the older reviewed fresh-Bluff-over-Prompt case? Level 2 makes Self-Finesses a last resort, while Level 25 prioritizes blind plays. The queued-Finesse text does not explicitly settle the interaction with an older Prompt.",
-      "boundary": "Do not silently remove the fresh-Bluff priority behavior: first_seed_fresh_bluff_precedes_an_older_clued_prompt covers a historical rank-4 Bluff branch. This question concerns the current rank-2 clue. No code or fixture changes were made to force agreement."
+      "boundary": "Do not silently remove the fresh-Bluff priority behavior: p4v0s1::fresh_bluff_precedes_an_older_clued_prompt covers a historical rank-4 Bluff branch. This question concerns the current rank-2 clue. No code or fixture changes were made to force agreement."
     },
     "regressions": [],
     "coverageNote": "Superseded by t24-knowledge-gated-recipient-self-finesse. This record preserves the original investigation, not the resolved convention meaning.",
@@ -2263,8 +2263,8 @@
       "boundary": "Do not generally prefer an old Prompt over a fresh Bluff, use Donald's actual hidden card, or treat mere visibility of another g2 as a public identity promise. Use claims predating the clue, never its own inferred result."
     },
     "regressions": [
-      "h_group::tests::replay::first_seed_recipient_self_finesse_requires_no_direct_play_alternative",
-      "h_group::tests::replay::first_seed_fresh_bluff_precedes_an_older_clued_prompt"
+      "h_group::tests::replay::p4v0s1::recipient_self_finesse_requires_no_direct_play_alternative",
+      "h_group::tests::replay::p4v0s1::fresh_bluff_precedes_an_older_clued_prompt"
     ],
     "coverageNote": "Focused test checks Donald's p3 connection, the counterfactual immediate r1 response without the g2 promise, and Alice's subsequent r1 connection. Existing Bluff priority and eight connection lifecycle tests pass. Replay action parity passes through the current 24-turn review boundary; later full-game parity was not tested. Fast validation stages pass after correcting and rerunning Clippy.",
     "historicalFixture": "crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-before-turn18-revision.json",
@@ -2286,8 +2286,8 @@
       "boundary": "This establishes persistent recipient knowledge, not a user ruling that Donald must choose p4 over purple at turn 28. A direct playable interpretation still blocks Self-Finesse admission."
     },
     "regressions": [
-      "h_group::tests::replay::first_seed_self_finesse_survives_nested_hidden_connector",
-      "h_group::tests::replay::first_seed_recipient_self_finesse_requires_no_direct_play_alternative"
+      "h_group::tests::replay::p4v0s1::self_finesse_survives_nested_hidden_connector",
+      "h_group::tests::replay::p4v0s1::recipient_self_finesse_requires_no_direct_play_alternative"
     ],
     "historicalFixture": "crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-before-turn18-revision.json",
     "fixtureRevisionNote": "The active continuation from turn 18 was replaced by the user on 2026-09-23. Original positionKey and reasoning are preserved for this historical fixture; do not apply this continuation to the current replay."
@@ -2378,7 +2378,7 @@
       "warning": "This is a turn-18 decision with newly visible draws. It does not authorize using those draw identities in a forecast rooted at turn 14. The old continuation's turn-20 5s preference is superseded by t20-reviewed-generation-and-purple; retain this older record as provenance, not an instruction to restore 5s."
     },
     "regressions": [
-      "h_group::tests::replay::first_seed_known_five_refund_does_not_force_scream_discard"
+      "h_group::tests::replay::p4v0s1::known_five_refund_does_not_force_scream_discard"
     ],
     "coverageNote": "The user explicitly requested deletion of the failing focused test(s) listed in removedRegressions. Their previous outcomes remain historical evidence, not current test coverage. The remaining listed regression is retained; the deleted full-line expectation is no longer enforced.",
     "historicalFixture": "crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-before-turn18-revision.json",
@@ -2394,9 +2394,9 @@
       }
     },
     "supersededTestExpectations": {
-      "test": "h_group::tests::replay::first_seed_purple_line_uses_fives_chop_move",
+      "test": "h_group::tests::replay::p4v0s1::purple_line_uses_fives_chop_move",
       "date": "2026-12-10",
-      "change": "Its hard turn-20 5s requirement now also accepts the user's later purple-to-Cathy ruling (t20-reviewed-generation-and-purple). Its engine-derived claim that purple to Cathy forces Bob's Scream Discard was replaced by Bob's b5 refund, per Level 7 (no Scream when a less dangerous way exists) and first_seed_known_five_refund_does_not_force_scream_discard."
+      "change": "Its hard turn-20 5s requirement now also accepts the user's later purple-to-Cathy ruling (t20-reviewed-generation-and-purple). Its engine-derived claim that purple to Cathy forces Bob's Scream Discard was replaced by Bob's b5 refund, per Level 7 (no Scream when a less dangerous way exists) and p4v0s1::known_five_refund_does_not_force_scream_discard."
     }
   },
   {
@@ -2583,7 +2583,7 @@
       "engineFix": "The same-move pairing now prefers the color clue outright. A relevance-weighted information score had briefly preferred 3 here (52 vs 48), which the user rejected."
     },
     "regressions": [
-      "h_group::tests::replay::first_seed_tempo_does_not_exchange_purple_four_for_red_three"
+      "h_group::tests::replay::p4v0s1::tempo_does_not_exchange_purple_four_for_red_three"
     ],
     "coverageNote": "Asserts blue to Alice in the yellow-3 private branch."
   },

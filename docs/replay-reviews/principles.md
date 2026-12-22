@@ -108,7 +108,7 @@ Regression contract:
   protection token already available. These are implementation regressions, not
   new user rulings; zero-token discards and useful-card transfers are not
   treated as equivalent evidence.
-- `first_seed_donald_discard_does_not_invent_playable_three_risk` verifies that
+- `p4v0s1::donald_discard_does_not_invent_playable_three_risk` verifies that
   the turn-40 planner consumes the reduced risk domain, not the raw logical one.
 - Existing turn-33/38 tests cover fresh non-chop cards, visible replacements,
   delayed evidence, and planner risk evaluation.
@@ -294,7 +294,7 @@ validation still applies.
 `reviewed_purple_play_with_known_duplicate_collateral` checks the actual
 position and the projected post-p2 position without future draws, including
 missing-evidence and useful-focus controls. Historical
-`first_seed_four_save_accounts_for_collateral_trash` retains secured g4 as
+`p4v0s1::four_save_accounts_for_collateral_trash` retains secured g4 as
 possible while requiring every collateral alternative to be physically dead or
 that visible clued g4.
 
@@ -350,7 +350,7 @@ manufacture its own locked-hand precondition.
 `reviewed_known_playable_discard_from_fully_clued_hand_transfers` checks the
 actual and projected continuation from three perspectives, including Cathy’s
 hidden hand and downstream playability. The earlier
-`fourth_replay_gentlemans_discard_is_not_a_self_created_sacrifice` retains its
+`p4v0s3::gentlemans_discard_is_not_a_self_created_sacrifice` retains its
 pre-event protection checks.
 
 ## A saved card can already have an executable continuation

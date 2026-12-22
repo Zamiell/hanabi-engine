@@ -101,7 +101,7 @@ For per-turn, nested stage timings of an expert action-parity test:
 
 ```bash
 HANABI_PROFILE_REPLAY=1 cargo test --locked -p hanabi-search --lib \
-  h_group::tests::replay::third_expert_replay_matches_engine -- --exact --nocapture
+  h_group::tests::replay::expert_parity::p4v0s2_matches_engine -- --exact --nocapture
 ```
 
 `REPLAY_PROFILE` lines are tab-separated: seed, one-based turn, stage, calls,
