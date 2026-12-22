@@ -963,36 +963,7 @@ mod tests {
 
     #[test]
     fn exact_world_enumeration_is_complete_unique_and_observation_safe() {
-        let mut state = FullState::new_standard(2, standard_deck()).unwrap();
-        while state.deck_size() > 0 && !state.is_terminal() {
-            let playable = state
-                .hand(state.current_player())
-                .unwrap()
-                .iter()
-                .find(|card| {
-                    let identity = state.card(**card).unwrap();
-                    identity.rank.number()
-                        == u8::try_from(state.play_stacks()[identity.suit.index()].len()).unwrap()
-                            + 1
-                });
-            let action = playable.map_or_else(
-                || {
-                    state
-                        .legal_actions()
-                        .into_iter()
-                        .find(|action| matches!(action, hanabi_core::Action::Discard(_)))
-                        .unwrap_or_else(|| {
-                            state
-                                .legal_actions()
-                                .into_iter()
-                                .find(|action| matches!(action, hanabi_core::Action::Clue { .. }))
-                                .unwrap()
-                        })
-                },
-                |card| hanabi_core::Action::Play(*card),
-            );
-            state.apply(action).unwrap();
-        }
+        let state = crate::test_fixtures::standard_deck_played_until_empty();
         assert!(!state.is_terminal());
         let observer = state.current_player();
         let view = state.view_for(observer).unwrap();

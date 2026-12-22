@@ -2628,35 +2628,7 @@ fn exact_solver_compiles_each_public_observation_once() {
 
 #[test]
 fn exact_solver_respects_observation_groups() {
-    let mut state = FullState::new_standard(2, standard_deck()).unwrap();
-    while state.deck_size() > 0 && !state.is_terminal() {
-        let playable = state
-            .hand(state.current_player())
-            .unwrap()
-            .iter()
-            .find(|card| {
-                let identity = state.card(**card).unwrap();
-                identity.rank.number()
-                    == u8::try_from(state.play_stacks()[identity.suit.index()].len()).unwrap() + 1
-            });
-        let action = playable.map_or_else(
-            || {
-                state
-                    .legal_actions()
-                    .into_iter()
-                    .find(|action| matches!(action, Action::Discard(_)))
-                    .unwrap_or_else(|| {
-                        state
-                            .legal_actions()
-                            .into_iter()
-                            .find(|action| matches!(action, Action::Clue { .. }))
-                            .unwrap()
-                    })
-            },
-            |card| Action::Play(*card),
-        );
-        state.apply(action).unwrap();
-    }
+    let state = crate::test_fixtures::standard_deck_played_until_empty();
     assert!(!state.is_terminal());
     let information =
         InformationSet::new(&state.view_for(state.current_player()).unwrap()).unwrap();

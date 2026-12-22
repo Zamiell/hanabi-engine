@@ -143,3 +143,39 @@ pub(crate) fn deductions_for(state: &FullState, player: PlayerId) -> LogicalDedu
 pub(crate) fn actor_deductions(state: &FullState) -> LogicalDeductions {
     deductions_for(state, state.current_player())
 }
+
+/// A two-player game on the unshuffled standard deck, played until the deck
+/// is empty: each turn plays a playable card, else discards, else clues. A
+/// legal-history generator for invariant tests, not a strategy.
+pub(crate) fn standard_deck_played_until_empty() -> FullState {
+    let mut state = FullState::new_standard(2, hanabi_core::standard_deck()).unwrap();
+    while state.deck_size() > 0 && !state.is_terminal() {
+        let playable = state
+            .hand(state.current_player())
+            .unwrap()
+            .iter()
+            .find(|card| {
+                let identity = state.card(**card).unwrap();
+                identity.rank.number()
+                    == u8::try_from(state.play_stacks()[identity.suit.index()].len()).unwrap() + 1
+            });
+        let action = playable.map_or_else(
+            || {
+                state
+                    .legal_actions()
+                    .into_iter()
+                    .find(|action| matches!(action, hanabi_core::Action::Discard(_)))
+                    .unwrap_or_else(|| {
+                        state
+                            .legal_actions()
+                            .into_iter()
+                            .find(|action| matches!(action, hanabi_core::Action::Clue { .. }))
+                            .unwrap()
+                    })
+            },
+            |card| hanabi_core::Action::Play(*card),
+        );
+        state.apply(action).unwrap();
+    }
+    state
+}
