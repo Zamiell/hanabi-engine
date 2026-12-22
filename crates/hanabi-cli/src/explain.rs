@@ -94,7 +94,7 @@ struct ComparisonReport {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-#[allow(clippy::struct_excessive_bools)] // Independent reporting flags.
+#[expect(clippy::struct_excessive_bools)] // Independent reporting flags.
 struct LineReport {
     label: String,
     action: Value,
@@ -440,7 +440,7 @@ fn revision() -> Value {
         "rulesetRevision":hanabi_search::H_GROUP_RULESET_REVISION})
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 fn report(
     args: &AnalyzeArguments,
     replay: &HanabiLiveReplay,

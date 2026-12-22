@@ -1484,7 +1484,7 @@ fn fresh_bluff_precedes_an_older_clued_prompt() {
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 fn purple_line_uses_fives_chop_move() {
     // Reviewed p4v0s1 branch, turns 14-22. This does not change the fixture:
     // green to Donald, b4, g1, discard y4, then purple to Donald.
