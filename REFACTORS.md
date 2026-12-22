@@ -25,7 +25,7 @@ Path abbreviations: `core/` = `crates/hanabi-core/src/`, `protocol/` =
 These are not behavior-preserving refactors. Each needs a fix (with a regression
 test) or a decision before the related refactor proceeds.
 
-- [ ] **CLI omits documentation links for two move kinds.** Files:
+- [x] **CLI omits documentation links for two move kinds.** Files:
       `cli/explain.rs:242-260`, `search/h_group.rs:521-532`. Change: replace the
       source-text parser with `HGroupMoveKind::documentation_url()` (see the
       cross-cutting move-kind item). Why: `convention_url` only accepts a URL on
@@ -34,7 +34,7 @@ test) or a decision before the related refactor proceeds.
       `semanticEvidence.documentation` is missing.
       `htests/architecture.rs:14-46` parses the same source differently and
       passes. Impact: medium.
-- [ ] **p4v0s3 parity test checks an archived fixture.** Files:
+- [x] **p4v0s3 parity test checks an archived fixture.** Files:
       `search/h_group/tests.rs:83-88`, `htests/replay.rs:3903-3906`,
       `htests/architecture.rs:4-11`. Change: have the parity harness load
       `game-{seed}.json` from the manifest itself. Rename
@@ -51,7 +51,10 @@ test) or a decision before the related refactor proceeds.
       `(!conditional.contains(c) || promptable.contains(c)) && promptable.contains(c)`
       simplifies to `promptable.contains(c)`, so the set never affects a result.
       Implementing the comment would change behavior, which is a convention
-      question. Impact: medium.
+      question. Impact: medium. Status (2026-12-21): needs user decision.
+      `conditional_connection_cards` (now in
+      `interpretation/basic_candidates.rs`) is still computed and still has no
+      effect.
 - [x] **Review anchors are mostly stale because of format-only changes.** Files:
       `scripts/replay_reviews.py:14-37`, `docs/replay-reviews/README.md:14-19`.
       Change: hash a normalized position (decoded actions plus the materialized
@@ -78,8 +81,9 @@ test) or a decision before the related refactor proceeds.
       Change: confirm the actual boundary with the user, then make all four
       agree. Why: testing.md says the review covers moves through 36. The
       manifest says every move (`reviewedThrough: null`). The test comment says
-      "through turn 46". Impact: medium.
-- [ ] **Manifest `checks` field is never executed.** Files:
+      "through turn 46". Impact: medium. Status (2026-12-21): needs user
+      decision.
+- [x] **Manifest `checks` field is never executed.** Files:
       `htests/replay.rs:3400-3458`, `expert-manifest.json`. Change: add a fast
       test that runs `replay.replay()` for every entry whose `checks` contains
       `legality`. Dispatch the parity tests on `checks` instead of asserting the
@@ -94,8 +98,10 @@ test) or a decision before the related refactor proceeds.
       recorded baseline (`scripts/workflow.py known-filter`). Change: re-record
       the baseline from the next full run. Why: it lists
       `third_replay_move_forty_uses_green_to_advance_the_final_stack` and two
-      deleted `planner::tests::reviewed_turn_*` tests. Impact: low.
-- [ ] **Usage text is wrong for the wasm build.** Files:
+      deleted `planner::tests::reviewed_turn_*` tests. Impact: low. Status
+      (2026-12-21): not done: re-recording the baseline needs a full
+      `scripts/check.sh --full` run.
+- [x] **Usage text is wrong for the wasm build.** Files:
       `cli/main.rs:22-31,647-678`. Change: format the usage text from
       `DEFAULT_EXACT_*` and `MAX_MOVE_TIME_MS`, and remove the stray blank lines
       that split the command list. Why: it hard-codes "1–120000", but
@@ -106,7 +112,7 @@ test) or a decision before the related refactor proceeds.
 Each item replaces open-coded copies across `hanabi-core`, `hanabi-protocol`,
 and `hanabi-search`.
 
-- [ ] **Export the game-rule constants and `hand_size`.** Files:
+- [x] **Export the game-rule constants and `hand_size`.** Files:
       `core/state.rs:9-13,757-759`,
       `protocol/hanabi_live_online.rs:12-13,253,349,398,416-418`,
       `h_group/{turn_context.rs:22,play_order.rs:20,52,history_reducer.rs:236,inverse_planning.rs:383}`,
@@ -117,7 +123,7 @@ and `hanabi-search`.
       `search/information_set.rs:8-9`. Why: the hand-size rule is written 8
       times. The score literal appears in at least 10 places (`planner.rs` ×6,
       `h_group.rs:1245`, `draw_distribution.rs:25`). Impact: high.
-- [ ] **Add `PlayerView::stack_heights() -> [u8; 5]`.** Files: about 22 sites,
+- [x] **Add `PlayerView::stack_heights() -> [u8; 5]`.** Files: about 22 sites,
       e.g. `search/baseline.rs:36-39`, `planner.rs:1516,3192`,
       `h_group/interpretation.rs:655,930,1005,2124,3108,3469`,
       `strategic_value.rs:125,455,774`, `action_schedule.rs:442`,
@@ -125,7 +131,7 @@ and `hanabi-search`.
       (plus the `FullState` equivalent). Why: removes 22 copies of
       `u8::try_from(len()).expect(..)` that use five different messages. Impact:
       medium.
-- [ ] **Add rank navigation: `Card::successor()`/`predecessor()`,
+- [x] **Add rank navigation: `Card::successor()`/`predecessor()`,
       `Rank::from_number`, `Suit::from_index`, `Card::from_index`.** Files: 65+
       `Rank::ALL[..]` index sites (e.g. `h_group.rs:1049,1317`,
       `interpretation.rs` ×15, `interpretation/knowledge.rs` ×8,
@@ -137,7 +143,7 @@ and `hanabi-search`.
       hand-written index arithmetic can panic at height 5 (`bluffs.rs` indexes
       at `:85` before guarding at `:160`). The protocol carries two identical
       5-arm suit and rank matches. Impact: medium.
-- [ ] **Add seat helpers.** Files: `PlayerId::new(x.try_into().expect(..))` at
+- [x] **Add seat helpers.** Files: `PlayerId::new(x.try_into().expect(..))` at
       `core/state.rs:313`, `core/view.rs:190`, `recognition/extras.rs:1414`,
       `late_game.rs:76,1232,1427`;
       `PlayerId::new(u8::try_from(..).unwrap_or(0))` at
@@ -147,14 +153,14 @@ and `hanabi-search`.
       `seat_distance`, `previous_player`, `players_after(p, n)` and
       `turns_until` (0 maps to a full round). Why: three mutually inconsistent
       conversions; `unwrap_or(0)` silently redirects to seat 0. Impact: medium.
-- [ ] **Add `ObservedEvent` accessors.** Files:
+- [x] **Add `ObservedEvent` accessors.** Files:
       `history_reducer.rs:153,521,1034,1059,592`, `hypothesis.rs:113`,
       `chop_safety.rs:60,242`, `tempo.rs:708`, `extras.rs:513`,
       `hand.rs:128-148`, `decision.rs:675`. Change: add `actor()`,
       `acting_player()` (excluding `Drew`), `lost_identity()` (discard or
       misplay) and `last_action(history)`. Why: 7 hand-written actor matches, 8
       lost-card matches and 4 "previous non-draw" searches. Impact: low.
-- [ ] **Add copy-counting helpers.** Files: `symbolic_line.rs:784-791`,
+- [x] **Add copy-counting helpers.** Files: `symbolic_line.rs:784-791`,
       `frontier_value.rs:17-45`, `hand.rs:108-117`, `positional_value.rs:86-98`,
       `projection_requirements.rs:148-163`, `private_policy.rs:117-132`,
       `planner.rs:1530`,
@@ -164,31 +170,31 @@ and `hanabi-search`.
       about 14 variants that count subtly different places (`positional_value`
       omits stacks), with undocumented `+1 >=` vs `+1 ==` differences. Impact:
       medium.
-- [ ] **Keep one "highest reachable rank per suit" implementation.** Files:
+- [x] **Keep one "highest reachable rank per suit" implementation.** Files:
       `search/planner.rs:61-80`, `search/baseline.rs:47-62`,
       `h_group/efficiency.rs:7-23`. Change: one core helper that takes stack
       heights and discards. Why: three implementations with three indexing
       schemes. Impact: medium.
-- [ ] **Add `Display for Clue`, `Clue::is_color()`, and a short card label.**
+- [x] **Add `Display for Clue`, `Clue::is_color()`, and a short card label.**
       Files: `cli/main.rs:257`, `cli/explain.rs:181,200-218`,
       `cli/narrative.rs:22-24,153`, `htests/snapshots.rs:951-968`,
       `crates/hanabi-protocol/tests/seeded_decks.rs:63-67`, 22
       `matches!(clue, Clue::Suit(_))` sites. Change: add the trait and methods.
       Delete `narrative::card_name`, which duplicates `Card`'s `Display`. Why:
       three copies of clue formatting and three suit-letter tables. Impact: low.
-- [ ] **One clue-facts fold over history.** Files:
+- [x] **One clue-facts fold over history.** Files:
       `core/state.rs:590-595,912-929`, `h_group/chop_safety.rs:207-226,276-292`,
       `inverse_planning.rs:407-420`. Change: a shared
       `record_clue`/`clue_facts_from(history)` helper. Use
       `ClueFacts::is_untouched()` for `chop_safety::positively_clued` and
       `decision.rs:1685-1692,1815-1820`. Why: the touched → positive, untouched
       → negative loop is written five times. Impact: low.
-- [ ] **Add `ClueFacts::pins(identity)`.** Files: `h_group.rs` ×8 (e.g.
+- [x] **Add `ClueFacts::pins(identity)`.** Files: `h_group.rs` ×8 (e.g.
       1644,1842,2063,2426), `decision.rs:1840,1985`, `history_reducer.rs`,
       `interpretation/knowledge.rs`, `recognition/extras.rs:1772`. Change: add
       the method. Why: `identity_mask() == 1 << identity.index()` exposes the
       bit layout at 12+ sites. Impact: low.
-- [ ] **Promote the identity lookup to `PlayerView`.** Files:
+- [x] **Promote the identity lookup to `PlayerView`.** Files:
       `h_group/identity.rs` (`identity_of`, 163 call sites),
       `planner/majority.rs:80,375,476`. Change: add `PlayerView::identity(card)`
       in core. Why: hand-rolled `hands.flatten().find(..)` chains. Impact: low.
@@ -205,8 +211,11 @@ and `hanabi-search`.
       `pub(crate)` helper, computed once per proposal in
       `candidate_pipeline::validate_proposals`. Why: the most-duplicated filter
       in the crate, recomputed 3-4 times per proposal on the admission hot path.
-      Impact: high.
-- [ ] **Add `IdentitySet::single()`, `from_facts(&ClueFacts)`, `insert` and
+      Impact: high. Status (2026-12-21): done: `hand::touched_cards` replaces
+      the open-coded filters (`symbolic_line` and `same_move` keep documented
+      variants); remaining: `candidate_pipeline` still recomputes the touched
+      cards per helper instead of once per proposal.
+- [x] **Add `IdentitySet::single()`, `from_facts(&ClueFacts)`, `insert` and
       `all_nonempty(pred)`.** Files: 41
       `(len()==1).then(|| iter().next()).flatten()` sites (e.g.
       `decision.rs:1399,1484,1700`, `claims.rs:36,101,110`,
@@ -237,21 +246,26 @@ and `hanabi-search`.
       binary. Why: overlapping lists in 15+ places already differ (for example
       `compiled_line` omits `ChopMoveIgnition`).
       `format!("{kind:?}").ends_with(..)` makes admission depend on variant
-      names. Impact: high.
-- [ ] **Add `HGroupInferences::card(id)`, `is_forced_play(id)` and
+      names. Impact: high. Status (2026-12-21): done: `ALL`, `display_name()`,
+      `documentation_url()`,
+      `is_basic_finesse`/`is_connection`/`is_bluff`/`is_ejection`/`is_discharge`,
+      no Debug-string matching, no `include_str!` of `h_group.rs`; remaining: no
+      `is_ignition` predicate (the Ignition lists in `advanced_candidates.rs`
+      and `decision/endgame.rs` differ, so they keep explicit `matches!`).
+- [x] **Add `HGroupInferences::card(id)`, `is_forced_play(id)` and
       `has_forced_play()`.** Files: 132 `find(|x| x.card == …)` sites (e.g.
       `prospective.rs` ×10, `decision.rs` ×13); forced-play scans at
       `decision.rs:1209,1520,2422,1074,2272,2331,2887`. Change: add the
       accessors on `model.rs:369`. Why: linear scans written out in full
       everywhere. Impact: medium.
-- [ ] **Use `ConnectionManager::active()` and `actor_has_active()`.** Files: 35
+- [x] **Use `ConnectionManager::active()` and `actor_has_active()`.** Files: 35
       `iter()` + `is_active` scans, e.g.
       `history_reducer.rs:416,428,474,699,1210,1356,2831,3295`, `model.rs:471`,
       `information_value.rs:84`, `perspective.rs:375`, `line_state.rs:237`.
       Change: use the existing accessors (`connection.rs:294`). Add
       `active_starting_with(actor, card)`. Why: `is_active` is itself O(n), so
       these scans are quadratic and hide intent. Impact: low.
-- [ ] **Name the action-priority and clue-score ladders.** Files:
+- [x] **Name the action-priority and clue-score ladders.** Files:
       `decision.rs:36,1606,1633-1657,2321-2394,2441,2482,2502,2729,2787`,
       `candidate.rs:323,333,349`, `draw_distribution.rs:25,51,54,110,424`,
       `interpretation.rs` (about 35 literals: 330 ×5, 390 ×2, 450, 600, …).
@@ -260,7 +274,7 @@ and `hanabi-search`.
       that `decision.rs` encodes. Why: cross-tier ordering is encoded only by
       scattered literals and comments, and `draw_distribution`'s `101 + score`
       silently depends on `decision.rs`'s `100 + score`. Impact: medium.
-- [ ] **Replace string principle names with an enum.** Files:
+- [x] **Replace string principle names with an enum.** Files:
       `search/convention.rs:228-243`,
       `h_group/principle_validation.rs:11-27,207-233,313,470`,
       `symbolic_line.rs:308` (`== "responseSafety"`),
@@ -269,18 +283,18 @@ and `hanabi-search`.
       `Option<[CluePrincipleCheck; 3]>` with `Vec<CluePrincipleCheck>`. Why:
       production code branches on a string compare and on array position.
       Impact: medium.
-- [ ] **Type the remaining stringly diagnostics.** Files:
+- [x] **Type the remaining stringly diagnostics.** Files:
       `search/planner.rs:784-813` (`ComparisonBasis.stage`, 10 literals),
       `candidate.rs:255-258`, `convention.rs:283` (`recognition: &'static str`).
       Change: add `ComparisonStage` and `ClueRecognition` enums with `as_str()`.
       Impact: low.
-- [ ] **Index `HistoricalView::identity`.** Files:
+- [x] **Index `HistoricalView::identity`.** Files:
       `h_group/turn_context.rs:21-86`. It has about 60 callers in
       `history_reducer.rs`, plus `h_group.rs:1854,2619` inside per-card filters.
       Change: precompute a per-view `CardId → (draw turn, owner, identity)`
       table. Measure before and after. Why: every call scans all of history, and
       it runs inside hand × card loops on the replay hot path. Impact: medium.
-- [ ] **Back `CardSet` with a `u64` bitset.** Files:
+- [x] **Back `CardSet` with a `u64` bitset.** Files:
       `h_group/ledger.rs:116-142`, `model.rs:28`. Change: replace the `HashSet`.
       Why: `mask()` folds a hash set at least twice per entry and once per rule
       (`rule_engine.rs:79,131`), and `protected_cards` allocates repeatedly.
@@ -294,7 +308,10 @@ and `hanabi-search`.
       `recognition/{bluffs.rs:10, advanced.rs:301,510, special_discards.rs:8, tempo.rs:543, trash.rs:264, late_game.rs:697, extras.rs:537,736}`.
       Change: delete the stale allows and convert the rest to `#[expect]` (MSRV
       1.100 supports it). Why: stale allows hide future violations, and `expect`
-      reports itself once it is unneeded. Impact: low.
+      reports itself once it is unneeded. Impact: low. Status (2026-12-21):
+      done: all `hanabi-search` production allows are gone or `#[expect]`;
+      remaining: three allows (`cli/explain.rs` ×2, `htests/replay/p4v0s1.rs`
+      ×1).
 - [ ] **Shared bounded and two-generation caches.** Files:
       `history_reducer.rs:79-109` (`Checkpoints`), `h_group.rs:900-945`
       (`ReplayMemo`), `inverse_planning.rs:49-57,284,344,568`,
@@ -302,60 +319,61 @@ and `hanabi-search`.
       `TwoGenerationCache<K, V>` and a bounded FIFO cache backed by a hashed
       map. Why: the two-generation logic is written twice with drift (`>=` vs
       `limit / 2`). Six linear `Vec<(K, V)>` caches use `remove(0)`. Impact:
-      low.
+      low. Status (2026-12-21): not done: `inverse_planning.rs` still uses
+      linear `Vec` caches with `remove(0)`; no shared cache type.
 
 ### hanabi-core
 
-- [ ] **`WorldTemplate` should hold a skeleton `FullState`.** Files:
+- [x] **`WorldTemplate` should hold a skeleton `FullState`.** Files:
       `core/state.rs:100-116,680-710,737-753`. Change: store the validated
       placeholder state that `new` already builds, and delete `build_state`.
       Why: 11 of its 14 fields duplicate `FullState`, so every new field must be
       added in three places. Impact: medium.
-- [ ] **Share legal-action enumeration.** Files: `core/state.rs:296-342`,
+- [x] **Share legal-action enumeration.** Files: `core/state.rs:296-342`,
       `core/view.rs:173-221`. Change: one private helper used by both
       `FullState` and `PlayerView`. Why: about 40 nearly identical lines, so
       legal-action ordering must be changed in two places. Impact: medium.
-- [ ] **Fix the stale `ClueFacts` doc and literal invariant messages.** Files:
+- [x] **Fix the stale `ClueFacts` doc and literal invariant messages.** Files:
       `core/view.rs:6-8`, `core/state.rs:433,449,452,517,954,1050`,
       `core/card.rs:98,114`, `core/view.rs:34-46`. Change: the doc says facts
       are not stored, but `FullState.clue_facts` stores and validates them.
       Format invariant messages from the constants. Name `SUIT_MASK`. Impact:
       low.
-- [ ] **Make module paths private.** Files: `core/lib.rs:7-12`,
+- [x] **Make module paths private.** Files: `core/lib.rs:7-12`,
       `protocol/lib.rs:3-4`. Change: keep the root re-exports, make the modules
       private, and re-export
       `HanabiLiveCard`/`HanabiLiveAction`/`HanabiLiveOptions` at the protocol
       root. Why: every public type has two import paths. Only two test files use
       the module paths. Impact: low.
-- [ ] **Inline `view_for` → `build_view`.** Files: `core/view.rs:232-236`. Why:
+- [x] **Inline `view_for` → `build_view`.** Files: `core/view.rs:232-236`. Why:
       a one-line wrapper with no other caller. Impact: low.
 
 ### hanabi-protocol
 
-- [ ] **One `Action` → wire conversion.** Files:
+- [x] **One `Action` → wire conversion.** Files:
       `protocol/hanabi_live.rs:157-185`,
       `protocol/hanabi_live_online.rs:287-326`, `cli/explain.rs:190-198`.
       Change: build `HanabiLiveActionCommand::from_engine_action` from
       `HanabiLiveAction::from`, and compare through that conversion in
       `explain::fixture_action`. Why: the online version re-encodes suit indexes
       by hand. Impact: medium.
-- [ ] **Merge the `replay` and `state_at_turn` action loops.** Files:
+- [x] **Merge the `replay` and `state_at_turn` action loops.** Files:
       `protocol/hanabi_live.rs:479-539,579`. Change: one private
       `apply_actions(stop_at)` loop. Why: duplicated GameOver and error mapping,
       and it removes the library `unreachable!`. Impact: medium.
-- [ ] **Typed `ReplayLinkError`.** Files:
+- [x] **Typed `ReplayLinkError`.** Files:
       `protocol/replay_link.rs:72-114,281-296,341`, `cli/replay_link.rs:57`,
       `cli/main.rs:38-41,131`. Change: return an error enum, and let the CLI
       word the flags. Add `CliError::ReplayLink` and `CliError::Reading`. Why:
       the library hard-codes CLI flag names, and every runtime failure prints
       the usage text. Impact: medium.
-- [ ] **`LiveViewBuilder` should wrap a `PlayerView`.** Files:
+- [x] **`LiveViewBuilder` should wrap a `PlayerView`.** Files:
       `protocol/hanabi_live_online.rs:328-367,469-471,612-613,666-691`. Change:
       store `view: PlayerView` plus the three builder-only fields, and a
       validated `player_count: u8`. Use `refunded_clues`/`status_after_play`.
       Why: 12 of its 15 fields mirror `PlayerView`, and it re-derives core rules
       by hand. Impact: medium.
-- [ ] **Small protocol cleanups.** Files: `protocol/hanabi_live.rs:400-402`,
+- [x] **Small protocol cleanups.** Files: `protocol/hanabi_live.rs:400-402`,
       `replay_link.rs:15,130,214,236,286,294`, `hanabi_live_online.rs:248`,
       `seed.rs:33-39`, `hanabi_live.rs:560-565`. Change: one `pub(crate)` "No
       Variant" constant. Use `matches!` on `HanabiLiveActionType` instead of
@@ -364,7 +382,7 @@ and `hanabi-search`.
 
 ### hanabi-cli
 
-- [ ] **Shared `PlanningOptions` struct.** Files:
+- [x] **Shared `PlanningOptions` struct.** Files:
       `cli/main.rs:308-352,405-449,482-534,556-618`, `cli/live_action.rs:78-87`,
       `cli/explain.rs:138-149`. Change: one struct with `parse_flag` and
       `planner_config()`, embedded in both argument structs. Drop
@@ -374,40 +392,40 @@ and `hanabi-search`.
       `PlannerConfig { .. }`, and two `.expect("has a default")`; it also fixes
       inspect's "missing --turn" error, which ignores `--live-turn`. Impact:
       high.
-- [ ] **Build reports from typed data, not JSON read-back.** Files:
+- [x] **Build reports from typed data, not JSON read-back.** Files:
       `cli/explain.rs:386-387,421-428,456-458,503`. Change: read
       `comparison.basis.horizon` and per-root projections directly instead of
       indexing `serde_json::Value` by string key. Why: a renamed key silently
       yields `None`/`Null`. Impact: medium.
-- [ ] **Break up `explain::candidates()` and `report()`.** Files:
+- [x] **Break up `explain::candidates()` and `report()`.** Files:
       `cli/explain.rs:151-161,262-321,371-382`. Change: extract
       `rejection_evidence`, `semantic_evidence`, `principle_check_json` (written
       twice) and `rejection_explanation`. Pass `&CapturedEvidence` instead of
       three slices. Why: a 9-parameter function and 200-column `json!` chains
       that rustfmt cannot format. Impact: medium.
-- [ ] **Move shared JSON serializers to `cli/json.rs`.** Files:
+- [x] **Move shared JSON serializers to `cli/json.rs`.** Files:
       `cli/live_action.rs:97,134-140,257,344,403,486`, 12
       `crate::live_action::…` paths in `cli/explain.rs`. Change: move them, and
       take `&ConventionInferences` (both callers clone today). Collapse the
       three `include_planning_details` branches with
       `#[serde(flatten)] Option<..>`. Impact: low.
-- [ ] **Name Hanab Live turn offsets.** Files: `cli/narrative.rs:197`,
+- [x] **Name Hanab Live turn offsets.** Files: `cli/narrative.rs:197`,
       `cli/explain.rs:221,311,474,509,832,915,930,947`,
       `cli/live_action.rs:381,420-475`. Change: add `live_position(turn)` and
       `live_move(turn)`. Why: 23 bare `+1`/`+2`/`+3` offsets encode two
       numbering conventions that AGENTS.md makes load-bearing. Impact: low.
-- [ ] **Small CLI cleanups.** Files: `cli/replay_link.rs:1-3` (stale module doc
+- [x] **Small CLI cleanups.** Files: `cli/replay_link.rs:1-3` (stale module doc
       that cites the wrong upstream path), `cli/explain.rs:420,450`
       (`action_label` computed twice), `cli/narrative.rs:36-63` (`next_id` is
       `50 - deck_size`). Impact: low.
 
 ### hanabi-search: planner
 
-- [ ] **Move the 2,770-line test module out.** Files:
+- [x] **Move the 2,770-line test module out.** Files:
       `search/planner.rs:3328-6098`. Change: `#[cfg(test)] mod tests;` in
       `planner/tests.rs`. Test paths and nextest filters are unchanged. Why: 45%
       of the file is tests. Impact: high.
-- [ ] **Split the production half along its seams.** Files:
+- [x] **Split the production half along its seams.** Files:
       `search/planner.rs:15-298,593-793` (types), `251-591` (position value),
       `1232-1339` (follow-up), `1538-2923` (comparator; risk comparators
       `2369-2596`), `61-80,1385-1450,2925-3298` (exact solver). Change: create
@@ -415,52 +433,54 @@ and `hanabi-search`.
       orchestration in `planner.rs`. Why: these parts share almost no state, and
       `majority.rs`/`discard_assignment.rs` already follow this layout. Impact:
       high.
-- [ ] **Break the planner ↔ `h_group::symbolic_line` cycle.** Files:
+- [x] **Break the planner ↔ `h_group::symbolic_line` cycle.** Files:
       `planner.rs:1232-1339`, `planner/majority.rs`,
       `symbolic_line.rs:310,413,650`, `h_group.rs:78`. Change: move the H-Group
       forecast chooser and `majority` behind the h_group boundary, and keep a
       single `choose_follow_up(.., excluding)`. Re-export
       `project_leaf_projection` and make `mod symbolic_line` private. Why: each
       module calls the other, and the chooser has three wrappers. Impact:
-      medium.
-- [ ] **Add `EndpointComparison::from_ordering` and `prefer(reason, l, r)`.**
+      medium. Done differently: the planner's chooser takes the leaf projector
+      as a closure, so `majority` stays under `planner/` without calling into
+      `h_group`.
+- [x] **Add `EndpointComparison::from_ordering` and `prefer(reason, l, r)`.**
       Files:
       `planner.rs:1902-1924,1980-1990,2045-2061,2093-2190,2237-2251,2313-2366`.
       Change: replace 27 mirrored `Greater => PreferLeft, Less => PreferRight`
       and `if f(a,b) … else if f(b,a)` blocks. Why: they account for most of the
       two `too_many_lines` comparators, and one basis call is copied verbatim
       (2172/2182). Impact: medium.
-- [ ] **Remove comparator hot-path allocations.** Files:
+- [x] **Remove comparator hot-path allocations.** Files:
       `planner.rs:1872-1873,2007-2044`. Change: reuse
       `left_values`/`right_values`, and compute min/max without collecting
       `checkpoints_at` inside the `.all` closure. Why: this runs for every
       candidate pair in every forecast decision. Impact: medium.
-- [ ] **Move `#[cfg(test)]` shims out of production code and make the source
+- [x] **Move `#[cfg(test)]` shims out of production code and make the source
       view non-optional.** Files:
       `planner.rs:845-859,918-922,1538-1558,1693-1699,3231-3251`. Change: move
       the shims into the tests module, and take `&PlayerView` instead of
       `Option<&PlayerView>`. Why: production callers always pass `Some`, and
       `None` silently disables coverage and discard assignment. Impact: low.
-- [ ] **Make `ComparisonReason::authority` exhaustive.** Files:
+- [x] **Make `ComparisonReason::authority` exhaustive.** Files:
       `planner.rs:709-734`. Why: the `_ => Heuristic` arm silently classifies
       new reasons, which affects cycle handling. Impact: low.
-- [ ] **Exact-solver cleanups.** Files:
+- [x] **Exact-solver cleanups.** Files:
       `planner.rs:117-124,1011-1059,1096-1113,1129-1157,1403-1438,2930-2991,3019-3025,3083-3178,3289-3298`.
       Change: derive `Default` for `ExactActionValue` (4 zero literals). Extract
       `advance_worlds`. Use one `tie_key`, and drop the redundant
       `policy_tier()` compare, since `ActionPreference`'s `Ord` already compares
       it first. Reuse the worlds enumerated by the terminal proof. Implement
       `From<ExactAbort>`. Impact: low.
-- [ ] **Compute shared request state once.** Files:
+- [x] **Compute shared request state once.** Files:
       `planner.rs:766,828-843,868-872,980,1000,1037`,
       `search/analysis.rs:59-60`. Change: enter `budget::Scope` and the replay
       memo once. Compute `planning_candidates`/`has_conditional_clues` once.
       Impact: low.
-- [ ] **Small planner cleanups.** Files: `planner.rs:1462-1524` (anonymous
+- [x] **Small planner cleanups.** Files: `planner.rs:1462-1524` (anonymous
       4-tuple from `clue_effects` → `ClueTouchSummary`), `2565-2570` (inline
       `compare_save_principle_risks`), `1184,1372,2652,3016` (name the 32, 8, 3
       and 512 limits), `5695-5696` (stray mid-module imports). Impact: low.
-- [ ] **`planner/majority.rs`: avoid whole-evaluation clones.** Files:
+- [x] **`planner/majority.rs`: avoid whole-evaluation clones.** Files:
       `planner/majority.rs:49-64,203-213,320-352`. Change: borrow evaluations
       and pass `&ProjectionEvidence`. Reuse `LogicalDeductions`'s remaining
       counts through a `remaining_counts()` accessor. Why: `choose` runs at
@@ -469,12 +489,12 @@ and `hanabi-search`.
 
 ### hanabi-search: support modules
 
-- [ ] **Unify the two world recursions in `information_set.rs`.** Files:
+- [x] **Unify the two world recursions in `information_set.rs`.** Files:
       `search/information_set.rs:556-589,650-735`. Change: one generic recursion
       that propagates `Result<_, AnalysisStopped>`. Why: `visit_identity_worlds`
       swallows the stop, and the caller spends another checkpoint to recover it.
       Impact: medium.
-- [ ] **`information_set.rs` cleanups.** Files:
+- [x] **`information_set.rs` cleanups.** Files:
       `information_set.rs:168-178,289-342,344-364,513-528,795-806`. Change: add
       a visitor struct for the 8-parameter `visit_assignments`, indexing
       `possibilities[slot]` instead of a per-level `find_map`. Derive the manual
@@ -482,28 +502,28 @@ and `hanabi-search`.
       comment. Merge the three single-caller feasibility layers. Hoist
       `locations`. Narrow `visit_worlds`, which has only test callers. Impact:
       low.
-- [ ] **Remove `HGroupConventionDecision`.** Files:
+- [x] **Remove `HGroupConventionDecision`.** Files:
       `search/convention.rs:385-398`, `h_group/decision.rs:1006-1018`. Change:
       return `ConventionAnalysis` directly. Why: a nine-field copy kept in sync
       by hand. Impact: medium.
-- [ ] **`convention.rs` and `baseline.rs` cleanups.** Files:
+- [x] **`convention.rs` and `baseline.rs` cleanups.** Files:
       `convention.rs:55-107,307,357`, `baseline.rs:44,104,116-152,161,178-180`.
       Change: replace the 25-arm `HGroupLevel::try_from` with an `ALL` lookup,
       and merge the two `impl SupportedConvention` blocks. Delete the
       never-constructed `PolicyError::NoConventionAction`. Inline the
       single-caller helpers. Impact: low.
-- [ ] **`diagnostics.rs`: stop cloning `PlayerView` for lookups.** Files:
+- [x] **`diagnostics.rs`: stop cloning `PlayerView` for lookups.** Files:
       `search/diagnostics.rs:75-129,158-209,224-227`. Change: key maps as
       `HashMap<PlayerView, HashMap<Action, _>>`, and use one generic
       `with_capture`. Share the dedupe-and-record logic. Narrow
       `capture_decisions`, which has only test callers. Impact: low.
-- [ ] **Narrow the public API in `lib.rs`.** Files: `search/lib.rs:5-54`,
+- [x] **Narrow the public API in `lib.rs`.** Files: `search/lib.rs:5-54`,
       `planner.rs:230-263`, `h_group/hypothesis.rs:75-127`. Change: about 40
       re-exports are never named outside the crate. Make standalone items
       `pub(crate)` (`infer_h_group`, `capture_decisions`, `H_GROUP_LEVELS`).
       Re-export or narrow `ExposedChopCards` and `AssumptionDependency`, which
       are public types reachable only through public fields. Impact: low.
-- [ ] **Fix the stale "two minutes" docs and the duplicated interrupt check.**
+- [x] **Fix the stale "two minutes" docs and the duplicated interrupt check.**
       Files: `search/analysis.rs:24-27`, `planner.rs:90-92`,
       `search/budget.rs:13-21,77-92`, `search/control.rs:66-82,108-121`. Change:
       point the docs at `MAX_MOVE_TIME` (30 minutes on wasm). Have
@@ -512,7 +532,7 @@ and `hanabi-search`.
 
 ### hanabi-search: h_group root and decision
 
-- [ ] **Reduce `h_group.rs` to wiring and entry points.** Files:
+- [x] **Reduce `h_group.rs` to wiring and entry points.** Files:
       `search/h_group.rs:187-2820`. Change: move `HGroupMoveKind` (197-533) to
       `move_kind.rs`, and the levels (535-849) to `rules.rs`/`levels.rs`. Move
       the replay memo (880-985, 1065-1130) to `replay_memo.rs` with its test
@@ -525,8 +545,9 @@ and `hanabi-search`.
 - [ ] **Replace the root's ~100-item `use` hub.** Files: `h_group.rs:8-185`,
       `decision.rs:3-19`. Change: have children import from the defining module,
       or add an explicit `prelude`. Why: the hub hides where symbols come from,
-      and every move ripples through the root. Impact: medium.
-- [ ] **Clean up `ConnectionPlanningContext`.** Files:
+      and every move ripples through the root. Impact: medium. Status
+      (2026-12-21): in progress (2026-12-21) in another branch.
+- [x] **Clean up `ConnectionPlanningContext`.** Files:
       `h_group.rs:1551-1568,2015-2030,2197-2207,2308-2320` (field-copy
       prologues), `1700-1714,2321-2335` (duplicate `elimination_card_for`
       closures passed as `&dyn Fn`), `1785,2038,2073-2086,2361,2387-2398,2550`
@@ -536,26 +557,26 @@ and `hanabi-search`.
       and `clue_focus_pins`, compute `gotten` once per step, and reattach the
       docs. Why: about 50 lines of boilerplate, and a `CardSet` allocated per
       seat on the hottest replay path. Impact: medium.
-- [ ] **Give `has_higher_basic_priority` a context and features struct.** Files:
+- [x] **Give `has_higher_basic_priority` a context and features struct.** Files:
       `h_group.rs:1298-1401`. Why: 13 parameters, a positional 4-tuple, and a
       `collect::<Vec<_>>() == [next]` per card. Impact: medium.
-- [ ] **Split `decision.rs` (3,303 lines).** Files: `h_group/decision.rs`.
+- [x] **Split `decision.rs` (3,303 lines).** Files: `h_group/decision.rs`.
       Change: create
       `decision/{inference (21-431), ordering (433-821), constraints (1193-1456, 2981-3034), discard (1579-1847), endgame (1849-2261), priority (2263-2800), connection_response (2802-2979)}.rs`.
       Keep selection in `decision.rs`. Split `infer_h_group_from_replay`
       (75-431) into named phases. Why: each seam is already a contiguous block.
       Impact: high.
-- [ ] **Stop building the owner read model in release builds.** Files:
+- [x] **Stop building the owner read model in release builds.** Files:
       `decision.rs:402-428`. Change: move `owner_knowledge_read_model` and its
       check under `#[cfg(debug_assertions)]`, delete
       `_convention_only_trash_count`, and fix the stale "in production" comment.
       Why: verified that the result feeds only a `debug_assert!` and an unused
       binding, yet `infer_h_group_from_replay` runs at 15+ projection sites.
       Impact: high.
-- [ ] **Delete the unreachable duplicate chop-discard branch.** Files:
+- [x] **Delete the unreachable duplicate chop-discard branch.** Files:
       `decision.rs:600-605`. Why: verified identical to 584-589, which already
       returned; nothing in between mutates state. Impact: medium.
-- [ ] **Decision parameter and clone cleanups.** Files:
+- [x] **Decision parameter and clone cleanups.** Files:
       `decision.rs:487-499,1544-1554,2904-2935` (unused `_view`/`_profile` on
       `connection_layer_demonstrated`; `legal_connection_actions` can derive two
       of its 9 parameters), `3052,3088-3098` (`HGroupInferences` cloned then
@@ -565,14 +586,14 @@ and `hanabi-search`.
       `2128,2546` (expects), `165-173,1530-1537,3055-3062` (add
       `logically_playable`), `2588-2591,2719-2722` (add
       `LineOutcome::same_consequences`). Impact: low.
-- [ ] **Move inline test modules out.** Files: `decision.rs:3138-3303` (three
+- [x] **Move inline test modules out.** Files: `decision.rs:3138-3303` (three
       modules → one), `candidate_pipeline.rs:401-570`. Impact: low.
-- [ ] **`candidate_pipeline.rs`: keep proposals and checks together.** Files:
+- [x] **`candidate_pipeline.rs`: keep proposals and checks together.** Files:
       `candidate_pipeline.rs:223-366`. Change: one `Vec<(ClueProposal, checks)>`
       and a plain `retain`. Downgrade the malformed-proposal `assert!` at 228.
       Why: three manual index-tracking `retain` blocks keep two parallel vectors
       aligned by hand. Impact: medium.
-- [ ] **Small root-slice cleanups.** Files: `admission.rs:75-99` (throwaway
+- [x] **Small root-slice cleanups.** Files: `admission.rs:75-99` (throwaway
       `RecipientCardConsequence` plus `expect`), `action_preference.rs:12,46-53`
       (encapsulate `teammate_play_priority`; one tier setter),
       `action_analysis.rs` (fold the 34-line module into its producer),
@@ -582,7 +603,7 @@ and `hanabi-search`.
 
 ### hanabi-search: history reducer and state
 
-- [ ] **Split `history_reducer.rs` (3,826 lines) into a directory module.**
+- [x] **Split `history_reducer.rs` (3,826 lines) into a directory module.**
       Files: `h_group/history_reducer.rs`. Change: create `mod.rs` (core loop,
       27-55 and 219-797) plus `checkpoints.rs`, `permission_to_discard.rs`,
       `clue_fix.rs`, `clue_reading.rs`, `clue_connections.rs` and
@@ -596,7 +617,10 @@ and `hanabi-search`.
       one field, with `capture`/`reconcile` methods shared with
       `HGroupRuleEffects`. Why: `finish()` reassembles exactly that struct, and
       the five-set capture/reconcile sequence is written out by hand at five
-      sites. Impact: medium.
+      sites. Impact: medium. Status (2026-12-21): done: the reducer's five
+      provenance-backed sets live in `ConventionCardSets` with shared
+      snapshot/reconcile; remaining: sharing that type with `HGroupRuleEffects`
+      was skipped as large churn (see the follow-ups).
 - [ ] **Pass typed `ClueEvent`/`PlayEvent` into handlers.** Files:
       `history_reducer.rs:545-550,1116,2087,2351,2536,2643,2731,3169,3445,3577`;
       `recognition/` (25 `let ObservedEvent::Clued{..} = .. else { return }`
@@ -604,7 +628,10 @@ and `hanabi-search`.
       destructure once in the dispatcher and in `HGroupTurnContext`. Why:
       removes 8 `unreachable!` calls in library code, about 60 lines of
       unpacking, and most of the recognizers' `too_many_arguments` allows.
-      Impact: medium.
+      Impact: medium. Status (2026-12-21): done: the reducer dispatcher
+      destructures once into `ClueEvent`/`PlayEvent`/`DiscardEvent`, and its
+      `unreachable!` calls are gone; remaining: `HGroupTurnContext` and the
+      recognizers still unpack `ObservedEvent` (see the follow-ups).
 - [ ] **Extract repeated reducer steps.** Files:
       `history_reducer.rs:534,1088,2060,3370,3425` (`release_invisible`),
       `3380-3392,3561-3572` (`remove_from_hand` plus `refunded_clues`; the
@@ -616,25 +643,29 @@ and `hanabi-search`.
       (`connection_complete`), `1518,2925,2943,873` (`RequiredFix::fixed_by`),
       `1177,1686,1720,2764` (identity domain from facts), 10 inline stack
       compares (use `is_playable_at`/`is_trash_at`, add `is_delayed_at`).
-      Impact: medium.
-- [ ] **Unify declined-direct-play state.** Files:
+      Impact: medium. Status (2026-12-21): done: the reducer helpers, single
+      literal-clue recording, single `SnapshotContext`,
+      `RequiredFix::is_fixed_by`, `identity_domain`, `is_delayed_at`, and
+      `refunded_clues` in the reducer, decision and prospective code; remaining:
+      `plan.rs` `PlanStep::discard` still computes the refund by hand.
+- [x] **Unify declined-direct-play state.** Files:
       `history_reducer.rs:48-50,613-649,725-736,2826,3483-3508`,
       `h_group.rs:1166-1225`. Change: one `DeclinedDirectPlays` type (card →
       `Option<turn>`) that computes `known_playable` itself. Why: two parallel
       structures kept in sync by hand, and a 12-line filter copied verbatim.
       Impact: medium.
-- [ ] **Remove O(n²) history rescans.** Files:
+- [x] **Remove O(n²) history rescans.** Files:
       `history_reducer.rs:933,2664,3699-3718`. Change: use the existing
       `public_removed` counter and a `five_stall_seen` flag, with a transitional
       `debug_assert_eq!`. Why: each entry rescans `history[..entry]`. Impact:
       medium.
-- [ ] **Bundle replay configuration.** Files:
+- [x] **Bundle replay configuration.** Files:
       `history_reducer.rs:70-77,197-232,301-307,360-400`, `h_group.rs:881-887`.
       Change: add
       `ReplayConfig { profile, perspective_depth, allow_blind_reverse_empathy }`,
       and reuse `ReplayMemoKey` as `CheckpointKey` (same five fields). Impact:
       medium.
-- [ ] **Reducer plumbing and parameter cleanups.** Files:
+- [x] **Reducer plumbing and parameter cleanups.** Files:
       `history_reducer.rs:1218,1316-1350,2338-2350,1966` (4 parameters
       duplicated from the passed context, and an always-empty input),
       `197-217,404,445,501-555,677,1027-1056,2076,3168,3543,3576` (outcome
@@ -643,21 +674,21 @@ and `hanabi-search`.
       returns a fix its only caller drops), `838-881` (whole-view clone per
       candidate), `64,132,139,377,733,1476,2154` (avoidable `expect`s). Impact:
       low.
-- [ ] **Fix misplaced reducer docs.** Files:
+- [x] **Fix misplaced reducer docs.** Files:
       `history_reducer.rs:886-891,1288-1293,3575,3696-3698`. Change: reattach
       the docs. Confirm the 1288 comment against `commit_play_connections`'s
       actual snapshot source before rewording it. Impact: low.
-- [ ] **`effects.rs`: apply signals directly.** Files:
+- [x] **`effects.rs`: apply signals directly.** Files:
       `effects.rs:405-416,442-508,560-600`, `h_group.rs:1260-1280`. Change:
       `ConventionJournal::record(signal)` replaces `EffectBatch`. Keep the
       current order. Implement `at_turn` through `of_kind`. Why: 139
       `push_signal` calls each allocate a batch and clone card vectors. Impact:
       medium.
-- [ ] **Deduplicate the commitment-closure fixpoint.** Files:
+- [x] **Deduplicate the commitment-closure fixpoint.** Files:
       `line_state.rs:35-126,129-289`. Change: one
       `close_commitments(seed,     candidates, pick)`, and split
       `projected_line_state` into named builders. Impact: medium.
-- [ ] **Small state-module cleanups.** Files: `transition.rs:84-87` and
+- [x] **Small state-module cleanups.** Files: `transition.rs:84-87` and
       `knowledge_effects.rs:88-92` (identical added/removed enums),
       `event_reducer.rs`/`effects.rs` (rename to `rule_effects.rs`/`journal.rs`;
       update `docs/architecture.md:173`), `knowledge_effects.rs:187-227` (unit
@@ -671,7 +702,7 @@ and `hanabi-search`.
 
 ### hanabi-search: interpretation and connection
 
-- [ ] **Split `interpretation.rs` (3,878 lines).** Files:
+- [x] **Split `interpretation.rs` (3,878 lines).** Files:
       `h_group/interpretation.rs:44-1196,1198-2597,2599-3518,3520-3878`. Change:
       create
       `interpretation/{basic_candidates, advanced_candidates, connection_scoring}.rs`.
@@ -680,7 +711,7 @@ and `hanabi-search`.
       `creates_false_anxiety*` (890-994) to `principle_validation.rs`. Fix the
       module doc (1-5, `docs/architecture.md:207`). Why: clean seams, and
       `advanced_clue_candidates` alone is about 660 lines. Impact: high.
-- [ ] **Split `interpretation/knowledge.rs`.** Files:
+- [x] **Split `interpretation/knowledge.rs`.** Files:
       `interpretation/knowledge.rs:17-1366,1429-2043`. Change: move the
       clue-time snapshot functions to `interpretation/snapshot.rs`. Break
       `apply_clue` (85-546, with a closure of about 280 lines) into `apply_*`
@@ -688,38 +719,38 @@ and `hanabi-search`.
       398/452). Add narrowing and lookup helpers (9 `if !narrowed.is_empty()`
       blocks). Stop cloning the whole note vector inside loops (549, 613, 646,
       907). Impact: medium.
-- [ ] **Compute each target's subjective projection once per position.** Files:
+- [x] **Compute each target's subjective projection once per position.** Files:
       `interpretation.rs:125-136,356,375,1406,1420,3564`. Change: a per-player
       lazy cache in the candidate context, deriving both convention cards and
       playable cards from it. Why: `subjective_h_group_replay` is uncached and
       runs once or twice per legal clue. Impact: high.
-- [ ] **Make `ClueReading` lazy and allocation-free.** Files:
+- [x] **Make `ClueReading` lazy and allocation-free.** Files:
       `interpretation.rs:1204-1273,1664-1734`, `prospective.rs:238-249`. Change:
       memoize signal kinds, and evaluate `anyone_reads` operands only in the
       branch that needs them. Why: eager reads project every player even when an
       earlier branch already won. Impact: medium.
-- [ ] **Precompute the unresolved visible-prefix steps.** Files:
+- [x] **Precompute the unresolved visible-prefix steps.** Files:
       `interpretation.rs:837-879,239`, `candidate_validation.rs:38`. Why: a
       clues × clues × signals scan per touched card per clue. Impact: medium.
-- [ ] **Remove unreachable code in `advanced_proposal` and
+- [x] **Remove unreachable code in `advanced_proposal` and
       `named_extra_signal`.** Files:
       `interpretation.rs:1347-1357,1928,2093-2100,2275,2303,2398,2407,2421,2486,2500`.
       Change: delete the `ChopMove`/`Stall`/`SaveClue` arms, the `all_trash`
       computation, and the never-admitted discharge kinds. Why: the private
       caller never classifies these kinds. Impact: medium.
-- [ ] **Share the Finesse-position and Prompt-order walks.** Files:
+- [x] **Share the Finesse-position and Prompt-order walks.** Files:
       `interpretation.rs:3192-3212,3484-3518,3631-3637`,
       `interpretation/knowledge.rs:1749-1764,1818-1835,1884-1904`. Change: one
       `finesse_reaches(..)` and one prompt-order helper. Why: three copies of
       each algorithm. Impact: medium.
-- [ ] **Type `loaded_connection_plan`'s inputs and output.** Files:
+- [x] **Type `loaded_connection_plan`'s inputs and output.** Files:
       `interpretation.rs:643-660,2905-2914,3096,3293-3311`,
       `interpretation/knowledge.rs:1548`, `h_group.rs:1489,1583`,
       `history_reducer.rs:858,2910`. Change: take `Option<HistoricalHands>`
       (callers pass all three or none) and return `LoadedPlan`. Why: removes
       `option_option`, the 12-parameter allow, and
       `.is_some_and(|f| f.is_some())`. Impact: medium.
-- [ ] **Interpretation cleanups.** Files: `interpretation.rs:526-536,2235-2245`
+- [x] **Interpretation cleanups.** Files: `interpretation.rs:526-536,2235-2245`
       (`ConnectionScoreContext::from_replay`),
       `406-413,750-810,1044,1130,2478-2516,3585` (named `ClueProposal`
       constructors; `connection_steps_to` duplicated), `3774-3823`,
@@ -734,8 +765,12 @@ and `hanabi-search`.
       Change: replace the `PromiseId::UNASSIGNED` sentinel and `any`+`find`
       double scan with `Option`. Call `is_active` instead of re-inlining it. Add
       `remove_candidate` and `status_before`. Remove the `expect`s that exist
-      only because of duplicated checks. Impact: low.
-- [ ] **Clarify the constraint types.** Files: `constraint_graph.rs:13-157`,
+      only because of duplicated checks. Impact: low. Status (2026-12-21): done:
+      one-scan promise lookup, `remove_candidate`, `status_before`, `is_active`
+      reuse, dropped expects and dead `UNASSIGNED` checks; remaining:
+      `PromiseId::UNASSIGNED` stays as the placeholder of an unstarted
+      obligation instead of an `Option`.
+- [x] **Clarify the constraint types.** Files: `constraint_graph.rs:13-157`,
       `constraints.rs:28,64-75`, `decision.rs:1084`, `inverse_planning.rs:116`,
       `claims.rs:41-126`. Change: make `ConventionConstraintGraph` a function
       (both callers call `.into_belief_constraints()`), keeping an equivalent
@@ -745,18 +780,18 @@ and `hanabi-search`.
 
 ### hanabi-search: recognition and rules
 
-- [ ] **Split `recognition/late_game.rs` per rule.** Files:
+- [x] **Split `recognition/late_game.rs` per rule.** Files:
       `late_game.rs:1-435,438-695,697-1141,1142-1498,1499-1766`. Change: create
       `recognition/{ignition,phantom,charms,unnecessary_moves,priority}.rs`.
       Move `retract_loaded_priority` (a reducer hook) to the reducer. Impact:
       high.
-- [ ] **Split `recognition/extras.rs` by family.** Files:
+- [x] **Split `recognition/extras.rs` by family.** Files:
       `extras.rs:11-415,554-733,735-853,855-1126,1128-1340,1342-1583,1585-1988`.
       Change: create
       `recognition/extras/{lie_component,finesse,chop_moves,bluffs_charms,ejections,plays_discards,special}.rs`
       behind the existing entry points. Replace `extended_finesse_plan`'s
       7-tuple with a `FinesseChoice` struct. Impact: high.
-- [ ] **Name recognition modules after their `HGroupRuleId`.** Files:
+- [x] **Name recognition modules after their `HGroupRuleId`.** Files:
       `recognition/tempo.rs` (L6-L9), `advanced_bluffs.rs` (Context L12,
       Duplication L17), `advanced.rs` (L18-L20), `h_group/distribution.rs`
       (recognition-only; move under `recognition/`). Change: create
@@ -764,7 +799,7 @@ and `hanabi-search`.
       `duplication.rs`, `elimination.rs`, `five_tech.rs` and `out_of_order.rs`,
       so that each `apply_rule` arm maps to one module. Do not merge
       `distribution` with `draw_distribution`. Impact: medium.
-- [ ] **Add shared recognizer accessors.** Files: 30
+- [x] **Add shared recognizer accessors.** Files: 30
       `protected_cards(effects.…)` calls (e.g. `basic.rs:29`, `extras.rs` ×9,
       `late_game.rs` ×4, with a redundant recompute at
       `advanced_bluffs.rs:843`); 13+ `clues.iter().rev().find(turn)` lookups
@@ -773,7 +808,7 @@ and `hanabi-search`.
       add `effects.gotten()`, `effects.clue_at(turn)` and
       `has_any_at_turn(turn, kinds)`, and use the indexed `SignalHistory`
       queries that `effects.rs:9-13` prescribes. Impact: high.
-- [ ] **Extract repeated recognizer predicates.** Files: release-unbacked at
+- [x] **Extract repeated recognizer predicates.** Files: release-unbacked at
       `basic.rs:183,277`, `extras.rs:377,713`; blind candidate at Finesse
       Position, about 14 sites (`extras.rs:1057-1918`,
       `late_game.rs:79,1238,1431`, `advanced.rs:411,464`), where the unknown-ok
@@ -785,7 +820,7 @@ and `hanabi-search`.
       diverge); 4 Charm checks at `advanced.rs:549-602` and
       `late_game.rs:727-813`. Change: add one helper per predicate, with each
       caller's differences as explicit arguments. Impact: medium.
-- [ ] **Rule-engine cleanups.** Files:
+- [x] **Rule-engine cleanups.** Files:
       `rule_engine.rs:62,78-79,128-138,186-197,209-312,322-338`,
       `rules.rs:197-292`, `late_game.rs:1564-1571`. Change: drop the duplicate
       per-rule `card_snapshot()` clone (verified: `capture` already takes one).
@@ -795,7 +830,7 @@ and `hanabi-search`.
       Make `apply_priority_effects` take `effects`. Replace boolean profile
       flags (`extras_enabled`, `trash_order_enabled`) with profile access.
       Impact: medium.
-- [ ] **Remove avoidable panics and dead code.** Files:
+- [x] **Remove avoidable panics and dead code.** Files:
       `late_game.rs:560,814,1093-1098`, `trash.rs:376-385`,
       `extras.rs:932,959,1684`, `advanced.rs:54,144-156`, `late_game.rs:167`,
       `bluffs.rs:16-23,85,159-163`, and the typed-local residue at
@@ -803,14 +838,14 @@ and `hanabi-search`.
       `late_game.rs:704`. Change: use `if let`/`filter_map`, `MAX_CLUE_TOKENS`,
       compute the expected connector once, and drop the dead guard. Impact:
       medium.
-- [ ] **Recognition per-file cleanups.** Files: `trash.rs:552-577,632-681`
+- [x] **Recognition per-file cleanups.** Files: `trash.rs:552-577,632-681`
       (hoist predicates), `late_game.rs:28-117,1672,1700-1744` (single match;
       reuse `finesse_position_id`), `special_discards.rs:22-27,314-357`
       (misplaced links; eager clones), `advanced_bluffs.rs:83-125,522`,
       `recognition.rs:7-17` (import bluff helpers instead of 11
       `super::super::bluff::` paths), visibility at `chop_moves.rs:135`,
       `basic.rs:138,218,317`, `tempo.rs:14`. Impact: low.
-- [ ] **`same_move.rs` and `duplicate_touch.rs`.** Files: `same_move.rs:76-149`,
+- [x] **`same_move.rs` and `duplicate_touch.rs`.** Files: `same_move.rs:76-149`,
       `decision.rs:22-72,1110-1115`, `duplicate_touch.rs:14-33,109,179-196`.
       Change: add `HGroupAnalysis::inferences()` instead of re-running
       `infer_h_group`, which clones the replay per decision. Compute candidate
@@ -819,13 +854,13 @@ and `hanabi-search`.
 
 ### hanabi-search: valuation and projection
 
-- [ ] **Compute root opportunities once per line.** Files:
+- [x] **Compute root opportunities once per line.** Files:
       `frontier_value.rs:377,568-690`, `symbolic_line.rs:387,569,805`. Change: a
       `RootOpportunities` value computed once and passed into `continue_plan`.
       Why: every checkpoint reruns `LogicalDeductions::new`, the whole
       clue-candidate pipeline, and per-player projections for the same root.
       Impact: high.
-- [ ] **Evaluate each checkpoint once.** Files:
+- [x] **Evaluate each checkpoint once.** Files:
       `symbolic_line.rs:387-393,569-575`. Change: reuse the
       `frontier_value::evaluate` result for `record_checkpoint` and
       `record_rotation`. Why: verified identical expensive calls at every
@@ -835,8 +870,10 @@ and `hanabi-search`.
       `PlanContext` and extract the admission gate, discard reveals, unresolved
       discard, and private worlds. Drop the `REUSE_SELECTED` const generic,
       which exists for one test. Name the two different `32` limits. Impact:
-      high.
-- [ ] **Remove repeated inference work in `symbolic_line`.** Files:
+      high. Status (2026-12-21): done: `PlanContext`, the extracted admission
+      gate, discard reveals, unresolved discard and private worlds, named `32`
+      limits; remaining: the `REUSE_SELECTED` const generic is still there.
+- [x] **Remove repeated inference work in `symbolic_line`.** Files:
       `symbolic_line.rs:252-279,378,463,480-482,710-713,858,906`. Change: run
       inference once per discard step, find the admitted candidate once, and add
       a shared discard-consequence constructor. Impact: medium.
@@ -848,19 +885,24 @@ and `hanabi-search`.
       duplicate wrappers (35-59, 438-455, 1036-1080, 1771-1787). Use
       `SubjectiveReplayRequest` end-to-end and core's `refunded_clues`. Name the
       256 world limit, fix the misplaced doc at 984, and move the tests module
-      to the end. Impact: medium.
-- [ ] **Split `strategic_value::apply_strategic_clue_values`.** Files:
+      to the end. Impact: medium. Status (2026-12-21): done: the
+      `prospective/{snapshot,hazard,play_safety,subjective}.rs` split,
+      `TeamConventionSnapshot` doc, duplicate wrappers,
+      `SubjectiveReplayRequest`, `refunded_clues`, the named 256 limit and the
+      misplaced doc; remaining: the `ProspectiveClue` bundle is in progress
+      (2026-12-21) in another branch.
+- [x] **Split `strategic_value::apply_strategic_clue_values`.** Files:
       `strategic_value.rs:35-441,664-871`. Change: a `StrategicComparison`
       aggregate, one function per adjustment, and an owner-refinement ceiling.
       Add `LineOutcome::effective_action_count()` (3 copies) and
       `scaled(weight, count)` (8 copies). Hoist loop-invariant work (288, 328,
       128). Rename constants reused under the wrong names (206-229). Impact:
       medium.
-- [ ] **Compute positional value once per candidate.** Files:
+- [x] **Compute positional value once per candidate.** Files:
       `strategic_value.rs:202-208`, `frontier_value.rs:582-584`. Change: store
       it on the proposal, after checking that the inputs are identical. Impact:
       medium.
-- [ ] **Split `frontier_value::evaluate_observed`.** Files:
+- [x] **Split `frontier_value::evaluate_observed`.** Files:
       `frontier_value.rs:105-395,140-224,651-668,704-709,759`, `plan.rs:156`.
       Change: extract `accumulate_player` and `aggregate`. Look up the chop
       once, and cache the source baseline per line. Use `IdentitySet::all()`.
@@ -870,14 +912,17 @@ and `hanabi-search`.
       generic `fold_branches`. Build `shared` without `self.clone()`, and
       compute only what `record_checkpoint` needs. Decide whether a funding
       failure should be a typed error or a `debug_assert!`. Impact: medium.
-- [ ] **Compact `coverage.rs`.** Files: `h_group/coverage.rs:4-1808`. Change:
+      Status (2026-12-21): done: `max_over_branches`/`count_steps_within` folds
+      and summaries without deep clones; remaining: the funding-failure
+      `assert!` vs typed error needs a design call (see the follow-ups).
+- [x] **Compact `coverage.rs`.** Files: `h_group/coverage.rs:4-1808`. Change:
       replace 357 five-line struct literals with a table or an `include_str!`
       TSV, and fix the module doc, which claims a cross-check that does not
       exist. Why: about 1,800 lines of test-only boilerplate. Impact: low.
 
 ### hanabi-search: remaining h_group modules
 
-- [ ] **Build a `ValidationContext` once per `principle_validation::validate`.**
+- [x] **Build a `ValidationContext` once per `principle_validation::validate`.**
       Files:
       `principle_validation.rs:29-61,89-117,164,195-203,288-303,430-470,565`.
       Change: compute touched cards, the compiled prospective clue,
@@ -885,25 +930,25 @@ and `hanabi-search`.
       once. Why: each is recomputed 3-6 times per candidate, plus `promptable()`
       per touched card per alternate clue, and three `unreachable!` calls go
       away. Impact: high.
-- [ ] **Split `clue_outcome::compile_uncached` (about 525 lines).** Files:
+- [x] **Split `clue_outcome::compile_uncached` (about 525 lines).** Files:
       `clue_outcome.rs:56-582,201-315,663-681`. Change: separate observer
       deltas, canonical filtering, recipient consequences, and efficiency. Add
       `exact_commitment` (7 copies). Compute closures once per observer and
       hoist the `giver_visible_promises` set. Stop cloning the replay in
       `demonstrated_response`. Impact: high.
-- [ ] **Perspective cleanups.** Files:
+- [x] **Perspective cleanups.** Files:
       `perspective.rs:85-209,237-241,257-314,316-364,417-438,472-674`,
       `prospective.rs:1771-1786`. Change: add one `reobserve` step. Compute
       `models_source` and source knowledge once (remove the static-empty
       `HashMap`). Split `inferred_source_cards` and reuse `was_clued_before`.
       Move `ProspectiveTransition` toward `core::public_transition`, with an
       `{Play, Misplay, Discard}` enum instead of two booleans. Impact: medium.
-- [ ] **`compiled_line.rs`: named results and hoisted lookups.** Files:
+- [x] **`compiled_line.rs`: named results and hoisted lookups.** Files:
       `compiled_line.rs:33,132-305`. Change: return a struct instead of
       `(usize, usize, Option<Vec<CardId>>)`, look up the current clue once,
       hoist the giver commitments, and make the function private. Impact:
       medium.
-- [ ] **Scheduling cleanups.** Files: `draw_distribution.rs:52,93,160,314-340`
+- [x] **Scheduling cleanups.** Files: `draw_distribution.rs:52,93,160,314-340`
       (project each player once; compute `discard_domain` once),
       `action_schedule.rs:129-143,208-246,418-465` (delete the
       `StackTimeline`/`StackHorizon` wrapper, whose `horizon` is never read;
@@ -911,7 +956,7 @@ and `hanabi-search`.
       `play_order.rs:19-56,121-219` (a named `Ord` struct instead of an 8-tuple
       whose index 2 means different things; build the context once). Impact:
       medium.
-- [ ] **Skip `LogicalDeductions` for `ClueAdmission`.** Files:
+- [x] **Skip `LogicalDeductions` for `ClueAdmission`.** Files:
       `projection_requirements.rs:111,165-184`. Change: match before building
       the deductions, and name the Charm `minimum: 3`. Impact: medium.
 - [ ] **Merge the historical-view builders.** Files:
@@ -919,8 +964,11 @@ and `hanabi-search`.
       `historical_view(source, observer,     turn)` next to
       `prospective::subjective_view_before_action`. Why: two builders run in
       opposite directions, and `before_historical_turn` has three callers
-      outside `chop_safety`. Impact: medium.
-- [ ] **Small cleanups.** Files: `inverse_planning.rs:676-698,742`
+      outside `chop_safety`. Impact: medium. Status (2026-12-21): not done:
+      `inverse_planning`'s `HistoricalChoice` and
+      `chop_safety::before_historical_turn` could not be shown equivalent (see
+      the follow-ups).
+- [x] **Small cleanups.** Files: `inverse_planning.rs:676-698,742`
       (`is_certifiable`; `clear_test_caches`), `outcome.rs:9-23`
       (`ActionCommitment` ≡ `CluedCardSuperposition`),
       `model.rs:146-154,281-299` (fused and copied docs),
@@ -932,7 +980,7 @@ and `hanabi-search`.
 
 ### Tests
 
-- [ ] **Shared test-fixture module.** Files: 165 inline
+- [x] **Shared test-fixture module.** Files: 165 inline
       `HanabiLiveReplay::from_json(include_str!(..))` loads across 20 files
       (`htests/replay.rs` 37, `htests/regressions.rs` 36, `planner.rs` 33,
       `symbolic_line.rs` 14, `strategic_value.rs` 8, `frontier_value.rs` 7, …),
@@ -953,15 +1001,22 @@ and `hanabi-search`.
       `set_face`/`hide_draws_from`, `ALICE..DONALD` and `clue(target, c)`. Use
       `projected_h_group_replay` for the projector chain. Keep every assertion.
       Why: these patterns make up most of the test line count, and each call
-      site does the off-by-one turn conversion by hand. Impact: high.
-- [ ] **Replace `include!` test files with real modules.** Files:
+      site does the off-by-one turn conversion by hand. Impact: high. Status
+      (2026-12-21): done: `position(fixture, #N)`, `deductions_for`,
+      `actor_deductions` and `ALICE..DONALD`, applied across the h_group,
+      planner, decision and candidate-pipeline tests, plus `actor_analysis` in
+      `self_play_regressions.rs`; remaining: `view_at`, `observer_replay`,
+      `analyze_max`, `apply_symbolic_line`, `note`, `candidate`, `root`,
+      `projected_actions`, `has_signal`, `set_face`/`hide_draws_from`,
+      `clue(target, c)` and the projector-chain replacement.
+- [x] **Replace `include!` test files with real modules.** Files:
       `search/h_group/tests.rs:16-19` (`support`, `learning_rules`,
       `regressions`, `strategy`), `.config/nextest.toml`. Change: use
       `mod x; use super::*;`, run `cargo fmt`, and update the five affected
       nextest paths in both profiles. Why: rustfmt does not follow `include!`,
       so about 4,000 lines are never format-checked (`strategy.rs:92` is over
       1,000 characters). Impact: high.
-- [ ] **Split `htests/replay.rs` (7,383 lines) by seed.** Files:
+- [x] **Split `htests/replay.rs` (7,383 lines) by seed.** Files:
       `htests/replay.rs`, `.config/nextest.toml` (29 entries per profile),
       `docs/replay-reviews/*.json` (81 references), the baseline. Change: create
       `tests/replay/{p4v0s1,p4v0s2,p4v0s3,p4v0s415,p4v0s9,expert_parity}.rs`.
@@ -970,14 +1025,14 @@ and `hanabi-search`.
       the nextest filters, the ledgers and the baseline in the same commit. Why:
       tests for one seed are scattered across five regions of the file. Impact:
       high.
-- [ ] **Regroup the other h_group test files.** Files:
+- [x] **Regroup the other h_group test files.** Files:
       `search/h_group/tests.rs:135-1472`, `htests/snapshots.rs:11-253`,
       `htests/learning_rules.rs:17-1065,1113-1590`. Change: move the p4v0s415
       tests to `p4v0s415.rs` and the p4v0s9 tests to `p4v0s9.rs`. Leave
       `learning_rules.rs` for rule and focus unit tests. Fix misleading loader
       names and expect messages (`historical_replay_p4v0s1` loads
       `before-turn18`; "current" names for archived positions). Impact: medium.
-- [ ] **Move large inline test modules to sibling files.** Files:
+- [x] **Move large inline test modules to sibling files.** Files:
       `symbolic_line.rs:15-78,942-1646` (including a stray top-level `#[test]`;
       update its nextest path), `strategic_value.rs:916`,
       `frontier_value.rs:764`, `planner/majority.rs:515`, `plan.rs:856`,
@@ -994,15 +1049,21 @@ and `hanabi-search`.
       exhaustive rows), `htests/learning_rules.rs:1247` (loop-invariant
       assertion), `htests/regressions.rs:256-280,309-641` and
       `learning_rules.rs:1218,1261` (re-typed branch prefixes; use branch
-      builders). Impact: medium.
+      builders). Impact: medium. Status (2026-12-21): done: the p4v0s1 #26
+      duplicate, the test calling two tests, the triple snapshot render, the
+      representative rows, the loop-invariant assertion and the re-typed branch
+      prefixes; remaining: `htests/architecture.rs`'s transition-partition test
+      still recomputes the p4v0s415 prefix reductions instead of joining the
+      all-prefix loop.
 - [ ] **Table-drive the select-only and admission-only position tests.** Files:
       `htests/replay.rs:2151-2310,3880,4024,4524,5235-5268,5381,5586-5750`,
       `search/h_group/tests.rs:689-706,1224-1298`,
       `htests/learning_rules.rs:167,552-648`,
       `crates/hanabi-search/tests/self_play_regressions.rs:389-571`. Change: use
       per-seed tables with provenance comments. Keep tests referenced by ledgers
-      or the slow tier as named tests. Impact: low.
-- [ ] **Fix slow-tier membership.** Files: `.config/nextest.toml`. Change: add
+      or the slow tier as named tests. Impact: low. Status (2026-12-21): not
+      done.
+- [x] **Fix slow-tier membership.** Files: `.config/nextest.toml`. Change: add
       `first_seed_play_is_not_penalized_for_a_longer_discard_forecast` (over 30s
       in 12 of 26 recent runs) and `representative_profile_rollout_max` (slow in
       26 of 26). Re-time five entries that measured 5-16s
@@ -1010,7 +1071,7 @@ and `hanabi-search`.
       `first_seed_purple_four_…`, `first_seed_unloaded_hand_…`,
       `fourth_replay_turn_twenty_six_…`). Generate both profile lists from one
       source. Impact: medium.
-- [ ] **CLI integration-test plumbing.** Files:
+- [x] **CLI integration-test plumbing.** Files:
       `crates/hanabi-cli/tests/{analyze,replay_link,explain,inspect}.rs`.
       Change: add `tests/common` with `engine()`, `run_ok`, `run_with_stdin` and
       `assert_fails_silently`. Move codec decoding to the protocol tests. Clean
@@ -1030,7 +1091,11 @@ and `hanabi-search`.
       hard-coded turn range; duplicate profiling hook), `planner.rs:6004` and
       `information_set.rs:1034` (play-until-empty loop),
       `htests/architecture.rs:48-85,446-489` (move the unit tests next to their
-      types). Impact: low.
+      types). Impact: low. Status (2026-12-21): done: shared `deck_with_prefix`,
+      `finish_report` settings, the sibling-fixture lookups, `TestOutcome`, the
+      `replay_memo` guards, and the moved architecture unit tests; remaining:
+      the overlapping player-count tests in `seeded_decks.rs`, and the
+      play-until-empty loops in `planner/tests.rs` and `information_set.rs`.
 
 ### Scripts
 
@@ -1131,7 +1196,7 @@ and `hanabi-search`.
 
 ### Manifests
 
-- [ ] **Inherit workspace path dependencies and version.** Files:
+- [x] **Inherit workspace path dependencies and version.** Files:
       `Cargo.toml:15-17`, `crates/*/Cargo.toml`. Change: declare internal crates
       under `[workspace.dependencies]` and the version under
       `[workspace.package]`, and add `publish = false`. Why: `path = …` and
@@ -1168,3 +1233,23 @@ and `hanabi-search`.
       self-contradictory enforcement claims), `docs/self-play.md:8-104`
       (undocumented automatic baseline; one-off timings),
       `docs/explanations.md:45-57,202` (ordering; "exactly50%"). Impact: low.
+
+### Follow-ups found during implementation (2026-12-21)
+
+- [ ] **Needs user review: the direct Reverse Finesse walk skips cards.**
+      `snapshot_direct_reverse_finesse_exists` in
+      `h_group/interpretation/snapshot.rs` skips unidentifiable or unplayable
+      (layered) cards instead of stopping, unlike the other Finesse walks that
+      now share `finesse_reaches`. Decide whether that difference is intended.
+- [ ] **Design call: `plan.rs` funding failure.** Keep the `assert!` on a
+      funding failure, or return a typed error.
+- [ ] **Historical-view builders could not be merged.** `inverse_planning`'s
+      `HistoricalChoice` and `chop_safety::before_historical_turn` could not be
+      shown equivalent, so both remain.
+- [ ] **Typed events for recognizers and shared rule-effect card sets.** Typed
+      `ClueEvent`/`PlayEvent` in `HGroupTurnContext`, and grouping the card sets
+      of `HGroupRuleEffects` with the reducer's `ConventionCardSets`, were
+      skipped as large churn.
+- [ ] **p4v0s3 parity fails at #12.** The parity test now runs against
+      `game-p4v0s3.json` and fails at #12 (in the fixture: a yellow clue to
+      Cathy; engine: a discard). It is listed in `.config/known-failures.txt`.

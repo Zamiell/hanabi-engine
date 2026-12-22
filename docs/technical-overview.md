@@ -268,8 +268,7 @@ H-Group uses shared internal boundaries to keep these answers consistent:
   convention identities and derived classifications. Production diagnostics and
   the expert superposition regression consume that model directly.
 - `ActionSchedule` joins direct plays, connection responses, forced plays, and
-  required discards behind one read boundary. `StackTimeline` distinguishes
-  clue-time, current, and before-player playability.
+  required discards behind one read boundary.
 - `IdentityClaims` is the common observer-safe Good Touch closure boundary;
   exact and relational `OneOf` claims cannot be conflated by individual
   consumers.

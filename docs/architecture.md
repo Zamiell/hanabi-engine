@@ -29,7 +29,6 @@ H-Group history reducer
    |-- ConventionKnowledge   event-sourced owner-knowledge program and provenance index
    |-- convention_belief_constraints relational OneOf/connection constraints
    |-- ActionSchedule         unified live play/discard commitments
-   |-- StackTimeline          clue/current/before-player stack horizons
    |-- ClueInterpretationPlan one Play/Save/Fix/5CM/Stall precedence result
    |-- ClueInterpretationHypothesis identity-correlated connection/fix branch
    |-- FixObligations         conditional and unconditional repair duties
@@ -64,12 +63,50 @@ model another observer. These are assumptions, not observations; symbolic
 `ProjectionEvidence.assumptions` retains their turn, source, modeled observer,
 card, and identity. The original legal `PlayerView` is never modified.
 
+## Module layout
+
+Paths are relative to `crates/hanabi-search/src/`.
+
+- `h_group.rs` is wiring and entry points: module declarations, re-exports, and
+  the replay entry points (`replay_h_group`, `replay_h_group_at_depth`).
+  `move_kind.rs` holds `HGroupMoveKind` with its families, display names, and
+  documentation URLs; `levels.rs` the cumulative learning path; `replay_memo.rs`
+  the replay memo (its test knobs in one `cfg(test)` submodule); and
+  `connection_planning.rs` the `ConnectionPlanningContext`.
+- `h_group/history_reducer.rs` keeps the core loop, state, and dispatcher. Its
+  children
+  (`history_reducer/{checkpoints, permission_to_discard, clue_fix, clue_reading, clue_connections, play_discard, direct_play_declines, public_layers}.rs`)
+  hold their own `impl ReplayReducer` blocks.
+- `h_group/interpretation.rs` routes to
+  `interpretation/{knowledge, snapshot, basic_candidates, advanced_candidates, connection_scoring, clue_to_self, candidate_validation}.rs`.
+- `h_group/decision.rs` keeps the analysis, action set, and selection;
+  `decision/{inference, ordering, constraints, discard, endgame, action_priority, connection_response}.rs`
+  hold the phases.
+- `h_group/prospective.rs` re-exports
+  `prospective/{snapshot, hazard, play_safety, subjective}.rs`.
+- `h_group/recognition.rs` is the registry surface over one module per
+  `HGroupRuleId` (for example
+  `recognition/{ignition, phantom, charms, emergency_discards, end_game, stalling, context, duplication, elimination, five_tech, out_of_order, distribution}.rs`);
+  Extras are grouped by family under `recognition/extras/`.
+- `planner.rs` keeps the request orchestration;
+  `planner/{types, position_value, compare, risk, exact, follow_up}.rs` hold the
+  public types, position value, pairwise comparison, risk comparisons, the exact
+  endgame solver, and the forecast chooser, beside `majority.rs` and
+  `discard_assignment.rs`. The H-Group forecast supplies the leaf projector to
+  `follow_up` as a closure, so the planner does not call `symbolic_line`.
+- Tests: `test_fixtures.rs` loads each fixture once behind a loader named after
+  the file, and `h_group/tests/replay/<seed>.rs` (plus `expert_parity.rs`) holds
+  the reviewed-replay position tests for each seed. Larger modules keep their
+  unit tests in a sibling `<module>/tests.rs`.
+
 ## Boundary responsibilities
 
-- `history_reducer.rs` owns the mutable replay state and separate clue, play,
-  discard, and draw handlers. An event's immutable input and mutable outcome are
-  separate. Post-event recognizers still receive only `HGroupRuleEffects`;
-  moving the dispatcher does not change their execution order or authority.
+- `history_reducer.rs` owns the mutable replay state and the draw handler; its
+  child modules own the clue, play, and discard handlers. The dispatcher
+  destructures each event once into `ClueEvent`, `PlayEvent`, or `DiscardEvent`.
+  An event's immutable input and mutable outcome are separate. Post-event
+  recognizers still receive only `HGroupRuleEffects`; moving the dispatcher does
+  not change their execution order or authority.
 - `hanabi-core::public_transition` owns token refunds, play termination, and
   final-round advancement shared by simulator and blank-card transitions. Their
   identity visibility and draw representation remain separate.
@@ -78,9 +115,7 @@ card, and identity. The original legal `PlayerView` is never modified.
   groups the acting player's pre-event discard knowledge so a visible card face
   cannot be substituted for what that actor knew.
 - `action_schedule.rs` is the unified read model for direct plays, active
-  connections, forced plays, and required discards. `StackTimeline` labels stack
-  heights as clue-time, current, or before a named player's turn; code
-  projecting a future forced play cannot silently use current stack heights.
+  connections, forced plays, and required discards.
 - `claims.rs` is the observer-safe exact-identity and Good Touch claim boundary.
   Relational `OneOf` claims never become exact claims on every candidate card.
 - `connection.rs` is the sole mutation boundary for delayed connections. It
