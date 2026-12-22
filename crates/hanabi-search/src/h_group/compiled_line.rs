@@ -1,7 +1,8 @@
-use super::line_state::projected_line_state;
+use hanabi_core::{Card, CardId, PlayerId, PlayerView};
+
 use super::{
-    Card, CardId, CompiledProspectiveClue, HGroupMoveKind, PlayerId, PlayerView,
-    is_eventually_useful,
+    identity::is_eventually_useful, line_state::projected_line_state, move_kind::HGroupMoveKind,
+    prospective::CompiledProspectiveClue,
 };
 
 /// Interpretation evidence belonging to one clue and source observer. Scoring
@@ -176,7 +177,7 @@ fn named_line_metrics(
                     let mut secured_cards = signal.cards.clone();
                     if let Some(clue) = current_clue {
                         secured_cards.extend(clue.new_non_focus.iter().copied().filter(|card| {
-                            super::sight_of(source, *card)
+                            super::identity::sight_of(source, *card)
                                 .is_seen_as(|identity| is_eventually_useful(source, identity))
                         }));
                     }
@@ -185,7 +186,7 @@ fn named_line_metrics(
                     bluff = Some((secured_cards.len(), blind_plays));
                     bluff_cards.clone_from(&signal.cards);
                     if bluff_cards.last().is_some_and(|card| {
-                        super::sight_of(source, *card)
+                        super::identity::sight_of(source, *card)
                             .may_be(|identity| view_distance_from_playable(source, identity) > 1)
                     }) {
                         bluff_cards.pop();

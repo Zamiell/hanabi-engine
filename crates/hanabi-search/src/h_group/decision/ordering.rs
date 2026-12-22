@@ -364,7 +364,7 @@ pub(super) fn no_valid_first_turn_damage(
             .playable_now
             .iter()
             .filter(|card| {
-                crate::h_group::sight_of(view, **card)
+                crate::h_group::identity::sight_of(view, **card)
                     .is_seen_as(|identity| !is_playable_now(view, identity))
             })
             .count()
@@ -372,7 +372,7 @@ pub(super) fn no_valid_first_turn_damage(
     let protected = touched
         .iter()
         .filter(|card| {
-            crate::h_group::sight_of(view, **card).is_seen_as(|identity| {
+            crate::h_group::identity::sight_of(view, **card).is_seen_as(|identity| {
                 identity.rank == Rank::Five || is_critical_save_identity(view, identity)
             })
         })

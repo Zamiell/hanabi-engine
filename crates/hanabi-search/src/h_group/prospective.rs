@@ -1,14 +1,28 @@
-use super::{
-    Action, Arc, Card, CardId, Clue, ClueFacts, ConnectionObligation, GameStatus,
-    HGroupCardInference, HGroupClueInterpretation, HGroupClueKind, HGroupInferences,
-    HGroupMoveKind, HGroupProfile, HGroupSaveKind, HGroupState, IdentitySet, LogicalDeductions,
-    MAX_CLUE_TOKENS, ObservedCard, ObservedEvent, ObservedHistoryEntry, PerspectiveDepth,
-    PerspectiveProjector, PlayerId, PlayerView, ProspectiveTransition, Rank, RefCell, chop,
-    convention_card_inferences, infer_h_group, infer_h_group_from_replay, is_playable_now,
-    replay_h_group_inner, replay_identity_is_queued,
+use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+use hanabi_core::{
+    Action, Card, CardId, Clue, ClueFacts, GameStatus, MAX_CLUE_TOKENS, ObservedCard,
+    ObservedEvent, ObservedHistoryEntry, PlayerId, PlayerView, Rank,
 };
-use crate::information_set::HandAssignmentVisitEnd;
-use std::rc::Rc;
+
+use super::{
+    connection::ConnectionObligation,
+    connection_planning::replay_identity_is_queued,
+    decision::{infer_h_group, infer_h_group_from_replay},
+    hand::chop,
+    identity::is_playable_now,
+    interpretation::convention_card_inferences,
+    model::{
+        HGroupCardInference, HGroupClueInterpretation, HGroupClueKind, HGroupInferences,
+        HGroupSaveKind, HGroupState, PerspectiveDepth,
+    },
+    move_kind::HGroupMoveKind,
+    perspective::{PerspectiveProjector, ProspectiveTransition},
+    replay_memo::replay_h_group_inner,
+};
+use crate::{
+    HGroupProfile, IdentitySet, LogicalDeductions, information_set::HandAssignmentVisitEnd,
+};
 
 mod hazard;
 mod play_safety;

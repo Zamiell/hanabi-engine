@@ -7,24 +7,29 @@
 
 use hanabi_core::PlayerView;
 
-use super::model::FixObligation;
-use super::recognition::{
-    apply_bluff_effects, apply_charm_effects, apply_chop_move_rule, apply_context_effects,
-    apply_double_bluff_effects, apply_duplication_effects, apply_ejection_discharge_effects,
-    apply_elimination_effects, apply_elimination_resolution_effects,
-    apply_emergency_discard_effects, apply_extra_effects, apply_five_tech_effects,
-    apply_ignition_effects, apply_intermediate_bluff_effects, apply_level_three_effects,
-    apply_level_two_effects, apply_max_special_effects, apply_out_of_order_effects,
-    apply_phantom_effects, apply_positional_effects, apply_priority_effects,
-    apply_resolved_bluff_effects, apply_special_finesse_discard_effects, apply_stall_effects,
-    apply_tempo_effects, apply_transfer_effects, apply_trash_connection_refinements,
-    apply_trash_effects, apply_unnecessary_move_effects,
-};
-use super::rules::POST_EVENT_RULES;
 use super::{
-    ConventionTransitionDelta, ConventionTransitionResult, HGroupProfile, HGroupRuleEffects,
-    HGroupRuleId, HGroupTurnContext, MutationDomain, MutationSet, RuleProposal, rule_enabled,
+    model::FixObligation,
+    recognition::{
+        apply_bluff_effects, apply_charm_effects, apply_chop_move_rule, apply_context_effects,
+        apply_double_bluff_effects, apply_duplication_effects, apply_ejection_discharge_effects,
+        apply_elimination_effects, apply_elimination_resolution_effects,
+        apply_emergency_discard_effects, apply_extra_effects, apply_five_tech_effects,
+        apply_ignition_effects, apply_intermediate_bluff_effects, apply_level_three_effects,
+        apply_level_two_effects, apply_max_special_effects, apply_out_of_order_effects,
+        apply_phantom_effects, apply_positional_effects, apply_priority_effects,
+        apply_resolved_bluff_effects, apply_special_finesse_discard_effects, apply_stall_effects,
+        apply_tempo_effects, apply_transfer_effects, apply_trash_connection_refinements,
+        apply_trash_effects, apply_unnecessary_move_effects,
+    },
+    rule_effects::HGroupRuleEffects,
+    rules::{HGroupRuleId, POST_EVENT_RULES, rule_enabled},
+    transition::{
+        ConventionTransitionDelta, ConventionTransitionResult, MutationDomain, MutationSet,
+        RuleProposal,
+    },
+    turn_context::HGroupTurnContext,
 };
+use crate::HGroupProfile;
 
 /// Capability bundle for one rule-engine pass. Callers cannot accidentally
 /// pair a historical turn context with a different observer view or profile.
@@ -62,7 +67,7 @@ pub(super) fn apply_post_event_rules(
     // No later recognizer may reinterpret its Burn as a new play/save signal.
     if effects
         .signals
-        .has_at_turn(context.entry.turn, super::HGroupMoveKind::Burn)
+        .has_at_turn(context.entry.turn, super::move_kind::HGroupMoveKind::Burn)
     {
         return ConventionTransitionResult {
             turn: context.entry.turn,
@@ -79,7 +84,7 @@ pub(super) fn apply_post_event_rules(
             effects.reconcile_connection_lifecycles(promise_start);
             effects.reconcile_card_sources(
                 &before.cards,
-                super::EffectSource::Rule {
+                super::ledger::EffectSource::Rule {
                     turn: context.entry.turn,
                     rule: spec.id,
                 },
@@ -113,7 +118,7 @@ pub(super) fn apply_post_event_rules(
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct RuleStateFingerprint {
-    cards: super::ConventionCardSetSnapshot,
+    cards: super::ledger::ConventionCardSetSnapshot,
     connections: (usize, usize),
     must_clue: usize,
     required_discards: usize,

@@ -1,9 +1,20 @@
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
+use hanabi_core::{Card, CardId, PlayerId, Rank, Suit};
 use serde::Serialize;
 
 use super::*;
+use crate::{
+    HGroupProfile, IdentitySet, LogicalDeductions,
+    h_group::{
+        decision::{infer_h_group, infer_h_group_from_replay},
+        epistemic::owner_knowledge_read_model,
+        model::{HGroupConnectionKind, HGroupIdentityStatus},
+    },
+};
 
 const SNAPSHOT_SCHEMA_VERSION: u8 = 15;
 const UPDATE_ENVIRONMENT_VARIABLE: &str = "HANABI_UPDATE_SUPERPOSITIONS";

@@ -6,9 +6,7 @@
 //! and unique (every pinned subsection, once, with the expected count per
 //! level). They do not cross-check it against the implemented conventions.
 
-use crate::HGroupProfile;
-
-use super::HGroupLevel;
+use crate::{HGroupLevel, HGroupProfile};
 
 /// One third-level subsection in the pinned numbered or Max documentation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -1,9 +1,13 @@
 use hanabi_core::{Card, CardId, Clue, ClueFacts, ObservedCard, PlayerId, PlayerView, Rank};
 
 use super::{
-    CardSet, HGroupInferences, HGroupPhase, HGroupProfile, HGroupRuleId, IdentitySet,
-    facts::ConventionFacts, identity::is_trash_at, rule_enabled,
+    HGroupPhase,
+    facts::ConventionFacts,
+    identity::is_trash_at,
+    model::{CardSet, HGroupInferences},
+    rules::{HGroupRuleId, rule_enabled},
 };
+use crate::{HGroupProfile, IdentitySet};
 
 /// Orders concurrently playable cards from the canonical action schedule and
 /// Level 3 Priority rules. Interpretation produces obligations; this module is

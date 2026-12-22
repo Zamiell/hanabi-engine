@@ -1,16 +1,19 @@
-use super::super::{HGroupIdentityStatus, IdentityClaimRelation};
+use core::ops::Bound;
+
 use super::{
+    super::{facts::IdentityClaimRelation, model::HGroupIdentityStatus},
     Card, CardId, CardSet, Clue, ConventionKnowledge, HGroupCardInference, HGroupConnection,
     HGroupConnectionKind, HGroupMoveKind, HGroupPlayObligation, HGroupState, IdentityClaims,
     IdentitySet, LogicalDeductions, MaterializedCardFact, ObservedEvent, PlayerView, Rank,
     is_eventually_useful, replay_identity_is_queued, snapshot_good_touch_identities,
     was_clued_before,
 };
-use crate::h_group::action_schedule::ActionSchedule;
-use crate::h_group::knowledge_effects::{
-    CardKnowledgeEffect, KnowledgeSource, effects_between, initial_card_inferences,
+use crate::h_group::{
+    action_schedule::ActionSchedule,
+    knowledge_effects::{
+        CardKnowledgeEffect, KnowledgeSource, effects_between, initial_card_inferences,
+    },
 };
-use core::ops::Bound;
 
 /// Event-sourced compiler for one observer's card knowledge.
 ///
@@ -1201,7 +1204,7 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
                 || clue.target != view.observer
                 || clue.clue != Clue::Rank(Rank::Three)
                 || clue.giver.next_player(view.hands.len()) != view.observer
-                || clue.kind != super::super::HGroupClueKind::Play
+                || clue.kind != super::super::model::HGroupClueKind::Play
                 || clue.focus_identities.is_empty()
             {
                 continue;
@@ -1231,7 +1234,7 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
                         || step.actor != view.observer
                         || step.cards != [card]
                         || step.kind != HGroupConnectionKind::Finesse
-                        || !super::super::is_playable_now(view, step.expected)
+                        || !super::super::identity::is_playable_now(view, step.expected)
                     {
                         return false;
                     }

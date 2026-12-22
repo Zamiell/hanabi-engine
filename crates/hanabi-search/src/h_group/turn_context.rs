@@ -4,7 +4,7 @@ use hanabi_core::{
     Card, CardId, ClueFacts, ObservedEvent, ObservedHistoryEntry, PlayerId, PlayerView,
 };
 
-use super::CardSet;
+use super::model::CardSet;
 
 /// Identity information legally available immediately before one history turn.
 ///

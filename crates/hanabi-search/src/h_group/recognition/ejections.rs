@@ -8,7 +8,7 @@ use super::{
     Rank, finesse_position_id, is_playable_at, is_trash_at, protected_cards, push_signal,
     rule_enabled, was_clued_before,
 };
-use crate::h_group::{EffectSource, ProvenancedCardSet};
+use crate::h_group::ledger::{EffectSource, ProvenancedCardSet};
 
 #[expect(clippy::too_many_lines)]
 pub(in crate::h_group) fn apply_ejection_discharge_effects(
@@ -79,7 +79,7 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
                 && let Some(origin) = prior_interpretation
             {
                 let possibilities = IdentitySet::from_facts(facts[origin.focus.index()]);
-                if crate::h_group::sight_of(view, origin.focus)
+                if crate::h_group::identity::sight_of(view, origin.focus)
                     .may_be(|known| is_trash_at(origin.stack_heights, known))
                     && possibilities
                         .iter()
@@ -237,7 +237,7 @@ pub(in crate::h_group) fn apply_ejection_discharge_effects(
             // The reactor sees the actual trash; the recipient still allows
             // an unplayable useful card. Requiring the literal domain to be
             // entirely trash inverted the meaning of *unknown* trash.
-            crate::h_group::sight_of(view, interpretation.focus).is_seen_as(|identity| is_trash_at(stack_heights, identity))
+            crate::h_group::identity::sight_of(view, interpretation.focus).is_seen_as(|identity| is_trash_at(stack_heights, identity))
                 && possibilities.iter().any(|identity| {
                     !is_trash_at(stack_heights, identity)
                         && !is_playable_at(stack_heights, identity)

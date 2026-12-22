@@ -4,11 +4,11 @@
 use hanabi_core::{Card, PlayerId, Rank};
 
 pub(super) fn recognize(
-    context: &crate::h_group::HGroupTurnContext<'_>,
-    view: &crate::h_group::PlayerView,
-    effects: &mut crate::h_group::HGroupRuleEffects<'_>,
+    context: &crate::h_group::turn_context::HGroupTurnContext<'_>,
+    view: &hanabi_core::PlayerView,
+    effects: &mut crate::h_group::rule_effects::HGroupRuleEffects<'_>,
 ) {
-    let crate::h_group::ObservedEvent::Clued {
+    let hanabi_core::ObservedEvent::Clued {
         giver,
         target,
         touched,
@@ -34,10 +34,8 @@ pub(super) fn recognize(
                 committed
                     .then(|| {
                         context.historical.identity(*card).or_else(|| {
-                            crate::h_group::IdentitySet::from_facts(
-                                context.before.facts[card.index()],
-                            )
-                            .single()
+                            crate::IdentitySet::from_facts(context.before.facts[card.index()])
+                                .single()
                         })
                     })
                     .flatten()
@@ -46,7 +44,7 @@ pub(super) fn recognize(
         })
         .collect::<Vec<_>>();
     let hand = &context.before.hands[target.index()];
-    let mut gotten = crate::h_group::protected_cards(
+    let mut gotten = crate::h_group::model::protected_cards(
         effects.explicitly_clued,
         effects.invisibly_clued,
         effects.chop_moved,
@@ -56,14 +54,17 @@ pub(super) fn recognize(
             gotten.remove(card);
         }
     }
-    let Some(focus) =
-        crate::h_group::focus(hand, touched, crate::h_group::chop(hand, &gotten), &gotten)
-    else {
+    let Some(focus) = crate::h_group::hand::focus(
+        hand,
+        touched,
+        crate::h_group::hand::chop(hand, &gotten),
+        &gotten,
+    ) else {
         return;
     };
     let identities = context.historical.identity(focus).map_or_else(
-        || crate::h_group::IdentitySet::from_facts(context.after.facts[focus.index()]),
-        crate::h_group::IdentitySet::singleton,
+        || crate::IdentitySet::from_facts(context.after.facts[focus.index()]),
+        crate::IdentitySet::singleton,
     );
     let feasible = identities
         .iter()
@@ -83,12 +84,12 @@ pub(super) fn recognize(
         return;
     };
     effects.already_playing.insert(focus);
-    crate::h_group::push_signal(
+    crate::h_group::journal::push_signal(
         effects.signals,
         context.entry,
         *giver,
         Some(*target),
-        crate::h_group::HGroupMoveKind::DistributionClue,
+        crate::h_group::move_kind::HGroupMoveKind::DistributionClue,
         vec![focus],
         Some(*identity),
     );
@@ -160,8 +161,9 @@ pub(super) fn timing(
 
 #[cfg(test)]
 mod tests {
+    use hanabi_core::Suit;
+
     use super::*;
-    use crate::h_group::Suit;
 
     #[test]
     fn queued_green_stack_finishes_four_turns_earlier() {

@@ -1,19 +1,33 @@
 //! Event-specific history reduction. One owned state is mutated in the same
 //! order as the public journal; post-event recognizers still receive the
 //! restricted `HGroupRuleEffects` capability, not this reducer.
-use super::ledger::ConventionCardSets;
-use super::{
-    ActorBeliefBefore, Card, CardId, CardSet, Clue, ClueFacts, ConnectionManager,
-    ConventionCardState, ConventionJournal, ConventionKnowledge, ConventionTransitionDelta,
-    ConventionTransitionResult, EffectSource, FixObligations, HGroupClueInterpretation,
-    HGroupConnectionKind, HGroupMoveKind, HGroupProfile, HGroupRuleEffects, HGroupRuleId,
-    HGroupState, HGroupTurnContext, HGroupTurnSnapshot, HGroupTurnView, HistoricalView,
-    IdentitySet, LogicalDeductions, MAX_CLUE_TOKENS, ObservedEvent, ObservedHistoryEntry,
-    PerspectiveDepth, PlayerId, PlayerSet, PlayerView, Rank, ReplayMemoKey, RuleExecutionContext,
-    active_invisibly_clued, apply_post_event_rules, build_convention_knowledge,
-    reconcile_connection_fact_lifecycles, rule_enabled,
+
+use hanabi_core::{
+    Card, CardId, Clue, ClueFacts, IDENTITY_COUNT, MAX_CLUE_TOKENS, ObservedEvent,
+    ObservedHistoryEntry, PlayerId, PlayerView, Rank, STANDARD_DECK_SIZE,
 };
-use hanabi_core::{IDENTITY_COUNT, STANDARD_DECK_SIZE};
+
+use super::{
+    connection::ConnectionManager,
+    interpretation::build_convention_knowledge,
+    journal::ConventionJournal,
+    knowledge_effects::ConventionKnowledge,
+    ledger::{ConventionCardSets, EffectSource, reconcile_connection_fact_lifecycles},
+    model::{
+        CardSet, ConventionCardState, FixObligations, HGroupClueInterpretation,
+        HGroupConnectionKind, HGroupState, PerspectiveDepth, PlayerSet, active_invisibly_clued,
+    },
+    move_kind::HGroupMoveKind,
+    replay_memo::ReplayMemoKey,
+    rule_effects::HGroupRuleEffects,
+    rule_engine::{RuleExecutionContext, apply_post_event_rules},
+    rules::{HGroupRuleId, rule_enabled},
+    transition::{ConventionTransitionDelta, ConventionTransitionResult},
+    turn_context::{
+        ActorBeliefBefore, HGroupTurnContext, HGroupTurnSnapshot, HGroupTurnView, HistoricalView,
+    },
+};
+use crate::{HGroupProfile, IdentitySet, LogicalDeductions};
 
 mod checkpoints;
 mod clue_connections;

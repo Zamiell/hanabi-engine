@@ -7,15 +7,18 @@
 //! not a comparison between heuristic scores.
 
 use hanabi_core::{
-    CardId, ObservedCard, ObservedEvent, PlayerView, card_clue_facts, clue_facts_from, last_action,
+    CardId, ObservedCard, ObservedEvent, PlayerView, Rank, card_clue_facts, clue_facts_from,
+    last_action,
 };
 
 use super::{
-    HGroupInferences, HGroupProfile, HGroupRuleId, LogicalDeductions, PerspectiveDepth,
-    PerspectiveProjector, Rank, infer_h_group, is_critical_save_identity, is_eventually_useful,
-    is_playable_now, rule_enabled,
+    decision::infer_h_group,
+    identity::{is_critical_save_identity, is_eventually_useful, is_playable_now},
+    model::{HGroupInferences, PerspectiveDepth},
+    perspective::PerspectiveProjector,
+    rules::{HGroupRuleId, rule_enabled},
 };
-use crate::IdentitySet;
+use crate::{HGroupProfile, IdentitySet, LogicalDeductions};
 
 /// Identities still relevant when choosing to discard. Never publishes an exact
 /// identity or changes the literal/conventional card notes. No witness means
@@ -142,7 +145,8 @@ fn declined_protection_domain(
     else {
         return domain;
     };
-    let giver = super::infer_h_group_from_replay(&giver_deductions, giver_replay, profile);
+    let giver =
+        super::decision::infer_h_group_from_replay(&giver_deductions, giver_replay, profile);
     if giver.connection.is_some() || giver.must_clue.contains(&player) {
         return domain;
     }

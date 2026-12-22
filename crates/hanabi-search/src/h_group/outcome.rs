@@ -1,6 +1,6 @@
 use hanabi_core::{Card, CardId, PlayerId};
 
-use super::IdentitySet;
+use crate::IdentitySet;
 
 /// One future action established by a clue under a particular observer's
 /// knowledge. A singleton identity domain is deterministic; a larger domain

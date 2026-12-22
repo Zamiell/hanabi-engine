@@ -83,7 +83,7 @@ fn assumed_play_misleads_observer(
         .iter()
         .filter(|signal| signal.turn == source.turn)
         .flat_map(|signal| signal.cards.iter().copied())
-        .collect::<h_group::CardSet>();
+        .collect::<h_group::model::CardSet>();
     let after = infer_h_group_from_replay(&after_deductions, after_replay, profile);
     let mut newly_promised = after
         .playable_now
@@ -122,7 +122,7 @@ fn assumed_play_misleads_observer(
                 .any(|card| card.id != candidate && card.identity == Some(successor))
     };
     newly_promised.any(|candidate| {
-        h_group::sight_of(source, candidate).is_seen_as(|actual| {
+        h_group::identity::sight_of(source, candidate).is_seen_as(|actual| {
             if load_clue_committed(candidate) {
                 return false;
             }
@@ -163,7 +163,7 @@ pub(in crate::h_group) fn prospective_clue_marks_focus_saved(
     };
     if !compiled.projection(target).is_some_and(|projection| {
         projection.inferred.is_saved(focus)
-            && h_group::sight_of(source, focus).is_seen_as(|actual| {
+            && h_group::identity::sight_of(source, focus).is_seen_as(|actual| {
                 projection
                     .inferred
                     .cards
@@ -197,7 +197,7 @@ pub(in crate::h_group) fn prospective_clue_marks_focus_saved(
                         && !interpretation.save_identities.is_empty()
                         && (matches!(clue, Clue::Rank(Rank::Two | Rank::Five))
                             || interpretation.save_identities.iter().all(|identity| {
-                                h_group::is_critical_save_identity(source, identity)
+                                h_group::identity::is_critical_save_identity(source, identity)
                             })))
             });
     if primary_save_is_hidden_hand_invariant {

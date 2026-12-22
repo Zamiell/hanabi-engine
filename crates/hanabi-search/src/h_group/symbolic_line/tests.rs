@@ -1,7 +1,7 @@
-use crate::{IdentitySet, SymbolicStopReason};
 use hanabi_core::{FullState, PlayerId, standard_deck};
 
 use super::*;
+use crate::{IdentitySet, SymbolicStopReason};
 
 #[test]
 fn reviewed_turn_thirty_compares_equal_elapsed_time() {
@@ -73,7 +73,7 @@ fn first_seed_projected_follow_up_preserves_the_reviewed_discharge() {
     let state = replay.state_at_turn(33).unwrap();
     let source = state.view_for(PlayerId::new(1)).unwrap();
     let d = LogicalDeductions::new(source.clone()).unwrap();
-    let inferred = super::super::infer_h_group(&d, HGroupProfile::Max);
+    let inferred = super::super::decision::infer_h_group(&d, HGroupProfile::Max);
     let after = apply_symbolic_action(
         &source,
         &d,
@@ -89,7 +89,7 @@ fn first_seed_projected_follow_up_preserves_the_reviewed_discharge() {
     let (d, _) = PerspectiveProjector::new(&after, HGroupProfile::Max)
         .project(after.current_player, PerspectiveDepth::NestedRecipients)
         .unwrap();
-    let yellow = super::super::h_group_clue_candidates(&d, HGroupProfile::Max)
+    let yellow = super::super::interpretation::h_group_clue_candidates(&d, HGroupProfile::Max)
         .into_iter()
         .find(|candidate| {
             candidate.action
@@ -172,14 +172,14 @@ fn first_seed_projected_purple_five_keeps_its_direct_clue() {
         clue: Clue::Suit(hanabi_core::Suit::Purple),
     };
     let touched = [CardId::new(22)];
-    let primary = super::super::prospective_clue_primary_interpretation(
+    let primary = super::super::prospective::prospective_clue_primary_interpretation(
         d.view(),
         HGroupProfile::Max,
         PlayerId::new(2),
         Clue::Suit(hanabi_core::Suit::Purple),
         &touched,
     );
-    let hazard = super::super::prospective_clue_hazard(
+    let hazard = super::super::prospective::prospective_clue_hazard(
         d.view(),
         HGroupProfile::Max,
         PlayerId::new(2),
@@ -197,7 +197,7 @@ fn first_seed_projected_purple_five_keeps_its_direct_clue() {
         ))
     );
     assert!(
-        super::super::h_group_clue_candidates(&d, HGroupProfile::Max)
+        super::super::interpretation::h_group_clue_candidates(&d, HGroupProfile::Max)
             .iter()
             .any(|c| c.action == action),
         "primary={primary:#?}; hazard={hazard:#?}"
@@ -263,7 +263,7 @@ fn first_seed_turn_35_eliminates_discard_risk_without_an_exact_face() {
     let state = replay.state_at_turn(34).unwrap();
     let view = state.view_for(PlayerId::new(2)).unwrap();
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
-    let inferred = super::super::infer_h_group(&deductions, HGroupProfile::Max);
+    let inferred = super::super::decision::infer_h_group(&deductions, HGroupProfile::Max);
     let domain = super::super::chop_safety::discard_domain(
         &deductions,
         &inferred,
@@ -274,7 +274,7 @@ fn first_seed_turn_35_eliminates_discard_risk_without_an_exact_face() {
     assert!(domain.len() > 1);
     assert!(
         domain.iter().all(|identity| {
-            !super::super::is_eventually_useful(&view, identity)
+            !super::super::identity::is_eventually_useful(&view, identity)
                 || view
                     .hands
                     .iter()
@@ -452,7 +452,7 @@ fn reviewed_fourth_replay_turn_ten_projects_strategic_followups() {
             let d =
                 LogicalDeductions::new(counterfactual.view_for(PlayerId::new(3)).unwrap()).unwrap();
             assert_eq!(
-                super::super::infer_h_group(&d, HGroupProfile::Max)
+                super::super::decision::infer_h_group(&d, HGroupProfile::Max)
                     .connection
                     .map(|connection| connection.card),
                 Some(CardId::new(19))

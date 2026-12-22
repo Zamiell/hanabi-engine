@@ -1,9 +1,10 @@
 use hanabi_core::CardId;
 
 use super::{
-    BeliefConstraints, HGroupConnectionPromise, HGroupInferences, HGroupState,
-    IdentityClaimRelation, IdentitySet, LogicalDeductions,
+    facts::IdentityClaimRelation,
+    model::{HGroupConnectionPromise, HGroupInferences, HGroupState},
 };
+use crate::{BeliefConstraints, IdentitySet, LogicalDeductions};
 
 /// One mutually exclusive branch of a factor: every listed card must have one
 /// of its listed identities.
@@ -55,7 +56,7 @@ pub(super) fn convention_belief_constraints(
             .iter()
             .copied()
             .filter(|card| own_cards.contains(card))
-            .filter(|card| super::sight_of(deductions.view(), *card).is_hidden())
+            .filter(|card| super::identity::sight_of(deductions.view(), *card).is_hidden())
             .collect::<Vec<_>>();
         if candidates.is_empty() {
             continue;

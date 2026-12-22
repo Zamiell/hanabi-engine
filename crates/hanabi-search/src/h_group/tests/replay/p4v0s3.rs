@@ -1,4 +1,22 @@
+use hanabi_core::{Card, CardId, Clue, PlayerId, Rank, Suit};
+
 use super::*;
+use crate::{
+    HGroupLevel, HGroupProfile, IdentitySet, LogicalDeductions,
+    h_group::{
+        decision::{
+            infer_h_group, infer_h_group_from_replay, ordered_h_group_actions,
+            select_h_group_action,
+        },
+        identity::is_convention_trash,
+        interpretation::h_group_clue_candidates,
+        model::PerspectiveDepth,
+        move_kind::HGroupMoveKind,
+        perspective::{PerspectiveProjector, ProspectiveTransition},
+        play_order::ordered_playable_cards,
+        prospective::{prospective_clue_primary_interpretation, prospective_clue_signal_kinds},
+    },
+};
 
 #[test]
 fn anxiety_play_does_not_layer_a_gentlemans_discard() {
@@ -409,7 +427,7 @@ fn green_continuation_plays_instead_of_inventing_an_urgent_ejection() {
         Some(&Action::Play(CardId::new(11)))
     );
     assert_eq!(
-        crate::h_group::choose_follow_up(
+        crate::h_group::symbolic_line::choose_follow_up(
             d.view(),
             &d,
             HGroupProfile::Max,
@@ -434,7 +452,7 @@ fn green_continuation_plays_instead_of_inventing_an_urgent_ejection() {
         Some(Action::Play(CardId::new(14))),
         "{inferred:#?}"
     );
-    let decision = crate::h_group::choose_follow_up(
+    let decision = crate::h_group::symbolic_line::choose_follow_up(
         donald.view(),
         &donald,
         HGroupProfile::Max,

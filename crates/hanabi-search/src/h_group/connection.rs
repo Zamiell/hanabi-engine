@@ -1,6 +1,6 @@
 use hanabi_core::{Card, CardId, Clue, PlayerId};
 
-use super::HGroupConnectionKind;
+use super::model::HGroupConnectionKind;
 
 /// Stable identity for one concrete connection promise lifecycle.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

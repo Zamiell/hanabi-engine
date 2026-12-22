@@ -1,6 +1,10 @@
 use hanabi_core::{Card, CardId, Clue, PlayerView};
 
-use super::{CardSet, HGroupCardInference, IdentitySet, is_eventually_useful};
+use super::{
+    identity::is_eventually_useful,
+    model::{CardSet, HGroupCardInference},
+};
+use crate::IdentitySet;
 
 /// MCVP counts newly secured useful identities, not extra clue facts or a
 /// replacement copy of an already secured card. Unknown old identities cannot

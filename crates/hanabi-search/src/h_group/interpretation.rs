@@ -12,29 +12,53 @@
 //! Public-history reduction and level-specific event recognition live in
 //! sibling modules; `candidate_pipeline` routes generation and validation.
 
-use super::admission::{GoodTouchContext, clue_accounts_for_every_copy, good_touch};
-use super::hand::touched_cards;
-use super::interpretation_resolution::named_interpretation_replaces_ordinary;
-use super::{
-    Action, BluffTargetKind, Card, CardId, CardSet, Clue, ClueConnectionStep, ClueFacts,
-    ClueProposal, CluePurpose, ClueRecognition, ClueSchedule, ClueValue, ConnectionClueMatch,
-    ConnectionManager, ConventionFacts, ConventionKnowledge, ConventionRejectionReason,
-    FixCondition, HGroupCardInference, HGroupClueInterpretation, HGroupClueKind, HGroupConnection,
-    HGroupConnectionKind, HGroupInferences, HGroupMoveKind, HGroupPlayObligation, HGroupProfile,
-    HGroupRuleId, HGroupState, HistoricalView, IdentityClaims, IdentitySet, LogicalDeductions,
-    MAX_CLUE_TOKENS, MaterializedCardFact, ObservedCard, ObservedEvent, PlayerId, PlayerSet,
-    PlayerView, Rank, RejectedConventionAction, RequiredFix, card_is_trash, chop, clue_score,
-    convention_information_value, finesse_position, five_chop_moved_card, five_pulled_card, focus,
-    infer_h_group_from_replay, is_convention_trash, is_critical_save_identity,
-    is_eventually_useful, is_playable_at, is_playable_now, pending_card_allows_identity,
-    projected_h_group_replay, prospective_clue_has_unsafe_connection,
-    prospective_clue_marks_focus_saved, prospective_clue_primary_interpretation,
-    prospective_clue_signal_kinds, prospective_team_clue_signal_kinds, replay_identity_is_queued,
-    rule_enabled, was_clued_before,
+use core::{
+    cell::OnceCell,
+    ops::{Bound, RangeBounds},
 };
 
-use core::cell::OnceCell;
-use core::ops::{Bound, RangeBounds};
+use hanabi_core::{
+    Action, Card, CardId, Clue, ClueFacts, MAX_CLUE_TOKENS, ObservedCard, ObservedEvent, PlayerId,
+    PlayerView, Rank,
+};
+
+use super::{
+    admission::{GoodTouchContext, clue_accounts_for_every_copy, good_touch},
+    bluff::BluffTargetKind,
+    candidate::{ClueProposal, CluePurpose, ClueSchedule, ClueValue, clue_score},
+    claims::IdentityClaims,
+    connection::{ConnectionClueMatch, ConnectionManager},
+    connection_planning::{pending_card_allows_identity, replay_identity_is_queued},
+    decision::infer_h_group_from_replay,
+    facts::ConventionFacts,
+    hand::{chop, finesse_position, five_chop_moved_card, five_pulled_card, focus, touched_cards},
+    identity::{
+        card_is_trash, is_convention_trash, is_critical_save_identity, is_eventually_useful,
+        is_playable_at, is_playable_now,
+    },
+    information_value::convention_information_value,
+    interpretation_resolution::named_interpretation_replaces_ordinary,
+    knowledge_effects::ConventionKnowledge,
+    model::{
+        CardSet, ClueConnectionStep, FixCondition, HGroupCardInference, HGroupClueInterpretation,
+        HGroupClueKind, HGroupConnection, HGroupConnectionKind, HGroupInferences,
+        HGroupPlayObligation, HGroupState, PlayerSet, RequiredFix,
+    },
+    move_kind::HGroupMoveKind,
+    prospective::{
+        projected_h_group_replay, prospective_clue_has_unsafe_connection,
+        prospective_clue_marks_focus_saved, prospective_clue_primary_interpretation,
+        prospective_clue_signal_kinds, prospective_team_clue_signal_kinds,
+    },
+    rules::{HGroupRuleId, rule_enabled},
+    transition::MaterializedCardFact,
+    turn_context::HistoricalView,
+    was_clued_before,
+};
+use crate::{
+    ClueRecognition, ConventionRejectionReason, HGroupProfile, IdentitySet, LogicalDeductions,
+    RejectedConventionAction,
+};
 
 mod advanced_candidates;
 mod basic_candidates;
@@ -43,9 +67,6 @@ mod clue_to_self;
 mod connection_scoring;
 mod knowledge;
 mod snapshot;
-pub(super) use super::candidate_pipeline::{
-    h_group_clue_candidates, h_group_clue_candidates_from_replay,
-};
 use advanced_candidates::advanced_clue_candidates;
 pub(super) use advanced_candidates::bluff_focus_is_one_away;
 use basic_candidates::{
@@ -73,6 +94,10 @@ use knowledge::{
 pub(super) use snapshot::{
     SnapshotContext, snapshot_accounted, snapshot_good_touch_identities, snapshot_play_identities,
     snapshot_save_identities,
+};
+
+pub(super) use super::candidate_pipeline::{
+    h_group_clue_candidates, h_group_clue_candidates_from_replay,
 };
 
 /// The proposal shapes the clue generators build.

@@ -21,12 +21,12 @@ impl CompiledObserverProjection {
     pub(in crate::h_group) fn knows_trash(
         &self,
         card: CardId,
-        prior_promises: &h_group::CardSet,
+        prior_promises: &h_group::model::CardSet,
     ) -> bool {
         self.inferred.card(card).is_some_and(|note| {
             note.play_obligation.is_none()
                 && note.identities.all_nonempty(|id| {
-                    !h_group::is_eventually_useful(self.deductions.view(), id)
+                    !h_group::identity::is_eventually_useful(self.deductions.view(), id)
                         || self.deductions.view().hands.iter().flatten().any(|other| {
                             other.id != card
                                 && prior_promises.contains(&other.id)
@@ -45,7 +45,7 @@ impl CompiledObserverProjection {
         &self,
         owner: PlayerId,
         card: CardId,
-        prior_promises: &h_group::CardSet,
+        prior_promises: &h_group::model::CardSet,
     ) -> bool {
         let note = |id: CardId| self.inferred.card(id);
         let own_exact = self.deductions.view().hands[owner.index()]
@@ -58,7 +58,7 @@ impl CompiledObserverProjection {
             note.play_obligation.is_none()
                 && !note.identities.intersection(own_exact).is_empty()
                 && note.identities.all_nonempty(|id| {
-                    !h_group::is_eventually_useful(self.deductions.view(), id)
+                    !h_group::identity::is_eventually_useful(self.deductions.view(), id)
                         || own_exact.contains(id)
                 })
         })
@@ -127,7 +127,10 @@ pub(in crate::h_group) struct CompiledProspectiveClue {
     outcomes: Rc<RefCell<CompiledOutcomeCache>>,
 }
 
-type CompiledOutcomeCache = Vec<(Option<HGroupMoveKind>, Option<h_group::LineOutcome>)>;
+type CompiledOutcomeCache = Vec<(
+    Option<HGroupMoveKind>,
+    Option<h_group::outcome::LineOutcome>,
+)>;
 
 type CompiledLineCache = Vec<(
     Option<HGroupMoveKind>,
@@ -141,7 +144,7 @@ impl CompiledProspectiveClue {
         profile: HGroupProfile,
         baselines: &[h_group::line_state::ProjectedLineState],
         kind: Option<HGroupMoveKind>,
-    ) -> Option<h_group::LineOutcome> {
+    ) -> Option<h_group::outcome::LineOutcome> {
         if let Some((_, result)) = self.outcomes.borrow().iter().find(|(key, _)| *key == kind) {
             return result.clone();
         }
@@ -273,7 +276,7 @@ impl CompiledProspectiveClue {
             };
             hand.iter().any(|card| {
                 card.identity
-                    .is_some_and(|identity| h_group::card_is_trash(source, identity))
+                    .is_some_and(|identity| h_group::identity::card_is_trash(source, identity))
                     && projection.replay.cards.forced_playable.contains(&card.id)
                     && projection.replay.signals.iter().any(|signal| {
                         signal.turn == source.turn
@@ -313,7 +316,7 @@ impl CompiledProspectiveClue {
                     && signal.kind == kind
                     && signal.target == Some(actor)
                     && signal.cards.first().is_some_and(|card| {
-                        h_group::sight_of(source, *card)
+                        h_group::identity::sight_of(source, *card)
                             .is_seen_as(|identity| is_playable_now(source, identity))
                             && projection.inferred.playable_now.contains(card)
                     })
@@ -658,7 +661,7 @@ pub(in crate::h_group) fn prospective_clue_primary_kind(
     target: PlayerId,
     clue: Clue,
     touched: &[CardId],
-) -> Option<h_group::HGroupClueKind> {
+) -> Option<h_group::model::HGroupClueKind> {
     compiled_prospective_clue(source, profile, target, clue, touched)?
         .primary_interpretation()
         .map(|interpretation| interpretation.kind)
@@ -673,7 +676,7 @@ pub(in crate::h_group) fn prospective_clue_primary_interpretation(
     target: PlayerId,
     clue: Clue,
     touched: &[CardId],
-) -> Option<h_group::HGroupClueInterpretation> {
+) -> Option<h_group::model::HGroupClueInterpretation> {
     compiled_prospective_clue(source, profile, target, clue, touched)?.primary_interpretation()
 }
 

@@ -1,4 +1,27 @@
+use hanabi_core::{Card, CardId, Clue, ObservedEvent, PlayerId, Rank, Suit};
+
 use super::*;
+use crate::{
+    HGroupLevel, HGroupProfile, IdentitySet, LogicalDeductions,
+    h_group::{
+        candidate::CluePurpose,
+        decision::{
+            analyze_h_group_convention, infer_h_group, infer_h_group_from_replay,
+            ordered_h_group_actions, select_h_group_action,
+        },
+        identity::is_eventually_useful,
+        interpretation::{h_group_clue_candidates, h_group_clue_candidates_from_replay},
+        model::{CardSet, HGroupConnectionKind, PerspectiveDepth},
+        move_kind::HGroupMoveKind,
+        perspective::{PerspectiveProjector, ProspectiveTransition},
+        plan::SavePrincipleViolation,
+        prospective::{
+            prospective_clue_hazard, prospective_clue_primary_interpretation,
+            prospective_clue_view, prospective_play_view, prospective_team_clue_signal_kinds,
+        },
+        replay_memo::replay_h_group_inner,
+    },
+};
 
 #[test]
 fn turn_nineteen_bluff_requires_the_reactors_response() {
@@ -623,11 +646,11 @@ fn forecast_discharge_needs_giver_evidence() {
                     .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
                     .map(|card| card.id)
                     .collect::<Vec<_>>();
-                crate::h_group::ProspectiveTransition::symbolic_clue_by(
+                crate::h_group::perspective::ProspectiveTransition::symbolic_clue_by(
                     &view, actor, target, clue, &touched,
                 )
             }
-            Action::Discard(card) => crate::h_group::ProspectiveTransition::discard(
+            Action::Discard(card) => crate::h_group::perspective::ProspectiveTransition::discard(
                 &view,
                 actor,
                 card,
@@ -636,12 +659,19 @@ fn forecast_discharge_needs_giver_evidence() {
             Action::Play(_) => unreachable!(),
         };
     }
-    let (d, replay) = crate::h_group::PerspectiveProjector::new(&view, HGroupProfile::Max)
-        .project(BOB, crate::h_group::PerspectiveDepth::NestedRecipients)
-        .unwrap();
-    assert!(crate::h_group::sight_of(d.view(), CardId::new(18)).is_hidden());
-    let candidates =
-        crate::h_group::h_group_clue_candidates_from_replay(&d, HGroupProfile::Max, &replay);
+    let (d, replay) =
+        crate::h_group::perspective::PerspectiveProjector::new(&view, HGroupProfile::Max)
+            .project(
+                BOB,
+                crate::h_group::model::PerspectiveDepth::NestedRecipients,
+            )
+            .unwrap();
+    assert!(crate::h_group::identity::sight_of(d.view(), CardId::new(18)).is_hidden());
+    let candidates = crate::h_group::interpretation::h_group_clue_candidates_from_replay(
+        &d,
+        HGroupProfile::Max,
+        &replay,
+    );
     assert!(!candidates.iter().any(|c| c.action
         == Action::Clue {
             target: DONALD,
@@ -675,7 +705,7 @@ fn four_save_accounts_for_collateral_trash() {
         assert!(note.identities.contains(Card::new(Suit::Green, Rank::Four)));
         assert!(
             note.identities.iter().all(|identity| {
-                !crate::h_group::is_eventually_useful(d.view(), identity)
+                !crate::h_group::identity::is_eventually_useful(d.view(), identity)
                     || (identity == Card::new(Suit::Green, Rank::Four)
                         && d.view().hands[2].iter().any(|card| {
                             card.identity == Some(identity)
@@ -1030,7 +1060,7 @@ fn tempo_does_not_exchange_purple_four_for_red_three() {
         clue: Clue::Rank(Rank::Two),
     };
     assert_ne!(
-        crate::h_group::choose_follow_up(
+        crate::h_group::symbolic_line::choose_follow_up(
             d.view(),
             &d,
             HGroupProfile::Max,
@@ -1072,7 +1102,7 @@ fn tempo_does_not_exchange_purple_four_for_red_three() {
         let (d, _) = PerspectiveProjector::new(&branch, HGroupProfile::Max)
             .project(branch.current_player, PerspectiveDepth::NestedRecipients)
             .unwrap();
-        let selected = crate::h_group::choose_follow_up(
+        let selected = crate::h_group::symbolic_line::choose_follow_up(
             d.view(),
             &d,
             HGroupProfile::Max,
@@ -1125,7 +1155,7 @@ fn projected_bob_plays_blue_one_before_queueing_yellow_two() {
         .project(view.current_player, PerspectiveDepth::NestedRecipients)
         .unwrap();
     assert_eq!(
-        crate::h_group::choose_follow_up(
+        crate::h_group::symbolic_line::choose_follow_up(
             deductions.view(),
             &deductions,
             HGroupProfile::Max,
@@ -2378,7 +2408,7 @@ fn projected_purple_retains_critical_save_alternative() {
         .iter()
         .any(|c| c.action == purple);
     assert_eq!(
-        crate::h_group::choose_follow_up(
+        crate::h_group::symbolic_line::choose_follow_up(
             d.view(),
             &d,
             HGroupProfile::Max,
@@ -2472,13 +2502,14 @@ fn turn_twenty_one_purple_bluffs_bobs_green_two() {
     assert_eq!(line.strikes, 0);
 }
 
-fn reviewed_turn_twenty_seven_projection() -> (LogicalDeductions, crate::h_group::HGroupState) {
+fn reviewed_turn_twenty_seven_projection() -> (LogicalDeductions, crate::h_group::model::HGroupState)
+{
     // User-reviewed branch of the pre-#19-revision p4v0s1: Bob discards p4 at turn26.
     // The reveal is a conditional outcome; his replacement draw stays unknown.
     let fixture = p4v0s1_before_turn19();
     let state = position(fixture, 26);
     let source = state.view_for(state.current_player()).unwrap();
-    let after = crate::h_group::ProspectiveTransition::discard(
+    let after = crate::h_group::perspective::ProspectiveTransition::discard(
         &source,
         BOB,
         CardId::new(5),
@@ -2516,7 +2547,7 @@ fn reviewed_turn_twenty_seven_counts_givers_known_duplicate() {
 
     // Remove only Cathy's pre-clue identity knowledge in the causal input.
     // The actual hidden face must not rescue duplicate accounting.
-    let team = crate::h_group::compiled_baseline_team(d.view(), HGroupProfile::Max);
+    let team = crate::h_group::prospective::compiled_baseline_team(d.view(), HGroupProfile::Max);
     let mut baselines = (0..4)
         .map(|p| {
             crate::h_group::line_state::projected_line_state(
@@ -2530,7 +2561,7 @@ fn reviewed_turn_twenty_seven_counts_givers_known_duplicate() {
         .filter(|c| c.identity.is_some_and(|id| id.rank == Rank::One))
         .map(|c| c.id)
         .collect::<Vec<_>>();
-    let compiled = crate::h_group::compiled_prospective_clue(
+    let compiled = crate::h_group::prospective::compiled_prospective_clue(
         d.view(),
         HGroupProfile::Max,
         ALICE,
@@ -2669,7 +2700,7 @@ fn reviewed_turn_thirty_known_trash_prevents_false_anxiety() {
                 .any(|candidate| candidate.action == action),
             "known trash permits the reviewed purple clue; hidden draws: {hide_draws}"
         );
-        let after = crate::h_group::ProspectiveTransition::clue_by(
+        let after = crate::h_group::perspective::ProspectiveTransition::clue_by(
             &view,
             BOB,
             CATHY,
@@ -2679,8 +2710,11 @@ fn reviewed_turn_thirty_known_trash_prevents_false_anxiety() {
         let (recipient, replay) = PerspectiveProjector::new(&after, HGroupProfile::Max)
             .project(CATHY, PerspectiveDepth::NestedRecipients)
             .unwrap();
-        let inferred =
-            crate::h_group::infer_h_group_from_replay(&recipient, replay, HGroupProfile::Max);
+        let inferred = crate::h_group::decision::infer_h_group_from_replay(
+            &recipient,
+            replay,
+            HGroupProfile::Max,
+        );
         assert_eq!(
             crate::h_group::decision::convention_known_trash_discard(recipient.view(), &inferred),
             Some(CardId::new(18))
@@ -2710,7 +2744,7 @@ fn reviewed_purple_play_with_known_duplicate_collateral() {
         .unwrap();
     for view in [state.view_for(BOB).unwrap(), projected.view().clone()] {
         let clue = Clue::Suit(Suit::Purple);
-        let compiled = crate::h_group::compiled_prospective_clue(
+        let compiled = crate::h_group::prospective::compiled_prospective_clue(
             &view,
             HGroupProfile::Max,
             CATHY,
@@ -2850,7 +2884,7 @@ fn reviewed_purple_connectors_survive_their_public_plays() {
                 assert!(value.committed_future_plays >= 3, "{value:?}");
             }
             let inferred =
-                crate::h_group::infer_h_group_from_replay(&d, replay, HGroupProfile::Max);
+                crate::h_group::decision::infer_h_group_from_replay(&d, replay, HGroupProfile::Max);
             assert_eq!(
                 inferred
                     .cards

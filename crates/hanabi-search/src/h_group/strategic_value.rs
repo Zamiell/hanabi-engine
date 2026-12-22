@@ -1,12 +1,17 @@
-use super::clue_outcome::clue_line_value;
-use super::hand::card_owner;
-use super::line_state::{ProjectedLineState, projected_line_state};
+use hanabi_core::{Action, Card, CardId, PlayerId, PlayerView, Rank};
+
 use super::{
-    Action, Card, CardId, ClueProposal, CluePurpose, HGroupMoveKind, HGroupProfile, HGroupRuleId,
-    IdentitySet, LineOutcome, LogicalDeductions, PlayerId, PlayerView, Rank,
-    RecipientCardDisposition, compiled_baseline_team, compiled_prospective_clue,
-    is_eventually_useful, is_playable_at, is_playable_now, rule_enabled,
+    candidate::{ClueProposal, CluePurpose},
+    clue_outcome::clue_line_value,
+    hand::card_owner,
+    identity::{is_eventually_useful, is_playable_at, is_playable_now},
+    line_state::{ProjectedLineState, projected_line_state},
+    move_kind::HGroupMoveKind,
+    outcome::{LineOutcome, RecipientCardDisposition},
+    prospective::{compiled_baseline_team, compiled_prospective_clue},
+    rules::{HGroupRuleId, rule_enabled},
 };
+use crate::{HGroupProfile, IdentitySet, LogicalDeductions};
 
 const TEAM_ACTION_COVERAGE_PENALTY: u16 = 80;
 const TEAM_ACTION_COUNT_PENALTY: u16 = 100;
@@ -395,7 +400,7 @@ impl<'a> StrategicComparison<'a> {
                     })
             })
         });
-        if candidate.purpose() == super::CluePurpose::Play
+        if candidate.purpose() == super::candidate::CluePurpose::Play
             && !candidate.immediate_play()
             && source.turn > 0
             && !extends_existing_owner_promise
@@ -602,9 +607,9 @@ fn bottom_deck_risk_protection(
                         .flatten()
                 })
                 .filter(|chop| {
-                    super::sight_of(source, *chop).is_seen_as(|identity| {
+                    super::identity::sight_of(source, *chop).is_seen_as(|identity| {
                         identity.rank == Rank::Five
-                            || super::is_critical_save_identity(source, identity)
+                            || super::identity::is_critical_save_identity(source, identity)
                     })
                 }),
         )
@@ -660,7 +665,8 @@ fn expiring_multi_card_opportunity(
     let reactor = source.current_player.next_player(source.hands.len());
     let anchor = evidence.positional_anchor?;
     (card_owner(source, anchor) == Some(reactor)
-        && super::sight_of(source, anchor).is_seen_as(|identity| is_playable_now(source, identity))
+        && super::identity::sight_of(source, anchor)
+            .is_seen_as(|identity| is_playable_now(source, identity))
         && !baselines[reactor.index()].playable_now.is_empty()
         && !baselines[reactor.index()].playable_now.contains(&anchor))
     .then_some(anchor)
@@ -706,7 +712,8 @@ fn positional_opportunity_losses(
         };
         let anchor = evidence.positional_anchor;
         let Some(anchor) = anchor.filter(|card| {
-            super::sight_of(source, *card).is_seen_as(|identity| is_playable_now(source, identity))
+            super::identity::sight_of(source, *card)
+                .is_seen_as(|identity| is_playable_now(source, identity))
         }) else {
             continue;
         };
@@ -732,9 +739,9 @@ fn positional_opportunity_losses(
                 .collect::<Vec<_>>();
             if direct_touch.iter().any(|(_, card)| {
                 card.id == anchor
-                    || card
-                        .identity
-                        .is_some_and(|identity| super::is_critical_save_identity(source, identity))
+                    || card.identity.is_some_and(|identity| {
+                        super::identity::is_critical_save_identity(source, identity)
+                    })
             }) {
                 continue;
             }
@@ -760,7 +767,7 @@ fn positional_opportunity_losses(
 /// Finds players occupied by a visible, successful pending blind play.
 fn occupied_by_visible_connection(
     source: &PlayerView,
-    replay: &super::HGroupState,
+    replay: &super::model::HGroupState,
 ) -> Vec<PlayerId> {
     // A pending blind play occupies its owner even when the owner-relative
     // identity closure does not resolve the card. The giver may verify that
@@ -770,7 +777,8 @@ fn occupied_by_visible_connection(
         .active()
         .filter(|connection| {
             connection.cards.first().is_some_and(|card| {
-                super::sight_of(source, *card).is_seen_as(|actual| is_playable_now(source, actual))
+                super::identity::sight_of(source, *card)
+                    .is_seen_as(|actual| is_playable_now(source, actual))
             })
         })
         .map(|connection| connection.actor)
@@ -802,7 +810,9 @@ fn secured_critical_chop_deadline_value(
             }
             let chop = baseline.chop?;
             let identity = source.identity(chop)?;
-            if identity.rank != Rank::Five && !super::is_critical_save_identity(source, identity) {
+            if identity.rank != Rank::Five
+                && !super::identity::is_critical_save_identity(source, identity)
+            {
                 return None;
             }
             let protected = value.protects(chop);

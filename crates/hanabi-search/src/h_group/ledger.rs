@@ -1,16 +1,14 @@
 use core::ops::{Deref, DerefMut};
-use std::collections::HashMap;
-use std::hash::BuildHasherDefault;
+use std::{collections::HashMap, hash::BuildHasherDefault};
 
 use hanabi_core::CardId;
 
-use super::HGroupConnectionKind;
-use super::connection::{
-    ConnectionManager, ConnectionStatus, ConnectionTransitionReason, PromiseId,
+use super::{
+    connection::{ConnectionManager, ConnectionStatus, ConnectionTransitionReason, PromiseId},
+    model::{CardSet, CompactIdHasher, HGroupConnectionKind},
+    rules::HGroupRuleId,
+    transition::{CardFactChange, FactChangeKind, MaterializedCardFact},
 };
-use super::model::{CardSet, CompactIdHasher};
-use super::rules::HGroupRuleId;
-use super::transition::{CardFactChange, FactChangeKind, MaterializedCardFact};
 
 /// Stable provenance for a materialized convention fact.
 ///
@@ -193,14 +191,17 @@ impl ConventionCardSets {
     }
 
     /// Cards a clue or Chop Move protects, counting every invisible clue.
-    pub(super) fn protected(&self) -> super::CardSet {
+    pub(super) fn protected(&self) -> super::model::CardSet {
         self.protected_with(&self.invisibly_clued)
     }
 
     /// Cards a clue or Chop Move protects, counting only the `invisible`
     /// clues given.
-    pub(super) fn protected_with(&self, invisible: &super::CardSet) -> super::CardSet {
-        super::protected_cards(&self.explicitly_clued, invisible, &self.chop_moved)
+    pub(super) fn protected_with(
+        &self,
+        invisible: &super::model::CardSet,
+    ) -> super::model::CardSet {
+        super::model::protected_cards(&self.explicitly_clued, invisible, &self.chop_moved)
     }
 
     /// Attributes every change since `before` to `source`.
@@ -441,12 +442,17 @@ mod tests {
         assert_eq!(facts.validate(), Ok(()));
     }
 
-    use crate::h_group::{
-        ConnectionManager, ConnectionObligation, ConnectionTransitionReason, HGroupConnectionKind,
-        PromiseId,
-    };
-    use crate::test_fixtures::BOB;
     use hanabi_core::{Card, Rank, Suit};
+
+    use crate::{
+        h_group::{
+            connection::{
+                ConnectionManager, ConnectionObligation, ConnectionTransitionReason, PromiseId,
+            },
+            model::HGroupConnectionKind,
+        },
+        test_fixtures::BOB,
+    };
 
     #[test]
     fn cancelling_a_promise_atomically_retracts_its_materialized_effects() {

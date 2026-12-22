@@ -2,14 +2,22 @@
 //! User-reviewed p4v0s415 T32: a teammate obtains the missing intermediate
 //! before the recipient can misplay collateral; leftmost order then consumes
 //! the real successor and renders the extra touched copy harmless.
+
 use std::cell::Cell;
 
+use hanabi_core::{Action, Card, CardId, PlayerId, PlayerView};
+
 use super::{
-    Action, Card, CardId, ClueProposal, HGroupProfile, IdentitySet, PerspectiveDepth,
-    PerspectiveProjector, PlayerId, PlayerView, compiled_prospective_clue,
-    infer_h_group_from_replay, is_eventually_useful, is_playable_now, ordered_playable_cards,
-    select_h_group_action, was_clued_before,
+    candidate::ClueProposal,
+    decision::{infer_h_group_from_replay, select_h_group_action},
+    identity::{is_eventually_useful, is_playable_now},
+    model::PerspectiveDepth,
+    perspective::PerspectiveProjector,
+    play_order::ordered_playable_cards,
+    prospective::compiled_prospective_clue,
+    was_clued_before,
 };
+use crate::{HGroupProfile, IdentitySet};
 
 thread_local! {
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
@@ -86,7 +94,7 @@ pub(super) fn certify(
             .iter()
             .any(|card| source.identity(*card) == Some(duplicate))
         || collateral.iter().any(|card| {
-            super::sight_of(source, *card)
+            super::identity::sight_of(source, *card)
                 .may_be(|identity| !is_eventually_useful(source, identity))
         })
     {
@@ -115,7 +123,7 @@ fn prove_continuation(
     let _guard = ProofGuard::enter();
     super::inverse_planning::baseline(|| {
         let mut public = after.clone();
-        let mut actions = vec![super::ProjectedAction {
+        let mut actions = vec![super::plan::ProjectedAction {
             actor: source.current_player,
             action,
         }];
@@ -150,7 +158,8 @@ fn prove_continuation(
                     return None;
                 }
                 if matches!(action, Action::Discard(_))
-                    && super::sight_of(&public, card).may_be(|id| is_eventually_useful(&public, id))
+                    && super::identity::sight_of(&public, card)
+                        .may_be(|id| is_eventually_useful(&public, id))
                 {
                     return None;
                 }
@@ -160,7 +169,7 @@ fn prove_continuation(
             if consequences.strikes != 0 {
                 return None;
             }
-            actions.push(super::ProjectedAction { actor, action });
+            actions.push(super::plan::ProjectedAction { actor, action });
             public = after;
         }
         None
@@ -206,7 +215,7 @@ fn safe_successor(
         };
         for note in &notes.cards {
             if let Some(identity) = note.identities.single()
-                && super::sight_of(public, note.card).may_be(|actual| actual == identity)
+                && super::identity::sight_of(public, note.card).may_be(|actual| actual == identity)
             {
                 established.insert(identity);
             }
@@ -227,7 +236,7 @@ fn safe_successor(
     }
     if collateral.iter().any(|card| {
         *card != first
-            && super::sight_of(public, *card)
+            && super::identity::sight_of(public, *card)
                 .may_be(|identity| identity != successor && is_eventually_useful(public, identity))
     }) {
         return None;
@@ -237,8 +246,10 @@ fn safe_successor(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Clue, LogicalDeductions, Rank, Suit};
+    use hanabi_core::{Clue, Rank, Suit};
+
     use super::*;
+    use crate::LogicalDeductions;
 
     fn reviewed_source() -> PlayerView {
         let fixture = crate::test_fixtures::p4v0s415();
@@ -309,7 +320,7 @@ mod tests {
                     .unwrap()
                     .identity = None;
                 for entry in &mut branch.history {
-                    if let super::super::ObservedEvent::Drew { card, identity, .. } =
+                    if let hanabi_core::ObservedEvent::Drew { card, identity, .. } =
                         &mut entry.event
                         && *card == CardId::new(33)
                     {
@@ -326,7 +337,7 @@ mod tests {
                     }
                 }
                 for entry in &mut branch.history {
-                    if let super::super::ObservedEvent::Drew { card, identity, .. } =
+                    if let hanabi_core::ObservedEvent::Drew { card, identity, .. } =
                         &mut entry.event
                     {
                         if *card == CardId::new(6) {

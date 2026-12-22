@@ -1,13 +1,13 @@
 use hanabi_core::PlayerId;
 
-use super::HGroupState;
+use super::model::HGroupState;
 
 /// A hypothesis can depend on a response that has not happened yet. It cannot
 /// be exported as evidence to the very decision on which that hypothesis rests.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AssumptionDependency {
     pub origin_turn: u32,
-    pub focus: super::CardId,
+    pub focus: hanabi_core::CardId,
     pub response_actor: PlayerId,
     pub decision_turn: u32,
 }
@@ -22,16 +22,16 @@ impl AssumptionDependency {
 /// The projector consumes dependencies; it does not recognize convention kinds.
 /// <https://hanabi.github.io/level-11/#bobs-truth-principle-part-1>
 pub(super) fn identity_dependencies(
-    source: &super::PlayerView,
+    source: &hanabi_core::PlayerView,
     replay: &HGroupState,
-    card: super::CardId,
+    card: hanabi_core::CardId,
 ) -> Vec<AssumptionDependency> {
     replay
         .pending_connections
         .iter()
         .filter_map(|connection| {
             if !connection.cards.contains(&card)
-                || connection.kind != super::HGroupConnectionKind::Finesse
+                || connection.kind != super::model::HGroupConnectionKind::Finesse
             {
                 return None;
             }
@@ -41,7 +41,7 @@ pub(super) fn identity_dependencies(
                     return None;
                 }
                 match entry.event {
-                    super::ObservedEvent::Clued { giver, .. } => Some(giver),
+                    hanabi_core::ObservedEvent::Clued { giver, .. } => Some(giver),
                     _ => None,
                 }
             })?;
@@ -67,7 +67,7 @@ mod dependency_tests {
         for actor in 0..4 {
             let dependency = AssumptionDependency {
                 origin_turn: 18,
-                focus: super::super::CardId::new(2),
+                focus: hanabi_core::CardId::new(2),
                 response_actor: PlayerId::new(actor),
                 decision_turn: 19,
             };

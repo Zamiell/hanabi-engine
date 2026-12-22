@@ -1,6 +1,7 @@
+use hanabi_core::{Action, Card, CardId, Clue, PlayerId, Rank, Suit};
+
 use super::*;
 use crate::test_fixtures::*;
-use hanabi_core::{Action, Card, CardId, Clue, PlayerId, Rank, Suit};
 
 #[test]
 fn reviewed_first_replay_five_stall_cannot_override_a_normal_play_clue() {
@@ -86,7 +87,7 @@ fn proposed_bluff_must_prove_its_declared_response() {
         ),
         (3, 0, Clue::Rank(Rank::One), vec![CardId::new(1)]),
     ] {
-        view = super::super::ProspectiveTransition::clue_by(
+        view = super::super::perspective::ProspectiveTransition::clue_by(
             &view,
             PlayerId::new(giver),
             PlayerId::new(target),
@@ -98,19 +99,20 @@ fn proposed_bluff_must_prove_its_declared_response() {
         (0, 1, Card::new(Suit::Yellow, Rank::One)),
         (1, 4, Card::new(Suit::Blue, Rank::One)),
     ] {
-        view = super::super::ProspectiveTransition::successful_play(
+        view = super::super::perspective::ProspectiveTransition::successful_play(
             &view,
             PlayerId::new(actor),
             CardId::new(card),
             identity,
         );
     }
-    let (d, replay) = super::super::PerspectiveProjector::new(&view, HGroupProfile::Max)
-        .project(
-            view.current_player,
-            super::super::PerspectiveDepth::NestedRecipients,
-        )
-        .unwrap();
+    let (d, replay) =
+        super::super::perspective::PerspectiveProjector::new(&view, HGroupProfile::Max)
+            .project(
+                view.current_player,
+                super::super::model::PerspectiveDepth::NestedRecipients,
+            )
+            .unwrap();
     let purple = Action::Clue {
         target: BOB,
         clue: Clue::Suit(Suit::Purple),
@@ -119,16 +121,18 @@ fn proposed_bluff_must_prove_its_declared_response() {
     // proposing this meaning, but a future generator must not bypass proof.
     let mut proposal = ClueProposal::new(
         purple,
-        Some(super::super::HGroupMoveKind::Bluff),
-        super::super::ClueValue::new(334),
-        super::super::CluePurpose::Advanced,
-        super::super::ClueSchedule::new(false, false),
+        Some(super::super::move_kind::HGroupMoveKind::Bluff),
+        super::super::candidate::ClueValue::new(334),
+        super::super::candidate::CluePurpose::Advanced,
+        super::super::candidate::ClueSchedule::new(false, false),
         0,
     );
     proposal.set_required_response(Some((DONALD, CardId::new(12))));
-    let batch = super::super::with_prospective_analysis_cache(d.view(), HGroupProfile::Max, || {
-        validate_proposals(&d, HGroupProfile::Max, &replay, vec![proposal])
-    });
+    let batch = super::super::prospective::with_prospective_analysis_cache(
+        d.view(),
+        HGroupProfile::Max,
+        || validate_proposals(&d, HGroupProfile::Max, &replay, vec![proposal]),
+    );
     assert!(
         batch
             .rejected
@@ -142,7 +146,7 @@ fn proposed_bluff_must_prove_its_declared_response() {
             .admitted
             .iter()
             .any(|candidate| candidate.action == purple
-                && candidate.move_kind() == Some(super::super::HGroupMoveKind::Bluff))
+                && candidate.move_kind() == Some(super::super::move_kind::HGroupMoveKind::Bluff))
     );
     // The actual finesse-position card is Donald's own due play. His clued
     // 3 is Prompted as purple 3 (the giver's hidden cards cannot be

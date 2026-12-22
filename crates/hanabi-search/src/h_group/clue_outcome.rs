@@ -1,12 +1,21 @@
 //! Canonical causal outcome compilation, independent of candidate preferences.
-use super::hand::card_owner;
-use super::line_state::{ProjectedLineState, projected_line_state};
+
+use hanabi_core::{Action, Card, CardId, PlayerId, PlayerView};
+
 use super::{
-    Action, ActionCommitment, Card, CardId, ClueProposal, CluedCardSuperposition, HGroupConnection,
-    HGroupMoveKind, HGroupProfile, IdentitySet, LineOutcome, PlayerId, PlayerView,
-    RecipientCardConsequence, RecipientCardDisposition, card_is_trash, compiled_baseline_team,
-    compiled_prospective_clue, is_eventually_useful, is_playable_now,
+    candidate::ClueProposal,
+    hand::card_owner,
+    identity::{card_is_trash, is_eventually_useful, is_playable_now},
+    line_state::{ProjectedLineState, projected_line_state},
+    model::HGroupConnection,
+    move_kind::HGroupMoveKind,
+    outcome::{
+        ActionCommitment, CluedCardSuperposition, LineOutcome, RecipientCardConsequence,
+        RecipientCardDisposition,
+    },
+    prospective::{compiled_baseline_team, compiled_prospective_clue},
 };
+use crate::{HGroupProfile, IdentitySet};
 
 /// Compile a scheduling alternative with the same owner-relative outcome
 /// calculation used for ordinary clue valuation.
@@ -71,17 +80,19 @@ impl ClueCause<'_> {
                 .chain(self.ignition_cards)
                 .copied()
                 .any(|touched_card| {
-                    super::sight_of(self.source, touched_card).is_seen_as(|touched_identity| {
-                        touched_identity.suit == identity.suit
-                            && touched_identity.rank.number() < identity.rank.number()
-                    })
+                    super::identity::sight_of(self.source, touched_card).is_seen_as(
+                        |touched_identity| {
+                            touched_identity.suit == identity.suit
+                                && touched_identity.rank.number() < identity.rank.number()
+                        },
+                    )
                 })
     }
 
     /// The identity connects to a later touched card of its suit.
     fn connects_to_focus(&self, identity: Card) -> bool {
         self.touched.iter().copied().any(|touched_card| {
-            super::sight_of(self.source, touched_card).is_seen_as(|focus_identity| {
+            super::identity::sight_of(self.source, touched_card).is_seen_as(|focus_identity| {
                 focus_identity.suit == identity.suit
                     && identity.rank.number() < focus_identity.rank.number()
             })
@@ -94,13 +105,13 @@ impl ClueCause<'_> {
 struct OutcomeDraft {
     value: LineOutcome,
     giver_public_actions: Vec<ActionCommitment>,
-    provisional_connection_cards: super::CardSet,
+    provisional_connection_cards: super::model::CardSet,
 }
 
 pub(super) fn compile_uncached(
     source: &PlayerView,
     profile: HGroupProfile,
-    compiled: &super::CompiledProspectiveClue,
+    compiled: &super::prospective::CompiledProspectiveClue,
     baselines: &[ProjectedLineState],
     canonical_kind: Option<HGroupMoveKind>,
 ) -> Option<LineOutcome> {
@@ -118,7 +129,7 @@ pub(super) fn compile_uncached(
             ..LineOutcome::default()
         },
         giver_public_actions: response_effects.actions,
-        provisional_connection_cards: super::CardSet::default(),
+        provisional_connection_cards: super::model::CardSet::default(),
     };
     let cause = ClueCause {
         source,
@@ -260,7 +271,7 @@ fn record_observer_delta(
     draft: &mut OutcomeDraft,
     cause: &ClueCause<'_>,
     profile: HGroupProfile,
-    compiled: &super::CompiledProspectiveClue,
+    compiled: &super::prospective::CompiledProspectiveClue,
     target: PlayerId,
     observer: PlayerId,
     baseline: &ProjectedLineState,
@@ -351,7 +362,7 @@ fn record_observer_delta(
                     prior.is_none_or(|(_, _, _, old_cards)| !old_cards.contains(card))
                 })
             })
-            .collect::<super::CardSet>();
+            .collect::<super::model::CardSet>();
     draft
         .provisional_connection_cards
         .extend(changed_connection_cards.iter().copied());
@@ -428,7 +439,7 @@ fn record_observer_delta(
                         && (touched.contains(card)
                             || after.chop_moved.contains(card)
                             || !changed_connection_cards.contains(card)
-                            || super::sight_of(source, *card).may_be(|actual| {
+                            || super::identity::sight_of(source, *card).may_be(|actual| {
                                 after.connection_lines.iter().any(|(_, _, expected, cards)| {
                                     *expected == actual && cards.contains(card)
                                 })
@@ -447,7 +458,7 @@ fn record_observer_delta(
             .giver_visible_promises
             .iter()
             .map(|(id, _)| *id)
-            .collect::<super::CardSet>();
+            .collect::<super::model::CardSet>();
         if touched
             .iter()
             .all(|card| projection.knows_trash(*card, &giver_visible_promises))
@@ -506,12 +517,12 @@ fn retain_canonical_line(
     canonical_cards: Option<&Vec<CardId>>,
     canonical_kind: Option<HGroupMoveKind>,
     touched: &[CardId],
-    provisional_connection_cards: &super::CardSet,
+    provisional_connection_cards: &super::model::CardSet,
 ) {
     let consistent = |commitment: &ActionCommitment| {
         canonical_cards.is_none_or(|cards| {
             cards.contains(&commitment.card)
-                && super::sight_of(source, commitment.card)
+                && super::identity::sight_of(source, commitment.card)
                     .may_be(|actual| commitment.identities.contains(actual))
         })
     };
@@ -590,7 +601,7 @@ fn record_recipient_consequences(source: &PlayerView, value: &mut LineOutcome) {
 fn record_efficiency(
     source: &PlayerView,
     profile: HGroupProfile,
-    compiled: &super::CompiledProspectiveClue,
+    compiled: &super::prospective::CompiledProspectiveClue,
     baselines: &[ProjectedLineState],
     touched: &[CardId],
     canonical_cards: Option<&Vec<CardId>>,
@@ -616,12 +627,15 @@ fn record_efficiency(
     // pooling every observer's provisional alternative connection.
     let reactor = source.current_player.next_player(source.hands.len());
     if let Some(response) = compiled.projection(reactor)
-        && let Some(card) =
-            super::preferred_due_play_card(response.deductions.view(), &response.inferred, profile)
-                .filter(|card| value.newly_playable.contains(&(reactor, *card)))
-                .filter(|card| {
-                    super::sight_of(source, *card).is_seen_as(|id| is_playable_now(source, id))
-                })
+        && let Some(card) = super::decision::preferred_due_play_card(
+            response.deductions.view(),
+            &response.inferred,
+            profile,
+        )
+        .filter(|card| value.newly_playable.contains(&(reactor, *card)))
+        .filter(|card| {
+            super::identity::sight_of(source, *card).is_seen_as(|id| is_playable_now(source, id))
+        })
     {
         directly_secured.push(card);
     }
@@ -635,16 +649,17 @@ fn record_efficiency(
                     .iter()
                     .any(|(old, promised)| {
                         *old == card
-                            && super::sight_of(source, card).may_be(|actual| actual == *promised)
+                            && super::identity::sight_of(source, card)
+                                .may_be(|actual| actual == *promised)
                     })
                     || (baseline.playable_now.contains(&card)
-                        && super::sight_of(source, card)
+                        && super::identity::sight_of(source, card)
                             .is_seen_as(|id| is_playable_now(source, id)))
             })
     };
     directly_secured.extend(touched.iter().copied().filter(|card| {
         !already_secured(*card)
-            && super::sight_of(source, *card)
+            && super::identity::sight_of(source, *card)
                 .is_seen_as(|identity| is_eventually_useful(source, identity))
     }));
     directly_secured.extend(value.protected_cards.iter().copied());
@@ -673,7 +688,7 @@ fn record_efficiency(
         .iter()
         .copied()
         .filter(|card| {
-            super::sight_of(source, *card).is_hidden()
+            super::identity::sight_of(source, *card).is_hidden()
                 && canonical_cards
                     .is_none_or(|cards| cards.contains(card) || touched.contains(card))
                 && !previously_secured.iter().any(|(old, _)| old == card)
@@ -727,7 +742,7 @@ struct DemonstratedResponse {
 fn demonstrated_response(
     source: &PlayerView,
     profile: HGroupProfile,
-    compiled: &super::CompiledProspectiveClue,
+    compiled: &super::prospective::CompiledProspectiveClue,
     target: PlayerId,
     touched: &[CardId],
 ) -> DemonstratedResponse {
@@ -735,7 +750,8 @@ fn demonstrated_response(
         .iter()
         .copied()
         .filter(|card| {
-            super::sight_of(source, *card).is_seen_as(|id| !is_eventually_useful(source, id))
+            super::identity::sight_of(source, *card)
+                .is_seen_as(|id| !is_eventually_useful(source, id))
         })
         .collect::<Vec<_>>();
     if trash.is_empty() {
@@ -748,9 +764,11 @@ fn demonstrated_response(
     let Some(response) = compiled.projection(actor) else {
         return DemonstratedResponse::default();
     };
-    let Some(card) =
-        super::preferred_due_play_card(response.deductions.view(), &response.inferred, profile)
-    else {
+    let Some(card) = super::decision::preferred_due_play_card(
+        response.deductions.view(),
+        &response.inferred,
+        profile,
+    ) else {
         return DemonstratedResponse::default();
     };
     let Some(identity) = source
@@ -759,13 +777,18 @@ fn demonstrated_response(
     else {
         return DemonstratedResponse::default();
     };
-    let after =
-        super::ProspectiveTransition::successful_play(compiled.after(), actor, card, identity);
-    let Some((deductions, replay)) = super::projected_h_group_replay(&after, profile, target)
+    let after = super::perspective::ProspectiveTransition::successful_play(
+        compiled.after(),
+        actor,
+        card,
+        identity,
+    );
+    let Some((deductions, replay)) =
+        super::prospective::projected_h_group_replay(&after, profile, target)
     else {
         return DemonstratedResponse::default();
     };
-    let notes = super::convention_card_inferences(&deductions, &replay);
+    let notes = super::interpretation::convention_card_inferences(&deductions, &replay);
     let trash = trash
         .into_iter()
         .filter(|card| {
@@ -778,7 +801,7 @@ fn demonstrated_response(
                 })
         })
         .collect();
-    let inferred = super::infer_h_group_from_replay(&deductions, replay, profile);
+    let inferred = super::decision::infer_h_group_from_replay(&deductions, replay, profile);
     let actions = compiled.projection(target).map_or_else(Vec::new, |before| {
         inferred
             .playable_now
@@ -798,8 +821,9 @@ fn demonstrated_response(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use hanabi_core::{Clue, Rank, Suit};
+
+    use super::*;
 
     #[test]
     fn reviewed_causal_outcomes_are_identical_with_and_without_cache() {
@@ -812,35 +836,53 @@ mod tests {
         ] {
             let state = fixture.state_at_turn(turn).unwrap();
             let source = state.view_for(state.current_player()).unwrap();
-            super::super::with_prospective_analysis_cache(&source, HGroupProfile::Max, || {
-                let team = compiled_baseline_team(&source, HGroupProfile::Max);
-                let baselines = (0..4)
-                    .map(|p| {
-                        projected_line_state(&source, &team.projection(PlayerId::new(p)).unwrap())
-                    })
-                    .collect::<Vec<_>>();
-                let touched = source.hands[target.index()]
-                    .iter()
-                    .filter(|card| card.identity.is_some_and(|id| clue.matches(id)))
-                    .map(|card| card.id)
-                    .collect::<Vec<_>>();
-                let compiled =
-                    compiled_prospective_clue(&source, HGroupProfile::Max, target, clue, &touched)
-                        .unwrap();
-                for kind in [
-                    Some(HGroupMoveKind::Bluff),
-                    Some(HGroupMoveKind::PlayClue),
-                    None,
-                ] {
-                    let direct =
-                        compile_uncached(&source, HGroupProfile::Max, &compiled, &baselines, kind);
-                    let first = compiled.outcome(&source, HGroupProfile::Max, &baselines, kind);
-                    let cached = compiled.outcome(&source, HGroupProfile::Max, &baselines, kind);
-                    assert_eq!(direct, first);
-                    assert_eq!(first, cached);
-                    assert!(direct.is_some());
-                }
-            });
+            super::super::prospective::with_prospective_analysis_cache(
+                &source,
+                HGroupProfile::Max,
+                || {
+                    let team = compiled_baseline_team(&source, HGroupProfile::Max);
+                    let baselines = (0..4)
+                        .map(|p| {
+                            projected_line_state(
+                                &source,
+                                &team.projection(PlayerId::new(p)).unwrap(),
+                            )
+                        })
+                        .collect::<Vec<_>>();
+                    let touched = source.hands[target.index()]
+                        .iter()
+                        .filter(|card| card.identity.is_some_and(|id| clue.matches(id)))
+                        .map(|card| card.id)
+                        .collect::<Vec<_>>();
+                    let compiled = compiled_prospective_clue(
+                        &source,
+                        HGroupProfile::Max,
+                        target,
+                        clue,
+                        &touched,
+                    )
+                    .unwrap();
+                    for kind in [
+                        Some(HGroupMoveKind::Bluff),
+                        Some(HGroupMoveKind::PlayClue),
+                        None,
+                    ] {
+                        let direct = compile_uncached(
+                            &source,
+                            HGroupProfile::Max,
+                            &compiled,
+                            &baselines,
+                            kind,
+                        );
+                        let first = compiled.outcome(&source, HGroupProfile::Max, &baselines, kind);
+                        let cached =
+                            compiled.outcome(&source, HGroupProfile::Max, &baselines, kind);
+                        assert_eq!(direct, first);
+                        assert_eq!(first, cached);
+                        assert!(direct.is_some());
+                    }
+                },
+            );
         }
     }
 }

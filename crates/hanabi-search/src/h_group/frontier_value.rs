@@ -2,15 +2,25 @@
 //! Unknown draws create opportunities/contingencies, never concrete identities.
 //! Strategy: <https://hanabi.github.io/beginner/other-general-strategy#give-play-clues-over-save-clues>
 
-use super::interpretation::h_group_clue_candidates;
-use super::{
-    HGroupProfile, PerspectiveDepth, PerspectiveProjector, infer_h_group_from_replay,
-    is_eventually_useful, is_playable_now, was_clued_before,
-};
-use crate::{IdentitySet, LogicalDeductions, ProjectedPositionValue};
 use std::cell::OnceCell;
 
 use hanabi_core::{Action, Card, CardId, PlayerId, PlayerView, Rank, Suit};
+
+use super::{
+    action_schedule::ActionWindow,
+    candidate::CluePurpose,
+    decision::infer_h_group_from_replay,
+    identity::{is_eventually_useful, is_playable_now, sight_of},
+    interpretation::h_group_clue_candidates,
+    model::PerspectiveDepth,
+    perspective::PerspectiveProjector,
+    plan::{
+        ConditionalAlternative, HiddenCardCondition, PlanStep, ProjectedAction,
+        ProjectedConsequences, ResourceSchedule, SavePrincipleViolation,
+    },
+    was_clued_before,
+};
+use crate::{HGroupProfile, IdentitySet, LogicalDeductions, ProjectedPositionValue};
 
 fn narrow(value: usize) -> u8 {
     u8::try_from(value).unwrap_or(u8::MAX)
@@ -227,7 +237,7 @@ impl TeamValue {
                 self.exposed_chops.insert(identity);
             }
         }
-        if let Some(identity) = super::finesse_position(hand, &inferred.gotten(), 0)
+        if let Some(identity) = super::hand::finesse_position(hand, &inferred.gotten(), 0)
             .and_then(|card| card.identity)
             .filter(|identity| is_playable_now(frontier, *identity))
         {
@@ -284,7 +294,7 @@ impl TeamValue {
                 })
                 .filter(|identity| is_eventually_useful(frontier, *identity))
                 .filter(|identity| {
-                    super::sight_of(frontier, card.card).may_be(|actual| actual == *identity)
+                    sight_of(frontier, card.card).may_be(|actual| actual == *identity)
                 })
             {
                 self.committed.insert(identity);
@@ -307,7 +317,7 @@ impl TeamValue {
                 // card. Use only faces visible in the forecasting observer's
                 // view, never the simulator's hidden hand or future deck.
                 .filter(|identity| {
-                    super::sight_of(frontier, card.card).may_be(|actual| actual == *identity)
+                    sight_of(frontier, card.card).may_be(|actual| actual == *identity)
                 })
             {
                 self.secured.insert(identity);
@@ -318,7 +328,7 @@ impl TeamValue {
                         card: card.card,
                         identity,
                         identified: card_identified,
-                        unseen: super::sight_of(frontier, card.card).is_hidden(),
+                        unseen: sight_of(frontier, card.card).is_hidden(),
                     });
                 }
             }
@@ -411,7 +421,7 @@ impl TeamValue {
                         && can_play_soon(frontier, IdentitySet::singleton(identity), secured)
                 })
             });
-        value.clue_demand = super::ResourceSchedule::reserve(
+        value.clue_demand = ResourceSchedule::reserve(
             value.exposed_critical_chops,
             mandatory_clues,
             value.save_pressure > 0,
@@ -522,7 +532,7 @@ pub(super) fn worsened_chop_exposure(
     let old_loss = old.map(|card| super::symbolic_line::important_discard(before, profile, card));
     // Critical loss is worse than non-critical BDR. These occupy different
     // fields; absence of BDR must not be mistaken for zero old value.
-    if old_loss.is_some_and(|(loss, _)| loss == Some(super::SavePrincipleViolation::CriticalCard)) {
+    if old_loss.is_some_and(|(loss, _)| loss == Some(SavePrincipleViolation::CriticalCard)) {
         return None;
     }
     let old_risk = old_loss.and_then(|(_, risk)| risk);
@@ -546,7 +556,7 @@ pub(super) fn conditional_successor(
     after: &PlayerView,
     profile: HGroupProfile,
     played: Card,
-) -> Option<super::ConditionalAlternative> {
+) -> Option<ConditionalAlternative> {
     if played.rank == Rank::Five
         || after.clue_tokens == 0
         || after.current_player == source.observer
@@ -564,12 +574,12 @@ pub(super) fn conditional_successor(
         return None;
     }
     let d = LogicalDeductions::new(after.clone()).ok()?;
-    let notes = super::infer_h_group(&d, profile);
+    let notes = super::decision::infer_h_group(&d, profile);
     let giver = after.current_player;
     let (giver_d, giver_replay) = PerspectiveProjector::new(after, profile)
         .project(giver, PerspectiveDepth::NestedRecipients)?;
     let giver_notes = infer_h_group_from_replay(&giver_d, giver_replay, profile);
-    if !super::ActionWindow::from_inferences(giver_d.view(), &giver_notes).is_free() {
+    if !ActionWindow::from_inferences(giver_d.view(), &giver_notes).is_free() {
         return None;
     }
     for card in &after.hands[source.observer.index()] {
@@ -598,44 +608,46 @@ pub(super) fn conditional_successor(
             continue;
         };
         let branch_notes = infer_h_group_from_replay(&branch_d, replay.clone(), profile);
-        if !super::ActionWindow::from_inferences(branch_d.view(), &branch_notes).is_free() {
+        if !ActionWindow::from_inferences(branch_d.view(), &branch_notes).is_free() {
             continue;
         }
-        let candidates = super::h_group_clue_candidates_from_replay(&branch_d, profile, &replay);
-        if candidates.iter().any(|candidate| {
-            candidate.is_urgent_save() || candidate.purpose() == super::CluePurpose::Fix
-        }) {
+        let candidates =
+            super::interpretation::h_group_clue_candidates_from_replay(&branch_d, profile, &replay);
+        if candidates
+            .iter()
+            .any(|candidate| candidate.is_urgent_save() || candidate.purpose() == CluePurpose::Fix)
+        {
             continue;
         }
         if let Some(candidate) = candidates.iter().find(|candidate| {
             candidate.target() == source.observer
-                && candidate.purpose() == super::CluePurpose::Play
+                && candidate.purpose() == CluePurpose::Play
                 && candidate.immediate_play()
                 && matches!(candidate.action, Action::Clue { clue, .. } if clue.matches(successor))
         }) {
-            let mut resources = super::ResourceSchedule::new(after.clue_tokens);
+            let mut resources = ResourceSchedule::new(after.clue_tokens);
             if !resources.apply(after.turn, 1, 0) {
                 continue;
             }
-            return Some(super::ConditionalAlternative {
+            return Some(ConditionalAlternative {
                 after_step: 0,
-                condition: super::HiddenCardCondition {
+                condition: HiddenCardCondition {
                     observer: source.observer,
                     owner: source.observer,
                     card: card.id,
                     identity: successor,
                 },
-                follow_up: super::PlanStep {
+                follow_up: PlanStep {
                     interpreted_identities: None,
                     turn: after.turn,
                     depends_on: None,
-                    projected: super::ProjectedAction {
+                    projected: ProjectedAction {
                         actor: giver,
                         action: candidate.action,
                     },
-                    consequences: super::ProjectedConsequences {
+                    consequences: ProjectedConsequences {
                         clues_spent: 1,
-                        ..super::ProjectedConsequences::default()
+                        ..ProjectedConsequences::default()
                     },
                 },
                 latest_turn: after.turn,
@@ -695,7 +707,7 @@ fn add_root_opportunities(
         }
     }
     if candidate.is_save() && source.deck_size > 0 {
-        let own = super::infer_h_group(&d, profile);
+        let own = super::decision::infer_h_group(&d, profile);
         let (owner_d, owner_replay) = PerspectiveProjector::new(source, profile)
             .project(target, PerspectiveDepth::NestedRecipients)?;
         let owner = infer_h_group_from_replay(&owner_d, owner_replay, profile);
@@ -774,7 +786,7 @@ fn establishes_queued_play(
     source: &PlayerView,
     profile: HGroupProfile,
     target: PlayerId,
-    outcome: &super::LineOutcome,
+    outcome: &super::outcome::LineOutcome,
 ) -> Option<bool> {
     let mut established = IdentitySet::default();
     for player in 0..source.hands.len() {
@@ -787,9 +799,7 @@ fn establishes_queued_play(
             if let Some(identity) = card
                 .promised_identity
                 .or_else(|| card.identities.single())
-                .filter(|identity| {
-                    super::sight_of(source, card.card).may_be(|actual| actual == *identity)
-                })
+                .filter(|identity| sight_of(source, card.card).may_be(|actual| actual == *identity))
             {
                 established.insert(identity);
             }
@@ -806,7 +816,7 @@ fn establishes_queued_play(
 fn queued_play_from_knowledge(
     source: &PlayerView,
     target: PlayerId,
-    outcome: &super::LineOutcome,
+    outcome: &super::outcome::LineOutcome,
     established: IdentitySet,
 ) -> bool {
     let heights = source.stack_heights();

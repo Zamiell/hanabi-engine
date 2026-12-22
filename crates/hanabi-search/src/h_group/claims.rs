@@ -5,12 +5,15 @@
 //! same components the clue-time snapshot readings in
 //! `interpretation/snapshot.rs` use.
 
-use hanabi_core::{Card, CardId, PlayerView};
+use hanabi_core::{Card, CardId, ClueFacts, PlayerView};
 
 use super::{
-    CardSet, ClueFacts, ConnectionManager, ConventionFacts, HGroupClueInterpretation, HGroupState,
-    HistoricalView, IdentitySet,
+    connection::ConnectionManager,
+    facts::ConventionFacts,
+    model::{CardSet, HGroupClueInterpretation, HGroupState},
+    turn_context::HistoricalView,
 };
+use crate::IdentitySet;
 
 /// Observer-safe authority for exact convention identity claims. Relational
 /// `OneOf` claims deliberately do not become exact claims on every candidate.

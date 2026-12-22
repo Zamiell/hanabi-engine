@@ -90,7 +90,7 @@ pub(super) fn play_clue_score(
             .iter()
             .copied()
             .filter(|card| {
-                crate::h_group::sight_of(view, *card).is_seen_as(|connector| {
+                crate::h_group::identity::sight_of(view, *card).is_seen_as(|connector| {
                     connector.suit == focus_identity.suit
                         && usize::from(connector.rank.number()) > height
                         && connector.rank.number() < focus_identity.rank.number()
@@ -181,7 +181,7 @@ fn known_trash_collateral(
         .copied()
         .filter(|card| *card != focus)
         .filter(|card| {
-            crate::h_group::sight_of(view, *card)
+            crate::h_group::identity::sight_of(view, *card)
                 .is_seen_as(|identity| !is_eventually_useful(view, identity))
         })
         .collect()
@@ -377,7 +377,8 @@ pub(super) fn delayed_connection_score(
                 explicitly_clued.contains(&card.id)
                     && convention_cards.iter().any(|note| {
                         note.card == card.id
-                            && note.identity_status == crate::h_group::HGroupIdentityStatus::Settled
+                            && note.identity_status
+                                == crate::h_group::model::HGroupIdentityStatus::Settled
                             && note.identities == IdentitySet::singleton(needed)
                     })
             })

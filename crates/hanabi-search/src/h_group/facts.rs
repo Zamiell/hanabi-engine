@@ -1,6 +1,10 @@
 use hanabi_core::{Card, CardId, PlayerId, STANDARD_DECK_SIZE};
 
-use super::{CardSet, HGroupMoveKind, HGroupSignal, IdentitySet};
+use super::{
+    model::{CardSet, HGroupSignal},
+    move_kind::HGroupMoveKind,
+};
+use crate::IdentitySet;
 
 /// How a convention identity claim applies to its referenced cards.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

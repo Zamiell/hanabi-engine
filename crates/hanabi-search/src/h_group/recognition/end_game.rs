@@ -71,7 +71,7 @@ pub(in crate::h_group) fn apply_positional_effects(
         .players_after(hands.len())
         .filter_map(|target| {
             let card = hands[target.index()].get(indicated_slot).copied()?;
-            let playable = crate::h_group::sight_of(view, card)
+            let playable = crate::h_group::identity::sight_of(view, card)
                 .is_seen_as(|identity| is_playable_at(stack_heights, identity));
             playable.then_some((target, card))
         })

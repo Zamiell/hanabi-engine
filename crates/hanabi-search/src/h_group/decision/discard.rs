@@ -53,7 +53,7 @@ pub(super) fn double_discard_chop(
 ) -> bool {
     view.clue_tokens > 0
         && inferred.chops[view.observer.index()] == Some(card)
-        && crate::h_group::double_discard_identity(view, Some(card)).is_some()
+        && crate::h_group::hand::double_discard_identity(view, Some(card)).is_some()
 }
 
 pub(super) fn scored_discard_candidate(
@@ -179,7 +179,7 @@ pub(super) fn transfer_delays_next_five(
 /// the focus trash. Share this scheduling fact with protection valuation.
 pub(in crate::h_group) fn fresh_trash_chop_move_focus(
     view: &PlayerView,
-    replay: &crate::h_group::HGroupState,
+    replay: &crate::h_group::model::HGroupState,
 ) -> Option<CardId> {
     replay.clues.iter().rev().find_map(|clue| {
         let recipient_has_acted = view.history.iter().any(|entry| {

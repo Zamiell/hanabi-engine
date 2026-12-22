@@ -3,12 +3,18 @@
 //! [Team Distribution Principle](https://hanabi.github.io/level-8/#team-distribution-principle)
 //! motivates both useful-workload handoffs and conditional chain scheduling.
 
+use hanabi_core::{Card, CardId, Rank, Suit};
+
 use super::{
-    Card, CardId, CluePurpose, CompiledClueAction, HGroupInferences, HGroupProfile, HGroupRuleId,
-    LogicalDeductions, PerspectiveDepth, PerspectiveProjector, ProspectiveTransition, Rank, Suit,
-    h_group_clue_candidates_from_replay, is_critical_save_identity, is_eventually_useful,
-    rule_enabled,
+    candidate::CluePurpose,
+    candidate_pipeline::CompiledClueAction,
+    identity::{is_critical_save_identity, is_eventually_useful},
+    interpretation::h_group_clue_candidates_from_replay,
+    model::{HGroupInferences, PerspectiveDepth},
+    perspective::{PerspectiveProjector, ProspectiveTransition},
+    rules::{HGroupRuleId, rule_enabled},
 };
+use crate::{HGroupProfile, LogicalDeductions};
 
 /// Conservative preference over a non-urgent direct clue, never a mandatory
 /// play or repair. Unknown draws stay blank. Every possible discarded identity
@@ -21,14 +27,14 @@ pub(super) fn discard_priority(
     discard: CardId,
 ) -> Option<i32> {
     let view = deductions.view();
-    super::ResourceSchedule::discard_then_clue(view.clue_tokens, view.turn)?;
+    super::plan::ResourceSchedule::discard_then_clue(view.clue_tokens, view.turn)?;
     let remaining_plays = usize::from(hanabi_core::MAX_SCORE)
         .saturating_sub(view.play_stacks.iter().map(Vec::len).sum());
     if !rule_enabled(profile, HGroupRuleId::EndGame)
         || view.deck_size < view.hands.len()
         || view.deck_size + view.hands.len() <= remaining_plays + 1
         || view.clue_tokens == 0
-        || view.clue_tokens >= super::MAX_CLUE_TOKENS
+        || view.clue_tokens >= hanabi_core::MAX_CLUE_TOKENS
         || !inferred.playable_now.is_empty()
         || inferred.connection.is_some()
         || inferred.must_clue.contains(&view.observer)
@@ -53,7 +59,7 @@ pub(super) fn discard_priority(
     if (best.purpose() == CluePurpose::Save || best.score() < 425)
         && unloaded_hand_handoff_given(deductions, inferred, profile, best, &domain)
     {
-        return Some(super::priority::CLUE_TIEBREAK + i32::from(best.score()));
+        return Some(super::action_preference::priority::CLUE_TIEBREAK + i32::from(best.score()));
     }
     let heights = view.stack_heights();
     let missing = Suit::ALL
@@ -109,7 +115,7 @@ pub(super) fn discard_priority(
     }
     // No current play is available (guarded above). This chooses who gives
     // the same funded clue before its recipient's turn, not whether to save.
-    Some(super::priority::CLUE_TIEBREAK + i32::from(best.score()))
+    Some(super::action_preference::priority::CLUE_TIEBREAK + i32::from(best.score()))
 }
 
 /// The identities a discard may have, computed on first use.
@@ -243,10 +249,10 @@ fn equivalent_clue_handoff(
     // A retained, exact owner-known successor can therefore disappear from
     // the delta when its owner becomes the giver. Compare cumulative
     // commitments, without filling in any unknown face.
-    let team = super::compiled_baseline_team(view, profile);
+    let team = super::prospective::compiled_baseline_team(view, profile);
     let known = (0..view.hands.len())
         .filter_map(|player| {
-            let owner = super::PlayerId::from_index(player);
+            let owner = hanabi_core::PlayerId::from_index(player);
             let projection = team.projection(owner)?;
             Some(
                 projection
@@ -255,8 +261,9 @@ fn equivalent_clue_handoff(
                     .iter()
                     .filter_map(|note| {
                         let identity = note.identities.single()?;
-                        is_eventually_useful(view, identity)
-                            .then_some(super::ActionCommitment::exact(note.card, owner, identity))
+                        is_eventually_useful(view, identity).then_some(
+                            super::outcome::ActionCommitment::exact(note.card, owner, identity),
+                        )
                     })
                     .collect::<Vec<_>>(),
             )
@@ -270,8 +277,9 @@ fn equivalent_clue_handoff(
         else {
             return false;
         };
-        let notes = super::infer_h_group_from_replay(&d, replay.clone(), profile);
-        if !super::ActionWindow::from_inferences(d.view(), &notes).can_give_clue() {
+        let notes = super::decision::infer_h_group_from_replay(&d, replay.clone(), profile);
+        if !super::action_schedule::ActionWindow::from_inferences(d.view(), &notes).can_give_clue()
+        {
             return false;
         }
         let candidates = h_group_clue_candidates_from_replay(&d, profile, &replay);
@@ -296,7 +304,7 @@ fn equivalent_clue_handoff(
                 .iter()
                 .copied()
                 .filter(|card| {
-                    super::sight_of(view, *card)
+                    super::identity::sight_of(view, *card)
                         .may_be(|identity| is_eventually_useful(view, identity))
                 })
                 .collect::<Vec<_>>()
@@ -314,9 +322,9 @@ fn equivalent_clue_handoff(
 }
 
 fn cumulative_public_actions(
-    outcome: &super::LineOutcome,
-    prior_known: &[super::ActionCommitment],
-) -> Vec<super::ActionCommitment> {
+    outcome: &super::outcome::LineOutcome,
+    prior_known: &[super::outcome::ActionCommitment],
+) -> Vec<super::outcome::ActionCommitment> {
     let mut actions = outcome.public_actions.clone();
     actions.extend(prior_known.iter().copied().filter(|known| {
         outcome.clued_superpositions.iter().any(|note| {
@@ -346,7 +354,7 @@ pub(super) fn completion_times_after_clue(
     // change is zero. The reserved offsets in completion_times are unchanged.
     after.clue_tokens = view.clue_tokens;
     let d = LogicalDeductions::new(after).ok()?;
-    let inferred = super::infer_h_group(&d, profile);
+    let inferred = super::decision::infer_h_group(&d, profile);
     completion_times(&d, &inferred, profile, connector)
 }
 
@@ -368,9 +376,9 @@ fn completion_times(
     // Each player's own projection, by seat index.
     let projections = (0..players)
         .map(|player| {
-            let actor = super::PlayerId::from_index(player);
+            let actor = hanabi_core::PlayerId::from_index(player);
             let (d, replay) = projector.project(actor, PerspectiveDepth::NestedRecipients)?;
-            let notes = super::infer_h_group_from_replay(&d, replay, profile);
+            let notes = super::decision::infer_h_group_from_replay(&d, replay, profile);
             Some((d, notes))
         })
         .collect::<Option<Vec<_>>>()?;
@@ -378,7 +386,7 @@ fn completion_times(
     for offset in 2..players {
         let actor = view.observer.seat_after(offset, players);
         let (d, notes) = &projections[actor.index()];
-        if !super::ActionWindow::from_inferences(d.view(), notes).is_free() {
+        if !super::action_schedule::ActionWindow::from_inferences(d.view(), notes).is_free() {
             busy.push(offset);
         }
     }
@@ -403,7 +411,7 @@ fn completion_times(
                     owners.push(ScheduledCard {
                         seat: view
                             .observer
-                            .seat_distance(super::PlayerId::from_index(player), players),
+                            .seat_distance(hanabi_core::PlayerId::from_index(player), players),
                         needs_clue: !known_own && !exact_clue,
                     });
                 }
@@ -497,15 +505,15 @@ mod tests {
     #[test]
     fn handoff_keeps_exact_owner_knowledge_but_not_lost_promises() {
         let identity = Card::new(Suit::Yellow, Rank::Four);
-        let prior = super::super::ActionCommitment::exact(
+        let prior = super::super::outcome::ActionCommitment::exact(
             CardId::new(2),
-            super::super::PlayerId::new(0),
+            hanabi_core::PlayerId::new(0),
             identity,
         );
-        let mut retained = super::super::LineOutcome::default();
+        let mut retained = super::super::outcome::LineOutcome::default();
         retained
             .clued_superpositions
-            .push(super::super::CluedCardSuperposition {
+            .push(super::super::outcome::CluedCardSuperposition {
                 card: prior.card,
                 owner: prior.owner,
                 identities: prior.identities,

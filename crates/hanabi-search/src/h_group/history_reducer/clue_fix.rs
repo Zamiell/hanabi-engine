@@ -1,18 +1,32 @@
 //! Phase 1 of a clue: stalls that add only literal information, and
 //! required Fixes with the promises they repair.
-use crate::h_group::model::unique_in_order;
-use hanabi_core::ObservedEvent;
+
+use hanabi_core::{
+    Card, CardId, Clue, MAX_CLUE_TOKENS, ObservedEvent, ObservedHistoryEntry, PlayerId, PlayerView,
+    Rank, last_action,
+};
 
 use super::{ClueEvent, ReplayEvent, ReplayReducer};
-use crate::h_group::identity::is_trash_at;
-use crate::h_group::{
-    Card, CardId, CardSet, Clue, ConnectionObligation, EffectSource, HGroupClueInterpretation,
-    HGroupClueKind, HGroupConnectionKind, HGroupMoveKind, HGroupRuleId, HistoricalHands,
-    HistoricalView, IdentitySet, MAX_CLUE_TOKENS, ObservedHistoryEntry, PlayerId, PlayerView,
-    PromiseId, Rank, SubjectiveReplayRequest, chop, is_playable_at, loaded_plan, push_signal,
-    rule_enabled, subjective_action_context_before, was_clued_before_with,
+use crate::{
+    IdentitySet,
+    h_group::{
+        connection::{ConnectionObligation, PromiseId},
+        hand::chop,
+        identity::{is_playable_at, is_trash_at},
+        interpretation::{HistoricalHands, loaded_plan},
+        journal::push_signal,
+        ledger::EffectSource,
+        model::{
+            CardSet, HGroupClueInterpretation, HGroupClueKind, HGroupConnectionKind,
+            unique_in_order,
+        },
+        move_kind::HGroupMoveKind,
+        prospective::{SubjectiveReplayRequest, subjective_action_context_before},
+        rules::{HGroupRuleId, rule_enabled},
+        turn_context::HistoricalView,
+        was_clued_before_with,
+    },
 };
-use hanabi_core::last_action;
 
 /// What the Fix phase of a clue hands to the interpretation phase.
 pub(super) struct FixPhase {
@@ -412,7 +426,7 @@ impl ReplayReducer {
                         prior.new_non_focus.contains(card)
                             && self.facts[card.index()].allows(connection.expected)
                     })?;
-                if crate::h_group::sight_of(view, card)
+                if crate::h_group::identity::sight_of(view, card)
                     .is_seen_as(|identity| identity != connection.expected)
                 {
                     return None;

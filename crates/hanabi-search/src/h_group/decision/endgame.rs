@@ -253,7 +253,7 @@ pub(super) fn direct_play_completes_without_extra_token(
                     && candidate.immediate_play()
                     && matches!(candidate.action, Action::Clue { target, clue }
                     if target.index() == owner && clue.matches(identity)
-                        && crate::h_group::prospective_clue_primary_interpretation(
+                        && crate::h_group::prospective::prospective_clue_primary_interpretation(
                             view, profile, target, clue,
                             &crate::h_group::hand::touched_cards(view, target, clue)
                         ).is_some_and(|meaning| meaning.focus == *unresolved && meaning.play_identities.contains(identity)))
@@ -365,7 +365,8 @@ pub(super) fn endgame_progress(
     // lower-rank dependencies require a move-by-move schedule instead.
     if is_multi_action_ignition
         && plan.unresolved_cards.iter().any(|card| {
-            crate::h_group::sight_of(view, *card).may_be(|identity| identity.rank != Rank::Five)
+            crate::h_group::identity::sight_of(view, *card)
+                .may_be(|identity| identity.rank != Rank::Five)
         })
     {
         return None;
@@ -401,7 +402,7 @@ pub(super) fn endgame_progress(
         .unresolved_cards
         .iter()
         .filter(|card| {
-            crate::h_group::sight_of(view, **card).is_seen_as(|identity| {
+            crate::h_group::identity::sight_of(view, **card).is_seen_as(|identity| {
                 identity.rank == Rank::Five
                     && (is_multi_action_ignition
                         || (view.hands[target.index()]
@@ -412,7 +413,7 @@ pub(super) fn endgame_progress(
         })
         .count();
     let remaining_clues = plan.unresolved_cards.len().saturating_sub(secured_cards);
-    if !crate::h_group::ResourceSchedule::funds_final_fives(
+    if !crate::h_group::plan::ResourceSchedule::funds_final_fives(
         view.clue_tokens,
         secured_fives,
         remaining_clues,

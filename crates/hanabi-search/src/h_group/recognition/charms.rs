@@ -1,13 +1,12 @@
 //! Charm recognition.
 //! <https://hanabi.github.io/level-23/>
 
-use super::extras::lie_component_fix_connection;
 use super::{
     Card, CardSet, Clue, ConnectionTransitionReason, FOUR_CHARM_UNASSIGNED_RANKS, HGroupClueKind,
     HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet, ObservedEvent, PlayerView,
-    Rank, bluff_excludes_four_charm, card_is_trash, finesse_position_id, is_four_charm_identity,
-    is_playable_at, prompts_previously_clued_card, protected_cards, push_signal,
-    unassigned_finesse_ranks, was_clued_before,
+    Rank, bluff_excludes_four_charm, card_is_trash, extras::lie_component_fix_connection,
+    finesse_position_id, is_four_charm_identity, is_playable_at, prompts_previously_clued_card,
+    protected_cards, push_signal, unassigned_finesse_ranks, was_clued_before,
 };
 
 #[expect(clippy::too_many_lines)]
@@ -98,7 +97,7 @@ pub(in crate::h_group) fn apply_charm_effects(
                     .then(|| finesse_position_id(&hands[actor.index()], &gotten, 3))
                     .flatten()
                     .filter(|card| {
-                        crate::h_group::sight_of(view, *card)
+                        crate::h_group::identity::sight_of(view, *card)
                             .may_be(|identity| is_playable_at(stack_heights, identity))
                     });
                 if let Some(charmed) = charmed {
@@ -303,7 +302,8 @@ pub(in crate::h_group) fn apply_charm_effects(
                 .any(|card| gotten.contains(card) && view.identity(*card) == Some(connector));
             let hesitation =
                 finesse_position_id(&hands[actor.index()], &gotten, 0).filter(|card| {
-                    crate::h_group::sight_of(view, *card).may_be(|identity| identity == connector)
+                    crate::h_group::identity::sight_of(view, *card)
+                        .may_be(|identity| identity == connector)
                 });
             if clued_connector && hesitation.is_some() {
                 // A clued connector and a Finesse-Position connector are

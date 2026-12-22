@@ -16,14 +16,17 @@
 
 use std::cell::OnceCell;
 
-use super::decision::{HGroupAnalysis, analysis_clue_candidates};
+use hanabi_core::{Action, CardId, Clue, PlayerView};
+
 use super::{
-    Action, CardId, Clue, HGroupProfile, LogicalDeductions, PlayerView, compiled_prospective_clue,
+    decision::{HGroupAnalysis, analysis_clue_candidates},
+    prospective::compiled_prospective_clue,
 };
+use crate::{HGroupProfile, LogicalDeductions};
 
 #[derive(PartialEq, Eq)]
 struct LineSignature {
-    kind: Option<super::HGroupMoveKind>,
+    kind: Option<super::move_kind::HGroupMoveKind>,
     connections: Vec<(usize, Vec<CardId>, usize)>,
 }
 
@@ -41,7 +44,7 @@ fn line_signature(
     profile: HGroupProfile,
     action: Action,
     touched: &[CardId],
-    kind: Option<super::HGroupMoveKind>,
+    kind: Option<super::move_kind::HGroupMoveKind>,
 ) -> Option<LineSignature> {
     let Action::Clue { target, clue } = action else {
         return None;
@@ -169,7 +172,7 @@ pub(super) fn bottom_deck_chop_moves(
                         .find(|card| card.id == *moved)
                         .and_then(|card| card.identity)
                         .is_some_and(|identity| {
-                            super::is_eventually_useful(view, identity)
+                            super::identity::is_eventually_useful(view, identity)
                                 && !view
                                     .hands
                                     .iter()

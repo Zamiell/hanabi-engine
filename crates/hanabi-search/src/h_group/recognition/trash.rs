@@ -26,7 +26,7 @@ pub(in crate::h_group) fn apply_trash_effects(
         } if !touched.is_empty()
             && touched.iter().all(|card| {
                 let identities = IdentitySet::from_facts(context.after.facts[card.index()]);
-                crate::h_group::sight_of(view, *card)
+                crate::h_group::identity::sight_of(view, *card)
                     .is_seen_as(|identity| is_trash_at(stack_heights, identity))
                     || identities.all_nonempty(|identity| is_trash_at(stack_heights, identity))
             }) =>
@@ -82,7 +82,7 @@ pub(in crate::h_group) fn apply_trash_effects(
                         IdentitySet::from_facts(context.after.facts[card.index()])
                             .iter()
                             .all(|identity| is_trash_at(stack_heights, identity))
-                    }) && crate::h_group::sight_of(view, pushed)
+                    }) && crate::h_group::identity::sight_of(view, pushed)
                         .may_be(|identity| is_playable_at(stack_heights, identity))
                     {
                         effects.forced_playable.insert(pushed);

@@ -1,9 +1,13 @@
 use hanabi_core::{Card, CardId, Clue, PlayerId, PlayerView, Rank};
 
 use super::{
-    CardSet, HGroupConnection, HGroupMoveKind, HGroupState, IdentityClaims, IdentitySet, PromiseId,
-    is_playable_at,
+    claims::IdentityClaims,
+    connection::PromiseId,
+    identity::is_playable_at,
+    model::{CardSet, HGroupConnection, HGroupState},
+    move_kind::HGroupMoveKind,
 };
+use crate::IdentitySet;
 
 /// Scheduling read model of one actor-relative inference result, not another
 /// owner of convention obligations. Shared by forecasts and handoff checks.
@@ -24,7 +28,10 @@ pub enum TurnCommitment {
 }
 
 impl ActionWindow {
-    pub(crate) fn from_inferences(view: &PlayerView, inferred: &super::HGroupInferences) -> Self {
+    pub(crate) fn from_inferences(
+        view: &PlayerView,
+        inferred: &super::model::HGroupInferences,
+    ) -> Self {
         let commitment = if inferred.connection.is_some() {
             Some(TurnCommitment::Connection)
         } else if !inferred.playable_now.is_empty() {

@@ -1,11 +1,20 @@
 //! Permission to Discard: what an Early Game play or discard tells the
 //! next player about their chop.
+
+use hanabi_core::{Card, CardId, Clue, ObservedEvent, PlayerId, PlayerView, Rank};
+
 use super::ReplayReducer;
-use crate::h_group::identity::is_trash_at;
-use crate::h_group::{
-    Card, CardId, Clue, HGroupMoveKind, HGroupProfile, HGroupRuleId, HistoricalView, IdentitySet,
-    ObservedEvent, PlayerId, PlayerView, Rank, chop, is_playable_at, push_signal, rule_enabled,
-    was_clued_before,
+use crate::{
+    HGroupProfile, IdentitySet,
+    h_group::{
+        hand::chop,
+        identity::{is_playable_at, is_trash_at},
+        journal::push_signal,
+        move_kind::HGroupMoveKind,
+        rules::{HGroupRuleId, rule_enabled},
+        turn_context::HistoricalView,
+        was_clued_before,
+    },
 };
 
 impl ReplayReducer {

@@ -1,26 +1,21 @@
 //! Observer inferences derived from one history replay.
 
-use crate::h_group::connection::ConnectionManager;
-use crate::h_group::model::ConventionCardState;
-use crate::h_group::model::HGroupCardInference;
-use crate::h_group::model::HGroupClueInterpretation;
-use hanabi_core::PlayerView;
-
-use hanabi_core::{CardId, ObservedEvent};
+use hanabi_core::{CardId, ObservedEvent, PlayerView};
 
 use super::{build_h_group_analysis, discard::convention_known_trash_discard};
 use crate::{
     HGroupProfile, LogicalDeductions,
     h_group::{
         action_schedule::ActionSchedule,
+        connection::ConnectionManager,
         h_group_phase,
         hand::chop,
         identity::is_playable_now,
         interpretation::{convention_card_inferences, infer_clue_to_self},
         model::{
-            CardSet, HGroupClueKind, HGroupConnection, HGroupConnectionKind,
-            HGroupConnectionPromise, HGroupIdentityStatus, HGroupInferences, HGroupPlayObligation,
-            HGroupState,
+            CardSet, ConventionCardState, HGroupCardInference, HGroupClueInterpretation,
+            HGroupClueKind, HGroupConnection, HGroupConnectionKind, HGroupConnectionPromise,
+            HGroupIdentityStatus, HGroupInferences, HGroupPlayObligation, HGroupState,
         },
         move_kind::HGroupMoveKind,
         rules::{HGroupRuleId, rule_enabled},
@@ -471,7 +466,7 @@ fn check_owner_read_model(
 ) {
     let view = deductions.view();
     debug_assert!(
-        crate::h_group::owner_knowledge_read_model(deductions, knowledge, inferred)
+        crate::h_group::epistemic::owner_knowledge_read_model(deductions, knowledge, inferred)
             .iter()
             .all(|card| {
                 let note = inferred.card(card.card);

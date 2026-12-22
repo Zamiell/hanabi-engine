@@ -1,22 +1,43 @@
 //! Phases 2 and 3 of a clue: its focus, its Play or Save reading and the
 //! connections that reading needs.
-use super::clue_connections::PlayCommit;
-use super::clue_fix::FixPhase;
-use super::{ClueEvent, ReplayEvent, ReplayReducer};
-use crate::h_group::identity::{is_delayed_at, is_trash_at};
-use crate::h_group::{
-    BluffTargetKind, Card, CardId, CardSet, Clue, ClueConnectionStep, ClueInterpretationHypothesis,
-    ClueInterpretationPlan, ConnectionPlanningContext, ConnectionTransitionReason,
-    CurrentClueTouches, EffectSource, HGroupClueInterpretation, HGroupClueKind,
-    HGroupConnectionKind, HGroupMoveKind, HGroupProfile, HGroupRuleId, HistoricalView, IdentitySet,
-    MAX_CLUE_TOKENS, PlayerId, PrimaryClueInputs, PromptableBeforeClue, Rank, SnapshotContext,
-    Suit, bluff_play_connects, bluff_target_kind_at, bluff_target_order_is_legal, chop,
-    claimed_identities_at_clue, elimination_finesse_card, finesse_position_id,
-    five_chop_moved_card, focus, interpretation, is_playable_at, primary, push_signal,
-    rule_enabled, snapshot_good_touch_identities, snapshot_play_identities,
-    snapshot_save_identities, was_clued_before_with,
+
+use hanabi_core::{Card, CardId, Clue, MAX_CLUE_TOKENS, PlayerId, Rank, Suit, record_clue_facts};
+
+use super::{
+    ClueEvent, ReplayEvent, ReplayReducer, clue_connections::PlayCommit, clue_fix::FixPhase,
 };
-use hanabi_core::record_clue_facts;
+use crate::{
+    HGroupProfile, IdentitySet,
+    h_group::{
+        bluff::{
+            BluffTargetKind, bluff_play_connects, bluff_target_kind_at, bluff_target_order_is_legal,
+        },
+        claims::claimed_identities_at_clue,
+        connection::ConnectionTransitionReason,
+        connection_planning::{
+            ConnectionPlanningContext, CurrentClueTouches, PromptableBeforeClue,
+        },
+        hand::{chop, finesse_position_id, five_chop_moved_card, focus},
+        identity::{is_delayed_at, is_playable_at, is_trash_at},
+        interpretation,
+        interpretation::{
+            SnapshotContext, elimination_finesse_card, snapshot_good_touch_identities,
+            snapshot_play_identities, snapshot_save_identities,
+        },
+        journal::push_signal,
+        ledger::EffectSource,
+        model::{
+            CardSet, ClueConnectionStep, ClueInterpretationHypothesis, HGroupClueInterpretation,
+            HGroupClueKind, HGroupConnectionKind,
+        },
+        move_kind::HGroupMoveKind,
+        primary,
+        primary::{ClueInterpretationPlan, PrimaryClueInputs},
+        rules::{HGroupRuleId, rule_enabled},
+        turn_context::HistoricalView,
+        was_clued_before_with,
+    },
+};
 
 impl ReplayReducer {
     #[expect(clippy::too_many_lines)]

@@ -288,7 +288,7 @@ pub(super) fn play_preserves_clue_for_free_teammate(
         };
         let future_inferred =
             infer_h_group_from_replay(&future_deductions, future_replay.clone(), profile);
-        if !crate::h_group::ActionWindow::from_inferences(
+        if !crate::h_group::action_schedule::ActionWindow::from_inferences(
             future_deductions.view(),
             &future_inferred,
         )
@@ -349,11 +349,12 @@ pub(in crate::h_group) fn can_park_surplus_five(
         .iter()
         .flatten()
         .filter(|card| {
-            crate::h_group::sight_of(source, **card)
-                .is_seen_as(|identity| crate::h_group::is_critical_save_identity(source, identity))
+            crate::h_group::identity::sight_of(source, **card).is_seen_as(|identity| {
+                crate::h_group::identity::is_critical_save_identity(source, identity)
+            })
         })
         .count();
-    let reserve = crate::h_group::ResourceSchedule::reserve(
+    let reserve = crate::h_group::plan::ResourceSchedule::reserve(
         u8::try_from(critical_saves).unwrap_or(u8::MAX),
         u8::try_from(inferred.must_clue.len()).unwrap_or(u8::MAX),
         false,
@@ -380,7 +381,7 @@ pub(super) fn early_game_clue_handoff_priority(
     discard: CardId,
 ) -> Option<i32> {
     let source = deductions.view();
-    crate::h_group::ResourceSchedule::discard_then_clue(source.clue_tokens, source.turn)?;
+    crate::h_group::plan::ResourceSchedule::discard_then_clue(source.clue_tokens, source.turn)?;
     let inferred = &analysis.inferences;
     if !analysis.replay.early_game
         || !rule_enabled(profile, HGroupRuleId::Stalling)
@@ -435,8 +436,11 @@ pub(super) fn early_game_clue_handoff_priority(
     let next_inferred = infer_h_group_from_replay(&next_deductions, next_replay, profile);
     let (next_discard, _) =
         scored_discard_candidate(next_deductions.view(), &next_inferred, profile)?;
-    if !crate::h_group::ActionWindow::from_inferences(next_deductions.view(), &next_inferred)
-        .is_free()
+    if !crate::h_group::action_schedule::ActionWindow::from_inferences(
+        next_deductions.view(),
+        &next_inferred,
+    )
+    .is_free()
         || next_inferred.chops[next.index()] != Some(next_discard)
         || convention_known_trash_discard(next_deductions.view(), &next_inferred).is_some()
     {
@@ -486,7 +490,7 @@ pub(super) fn deferred_teamwork_priority(
     discard: CardId,
 ) -> Option<i32> {
     let source = deductions.view();
-    crate::h_group::ResourceSchedule::discard_then_clue(source.clue_tokens, source.turn)?;
+    crate::h_group::plan::ResourceSchedule::discard_then_clue(source.clue_tokens, source.turn)?;
     if source.clue_tokens != 1 || !rule_enabled(profile, HGroupRuleId::SpecialFinesses) {
         return None;
     }

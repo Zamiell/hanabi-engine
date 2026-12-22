@@ -5,14 +5,14 @@
 //! identity claims, both for a finished replay (`IdentityClaims`) and at clue
 //! time (`claimed_identities_at_clue`).
 
-use super::super::blind_reverse_finesse_is_eligible;
-use super::{
-    Card, CardId, CardSet, Clue, ClueFacts, ConnectionManager, ConventionFacts, HGroupProfile,
-    HGroupRuleId, HistoricalHands, HistoricalView, IdentitySet, PlayerId, PlayerView, Rank, chop,
-    elimination_finesse_connection, is_playable_at, loaded_plan, pending_card_allows_identity,
-    rule_enabled,
-};
 use hanabi_core::IDENTITY_COUNT;
+
+use super::{
+    super::connection_planning::blind_reverse_finesse_is_eligible, Card, CardId, CardSet, Clue,
+    ClueFacts, ConnectionManager, ConventionFacts, HGroupProfile, HGroupRuleId, HistoricalHands,
+    HistoricalView, IdentitySet, PlayerId, PlayerView, Rank, chop, elimination_finesse_connection,
+    is_playable_at, loaded_plan, pending_card_allows_identity, rule_enabled,
+};
 
 /// The pre-clue position a snapshot reading is judged against: who gave the
 /// clue to whom, and what every player had been promised before it.

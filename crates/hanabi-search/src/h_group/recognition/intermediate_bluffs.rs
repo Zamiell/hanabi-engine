@@ -58,7 +58,7 @@ pub(in crate::h_group) fn apply_intermediate_bluff_effects(
     // blind-play Finesse Position at once, and a 1 never connects to a
     // number 3: nothing further is promised.
     // https://hanabi.github.io/level-13/#example-5---number-3-with-suit-connect-valid
-    let hidden_from_reactor = |hypothesis: &crate::h_group::ClueInterpretationHypothesis| {
+    let hidden_from_reactor = |hypothesis: &crate::h_group::model::ClueInterpretationHypothesis| {
         actor != view.observer
             && hypothesis.connection_steps.iter().any(|step| {
                 step.actor == actor && step.kind == crate::HGroupConnectionKind::Finesse

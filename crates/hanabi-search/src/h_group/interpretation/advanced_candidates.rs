@@ -111,7 +111,7 @@ pub(super) fn advanced_clue_candidates(
     let secured_finish = crate::h_group::decision::secured_finish_without_discard(view, replay);
     let endgame_stalling = view.deck_size <= view.hands.len() || secured_finish;
     // Severity 2: a Double Discard situation permits the same stalls.
-    let double_discard = crate::h_group::double_discard_identity(
+    let double_discard = crate::h_group::hand::double_discard_identity(
         view,
         chop(&replay.hands[view.observer.index()], gotten),
     )
@@ -167,7 +167,7 @@ pub(super) fn advanced_clue_candidates(
             .iter()
             .filter(|card| !previously_fixed.contains(card))
             .filter(|card| {
-                crate::h_group::sight_of(view, **card)
+                crate::h_group::identity::sight_of(view, **card)
                     .is_seen_as(|identity| is_playable_now(view, identity))
             })
             .count();
@@ -258,7 +258,7 @@ pub(super) fn advanced_clue_candidates(
                     && !replay.pending_connections.iter().any(|connection| {
                         connection.actor == target && connection.cards.contains(card)
                     })
-                    && crate::h_group::sight_of(view, *card)
+                    && crate::h_group::identity::sight_of(view, *card)
                         .is_seen_as(|identity| is_playable_now(view, identity))
             });
         // Cheap pre-filter only; recognition decides whether this is a Tempo
@@ -289,11 +289,13 @@ pub(super) fn advanced_clue_candidates(
                         && touched.iter().copied().any(|card| {
                             card != focus
                                 && !promptable.contains(&card)
-                                && crate::h_group::sight_of(view, card).is_seen_as(|connector| {
-                                    connector.suit == identity.suit
-                                        && usize::from(connector.rank.number()) > height
-                                        && connector.rank.number() < identity.rank.number()
-                                })
+                                && crate::h_group::identity::sight_of(view, card).is_seen_as(
+                                    |connector| {
+                                        connector.suit == identity.suit
+                                            && usize::from(connector.rank.number()) > height
+                                            && connector.rank.number() < identity.rank.number()
+                                    },
+                                )
                         })
                 });
         if unresolved_same_clue_connector {
@@ -367,7 +369,7 @@ pub(super) fn advanced_clue_candidates(
                 .copied()
                 .find(|card| !gotten.contains(card) && !touched.contains(card))
                 .is_none_or(|card| {
-                    crate::h_group::sight_of(view, card).is_seen_as(|identity| {
+                    crate::h_group::identity::sight_of(view, card).is_seen_as(|identity| {
                         card_is_trash(view, identity) || is_playable_now(view, identity)
                     })
                 });
@@ -819,7 +821,8 @@ fn false_two_save_on_five(
                 (!twos.is_empty() && !layout.contains(&interpretation.focus)).then_some(twos)
             });
             saved_twos.is_some_and(|twos| {
-                crate::h_group::sight_of(view, target_chop).may_be(|actual| !twos.contains(actual))
+                crate::h_group::identity::sight_of(view, target_chop)
+                    .may_be(|actual| !twos.contains(actual))
             })
         })
 }
@@ -859,7 +862,7 @@ fn out_of_order_shape(
                 && usize::from(identity.rank.number()) > height + 1
                 && touched.iter().copied().any(|card| {
                     card != focus
-                        && crate::h_group::sight_of(view, card).is_seen_as(|candidate| {
+                        && crate::h_group::identity::sight_of(view, card).is_seen_as(|candidate| {
                             candidate.suit == identity.suit
                                 && candidate.rank.number() > u8::try_from(height).unwrap_or(0)
                                 && candidate.rank.number() < identity.rank.number()

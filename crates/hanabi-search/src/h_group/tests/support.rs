@@ -1,4 +1,8 @@
 use super::*;
+use crate::{
+    LogicalDeductions,
+    h_group::decision::{infer_h_group, select_h_group_action},
+};
 
 /// Rolls `state` forward with the H-Group policy, returning every action taken.
 pub(super) fn continuation_to_terminal(

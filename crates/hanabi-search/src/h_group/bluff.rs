@@ -1,8 +1,10 @@
 //! Shared Bluff semantics used by candidate generation and history replay.
 
+use hanabi_core::{Card, CardId, Clue, PlayerId, PlayerView, Rank};
+
 use super::{
-    Card, CardId, CardSet, Clue, ConnectionManager, HGroupConnectionKind, PlayerId, PlayerView,
-    Rank,
+    connection::ConnectionManager,
+    model::{CardSet, HGroupConnectionKind},
 };
 
 /// Literal identity established by the clue itself is safe evidence for an
@@ -19,7 +21,7 @@ pub(super) fn literal_identity_through(view: &PlayerView, card: CardId, turn: u3
 /// own card) the one identity its clues and Good Touch leave.
 pub(super) fn connector_identity_before(
     view: &PlayerView,
-    facts: &super::ConventionFacts,
+    facts: &super::facts::ConventionFacts,
     card: CardId,
     turn: u32,
 ) -> Option<Card> {

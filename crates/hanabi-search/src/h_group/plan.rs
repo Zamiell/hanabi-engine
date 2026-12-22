@@ -190,7 +190,7 @@ pub struct ProjectionEvidence {
     /// Promised identities assumed while modeling another player's view.
     /// These are not observed identities or exhaustive-world proofs.
     pub assumptions: Vec<PerspectiveAssumption>,
-    pub dependencies: Vec<super::DependencyAssessment>,
+    pub dependencies: Vec<super::projection_requirements::DependencyAssessment>,
     pub steps: Vec<PlanStep>,
     pub alternatives: Vec<ConditionalAlternative>,
     pub frontier: PlanFrontier,
@@ -198,7 +198,7 @@ pub struct ProjectionEvidence {
     /// A false BDR assessment excludes bottom-deck risk, not last-copy risk.
     pub unresolved_discard: Option<UnresolvedDiscard>,
     pub resources: ResourceSchedule,
-    pub windows: Vec<super::ActionWindow>,
+    pub windows: Vec<super::action_schedule::ActionWindow>,
     /// Equal elapsed-turn evaluations; the full continuation is retained.
     pub checkpoints: Vec<crate::RotationCheckpoint>,
     /// Exhaustive clue-touch alternatives. These are mutually exclusive,
@@ -626,15 +626,15 @@ impl ConditionalPlan {
     }
     pub(super) fn assess_dependencies(
         &mut self,
-        dependencies: Vec<super::DependencyAssessment>,
+        dependencies: Vec<super::projection_requirements::DependencyAssessment>,
     ) -> bool {
-        let supported = dependencies
-            .iter()
-            .all(|assessment| assessment.status == super::DependencyStatus::Supported);
+        let supported = dependencies.iter().all(|assessment| {
+            assessment.status == super::projection_requirements::DependencyStatus::Supported
+        });
         self.evidence.dependencies.extend(dependencies);
         supported
     }
-    pub(super) fn record_window(&mut self, window: super::ActionWindow) {
+    pub(super) fn record_window(&mut self, window: super::action_schedule::ActionWindow) {
         self.evidence.windows.push(window);
     }
     pub(super) fn new(tokens: u8) -> Self {

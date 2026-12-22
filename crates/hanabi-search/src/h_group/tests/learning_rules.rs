@@ -1,4 +1,17 @@
+use hanabi_core::{Card, CardId, Clue, PlayerId, Rank, Suit};
+
 use super::*;
+use crate::{
+    HGroupProfile, LogicalDeductions,
+    h_group::{
+        decision::infer_h_group,
+        hand::{chop, focus},
+        interpretation::h_group_clue_candidates,
+        levels::H_GROUP_LEVELS,
+        model::CardSet,
+        move_kind::HGroupMoveKind,
+    },
+};
 
 #[test]
 fn learning_path_metadata_covers_every_cumulative_level() {

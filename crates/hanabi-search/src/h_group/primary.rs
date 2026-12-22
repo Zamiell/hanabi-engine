@@ -1,6 +1,7 @@
 use hanabi_core::{Card, CardId, Clue, ClueFacts, Rank};
 
-use super::{HGroupClueInterpretation, HGroupClueKind, HGroupSaveKind, IdentitySet};
+use super::model::{HGroupClueInterpretation, HGroupClueKind, HGroupSaveKind};
+use crate::IdentitySet;
 
 /// Once every remaining identity has a positively clued, accounted-for copy,
 /// clues only spend time. New collateral touches do not create play promises.

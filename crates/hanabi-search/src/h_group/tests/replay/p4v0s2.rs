@@ -1,4 +1,25 @@
+use hanabi_core::{Card, CardId, Clue, Rank, Suit};
+
 use super::*;
+use crate::{
+    ConventionRejectionReason, HGroupProfile, IdentitySet, LogicalDeductions,
+    h_group::{
+        candidate::CluePurpose,
+        decision::{
+            analyze_h_group_convention, infer_h_group, infer_h_group_from_replay,
+            ordered_h_group_actions, select_h_group_action,
+        },
+        interpretation::{convention_card_inferences, h_group_clue_candidates},
+        model::{HGroupClueKind, PerspectiveDepth},
+        move_kind::HGroupMoveKind,
+        perspective::{PerspectiveProjector, ProspectiveTransition},
+        prospective::{
+            projected_h_group_replay, prospective_clue_hazard,
+            prospective_clue_primary_interpretation, prospective_clue_view,
+            prospective_team_clue_signal_kinds,
+        },
+    },
+};
 
 #[test]
 fn reviewed_rank_two_opening_queues_purple_before_an_early_five_save() {
@@ -362,7 +383,7 @@ fn counterfactual_finesse_checks_the_rest_of_alices_hand() {
         let interpretation = |fixture: &HanabiLiveReplay| {
             let state = position(fixture, 36);
             let view = state.view_for(DONALD).unwrap();
-            crate::h_group::prospective_clue_primary_interpretation(
+            crate::h_group::prospective::prospective_clue_primary_interpretation(
                 &view,
                 HGroupProfile::Max,
                 BOB,
@@ -997,7 +1018,7 @@ fn cathy_does_not_stomp_donalds_pending_purple_finesse() {
         "the Early Save stays admitted, but must not displace the playable-chop clue"
     );
     assert_eq!(
-        crate::h_group::choose_follow_up(
+        crate::h_group::symbolic_line::choose_follow_up(
             deductions.view(),
             &deductions,
             HGroupProfile::Max,

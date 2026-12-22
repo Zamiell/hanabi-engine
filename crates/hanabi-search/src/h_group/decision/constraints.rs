@@ -162,7 +162,7 @@ pub(super) fn clue_protects_chop(
     view: &PlayerView,
     profile: HGroupProfile,
     inferred: &HGroupInferences,
-    candidate: &crate::h_group::ClueProposal,
+    candidate: &crate::h_group::candidate::ClueProposal,
 ) -> bool {
     let target = candidate.target();
     inferred.chops[target.index()].is_some_and(|chop| {
@@ -224,7 +224,7 @@ pub(in crate::h_group) fn emergency_discard_is_required(
     // clue Cathy instead of playing r1 and leaving Cathy to discard a 2.
     !replay.has_visible_due_play(view, target)
         && projected_h_group_replay(view, profile, target).is_some_and(|(d, r)| {
-            crate::h_group::infer_h_group_from_replay(&d, r, profile)
+            crate::h_group::decision::infer_h_group_from_replay(&d, r, profile)
                 .playable_now
                 .is_empty()
         })
@@ -264,7 +264,7 @@ pub(super) fn known_play_occupies_next_player(
         }
         let after = ProspectiveTransition::play(view, view.observer, note.card, identity, true);
         projected_h_group_replay(&after, profile, target).is_some_and(|(d, r)| {
-            let notes = crate::h_group::infer_h_group_from_replay(&d, r, profile);
+            let notes = crate::h_group::decision::infer_h_group_from_replay(&d, r, profile);
             !notes.playable_now.is_empty() && !notes.must_clue.contains(&target)
         })
     })
@@ -281,7 +281,7 @@ pub(super) fn emergency_chop_needs_protection(
         return false;
     }
     if projected_h_group_replay(view, profile, target).is_some_and(|(d, r)| {
-        let target_notes = crate::h_group::infer_h_group_from_replay(&d, r, profile);
+        let target_notes = crate::h_group::decision::infer_h_group_from_replay(&d, r, profile);
         !target_notes.playable_now.is_empty()
             || convention_known_trash_discard(d.view(), &target_notes).is_some()
     }) {

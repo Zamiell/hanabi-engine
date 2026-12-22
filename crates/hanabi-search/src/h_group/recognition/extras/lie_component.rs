@@ -6,7 +6,7 @@ use super::{
     HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, IdentitySet, PlayerId, PlayerView,
     PromiseId, RequiredFix, chop, focus, is_playable_at, push_signal,
 };
-use crate::h_group::EffectSource;
+use crate::h_group::ledger::EffectSource;
 
 #[derive(Clone, Debug)]
 pub(super) struct ExtendedFinessePlan {

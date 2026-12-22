@@ -87,7 +87,7 @@ pub(in crate::h_group) fn apply_elimination_effects(
                     *giver,
                     Some(*target),
                     if touched.iter().all(|card| {
-                        crate::h_group::sight_of(view, *card)
+                        crate::h_group::identity::sight_of(view, *card)
                             .is_seen_as(|identity| is_trash_at(stack_heights, identity))
                     }) {
                         HGroupMoveKind::TrashTouchElimination
@@ -265,7 +265,8 @@ fn known_copies_outside_hand(
         .filter(|entry| matches!(entry.event,
             ObservedEvent::Played { identity: card, .. } | ObservedEvent::Discarded { identity: card, .. } if card == identity
         )).count();
-    let historical = crate::h_group::HistoricalView::new(view, context.entry.turn + 1);
+    let historical =
+        crate::h_group::turn_context::HistoricalView::new(view, context.entry.turn + 1);
     removed
         + context
             .after

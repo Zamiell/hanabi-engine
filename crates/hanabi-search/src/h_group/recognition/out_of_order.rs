@@ -98,17 +98,19 @@ pub(in crate::h_group) fn apply_out_of_order_effects(
         return;
     }
     if let Some(card) = interpretation.map(|clue| clue.focus).filter(|card| {
-        crate::h_group::sight_of(view, *card).is_seen_as(|identity| {
+        crate::h_group::identity::sight_of(view, *card).is_seen_as(|identity| {
             identity.rank.number() > stack_heights[identity.suit.index()] + 1
                 && touched.iter().any(|candidate| {
                     candidate != card
                         && interpretation
                             .is_some_and(|clue| !clue.previously_gotten.contains(candidate))
-                        && crate::h_group::sight_of(view, *candidate).is_seen_as(|lower| {
-                            lower.suit == identity.suit
-                                && lower.rank.number() < identity.rank.number()
-                                && lower.rank.number() > stack_heights[identity.suit.index()]
-                        })
+                        && crate::h_group::identity::sight_of(view, *candidate).is_seen_as(
+                            |lower| {
+                                lower.suit == identity.suit
+                                    && lower.rank.number() < identity.rank.number()
+                                    && lower.rank.number() > stack_heights[identity.suit.index()]
+                            },
+                        )
                 })
         })
     }) {

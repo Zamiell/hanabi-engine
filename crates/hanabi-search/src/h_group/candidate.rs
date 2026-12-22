@@ -1,6 +1,6 @@
 use hanabi_core::{Action, CardId, PlayerId};
 
-use super::HGroupMoveKind;
+use super::move_kind::HGroupMoveKind;
 use crate::ClueRecognition;
 
 /// Base clue scores that several conventions share or compare against. Higher
@@ -345,7 +345,7 @@ impl ClueProposal {
         self.semantics.line.convention_connection_steps
     }
 
-    pub(super) fn set_compiled_line(&mut self, outcome: &super::LineOutcome) {
+    pub(super) fn set_compiled_line(&mut self, outcome: &super::outcome::LineOutcome) {
         self.semantics.line.action_coverage =
             u8::try_from(outcome.action_coverage).unwrap_or(u8::MAX);
         self.semantics.line.convention_action_count = outcome

@@ -1,4 +1,8 @@
 use super::*;
+use crate::{
+    LogicalDeductions,
+    h_group::{decision::infer_h_group, interpretation::h_group_clue_candidates},
+};
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

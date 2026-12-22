@@ -1,8 +1,11 @@
+use hanabi_core::{Card, CardId, Clue, PlayerId, PlayerView, Rank};
+
 use super::{
-    Card, CardId, CardSet, Clue, HGroupCardInference, HGroupIdentityStatus, HGroupProfile,
-    HGroupState, IdentitySet, PlayerId, PlayerView, Rank, is_critical_save_identity,
-    prospective_clue_view, subjective_convention_cards,
+    identity::is_critical_save_identity,
+    model::{CardSet, HGroupCardInference, HGroupIdentityStatus, HGroupState},
+    prospective::{prospective_clue_view, subjective_convention_cards},
 };
+use crate::{HGroupProfile, IdentitySet};
 
 /// Convention-aware value of the negative information supplied by a clue.
 ///
@@ -186,8 +189,9 @@ fn identity_relevance(source: &PlayerView, identity: Card) -> u16 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use hanabi_core::{GameStatus, Suit};
+
+    use super::*;
 
     #[test]
     fn rank_information_can_beat_redundant_color_information() {

@@ -2,11 +2,16 @@
 //! <https://hanabi.github.io/level-11/#the-pang-of-guilt>
 //! <https://hanabi.github.io/level-11/#bluffs-through-already-clued-cards>
 
+use hanabi_core::{Action, PlayerId};
+
 use super::{
-    ClueProposal, CluePurpose, HGroupProfile, HGroupRuleId, IdentitySet, LogicalDeductions,
-    PlayerId, compiled_baseline_team, finesse_position, is_playable_now, rule_enabled,
+    candidate::{ClueProposal, CluePurpose},
+    hand::finesse_position,
+    identity::is_playable_now,
+    prospective::compiled_baseline_team,
+    rules::{HGroupRuleId, rule_enabled},
 };
-use hanabi_core::Action;
+use crate::{HGroupProfile, IdentitySet, LogicalDeductions};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct PositionalValue {

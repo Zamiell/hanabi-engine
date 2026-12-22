@@ -2,7 +2,10 @@ use core::ops::Range;
 
 use hanabi_core::CardId;
 
-use super::{CardKnowledgeEffect, HGroupRuleId, RulePhase};
+use super::{
+    knowledge_effects::CardKnowledgeEffect,
+    rules::{HGroupRuleId, RulePhase},
+};
 
 /// Convention-state domains changed by one rule proposal.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

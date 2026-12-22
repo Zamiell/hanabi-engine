@@ -6,7 +6,7 @@ use hanabi_core::{
 };
 
 use super::ReplayReducer;
-use crate::h_group::{CardSet, finesse_position_id, sight_of};
+use crate::h_group::{hand::finesse_position_id, identity::sight_of, model::CardSet};
 
 pub(super) struct DemonstratedLayer {
     pub(super) clue_index: usize,

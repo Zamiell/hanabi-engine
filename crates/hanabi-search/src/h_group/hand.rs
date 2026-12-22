@@ -1,6 +1,6 @@
 use hanabi_core::{Card, CardId, Clue, ObservedCard, PlayerId, PlayerView, last_action};
 
-use super::CardSet;
+use super::model::CardSet;
 
 /// The starting hand size ([`hanabi_core::hand_size`]) at a table of
 /// `players`, as views count them.
@@ -156,7 +156,7 @@ pub(super) fn double_discard_identity(view: &PlayerView, chop: Option<CardId>) -
         .flatten()
         .any(|card| card.identity == Some(identity));
     (removed + 1 == usize::from(identity.rank.copies())
-        && !super::card_is_trash(view, identity)
+        && !super::identity::card_is_trash(view, identity)
         && !visible_elsewhere
         && chop.clues.allows(identity))
     .then_some(identity)

@@ -1,6 +1,9 @@
 use hanabi_core::{Card, CardId, PlayerView, Rank};
 
-use super::{CardSet, ConventionFacts, HGroupCardInference};
+use super::{
+    facts::ConventionFacts,
+    model::{CardSet, HGroupCardInference},
+};
 
 /// What a view shows of one card.
 ///

@@ -1,8 +1,15 @@
-use super::model::FixObligation;
-use super::*;
-use hanabi_core::{Action, FullState, GameEvent, PlayerView, standard_deck};
-use hanabi_protocol::HanabiLiveReplay;
 use std::collections::HashMap;
+
+use hanabi_core::{
+    Action, CardId, Clue, FullState, GameEvent, PlayerView, Rank, Suit, standard_deck,
+};
+use hanabi_protocol::HanabiLiveReplay;
+
+use super::{model::FixObligation, *};
+use crate::{
+    HGroupProfile,
+    h_group::{decision::analyze_h_group_convention, interpretation::h_group_clue_candidates},
+};
 
 const MAX_TEST_CONTINUATION_TURNS: usize = 512;
 

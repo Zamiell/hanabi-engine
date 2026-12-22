@@ -1,12 +1,25 @@
 //! Plays and discards: the promises they fulfil, decline or disprove.
+
+use hanabi_core::{Card, CardId, ObservedEvent, ObservedHistoryEntry, PlayerId, Rank};
+
 use super::{DiscardEvent, PlayEvent, ReplayEvent, ReplayReducer};
-use crate::h_group::identity::is_trash_at;
-use crate::h_group::{
-    Card, CardId, CardSet, ClueConnectionStep, ClueInterpretationHypothesis, ConnectionObligation,
-    ConnectionTransitionReason, EffectSource, HGroupClueKind, HGroupConnectionKind, HGroupMoveKind,
-    HGroupRuleId, IdentitySet, ObservedEvent, ObservedHistoryEntry, PlayerId, PromiseId, Rank,
-    SubjectiveReplayRequest, chop, finesse_position_id, push_signal, remove_card, rule_enabled,
-    subjective_action_context_before, unique_in_order, was_clued_before,
+use crate::{
+    IdentitySet,
+    h_group::{
+        connection::{ConnectionObligation, ConnectionTransitionReason, PromiseId},
+        hand::{chop, finesse_position_id, remove_card},
+        identity::is_trash_at,
+        journal::push_signal,
+        ledger::EffectSource,
+        model::{
+            CardSet, ClueConnectionStep, ClueInterpretationHypothesis, HGroupClueKind,
+            HGroupConnectionKind, unique_in_order,
+        },
+        move_kind::HGroupMoveKind,
+        prospective::{SubjectiveReplayRequest, subjective_action_context_before},
+        rules::{HGroupRuleId, rule_enabled},
+        was_clued_before,
+    },
 };
 
 impl ReplayReducer {
@@ -441,7 +454,9 @@ impl ReplayReducer {
                     .facts()
                     .known_identity_before(*card, frame.entry.turn)
             });
-            known.is_some_and(|known| crate::h_group::is_playable_at(self.stack_heights, known))
+            known.is_some_and(|known| {
+                crate::h_group::identity::is_playable_at(self.stack_heights, known)
+            })
         });
         next_has_known_play.then_some(identity)
     }

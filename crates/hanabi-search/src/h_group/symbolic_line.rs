@@ -1,12 +1,13 @@
 use hanabi_core::{Action, Card, CardId, Clue, PlayerId, PlayerView};
 
-use crate::{LogicalDeductions, SymbolicLineOutcome};
-
 use super::{
-    ConditionalPlan, HGroupProfile, PerspectiveDepth, PerspectiveProjector, PlanFrontier,
-    ProjectedAction, ProjectedConsequences, ProspectiveTransition, infer_h_group_from_replay,
-    is_playable_now, select_h_group_action,
+    decision::{infer_h_group_from_replay, select_h_group_action},
+    identity::is_playable_now,
+    model::PerspectiveDepth,
+    perspective::{PerspectiveProjector, ProspectiveTransition},
+    plan::{ConditionalPlan, PlanFrontier, ProjectedAction, ProjectedConsequences},
 };
+use crate::{HGroupProfile, LogicalDeductions, SymbolicLineOutcome};
 
 // Bound exhaustive reveal work, not convention alternatives: when this budget
 // cannot cover a domain, retain an explicit frontier rather than sampling it.
@@ -35,7 +36,7 @@ pub(crate) fn project_h_group_projection(
     root: Action,
     limit: u8,
     control: &crate::AnalysisControl,
-) -> Result<(SymbolicLineOutcome, super::ProjectionEvidence), crate::AnalysisStopped> {
+) -> Result<(SymbolicLineOutcome, super::plan::ProjectionEvidence), crate::AnalysisStopped> {
     let _trace_root = crate::diagnostics::root(root);
     let plan = project_h_group_plan_with_control::<true>(source, profile, root, limit, control)?;
     Ok((plan.summarize(), plan.into_evidence()))
@@ -67,7 +68,7 @@ fn project_h_group_plan_with_control<const REUSE_SELECTED: bool>(
 ) -> Result<ConditionalPlan, crate::AnalysisStopped> {
     // A projection replays the same histories from many perspectives. Share
     // them for this projection when no enclosing analysis already does.
-    let _memo = super::begin_analysis_replay_memo();
+    let _memo = super::replay_memo::begin_analysis_replay_memo();
     continue_plan::<REUSE_SELECTED>(
         &PlanContext::new(source, profile, root, limit, control),
         source.clone(),
@@ -86,7 +87,7 @@ pub(crate) fn project_leaf_projection(
     profile: HGroupProfile,
     root: Action,
     control: &crate::AnalysisControl,
-) -> Result<(SymbolicLineOutcome, super::ProjectionEvidence), crate::AnalysisStopped> {
+) -> Result<(SymbolicLineOutcome, super::plan::ProjectionEvidence), crate::AnalysisStopped> {
     let plan = continue_plan::<true>(
         &PlanContext::new(source, profile, root, LEAF_ACTION_LIMIT, control),
         source.clone(),
@@ -287,7 +288,7 @@ fn continue_plan<const REUSE_SELECTED: bool>(
             }
         }
         let actor_inferences = infer_h_group_from_replay(&actor_deductions, actor_replay, profile);
-        plan.record_window(super::ActionWindow::from_inferences(
+        plan.record_window(super::action_schedule::ActionWindow::from_inferences(
             actor_deductions.view(),
             &actor_inferences,
         ));
@@ -305,7 +306,7 @@ fn continue_plan<const REUSE_SELECTED: bool>(
         // but cannot reveal that draw's physical identity to the root observer.
         // Stop before crediting a successful play, discard token, or new draw.
         let unresolved_draw = matches!(current, Action::Play(card) | Action::Discard(card)
-            if super::sight_of(&public, card).is_hidden()
+            if super::identity::sight_of(&public, card).is_hidden()
                 && !source.hands.iter().flatten().any(|known| known.id == card));
         let transition = (!unresolved_draw)
             .then(|| {
@@ -484,13 +485,15 @@ fn clue_admission(
     plan: &mut ConditionalPlan,
     (actor, current): (PlayerId, Action),
     actor_deductions: &LogicalDeductions,
-    actor_replay: &super::HGroupState,
+    actor_replay: &super::model::HGroupState,
     strategic: bool,
 ) -> Result<ClueAdmission, crate::AnalysisStopped> {
     let profile = cx.profile;
-    let compiled = super::with_prospective_analysis_cache(actor_deductions.view(), profile, || {
-        super::candidate_pipeline::compile(actor_deductions, profile, actor_replay)
-    });
+    let compiled = super::prospective::with_prospective_analysis_cache(
+        actor_deductions.view(),
+        profile,
+        || super::candidate_pipeline::compile(actor_deductions, profile, actor_replay),
+    );
     let admitted = compiled
         .admitted
         .iter()
@@ -517,18 +520,18 @@ fn clue_admission(
     let Some(checks) = checks else {
         return Ok(proceed);
     };
-    let requirement = super::ProjectionRequirement {
+    let requirement = super::projection_requirements::ProjectionRequirement {
         actor,
         action: current,
         evidence_turn: public.turn,
-        kind: super::ProjectionRequirementKind::ClueAdmission { checks },
+        kind: super::projection_requirements::ProjectionRequirementKind::ClueAdmission { checks },
     };
     let assessment = super::projection_requirements::assess(public, &requirement);
     if strategic
         && plan.len() > 0
         && matches!(
             assessment.status,
-            super::DependencyStatus::Conditional { .. }
+            super::projection_requirements::DependencyStatus::Conditional { .. }
         )
         // Only the check the forecaster's own hidden card leaves
         // open; other open checks still stop the forecast.
@@ -627,7 +630,7 @@ fn record_unresolved_discard(
     public: &PlayerView,
     plan: &mut ConditionalPlan,
     (actor, card): (PlayerId, CardId),
-    actor_inferences: &super::HGroupInferences,
+    actor_inferences: &super::model::HGroupInferences,
     reading: Option<&ObserverReading>,
     strategic: bool,
 ) {
@@ -636,7 +639,7 @@ fn record_unresolved_discard(
         super::chop_safety::discard_domain(deductions, source_inferred, profile, card).is_none_or(
             |identities| {
                 identities.iter().any(|identity| {
-                    super::is_eventually_useful(public, identity)
+                    super::identity::is_eventually_useful(public, identity)
                         // Losing a last copy is a distinct critical-card
                         // risk, not a risk that its other copy is bottom
                         // deck. Do not count unknown 5s as BDR evidence.
@@ -654,16 +657,15 @@ fn record_unresolved_discard(
             },
         )
     });
-    let required_protection = super::projected_h_group_replay(public, profile, actor).is_some_and(
-        |(deductions, replay)| {
+    let required_protection = super::prospective::projected_h_group_replay(public, profile, actor)
+        .is_some_and(|(deductions, replay)| {
             super::decision::emergency_discard_is_required(
                 deductions.view(),
                 actor_inferences,
                 &replay,
                 profile,
             )
-        },
-    );
+        });
     plan.record_unresolved_discard(
         card,
         risk,
@@ -750,10 +752,10 @@ pub(super) fn important_discard(
     source: &PlayerView,
     profile: HGroupProfile,
     card: CardId,
-) -> (Option<super::SavePrincipleViolation>, Option<Card>) {
-    use super::SavePrincipleViolation as Loss;
+) -> (Option<super::plan::SavePrincipleViolation>, Option<Card>) {
+    use super::plan::SavePrincipleViolation as Loss;
     let observed = source.identity(card);
-    if observed.is_some_and(|identity| !super::is_eventually_useful(source, identity)) {
+    if observed.is_some_and(|identity| !super::identity::is_eventually_useful(source, identity)) {
         return (None, None);
     }
     if observed.is_some_and(|identity| source.is_last_copy(identity)) {
@@ -762,7 +764,7 @@ pub(super) fn important_discard(
     let Ok(deductions) = LogicalDeductions::new(source.clone()) else {
         return (None, None);
     };
-    let inferred = super::infer_h_group(&deductions, profile);
+    let inferred = super::decision::infer_h_group(&deductions, profile);
     // A known replacement can support an intentional transfer. Merely having
     // an unknown slot which COULD contain another copy cannot justify a loss.
     let known = |id| {
@@ -773,7 +775,7 @@ pub(super) fn important_discard(
     let Some(identity) = known(card) else {
         return (None, None);
     };
-    if !super::is_eventually_useful(source, identity) {
+    if !super::identity::is_eventually_useful(source, identity) {
         return (None, None);
     }
     // Physical last-copy loss includes 5s, unlike the non-5 Critical Save
@@ -805,7 +807,7 @@ pub(super) fn important_discard(
         .hands
         .iter()
         .flat_map(|hand| {
-            let position = super::finesse_position(hand, gotten, 0).map(|card| card.id);
+            let position = super::hand::finesse_position(hand, gotten, 0).map(|card| card.id);
             hand.iter()
                 .filter(move |candidate| {
                     super::was_clued_before(source, source.turn, candidate.id)
@@ -841,7 +843,7 @@ fn final_assessment(
 #[cfg(test)]
 fn has_unresolved_requirement(
     source: &PlayerView,
-    inferred: &super::HGroupInferences,
+    inferred: &super::model::HGroupInferences,
     action: Action,
 ) -> bool {
     inferred
@@ -850,14 +852,14 @@ fn has_unresolved_requirement(
         .filter(|requirement| requirement.action == action)
         .any(|requirement| {
             super::projection_requirements::assess(source, requirement).status
-                != super::DependencyStatus::Supported
+                != super::projection_requirements::DependencyStatus::Supported
         })
 }
 
 pub(super) fn apply_symbolic_action(
     source: &PlayerView,
     actor_deductions: &LogicalDeductions,
-    actor_inferences: &super::HGroupInferences,
+    actor_inferences: &super::model::HGroupInferences,
     actor: PlayerId,
     action: Action,
 ) -> Option<(PlayerView, ProjectedConsequences)> {
@@ -900,7 +902,7 @@ pub(super) fn apply_symbolic_action(
 fn symbolic_identity(
     source: &PlayerView,
     deductions: &LogicalDeductions,
-    inferences: &super::HGroupInferences,
+    inferences: &super::model::HGroupInferences,
     card: CardId,
 ) -> Option<Card> {
     source.identity(card).or_else(|| {
@@ -916,11 +918,11 @@ fn symbolic_identity(
 }
 
 /// The root observer's own deductions and convention reading of a position.
-type ObserverReading = (LogicalDeductions, super::HGroupInferences);
+type ObserverReading = (LogicalDeductions, super::model::HGroupInferences);
 
 fn observer_reading(source: &PlayerView, profile: HGroupProfile) -> Option<ObserverReading> {
     let deductions = LogicalDeductions::new(source.clone()).ok()?;
-    let inferred = super::infer_h_group(&deductions, profile);
+    let inferred = super::decision::infer_h_group(&deductions, profile);
     Some((deductions, inferred))
 }
 
@@ -938,7 +940,7 @@ fn safe_discard_domain(
     let domain = super::chop_safety::discard_domain(deductions, inferred, profile, card)?;
     domain
         .all_nonempty(|identity| {
-            !super::is_eventually_useful(source, identity)
+            !super::identity::is_eventually_useful(source, identity)
                 || source
                     .hands
                     .iter()

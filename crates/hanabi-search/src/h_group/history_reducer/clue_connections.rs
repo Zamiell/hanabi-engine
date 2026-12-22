@@ -1,14 +1,29 @@
 //! Phase 4 of a clue: committing a Play reading's connection graph, now
 //! or once later evidence settles it.
+
+use hanabi_core::{Card, CardId, Clue, ObservedHistoryEntry, PlayerView};
+
 use super::{ClueEvent, ReplayEvent, ReplayReducer};
-use crate::h_group::identity::is_trash_at;
-use crate::h_group::{
-    Card, CardId, CardSet, Clue, ClueConnectionStep, ConnectionObligation,
-    ConnectionPlanningContext, ConventionJournal, CurrentClueTouches, EffectSource,
-    HGroupClueInterpretation, HGroupClueKind, HGroupConnectionKind, HGroupMoveKind, HGroupRuleId,
-    HistoricalView, IdentitySet, ObservedHistoryEntry, PlayerView, PromiseId, PromptableBeforeClue,
-    bluff_play_connects, finesse_position_id, push_signal, reconcile_connection_fact_lifecycles,
-    rule_enabled,
+use crate::{
+    IdentitySet,
+    h_group::{
+        bluff::bluff_play_connects,
+        connection::{ConnectionObligation, PromiseId},
+        connection_planning::{
+            ConnectionPlanningContext, CurrentClueTouches, PromptableBeforeClue,
+        },
+        hand::finesse_position_id,
+        identity::is_trash_at,
+        journal::{ConventionJournal, push_signal},
+        ledger::{EffectSource, reconcile_connection_fact_lifecycles},
+        model::{
+            CardSet, ClueConnectionStep, HGroupClueInterpretation, HGroupClueKind,
+            HGroupConnectionKind,
+        },
+        move_kind::HGroupMoveKind,
+        rules::{HGroupRuleId, rule_enabled},
+        turn_context::HistoricalView,
+    },
 };
 
 /// The Play reading selected for a clue, handed to the commit phase.

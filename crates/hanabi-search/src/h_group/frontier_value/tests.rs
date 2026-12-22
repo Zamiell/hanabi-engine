@@ -91,7 +91,7 @@ fn reviewed_red_line_save_credits_negative_information_play() {
             .unwrap();
         let before = infer_h_group_from_replay(&before.0, before.1, HGroupProfile::Max);
         assert!(!before.playable_now.contains(&r4));
-        let after = super::super::compiled_prospective_clue(
+        let after = super::super::prospective::compiled_prospective_clue(
             &view,
             HGroupProfile::Max,
             target,
@@ -297,20 +297,20 @@ fn reviewed_blue_two_opportunity_beats_a_surplus_five_token() {
     let b2 = Card::new(Suit::Blue, Rank::Two);
     // Build the reviewed prefix with blank draws, exactly as Donald
     // projects it. Later actual draws can change Cathy's available turn.
-    let after = super::super::ProspectiveTransition::clue(
+    let after = super::super::perspective::ProspectiveTransition::clue(
         &view,
         PlayerId::new(1),
         Clue::Suit(Suit::Blue),
         &[hanabi_core::CardId::new(30)],
     );
-    let after = super::super::ProspectiveTransition::play(
+    let after = super::super::perspective::ProspectiveTransition::play(
         &after,
         PlayerId::new(0),
         hanabi_core::CardId::new(1),
         Card::new(Suit::Red, Rank::Three),
         true,
     );
-    let mut after = super::super::ProspectiveTransition::play(
+    let mut after = super::super::perspective::ProspectiveTransition::play(
         &after,
         PlayerId::new(1),
         hanabi_core::CardId::new(30),

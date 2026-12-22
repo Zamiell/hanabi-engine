@@ -69,7 +69,7 @@ pub(in crate::h_group) fn apply_level_two_effects(
         // What was visible at the clue, not what a later play revealed: a
         // reader's own card that has since been played must not relabel the
         // clue that touched it (p4v0s1 #11).
-        crate::h_group::HistoricalView::new(view, entry.turn)
+        crate::h_group::turn_context::HistoricalView::new(view, entry.turn)
             .identity(focus)
             .filter(|identity| !is_playable_now(view, *identity))
             .map(|identity| (focus, identity))

@@ -8,7 +8,7 @@ use super::{
     compiled_prospective_clue, infer_h_group_from_replay, is_playable_now,
     prospective_baseline_projection, prospective_clue_view, replay_identity_is_queued,
 };
-use crate::h_group;
+use crate::h_group::{self, identity::sight_of};
 
 pub(in crate::h_group) fn prospective_clue_has_unsafe_connection(
     source: &PlayerView,
@@ -65,9 +65,9 @@ pub(in crate::h_group) fn project_recipient_arrival(
         let (deductions, replay) = PerspectiveProjector::new(&position, profile)
             .project(actor, PerspectiveDepth::NestedRecipients)?;
         let inferred = infer_h_group_from_replay(&deductions, replay, profile);
-        let action = h_group::select_h_group_action(&deductions, profile)?;
+        let action = h_group::decision::select_h_group_action(&deductions, profile)?;
         if let Action::Play(card) = action
-            && h_group::sight_of(&position, card).is_seen_as(|identity| {
+            && sight_of(&position, card).is_seen_as(|identity| {
                 touched.iter().any(|touched| {
                     *touched != card && position.identity(*touched) == Some(identity)
                 })
@@ -103,22 +103,23 @@ pub(in crate::h_group) fn prospective_anxiety_play(
     clue: Clue,
     touched: &[CardId],
 ) -> Option<CardId> {
-    if source.clue_tokens != 1 || !h_group::rule_enabled(profile, h_group::HGroupRuleId::Stalling) {
+    if source.clue_tokens != 1
+        || !h_group::rules::rule_enabled(profile, h_group::rules::HGroupRuleId::Stalling)
+    {
         return None;
     }
     let after = prospective_clue_view(source, target, clue, touched);
     let arrival = project_recipient_arrival(&after, profile, target, touched)?;
     let projection = arrival.projection(target)?;
-    let Action::Play(card) = h_group::select_h_group_action(&projection.deductions, profile)?
+    let Action::Play(card) =
+        h_group::decision::select_h_group_action(&projection.deductions, profile)?
     else {
         return None;
     };
-    (projection
-        .inferred
-        .card(card)
-        .is_some_and(|note| note.play_obligation == Some(h_group::HGroupPlayObligation::Anxiety))
-        && h_group::sight_of(source, card)
-            .is_seen_as(|identity| is_playable_now(projection.deductions.view(), identity)))
+    (projection.inferred.card(card).is_some_and(|note| {
+        note.play_obligation == Some(h_group::model::HGroupPlayObligation::Anxiety)
+    }) && sight_of(source, card)
+        .is_seen_as(|identity| is_playable_now(projection.deductions.view(), identity)))
     .then_some(card)
 }
 
@@ -364,7 +365,7 @@ pub(in crate::h_group) fn prospective_clue_hazard(
         return Some(ProspectiveClueHazard::DuplicateGoodTouchPromise);
     }
     if expect_immediate_focus
-        && h_group::sight_of(source, focus).is_seen_as(|identity| is_playable_now(source, identity))
+        && sight_of(source, focus).is_seen_as(|identity| is_playable_now(source, identity))
         && recipient_follow_up_is_unsafe(source, after_clue, profile, target, focus)
     {
         return Some(ProspectiveClueHazard::RecipientWrongConnection);
@@ -404,7 +405,7 @@ pub(in crate::h_group) fn prospective_clue_hazard(
         .filter(|connection| is_new_connection(connection, &baseline.replay))
         .any(|connection| {
             connection.cards.iter().copied().any(|card| {
-                h_group::sight_of(source, card).is_seen_as(|actual| {
+                sight_of(source, card).is_seen_as(|actual| {
                     actual != connection.expected && !is_playable_now(source, actual)
                 })
             })
@@ -433,9 +434,9 @@ fn recipient_follow_up_is_unsafe(
     };
     let inferred = infer_h_group_from_replay(&deductions, replay, profile);
     inferred.playable_now.iter().copied().any(|card| {
-        h_group::sight_of(source, card).is_seen_as(|actual| !is_playable_now(&after_play, actual))
+        sight_of(source, card).is_seen_as(|actual| !is_playable_now(&after_play, actual))
     }) || inferred.connection.is_some_and(|connection| {
-        h_group::sight_of(source, connection.card).is_seen_as(|actual| {
+        sight_of(source, connection.card).is_seen_as(|actual| {
             actual != connection.identity && !is_playable_now(&after_play, actual)
         })
     })
@@ -479,20 +480,20 @@ fn recipient_projection_hazard(
     // The action list may retain only a higher-priority transfer/Finesse.
     // A settled playable focus remains safe even when it is not first in line.
     let missing_focus = expect_immediate_focus
-        && h_group::sight_of(source, focus).is_seen_as(|actual| is_playable_now(source, actual))
+        && sight_of(source, focus).is_seen_as(|actual| is_playable_now(source, actual))
         && !inferred.playable_now.contains(&focus)
         && !focus_known_playable;
     let competing_connection = expect_immediate_focus
         && !focus_known_playable
-        && h_group::sight_of(source, focus).is_seen_as(|actual| is_playable_now(source, actual))
+        && sight_of(source, focus).is_seen_as(|actual| is_playable_now(source, actual))
         && [
-            h_group::HGroupMoveKind::Prompt,
-            h_group::HGroupMoveKind::Finesse,
-            h_group::HGroupMoveKind::ReverseFinesse,
-            h_group::HGroupMoveKind::SelfFinesse,
-            h_group::HGroupMoveKind::LayeredFinesse,
-            h_group::HGroupMoveKind::Bluff,
-            h_group::HGroupMoveKind::DoubleBluff,
+            HGroupMoveKind::Prompt,
+            HGroupMoveKind::Finesse,
+            HGroupMoveKind::ReverseFinesse,
+            HGroupMoveKind::SelfFinesse,
+            HGroupMoveKind::LayeredFinesse,
+            HGroupMoveKind::Bluff,
+            HGroupMoveKind::DoubleBluff,
         ]
         .into_iter()
         .any(|kind| {
@@ -512,7 +513,7 @@ fn recipient_projection_hazard(
                 })
         })
         .any(|(card, identities)| {
-            h_group::sight_of(source, *card).is_seen_as(|actual| !identities.contains(actual))
+            sight_of(source, *card).is_seen_as(|actual| !identities.contains(actual))
         });
     // The recipient does not act on their provisional direct interpretation
     // before an intervening Bluff resolves. Evaluating their clue-time note as
@@ -533,12 +534,11 @@ fn recipient_projection_hazard(
                 after_note.map(|note| note.identities) != before_note.map(|note| note.identities)
             })
             .any(|card| {
-                h_group::sight_of(source, card)
-                    .is_seen_as(|actual| !is_playable_now(source, actual))
+                sight_of(source, card).is_seen_as(|actual| !is_playable_now(source, actual))
             });
     let wrong_connection = !intervening_predecessor
         && inferred.connection.is_some_and(|connection| {
-            h_group::sight_of(source, connection.card).is_seen_as(|actual| {
+            sight_of(source, connection.card).is_seen_as(|actual| {
                 actual != connection.identity && !is_playable_now(source, actual)
             })
         });
@@ -619,8 +619,7 @@ fn other_player_projection_is_unsafe(
             .copied()
             .filter(|card| !other_baseline.inferred.playable_now.contains(card))
             .any(|card| {
-                h_group::sight_of(source, card)
-                    .is_seen_as(|actual| !is_playable_now(after_clue, actual))
+                sight_of(source, card).is_seen_as(|actual| !is_playable_now(after_clue, actual))
             });
         let wrong_new_connection = other_after.connection.is_some_and(|connection| {
             // Becoming the actor can expose an older Reverse Finesse that
@@ -678,7 +677,7 @@ fn other_player_projection_is_unsafe(
                 .is_none_or(|prior| prior.card != connection.card)
                 && (duplicates_existing_promise
                     || duplicates_possible_giver_promise
-                    || h_group::sight_of(source, connection.card).is_seen_as(|actual| {
+                    || sight_of(source, connection.card).is_seen_as(|actual| {
                         (actual != connection.identity || !connection_is_reachable)
                             && !is_playable_now(after_clue, actual)
                     }))

@@ -1,7 +1,9 @@
 //! Bounded lookahead and the replay checkpoints it lets views share.
+
+use hanabi_core::{EndReason, GameStatus, PlayerView};
+
 use super::ReplayReducer;
-use crate::h_group::{PlayerView, ReplayMemoKey};
-use hanabi_core::{EndReason, GameStatus};
+use crate::h_group::replay_memo::ReplayMemoKey;
 
 /// How many full rounds after an entry its reduction may see. With one round,
 /// three reviewed readings changed; two rounds keep every reviewed reading.
@@ -60,7 +62,7 @@ pub(super) fn checkpoints_enabled() -> bool {
     if DISABLE_CHECKPOINTS.get() {
         return false;
     }
-    crate::h_group::replay_memo_active()
+    crate::h_group::replay_memo::replay_memo_active()
 }
 
 pub(in crate::h_group) fn clear_checkpoints() {
@@ -122,11 +124,15 @@ pub(super) fn known_before_turn(view: &PlayerView, turn: u32) -> PlayerView {
 /// Checks for bounded lookahead and prefix reuse on the expert replays.
 #[cfg(test)]
 mod prefix_reuse {
-    use super::super::replay_h_group_inner_uncached;
-    use super::{DISABLE_CHECKPOINTS, known_before_turn};
-    use crate::h_group::{
-        HGroupProfile, HGroupState, LogicalDeductions, PerspectiveDepth, PlayerId,
-        begin_analysis_replay_memo,
+    use hanabi_core::PlayerId;
+
+    use super::{super::replay_h_group_inner_uncached, DISABLE_CHECKPOINTS, known_before_turn};
+    use crate::{
+        HGroupProfile, LogicalDeductions,
+        h_group::{
+            model::{HGroupState, PerspectiveDepth},
+            replay_memo::begin_analysis_replay_memo,
+        },
     };
 
     fn fixtures() -> Vec<(&'static str, &'static hanabi_protocol::HanabiLiveReplay)> {

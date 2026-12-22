@@ -1,13 +1,18 @@
 //! Common, label-independent principle checks over compiled clue effects.
+
+use hanabi_core::{Action, CardId, Clue, MAX_CLUE_TOKENS, PlayerId, PlayerView, Rank};
+
 use super::{
-    Action, CardId, CardSet, Clue, ClueProposal, CluePurpose, HGroupCardInference, HGroupMoveKind,
-    HGroupProfile, HGroupState, LineOutcome, LogicalDeductions, MAX_CLUE_TOKENS, PlayerId,
-    PlayerView, Rank, compiled_baseline_team, compiled_prospective_clue, is_playable_now,
-    prospective::CompiledProspectiveClue,
+    candidate::{ClueProposal, CluePurpose},
+    identity::is_playable_now,
+    model::{CardSet, HGroupCardInference, HGroupState},
+    move_kind::HGroupMoveKind,
+    outcome::LineOutcome,
+    prospective::{CompiledProspectiveClue, compiled_baseline_team, compiled_prospective_clue},
 };
 use crate::{
     CluePrinciple, CluePrincipleCheck, CluePrincipleChecks, ConventionRejectionReason,
-    PrincipleVerdict,
+    HGroupProfile, LogicalDeductions, PrincipleVerdict,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -50,7 +55,7 @@ impl<'a> ValidationContext<'a> {
         let compiled = compiled_prospective_clue(source, profile, target, clue, &touched);
         let promptable = replay.promptable();
         let gotten = replay.gotten_from(&promptable);
-        let notes = super::convention_card_inferences(deductions, replay);
+        let notes = super::interpretation::convention_card_inferences(deductions, replay);
         let allowed_stall = permits_stall(source, replay, &gotten, proposal);
         Self {
             deductions,
@@ -148,7 +153,10 @@ fn unsupported_rank_bluff_touches(context: &ValidationContext<'_>) -> bool {
     }
     // The documented Hard3 exception permits a rank3 Bluff from empty stacks.
     if rank == Rank::Three
-        && super::rule_enabled(context.profile, super::HGroupRuleId::IntermediateBluffs)
+        && super::rules::rule_enabled(
+            context.profile,
+            super::rules::HGroupRuleId::IntermediateBluffs,
+        )
     {
         return false;
     }
@@ -157,7 +165,7 @@ fn unsupported_rank_bluff_touches(context: &ValidationContext<'_>) -> bool {
         !context.promptable.contains(&card.id)
             && card.identity.is_some_and(|identity| {
                 identity.rank == rank
-                    && super::is_eventually_useful(source, identity)
+                    && super::identity::is_eventually_useful(source, identity)
                     && !is_playable_now(source, identity)
                     && !super::interpretation::bluff_focus_is_one_away(
                         source,
@@ -171,7 +179,7 @@ fn unsupported_rank_bluff_touches(context: &ValidationContext<'_>) -> bool {
 
 fn source_creates_false_anxiety(context: &ValidationContext<'_>) -> bool {
     let view = context.source();
-    super::rule_enabled(context.profile, super::HGroupRuleId::Stalling)
+    super::rules::rule_enabled(context.profile, super::rules::HGroupRuleId::Stalling)
         && view.clue_tokens == 1
         && (creates_false_anxiety(context) || creates_false_anxiety_after_forced_play(context))
 }
@@ -212,7 +220,7 @@ fn chop_move_value(context: &ValidationContext<'_>) -> usize {
     let Some(after) = context.projection(source.current_player) else {
         return 0;
     };
-    let mut saved = super::IdentitySet::default();
+    let mut saved = crate::IdentitySet::default();
     for card in after
         .replay
         .cards
@@ -228,8 +236,8 @@ fn chop_move_value(context: &ValidationContext<'_>) -> usize {
                 && context.gotten.contains(&other.id)
                 && other.identity == Some(identity)
         });
-        if super::is_eventually_useful(source, identity) && !duplicate {
-            saved = saved.union(super::IdentitySet::singleton(identity));
+        if super::identity::is_eventually_useful(source, identity) && !duplicate {
+            saved = saved.union(crate::IdentitySet::singleton(identity));
         }
     }
     saved.len()
@@ -289,7 +297,7 @@ fn minimum_value(context: &ValidationContext<'_>) -> CluePrincipleCheck {
                     .zip(context.projection(target))
                     .is_some_and(|(before, after)| {
                         before.inferred.connection.is_some_and(|connection| {
-                            super::sight_of(source, connection.card)
+                            super::identity::sight_of(source, connection.card)
                                 .is_seen_as(|actual| actual != connection.identity)
                                 && after.inferred.connection != before.inferred.connection
                         })
@@ -349,14 +357,15 @@ fn good_touch(context: &ValidationContext<'_>) -> CluePrincipleCheck {
                 .filter(|card| {
                     // A bad clue can make the recipient incorrectly infer trash.
                     // That inference cannot certify its own Good Touch exception.
-                    let actually_trash = super::sight_of(source, *card).is_seen_as(|id| {
-                        !super::is_eventually_useful(source, id)
-                            || source.hands.iter().flatten().any(|other| {
-                                other.id != *card
-                                    && promptable.contains(&other.id)
-                                    && other.identity == Some(id)
-                            })
-                    });
+                    let actually_trash =
+                        super::identity::sight_of(source, *card).is_seen_as(|id| {
+                            !super::identity::is_eventually_useful(source, id)
+                                || source.hands.iter().flatten().any(|other| {
+                                    other.id != *card
+                                        && promptable.contains(&other.id)
+                                        && other.identity == Some(id)
+                                })
+                        });
                     actually_trash
                         && (after.knows_trash(*card, promptable)
                             || after.knows_own_duplicate(context.target, *card, promptable)
@@ -431,8 +440,9 @@ fn critical_protection_requires_bad_touch(
     outcome.is_some_and(|value| {
         value.protection.iter().any(|effect| {
             effect.owner == target
-                && super::sight_of(source, effect.card).is_seen_as(|id| {
-                    (id.rank == Rank::Five || super::is_critical_save_identity(source, id))
+                && super::identity::sight_of(source, effect.card).is_seen_as(|id| {
+                    (id.rank == Rank::Five
+                        || super::identity::is_critical_save_identity(source, id))
                         && source
                             .legal_actions()
                             .into_iter()
@@ -503,7 +513,7 @@ fn response_safety(context: &ValidationContext<'_>) -> CluePrincipleCheck {
     if let Some((actor, card)) = proposal.required_response() {
         match context.projection(actor) {
             Some(owner)
-                if super::preferred_due_play_card(
+                if super::decision::preferred_due_play_card(
                     owner.deductions.view(),
                     &owner.inferred,
                     profile,
@@ -579,9 +589,9 @@ fn permits_stall(
         || source.deck_size <= source.hands.len()
         || super::decision::secured_finish_without_discard(source, replay)
         // Severity 2: a Double Discard situation.
-        || super::double_discard_identity(
+        || super::hand::double_discard_identity(
             source,
-            super::chop(&replay.hands[source.observer.index()], gotten),
+            super::hand::chop(&replay.hands[source.observer.index()], gotten),
         )
         .is_some();
     matches!(
@@ -601,35 +611,43 @@ fn creates_false_anxiety_after_forced_play(context: &ValidationContext<'_>) -> b
     let view = context.source();
     let profile = context.profile;
     let next = view.current_player.next_player(view.hands.len());
-    let after_clue =
-        super::prospective_clue_view(view, context.target, context.clue, &context.touched);
+    let after_clue = super::prospective::prospective_clue_view(
+        view,
+        context.target,
+        context.clue,
+        &context.touched,
+    );
     let Some((next_deductions, next_replay)) =
-        super::projected_h_group_replay(&after_clue, profile, next)
+        super::prospective::projected_h_group_replay(&after_clue, profile, next)
     else {
         return true;
     };
-    let next_inferred = super::infer_h_group_from_replay(&next_deductions, next_replay, profile);
-    let forced = super::preferred_due_play_card(next_deductions.view(), &next_inferred, profile);
+    let next_inferred =
+        super::decision::infer_h_group_from_replay(&next_deductions, next_replay, profile);
+    let forced =
+        super::decision::preferred_due_play_card(next_deductions.view(), &next_inferred, profile);
     let Some((forced, forced_identity)) = forced
         .and_then(|card| view.identity(card).map(|identity| (card, identity)))
         .filter(|(_, identity)| is_playable_now(view, *identity))
     else {
         return false;
     };
-    let after_play = super::prospective_play_view(&after_clue, next, forced, forced_identity);
+    let after_play =
+        super::prospective::prospective_play_view(&after_clue, next, forced, forced_identity);
     let following = next.next_player(view.hands.len());
     let Some((deductions, replay)) =
-        super::projected_h_group_replay(&after_play, profile, following)
+        super::prospective::projected_h_group_replay(&after_play, profile, following)
     else {
         return true;
     };
-    let inferred = super::infer_h_group_from_replay(&deductions, replay, profile);
-    let selected = super::preferred_due_play_card(deductions.view(), &inferred, profile);
+    let inferred = super::decision::infer_h_group_from_replay(&deductions, replay, profile);
+    let selected = super::decision::preferred_due_play_card(deductions.view(), &inferred, profile);
     let Some(selected) = selected else {
         return false;
     };
-    super::sight_of(view, selected)
-        .is_seen_as(|identity| !super::is_playable_at(after_play.stack_heights(), identity))
+    super::identity::sight_of(view, selected).is_seen_as(|identity| {
+        !super::identity::is_playable_at(after_play.stack_heights(), identity)
+    })
 }
 
 fn creates_false_anxiety(context: &ValidationContext<'_>) -> bool {
@@ -650,12 +668,13 @@ fn creates_false_anxiety(context: &ValidationContext<'_>) -> bool {
     } else {
         &[]
     };
-    let after_clue = super::prospective_clue_view(view, target, context.clue, touched);
-    let Some((deductions, replay)) = super::projected_h_group_replay(&after_clue, profile, actor)
+    let after_clue = super::prospective::prospective_clue_view(view, target, context.clue, touched);
+    let Some((deductions, replay)) =
+        super::prospective::projected_h_group_replay(&after_clue, profile, actor)
     else {
         return true;
     };
-    let inferred = super::infer_h_group_from_replay(&deductions, replay, profile);
+    let inferred = super::decision::infer_h_group_from_replay(&deductions, replay, profile);
     // Having every card touched is not enough to be locked. The recipient
     // can discard known trash at zero clues; test their own knowledge rather
     // than the giver's visible faces or the absence of a playable card.
@@ -667,19 +686,20 @@ fn creates_false_anxiety(context: &ValidationContext<'_>) -> bool {
         .connection
         .map(|connection| connection.card)
         .or_else(|| {
-            super::ordered_playable_cards(deductions.view(), &inferred, profile)
+            super::play_order::ordered_playable_cards(deductions.view(), &inferred, profile)
                 .first()
                 .copied()
         });
     selected.is_none_or(|card| {
-        super::sight_of(view, card).may_be(|identity| !is_playable_now(view, identity))
+        super::identity::sight_of(view, card).may_be(|identity| !is_playable_now(view, identity))
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use hanabi_core::{Clue, PlayerId, Suit};
+
+    use super::*;
 
     #[test]
     fn reviewed_critical_save_exception_requires_protection_evidence() {
@@ -695,9 +715,9 @@ mod tests {
                 clue: Clue::Rank(Rank::Four),
             },
             Some(HGroupMoveKind::SaveClue),
-            super::super::ClueValue::new(1),
+            super::super::candidate::ClueValue::new(1),
             CluePurpose::Save,
-            super::super::ClueSchedule::new(false, false),
+            super::super::candidate::ClueSchedule::new(false, false),
             0,
         );
         let mut outcome = super::super::clue_outcome::scheduled_clue_outcome(
@@ -730,11 +750,11 @@ mod tests {
         let deductions =
             LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();
         let replay = super::super::replay_h_group(&deductions, HGroupProfile::Max);
-        super::super::with_prospective_analysis_cache(
+        super::super::prospective::with_prospective_analysis_cache(
             deductions.view(),
             HGroupProfile::Max,
             || {
-                for kind in super::super::H_GROUP_LEVELS
+                for kind in super::super::levels::H_GROUP_LEVELS
                     .iter()
                     .flat_map(|level| level.effects)
                     .copied()
@@ -752,9 +772,9 @@ mod tests {
                             clue: Clue::Suit(Suit::Green),
                         },
                         Some(kind),
-                        super::super::ClueValue::new(u16::MAX),
+                        super::super::candidate::ClueValue::new(u16::MAX),
                         purpose,
-                        super::super::ClueSchedule::new(false, false),
+                        super::super::candidate::ClueSchedule::new(false, false),
                         0,
                     );
                     let failed = validate(
@@ -784,7 +804,7 @@ mod tests {
                         PrincipleVerdict::Unresolved
                     );
                     let partial = LineOutcome {
-                        unresolved_acquisitions: vec![super::super::CardId::new(30)],
+                        unresolved_acquisitions: vec![hanabi_core::CardId::new(30)],
                         ..LineOutcome::default()
                     };
                     let uncertain_card = validate(

@@ -1,8 +1,21 @@
 //! Cache invariants and differential checks use reviewed replay inputs, not
 //! newly invented convention expectations.
+
+use hanabi_core::PlayerId;
+
 use super::*;
-use crate::h_group::replay_memo::test_knobs::{BYPASS_REQUEST_REPLAY_MEMO, LEGACY_REPLAY_MEMO};
-use crate::h_group::replay_memo::{H_GROUP_REPLAY_MEMO, ReplayMemo, begin_replay_memo};
+use crate::{
+    HGroupLevel, HGroupProfile, LogicalDeductions,
+    h_group::{
+        decision::infer_h_group,
+        model::PerspectiveDepth,
+        replay_memo::{
+            H_GROUP_REPLAY_MEMO, ReplayMemo, ReplayMemoKey, begin_analysis_replay_memo,
+            begin_replay_memo,
+            test_knobs::{BYPASS_REQUEST_REPLAY_MEMO, LEGACY_REPLAY_MEMO},
+        },
+    },
+};
 
 /// Sets a thread-local test knob, restoring its previous value on drop.
 struct KnobGuard(&'static std::thread::LocalKey<std::cell::Cell<bool>>, bool);

@@ -1,4 +1,7 @@
-use super::{ClueProposal, CluePurpose, HGroupMoveKind};
+use super::{
+    candidate::{ClueProposal, CluePurpose},
+    move_kind::HGroupMoveKind,
+};
 
 /// Whether a named interpretation is one of the Ignition family. Consumers
 /// use this semantic family instead of maintaining subtly different lists of

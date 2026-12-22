@@ -1,12 +1,15 @@
 //! The convention journal: recognized signals and the facts they establish.
 
 use core::ops::Deref;
-use std::collections::HashMap;
-use std::hash::BuildHasherDefault;
+use std::{collections::HashMap, hash::BuildHasherDefault};
 
 use hanabi_core::{Card, CardId, ObservedHistoryEntry, PlayerId};
 
-use super::{CompactIdHasher, ConventionFacts, HGroupMoveKind, HGroupSignal};
+use super::{
+    facts::ConventionFacts,
+    model::{CompactIdHasher, HGroupSignal},
+    move_kind::HGroupMoveKind,
+};
 
 /// Indexed, append-only explanation history.
 ///
@@ -197,7 +200,7 @@ pub(super) fn push_signal(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::h_group::HGroupMoveKind;
+    use crate::h_group::move_kind::HGroupMoveKind;
 
     #[test]
     fn reducer_is_idempotent_for_the_same_recognized_effect() {

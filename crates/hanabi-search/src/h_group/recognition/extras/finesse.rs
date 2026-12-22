@@ -2,12 +2,11 @@
 
 use super::{
     CardId, CardSet, Clue, ConnectionObligation, ConnectionTransitionReason, HGroupConnectionKind,
-    HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, PlayerId, PlayerView, push_signal,
-    was_clued_before,
+    HGroupMoveKind, HGroupRuleEffects, HGroupTurnContext, PlayerId, PlayerView,
+    lie_component::{apply_lie_component_fix, extended_finesse_plan},
+    push_signal, was_clued_before,
 };
-use crate::h_group::EffectSource;
-
-use super::lie_component::{apply_lie_component_fix, extended_finesse_plan};
+use crate::h_group::ledger::EffectSource;
 
 /// Lie-component repairs, Continuation Clues and Just-in-Time Fixes.
 #[expect(clippy::too_many_lines)]

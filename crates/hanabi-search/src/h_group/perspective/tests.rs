@@ -45,14 +45,14 @@ fn reviewed_bluff_does_not_export_its_alternative_finesse_as_a_visible_card() {
         "{:?}",
         projected.assumptions
     );
-    let inferred = super::super::infer_h_group_from_replay(
+    let inferred = super::super::decision::infer_h_group_from_replay(
         &projected.deductions,
         projected.replay,
         HGroupProfile::Max,
     );
     assert!(inferred.playable_now.contains(&CardId::new(25)));
     assert_eq!(
-        super::super::select_h_group_action(&projected.deductions, HGroupProfile::Max),
+        super::super::decision::select_h_group_action(&projected.deductions, HGroupProfile::Max),
         Some(Action::Play(CardId::new(25)))
     );
     // A genuinely visible p2 still supplies a truthful connection.
@@ -70,7 +70,7 @@ fn reviewed_bluff_does_not_export_its_alternative_finesse_as_a_visible_card() {
         Some(Card::new(hanabi_core::Suit::Purple, Rank::Two))
     );
     assert_ne!(
-        super::super::select_h_group_action(&projected.deductions, HGroupProfile::Max),
+        super::super::decision::select_h_group_action(&projected.deductions, HGroupProfile::Max),
         Some(Action::Play(CardId::new(25)))
     );
 }
@@ -227,7 +227,7 @@ fn hypothetical_clue_matches_the_recipients_actual_projection() {
         PerspectiveProjector::new(&hypothetical, profile)
             .project(target, PerspectiveDepth::NestedRecipients)
             .expect("hypothetical recipient projection succeeds");
-    let hypothetical_inferences = super::super::infer_h_group_from_replay(
+    let hypothetical_inferences = super::super::decision::infer_h_group_from_replay(
         &hypothetical_deductions,
         hypothetical_replay,
         profile,
@@ -241,8 +241,11 @@ fn hypothetical_clue_matches_the_recipients_actual_projection() {
         PerspectiveDepth::ObserverOnly,
         false,
     );
-    let actual_inferences =
-        super::super::infer_h_group_from_replay(&actual_deductions, actual_replay, profile);
+    let actual_inferences = super::super::decision::infer_h_group_from_replay(
+        &actual_deductions,
+        actual_replay,
+        profile,
+    );
 
     assert_eq!(hypothetical_inferences.clues, actual_inferences.clues);
     assert_eq!(

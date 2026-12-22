@@ -4,8 +4,9 @@
 use hanabi_core::{Action, Card, CardId, ObservedEvent, PlayerId, PlayerView};
 
 use super::{
-    HGroupInferences, HGroupMoveKind, HiddenCardCondition, LogicalDeductions, was_clued_before,
+    model::HGroupInferences, move_kind::HGroupMoveKind, plan::HiddenCardCondition, was_clued_before,
 };
+use crate::LogicalDeductions;
 
 /// The 4 Charm promises at least this many blind plays before its focus.
 /// <https://hanabi.github.io/level-23/#the-4-charm>
@@ -73,11 +74,11 @@ pub(super) fn compile(view: &PlayerView, notes: &HGroupInferences) -> Vec<Projec
             let heights = view.stack_heights();
             let useful_literal = crate::IdentitySet::from_facts(card.clues)
                 .iter()
-                .filter(|possible| !super::is_trash_at(heights, *possible))
+                .filter(|possible| !super::identity::is_trash_at(heights, *possible))
                 .collect::<Vec<_>>();
             if was_clued_before(view, view.turn, card.id)
                 && useful_literal == [identity]
-                && super::is_playable_at(heights, identity)
+                && super::identity::is_playable_at(heights, identity)
             {
                 continue;
             }

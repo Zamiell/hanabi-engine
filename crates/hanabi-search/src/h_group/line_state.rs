@@ -1,9 +1,15 @@
 //! Pure observer-relative read model shared by line compilation and scoring.
-use super::hand::card_owner;
+
+use hanabi_core::{Card, CardId, PlayerId, PlayerView};
+
 use super::{
-    Card, CardId, CompiledObserverProjection, EpistemicState, HGroupConnection, IdentitySet,
-    PlayerId, PlayerView, is_eventually_useful, is_playable_now,
+    epistemic::EpistemicState,
+    hand::card_owner,
+    identity::{is_eventually_useful, is_playable_now},
+    model::HGroupConnection,
+    prospective::CompiledObserverProjection,
 };
+use crate::IdentitySet;
 
 #[derive(Clone)]
 pub(super) struct ProjectedLineState {
@@ -16,8 +22,8 @@ pub(super) struct ProjectedLineState {
     pub(super) connection_lines: Vec<(PlayerId, CardId, Card, Vec<CardId>)>,
     pub(super) playable_now: Vec<CardId>,
     pub(super) chop: Option<CardId>,
-    pub(super) chop_moved: super::CardSet,
-    pub(super) causal_cards: super::CardSet,
+    pub(super) chop_moved: super::model::CardSet,
+    pub(super) causal_cards: super::model::CardSet,
 }
 
 impl ProjectedLineState {
@@ -139,12 +145,12 @@ pub(super) fn projected_line_state(
 /// stay intact; this filters only giver-visible accounting.
 struct GiverSupport<'a> {
     source: &'a PlayerView,
-    replay: &'a super::HGroupState,
+    replay: &'a super::model::HGroupState,
 }
 
 impl GiverSupport<'_> {
-    fn supports(&self, connection: &super::ConnectionObligation) -> bool {
-        super::sight_of(self.source, connection.focus)
+    fn supports(&self, connection: &super::connection::ConnectionObligation) -> bool {
+        super::identity::sight_of(self.source, connection.focus)
             .may_be(|actual| actual == connection.focus_identity)
     }
 
@@ -178,7 +184,7 @@ impl GiverSupport<'_> {
 
     /// Exact useful notes the giver's view allows, plus visible playable
     /// cards the owner already knows to play.
-    fn commitments(&self, inferred: &super::HGroupInferences) -> Vec<(CardId, Card)> {
+    fn commitments(&self, inferred: &super::model::HGroupInferences) -> Vec<(CardId, Card)> {
         let source = self.source;
         let mut commitments = inferred
             .cards
@@ -188,7 +194,8 @@ impl GiverSupport<'_> {
                 note.identities
                     .single()
                     .filter(|identity| {
-                        super::sight_of(source, note.card).may_be(|actual| actual == *identity)
+                        super::identity::sight_of(source, note.card)
+                            .may_be(|actual| actual == *identity)
                     })
                     .filter(|identity| is_eventually_useful(source, *identity))
                     .map(|identity| (note.card, identity))
@@ -214,7 +221,7 @@ impl GiverSupport<'_> {
     /// The useful identity of each promised card, as the giver sees it.
     fn promises(
         &self,
-        inferred: &super::HGroupInferences,
+        inferred: &super::model::HGroupInferences,
         promised: &[CardId],
     ) -> Vec<(CardId, Card)> {
         let source = self.source;
@@ -256,7 +263,7 @@ impl GiverSupport<'_> {
 }
 
 /// Cards the transition of the view's latest turn added to a fact.
-fn causal_cards(source: &PlayerView, replay: &super::HGroupState) -> super::CardSet {
+fn causal_cards(source: &PlayerView, replay: &super::model::HGroupState) -> super::model::CardSet {
     replay
         .transitions
         .iter()

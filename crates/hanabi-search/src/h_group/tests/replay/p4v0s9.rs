@@ -1,4 +1,29 @@
+use hanabi_core::{Card, CardId, Clue, ObservedEvent, Rank, Suit};
+
 use super::*;
+use crate::{
+    ClueRecognition, HGroupProfile, IdentitySet, LogicalDeductions,
+    h_group::{
+        decision::{
+            analyze_h_group_convention, infer_h_group, infer_h_group_from_replay,
+            select_h_group_action,
+        },
+        hand::{chop, focus},
+        interpretation::{
+            build_convention_knowledge, convention_card_inferences, h_group_clue_candidates,
+            h_group_clue_candidates_from_replay,
+        },
+        model::{HGroupClueKind, HGroupConnectionKind, PerspectiveDepth, active_invisibly_clued},
+        move_kind::HGroupMoveKind,
+        perspective::{PerspectiveProjector, ProspectiveTransition},
+        prospective::{
+            projected_h_group_replay, prospective_clue_hazard, prospective_clue_signal_kinds,
+            prospective_clue_view, prospective_play_view, prospective_team_clue_signal_kinds,
+        },
+        rules::HGroupRuleId,
+        transition::MutationDomain,
+    },
+};
 
 #[test]
 fn projected_ejection_cannot_force_a_green_five_misplay() {
@@ -177,7 +202,7 @@ fn reviewed_fours_bluff_requires_known_yellow_three_for_collateral() {
     };
     let inferred = infer_h_group(&d, HGroupProfile::Max);
     for id in [CardId::new(4), CardId::new(5)] {
-        assert!(crate::h_group::sight_of(d.view(), id).is_hidden());
+        assert!(crate::h_group::identity::sight_of(d.view(), id).is_hidden());
         assert!(
             inferred
                 .cards
@@ -203,7 +228,7 @@ fn reviewed_fours_bluff_requires_known_yellow_three_for_collateral() {
         .clues
         .add_positive_clue(Clue::Suit(Suit::Yellow));
     let known = LogicalDeductions::new(known).unwrap();
-    assert!(crate::h_group::sight_of(known.view(), CardId::new(4)).is_hidden());
+    assert!(crate::h_group::identity::sight_of(known.view(), CardId::new(4)).is_hidden());
     assert!(
         h_group_clue_candidates(&known, HGroupProfile::Max)
             .iter()
@@ -219,7 +244,7 @@ fn reviewed_fours_bluff_requires_known_yellow_three_for_collateral() {
     assert!(rejected.iter().any(|c| c.action == action));
     assert_ne!(select_h_group_action(&d, HGroupProfile::Max), Some(action));
     assert_ne!(
-        crate::h_group::choose_follow_up(
+        crate::h_group::symbolic_line::choose_follow_up(
             &root,
             &d,
             HGroupProfile::Max,

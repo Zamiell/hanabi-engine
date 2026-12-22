@@ -116,7 +116,7 @@ pub(in crate::h_group) fn apply_five_tech_effects(
     let actor = giver.next_player(hands.len());
     let (kind, forced) = if identity.rank.number() <= height {
         let Some(card) = finesse_position_id(&hands[actor.index()], &gotten, 2).filter(|card| {
-            crate::h_group::sight_of(view, *card)
+            crate::h_group::identity::sight_of(view, *card)
                 .is_seen_as(|candidate| is_playable_at(stack_heights, candidate))
         }) else {
             return;
@@ -171,7 +171,7 @@ pub(in crate::h_group) fn apply_five_tech_effects(
         (HGroupMoveKind::FivePull, None)
     } else {
         let Some(card) = finesse_position_id(&hands[actor.index()], &gotten, 1).filter(|card| {
-            crate::h_group::sight_of(view, *card)
+            crate::h_group::identity::sight_of(view, *card)
                 .is_seen_as(|candidate| is_playable_at(stack_heights, candidate))
         }) else {
             return;

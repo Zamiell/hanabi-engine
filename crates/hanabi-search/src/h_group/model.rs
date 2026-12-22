@@ -1,11 +1,12 @@
-use std::collections::HashSet;
-use std::hash::{BuildHasherDefault, Hasher};
+use std::{
+    collections::HashSet,
+    hash::{BuildHasherDefault, Hasher},
+};
 
 use hanabi_core::{Card, CardId, Clue, PlayerId};
 
+use super::knowledge_effects::{CardKnowledgeEffect, ConventionKnowledge, KnowledgeSource};
 use crate::IdentitySet;
-
-use super::{CardKnowledgeEffect, ConventionKnowledge, KnowledgeSource};
 
 /// Card and player identifiers are already compact, collision-free keys in a
 /// standard game. Using the general-purpose randomized hasher for the many
@@ -193,8 +194,12 @@ impl FromIterator<CardId> for CardSet {
 pub(super) type PlayerSet = HashSet<PlayerId, BuildHasherDefault<CompactIdHasher>>;
 
 use super::{
-    ConnectionManager, ConventionFacts, ConventionTransitionResult, EffectSource, HGroupMoveKind,
-    MutationDomain, ProvenancedCardSet, SignalHistory,
+    connection::ConnectionManager,
+    facts::ConventionFacts,
+    journal::SignalHistory,
+    ledger::{EffectSource, ProvenancedCardSet},
+    move_kind::HGroupMoveKind,
+    transition::{ConventionTransitionResult, MutationDomain},
 };
 
 /// How far observer projection may recurse while interpreting conventions.
@@ -490,7 +495,7 @@ pub struct HGroupCardInference {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct HGroupInferences {
     /// Dependencies required before a forecast can treat an action as deterministic.
-    pub projection_requirements: Vec<super::ProjectionRequirement>,
+    pub projection_requirements: Vec<super::projection_requirements::ProjectionRequirement>,
     pub clues: Vec<HGroupClueInterpretation>,
     /// Current chop for every player, in player order.
     pub chops: Vec<Option<CardId>>,
@@ -679,8 +684,8 @@ impl HGroupState {
     ) -> bool {
         self.hands[player.index()].iter().any(|card| {
             self.is_due_play_card(player, *card)
-                && super::sight_of(view, *card)
-                    .is_seen_as(|identity| super::is_playable_now(view, identity))
+                && super::identity::sight_of(view, *card)
+                    .is_seen_as(|identity| super::identity::is_playable_now(view, identity))
         })
     }
 
@@ -810,7 +815,7 @@ impl HGroupState {
             .chain(self.cards.already_playing.retractions())
             .chain(self.cards.forced_playable.retractions())
         {
-            let super::EffectSource::Promise(promise) = retraction.source else {
+            let super::ledger::EffectSource::Promise(promise) = retraction.source else {
                 return Err("non-promise lifecycle retraction was journaled".to_owned());
             };
             if self.pending_connections.provenance(promise).is_none() {

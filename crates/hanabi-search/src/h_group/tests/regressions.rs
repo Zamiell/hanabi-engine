@@ -1,4 +1,17 @@
+use hanabi_core::{Card, CardId, Clue, ObservedEvent, PlayerId, Rank, Suit};
+
 use super::*;
+use crate::{
+    HGroupProfile, IdentitySet, LogicalDeductions,
+    h_group::{
+        decision::{infer_h_group, infer_h_group_from_replay, select_h_group_action},
+        interpretation::{convention_card_inferences, h_group_clue_candidates},
+        model::{HGroupCardInference, HGroupConnectionKind, HGroupState, PerspectiveDepth},
+        move_kind::HGroupMoveKind,
+        perspective::PerspectiveProjector,
+        replay_memo::replay_h_group_inner,
+    },
+};
 #[test]
 fn a_finessed_player_still_has_an_unclued_chop() {
     let state = position(p4v0s415_reviewed_branch(), 3);
@@ -171,13 +184,14 @@ fn a_double_discard_situation_stalls_instead_of_discarding_chop() {
     // Bob as Cathy's forecast models him: Cathy's own cards stay unseen.
     let bob_at = |state: &FullState| {
         let cathy = state.view_for(CATHY).expect("Cathy's view");
-        let (deductions, _) = super::PerspectiveProjector::new(&cathy, HGroupProfile::Max)
-            .project(bob, super::PerspectiveDepth::NestedRecipients)
-            .expect("Cathy can model Bob");
+        let (deductions, _) =
+            super::perspective::PerspectiveProjector::new(&cathy, HGroupProfile::Max)
+                .project(bob, super::model::PerspectiveDepth::NestedRecipients)
+                .expect("Cathy can model Bob");
         let chop = infer_h_group(&deductions, HGroupProfile::Max).chops[bob.index()];
         let selected = select_h_group_action(&deductions, HGroupProfile::Max);
         (
-            super::double_discard_identity(deductions.view(), chop),
+            super::hand::double_discard_identity(deductions.view(), chop),
             chop,
             selected,
         )
@@ -527,8 +541,11 @@ fn donalds_model_of_alice_keeps_her_purple_two_finesse() {
     let alice_slot_one = CardId::new(24);
     let donalds_prompted_three = CardId::new(14);
     let (deductions, replay) =
-        crate::h_group::PerspectiveProjector::new(&source, HGroupProfile::Max)
-            .project(ALICE, crate::h_group::PerspectiveDepth::NestedRecipients)
+        crate::h_group::perspective::PerspectiveProjector::new(&source, HGroupProfile::Max)
+            .project(
+                ALICE,
+                crate::h_group::model::PerspectiveDepth::NestedRecipients,
+            )
             .unwrap();
     for card in &deductions.view().hands[3] {
         let expected =
@@ -1336,7 +1353,7 @@ fn a_play_clue_on_the_endangered_chop_satisfies_the_save_before_a_due_play() {
     }
     assert_eq!(state.score(), 2, "yellow 1 and yellow 2 were blind-played");
     let deductions = deductions_for(&state, BOB);
-    let decision = super::analyze_h_group_convention(&deductions, HGroupProfile::Max);
+    let decision = super::decision::analyze_h_group_convention(&deductions, HGroupProfile::Max);
     let allowed = |action: Action| decision.actions.iter().any(|a| a.action == action);
     assert!(
         allowed(clue(2, Clue::Rank(Rank::Five))),
@@ -1505,7 +1522,7 @@ fn a_modelled_teammate_leaves_the_forecasters_own_finesse_on_the_forecaster() {
     assert_eq!(state.current_player(), donald);
     let view = state.view_for(donald).unwrap();
     let (deductions, model) = PerspectiveProjector::new(&view, HGroupProfile::Max)
-        .project(bob, super::PerspectiveDepth::NestedRecipients)
+        .project(bob, super::model::PerspectiveDepth::NestedRecipients)
         .expect("Donald can model Bob");
     let red_three = Card::new(Suit::Red, Rank::Three);
     let finesse = model
@@ -1533,7 +1550,7 @@ fn a_modelled_teammate_leaves_the_forecasters_own_finesse_on_the_forecaster() {
     // own red card for the red 3 and misplay it once red 2 is played.
     let cathy = CATHY;
     let (deductions, _) = PerspectiveProjector::new(&view, HGroupProfile::Max)
-        .project(cathy, super::PerspectiveDepth::NestedRecipients)
+        .project(cathy, super::model::PerspectiveDepth::NestedRecipients)
         .expect("Donald can model Cathy");
     let shown = deductions.view().hands[donald.index()]
         .iter()
@@ -1915,7 +1932,7 @@ fn a_forecast_discards_instead_of_a_clue_through_the_forecasters_unseen_cards() 
         dependency.requirement.actor == alice
             && matches!(
                 dependency.status,
-                crate::h_group::DependencyStatus::Conditional { .. }
+                crate::h_group::projection_requirements::DependencyStatus::Conditional { .. }
             )
     }));
 }

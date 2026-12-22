@@ -99,7 +99,7 @@ pub(in crate::h_group) fn h_group_clue_candidates_from_replay_inner(
     // Save urgency is measured at the recipient's next turn, not at the
     // giver's current stack heights. An already-promised predecessor may
     // give the recipient a play before their chop is endangered.
-    let schedule = crate::h_group::ActionSchedule::from_replay(view, replay);
+    let schedule = crate::h_group::action_schedule::ActionSchedule::from_replay(view, replay);
     let mut occupied_on_arrival = players_with_current_play.clone();
     for index in 0..view.hands.len() {
         let player = PlayerId::from_index(index);
@@ -451,7 +451,7 @@ impl BasicClueContext<'_> {
             }));
         let adds_valuable_non_focus = newly_informed.iter().copied().any(|card| {
             card != focus
-                && crate::h_group::sight_of(view, card)
+                && crate::h_group::identity::sight_of(view, card)
                     .is_seen_as(|identity| is_eventually_useful(view, identity))
         });
         let adds_non_focus_tempo = hand.iter().any(|card| {
@@ -610,7 +610,7 @@ impl BasicClueContext<'_> {
                 if card == focus || promptable.contains(&card) {
                     return false;
                 }
-                crate::h_group::sight_of(view, card).is_seen_as(|identity| {
+                crate::h_group::identity::sight_of(view, card).is_seen_as(|identity| {
                     // The first missing connector, if the card is not
                     // playable now.
                     let Some(expected) = identity
@@ -663,7 +663,7 @@ impl BasicClueContext<'_> {
                 && layout.iter().copied().any(|card| {
                     card != focus
                         && gotten.contains(&card)
-                        && crate::h_group::sight_of(view, card)
+                        && crate::h_group::identity::sight_of(view, card)
                             .is_seen_as(|identity| card_is_trash(view, identity))
                 });
             if target_has_known_trash {
@@ -843,7 +843,7 @@ fn fully_clued_endgame_burns(
     let view = deductions.view();
     let stacks = view.stack_heights();
     let endgame_cards = (view.deck_size <= view.hands.len())
-        .then(|| crate::h_group::convention_card_inferences(deductions, replay));
+        .then(|| crate::h_group::interpretation::convention_card_inferences(deductions, replay));
     if rule_enabled(profile, HGroupRuleId::Stalling)
         && replay.required_fixes.is_empty()
         && crate::h_group::primary::fully_clued_endgame(

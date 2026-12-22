@@ -1,5 +1,21 @@
+use hanabi_core::{Card, CardId, ObservedEvent, PlayerId};
+
 use super::*;
-use crate::{InformationSet, SupportedConvention};
+use crate::{
+    HGroupProfile, IdentitySet, InformationSet, LogicalDeductions, SupportedConvention,
+    h_group::{
+        decision::infer_h_group_from_replay,
+        epistemic::EpistemicState,
+        facts::ConventionFacts,
+        interpretation::{build_convention_knowledge, convention_card_inferences},
+        knowledge_effects::{CardKnowledgeEffect, KnowledgeSource},
+        model::{CardSet, HGroupState, PerspectiveDepth},
+        move_kind::HGroupMoveKind,
+        perspective::{PerspectiveProjector, ProspectiveTransition},
+        replay_memo::replay_h_group_inner,
+        transition::{FactChangeKind, MaterializedCardFact},
+    },
+};
 
 /// Reviewed replays for the whole-game invariants, labelled by fixture file.
 fn expert_replays() -> [(&'static str, &'static HanabiLiveReplay); 4] {

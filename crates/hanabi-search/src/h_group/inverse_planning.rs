@@ -16,23 +16,27 @@
 //! <https://hanabi.github.io/level-3/#efficiency>
 //! <https://hanabi.github.io/level-3/#tempo>
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
-use std::sync::Arc;
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::Arc,
+};
 
 use hanabi_core::{
     Action, Card, CardId, ClueFacts, ObservedEvent, PlayerView, STANDARD_DECK_SIZE,
     record_clue_facts,
 };
 
-use crate::{
-    IdentitySet, LogicalDeductions, ProjectedPositionValue, ProjectionEvidence,
-    SupportedConvention, SymbolicLineOutcome, information_set::HandAssignmentVisitEnd,
-};
-
 use super::{
-    HGroupCardInference, HGroupClueKind, HGroupProfile, HGroupRuleId, HGroupState,
-    convention_card_inferences, is_playable_now, rule_enabled, was_clued_before,
+    identity::is_playable_now,
+    interpretation::convention_card_inferences,
+    model::{HGroupCardInference, HGroupClueKind, HGroupState},
+    rules::{HGroupRuleId, rule_enabled},
+    was_clued_before,
+};
+use crate::{
+    HGroupProfile, IdentitySet, LogicalDeductions, ProjectedPositionValue, ProjectionEvidence,
+    SupportedConvention, SymbolicLineOutcome, information_set::HandAssignmentVisitEnd,
 };
 
 #[derive(Clone, Copy)]
@@ -94,7 +98,7 @@ pub(super) fn enrich(
         return;
     }
     let ordinary_knowledge = replay.knowledge.clone();
-    replay.knowledge = super::build_convention_knowledge(deductions, replay);
+    replay.knowledge = super::interpretation::build_convention_knowledge(deductions, replay);
     // Several individually plausible strategic exclusions must remain jointly
     // consistent with card multiplicities and correlated convention clauses.
     // A teammate may not have followed the rational-choice assumption (most
@@ -114,7 +118,8 @@ pub(super) fn enrich(
             })
         }
         Ok(information) => {
-            let inferred = super::infer_h_group_from_replay(deductions, replay.clone(), profile);
+            let inferred =
+                super::decision::infer_h_group_from_replay(deductions, replay.clone(), profile);
             let belief = super::constraint_graph::convention_belief_constraints(
                 deductions, replay, &inferred,
             );
@@ -148,7 +153,7 @@ struct CacheEntry {
     view: PlayerView,
     profile: HGroupProfile,
     notes: Vec<HGroupCardInference>,
-    clues: Vec<super::HGroupClueInterpretation>,
+    clues: Vec<super::model::HGroupClueInterpretation>,
     deductions: Vec<StrategicDeduction>,
 }
 
@@ -268,7 +273,7 @@ pub(super) fn deduce(
         .filter(|note| {
             note.identities.len() > 1
                 && note.play_obligation.is_none()
-                && note.identity_status == super::HGroupIdentityStatus::Settled
+                && note.identity_status == super::model::HGroupIdentityStatus::Settled
                 && note
                     .identities
                     .iter()
@@ -704,16 +709,16 @@ fn is_certifiable(outcome: &SymbolicLineOutcome, line: &ProjectionEvidence, comm
         && outcome.strikes == 0
         && line.maximum_save_violations() == 0
         && line.resources.unfunded_turn.is_none()
-        && line
-            .dependencies
-            .iter()
-            .all(|dependency| dependency.status == super::DependencyStatus::Supported)
+        && line.dependencies.iter().all(|dependency| {
+            dependency.status == super::projection_requirements::DependencyStatus::Supported
+        })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use hanabi_core::{Clue, PlayerId, Rank, Suit};
+
+    use super::*;
 
     fn reviewed_position() -> PlayerView {
         let replay = crate::test_fixtures::p4v0s2();

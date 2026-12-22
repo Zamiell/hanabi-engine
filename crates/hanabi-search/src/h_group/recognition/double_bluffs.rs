@@ -73,7 +73,7 @@ pub(in crate::h_group) fn apply_double_bluff_effects(
     }
     let first_play = finesse_position_id(&hands[first.index()], effects.explicitly_clued, 0)
         .filter(|card| {
-            crate::h_group::sight_of(view, *card)
+            crate::h_group::identity::sight_of(view, *card)
                 .may_be(|identity| is_playable_at(context.after.stack_heights, identity))
         });
     let second_play = finesse_position_id(&hands[second.index()], effects.explicitly_clued, 0)
@@ -82,7 +82,7 @@ pub(in crate::h_group) fn apply_double_bluff_effects(
             if let Some(played) = first_play.and_then(|first| view.identity(first)) {
                 after_first[played.suit.index()] = played.rank.number();
             }
-            crate::h_group::sight_of(view, *card)
+            crate::h_group::identity::sight_of(view, *card)
                 .may_be(|identity| is_playable_at(after_first, identity))
         });
     if let (Some(first_play), Some(second_play)) = (first_play, second_play) {

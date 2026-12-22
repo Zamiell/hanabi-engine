@@ -120,7 +120,7 @@ pub(super) fn analysis_clue_candidates<'a>(
     analysis
         .clue_candidates
         .get_or_init(|| {
-            super::with_prospective_analysis_cache(deductions.view(), profile, || {
+            super::prospective::with_prospective_analysis_cache(deductions.view(), profile, || {
                 super::candidate_pipeline::compile(deductions, profile, &analysis.replay)
             })
         })

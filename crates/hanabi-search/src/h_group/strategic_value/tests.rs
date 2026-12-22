@@ -1,5 +1,6 @@
-use super::*;
 use hanabi_core::{Clue, Suit};
+
+use super::*;
 
 #[test]
 fn reviewed_turn_nineteen_counts_new_cards_not_old_connectors() {
@@ -109,10 +110,11 @@ fn reviewed_red_finesse_adds_two_plays_not_one() {
     assert_eq!(outcomes[0].convention_action_count, Some(2));
     assert_eq!(outcomes[0].clue_efficiency, 2);
     let deductions = LogicalDeductions::new(source).unwrap();
-    let candidates = super::super::h_group_clue_candidates(&deductions, HGroupProfile::Max)
-        .into_iter()
-        .map(super::super::candidate_pipeline::CompiledClueAction::proposal)
-        .collect::<Vec<_>>();
+    let candidates =
+        super::super::interpretation::h_group_clue_candidates(&deductions, HGroupProfile::Max)
+            .into_iter()
+            .map(super::super::candidate_pipeline::CompiledClueAction::proposal)
+            .collect::<Vec<_>>();
     assert_eq!(
         candidates
             .iter()
@@ -213,10 +215,11 @@ fn reviewed_yellow_five_protection_is_independent_of_clue_label() {
     loses_protection.protected_cards.clear();
     assert!(!loses_protection.strictly_improves_owner_knowledge(&outcomes[1]));
     let deductions = LogicalDeductions::new(source.clone()).unwrap();
-    let available = super::super::h_group_clue_candidates(&deductions, HGroupProfile::Max)
-        .into_iter()
-        .map(super::super::candidate_pipeline::CompiledClueAction::proposal)
-        .collect::<Vec<_>>();
+    let available =
+        super::super::interpretation::h_group_clue_candidates(&deductions, HGroupProfile::Max)
+            .into_iter()
+            .map(super::super::candidate_pipeline::CompiledClueAction::proposal)
+            .collect::<Vec<_>>();
     let mut pair = [Clue::Suit(Suit::Yellow), Clue::Rank(Rank::Five)].map(|clue| {
         *available
             .iter()
@@ -229,8 +232,8 @@ fn reviewed_yellow_five_protection_is_independent_of_clue_label() {
             })
             .unwrap()
     });
-    pair[0].value = super::super::ClueValue::new(383);
-    pair[1].value = super::super::ClueValue::new(400);
+    pair[0].value = super::super::candidate::ClueValue::new(383);
+    pair[1].value = super::super::candidate::ClueValue::new(400);
     let mut with_third = pair.to_vec();
     let mut third = *available
         .iter()
@@ -242,7 +245,7 @@ fn reviewed_yellow_five_protection_is_independent_of_clue_label() {
                 }
         })
         .unwrap();
-    third.value = super::super::ClueValue::new(400);
+    third.value = super::super::candidate::ClueValue::new(400);
     with_third.push(third);
     apply_strategic_clue_values(&deductions, HGroupProfile::Max, &mut pair);
     apply_strategic_clue_values(&deductions, HGroupProfile::Max, &mut with_third);
@@ -263,10 +266,11 @@ fn reviewed_opening_preserves_the_three_bluff_before_a_draw() {
     let state = replay.state_at_turn(0).unwrap();
     let mut source = state.view_for(state.current_player()).unwrap();
     let deductions = LogicalDeductions::new(source.clone()).unwrap();
-    let candidates = super::super::h_group_clue_candidates(&deductions, HGroupProfile::Max)
-        .into_iter()
-        .map(super::super::candidate_pipeline::CompiledClueAction::proposal)
-        .collect::<Vec<_>>();
+    let candidates =
+        super::super::interpretation::h_group_clue_candidates(&deductions, HGroupProfile::Max)
+            .into_iter()
+            .map(super::super::candidate_pipeline::CompiledClueAction::proposal)
+            .collect::<Vec<_>>();
     let losses = positional_opportunity_losses(&source, HGroupProfile::Max, &candidates);
     let blue = candidates
         .iter()

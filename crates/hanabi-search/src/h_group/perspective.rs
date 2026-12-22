@@ -1,14 +1,16 @@
-use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::{collections::HashMap, sync::OnceLock};
 
 use hanabi_core::{
     Card, CardId, Clue, ClueFacts, GameStatus, ObservedCard, ObservedEvent, ObservedHistoryEntry,
     PlayerId, PlayerView, Rank,
 };
 
+use super::{
+    interpretation::convention_card_inferences,
+    model::{HGroupState, PerspectiveDepth},
+    replay_memo::replay_h_group_inner,
+};
 use crate::{HGroupProfile, LogicalDeductions, information_set::HandAssignmentVisit};
-
-use super::{HGroupState, PerspectiveDepth, convention_card_inferences, replay_h_group_inner};
 
 /// Central observer projection used by all giver/recipient convention checks.
 ///
@@ -56,7 +58,7 @@ struct AssumedIdentity {
 pub(super) struct ConditionalObserverProjection {
     pub(super) deductions: LogicalDeductions,
     pub(super) replay: HGroupState,
-    pub(super) assumptions: Vec<super::PerspectiveAssumption>,
+    pub(super) assumptions: Vec<super::plan::PerspectiveAssumption>,
     /// The source's own clued cards this observer sees but the source
     /// cannot identify, with the identities the source still allows.
     pub(super) source_ambiguous: Vec<(CardId, crate::IdentitySet)>,
@@ -214,7 +216,7 @@ impl<'a> PerspectiveProjector<'a> {
             };
             if clued {
                 known.insert(card, assumed);
-            } else if connection.kind == super::HGroupConnectionKind::Finesse
+            } else if connection.kind == super::model::HGroupConnectionKind::Finesse
                 && source_replay.pending_connections.is_active(connection)
                 && source_replay
                     .pending_connections
@@ -337,7 +339,7 @@ impl<'a> PerspectiveProjector<'a> {
                     if inferred.literal {
                         return Some(identity);
                     }
-                    assumptions.push(super::PerspectiveAssumption {
+                    assumptions.push(super::plan::PerspectiveAssumption {
                         turn: self.source.turn,
                         source_observer: self.source.observer,
                         modeled_observer: observer,

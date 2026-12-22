@@ -10,9 +10,12 @@ use std::fmt::Write as _;
 use hanabi_core::{Card, CardId, PlayerId, PlayerView};
 
 use super::{
-    HGroupInferences, HGroupProfile, HGroupState, IdentitySet, LogicalDeductions, PerspectiveDepth,
-    PerspectiveProjector, infer_h_group_from_replay, replay_h_group,
+    decision::infer_h_group_from_replay,
+    model::{HGroupInferences, HGroupState, PerspectiveDepth},
+    perspective::PerspectiveProjector,
+    replay_h_group,
 };
+use crate::{HGroupProfile, IdentitySet, LogicalDeductions};
 
 fn short(card: Card) -> String {
     let suit = card.suit.to_string();

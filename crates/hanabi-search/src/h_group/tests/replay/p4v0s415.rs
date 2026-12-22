@@ -1,4 +1,31 @@
+use hanabi_core::{Card, CardId, Clue, PlayerId, Rank, Suit};
+
 use super::*;
+use crate::{
+    HGroupProfile, IdentitySet, LogicalDeductions,
+    h_group::{
+        decision::{
+            analyze_h_group_convention, infer_h_group, infer_h_group_from_replay,
+            ordered_h_group_actions, select_h_group_action,
+        },
+        identity::is_convention_trash,
+        information_value::convention_information_value,
+        interpretation::{elimination_finesse_card, h_group_clue_candidates},
+        model::{
+            CardSet, FixCondition, HGroupConnection, HGroupConnectionKind, HGroupIdentityStatus,
+            HGroupPlayObligation, PerspectiveDepth, RequiredFix,
+        },
+        move_kind::HGroupMoveKind,
+        perspective::{PerspectiveProjector, ProspectiveTransition},
+        play_order::ordered_playable_cards,
+        prospective::{
+            compiled_prospective_clue, projected_h_group_replay, prospective_clue_hazard,
+            prospective_clue_primary_interpretation, prospective_clue_signal_kinds,
+            prospective_clue_view,
+        },
+        replay_memo::replay_h_group_inner,
+    },
+};
 
 #[test]
 fn final_clue_does_not_override_an_available_play() {
@@ -954,7 +981,7 @@ fn reviewed_duplicate_collateral_uses_leftmost_play_before_trash() {
         );
     }
     assert_eq!(
-        crate::h_group::preferred_due_play_card(d.view(), &inferred, HGroupProfile::Max),
+        crate::h_group::decision::preferred_due_play_card(d.view(), &inferred, HGroupProfile::Max),
         Some(CardId::new(34))
     );
     let after = position(fixture, 43).view_for(BOB).unwrap();

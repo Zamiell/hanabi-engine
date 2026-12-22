@@ -1,9 +1,12 @@
 //! The only construction boundary for convention-admitted clues.
-use super::{
-    ClueProposal, HGroupProfile, HGroupState, LogicalDeductions, RejectedConventionAction,
-    apply_strategic_clue_values, recipient_replay_assessment,
-};
+
 use std::ops::Deref;
+
+use super::{
+    candidate::ClueProposal, interpretation::recipient_replay_assessment, model::HGroupState,
+    strategic_value::apply_strategic_clue_values,
+};
+use crate::{HGroupProfile, LogicalDeductions, RejectedConventionAction};
 
 /// Immutable admitted action. Generators can construct only `ClueProposal`.
 #[derive(Clone, Copy, Debug)]
@@ -79,7 +82,8 @@ fn contradicts_tempo_reading(
     };
     let tempo_kind = matches!(
         kind,
-        super::HGroupMoveKind::TempoClue | super::HGroupMoveKind::TempoClueChopMove
+        super::move_kind::HGroupMoveKind::TempoClue
+            | super::move_kind::HGroupMoveKind::TempoClueChopMove
     );
     let touched = super::hand::touched_cards(view, target, clue);
     let Some(record) =
@@ -89,9 +93,11 @@ fn contradicts_tempo_reading(
     };
     let named = match record.reading {
         super::facts::TempoReading::Valuable | super::facts::TempoReading::Stall => {
-            super::HGroupMoveKind::TempoClue
+            super::move_kind::HGroupMoveKind::TempoClue
         }
-        super::facts::TempoReading::ChopMove { .. } => super::HGroupMoveKind::TempoClueChopMove,
+        super::facts::TempoReading::ChopMove { .. } => {
+            super::move_kind::HGroupMoveKind::TempoClueChopMove
+        }
     };
     if tempo_kind {
         return kind != named;
@@ -113,9 +119,9 @@ pub(in crate::h_group) fn reading_names(
     target: hanabi_core::PlayerId,
     clue: hanabi_core::Clue,
     touched: &[hanabi_core::CardId],
-    kind: super::HGroupMoveKind,
+    kind: super::move_kind::HGroupMoveKind,
 ) -> bool {
-    use super::HGroupMoveKind as K;
+    use super::move_kind::HGroupMoveKind as K;
     let kinds = super::prospective::prospective_team_clue_signal_kinds(
         view, profile, target, clue, touched,
     );
@@ -145,8 +151,8 @@ pub(in crate::h_group) fn reading_names(
             K::PlayClue => {
                 kinds.contains(&K::SaveClue)
                     && touched.iter().all(|card| {
-                        super::sight_of(view, *card)
-                            .is_seen_as(|identity| super::is_playable_now(view, identity))
+                        super::identity::sight_of(view, *card)
+                            .is_seen_as(|identity| super::identity::is_playable_now(view, identity))
                     })
             }
             _ => false,
@@ -184,14 +190,14 @@ fn name_eight_clue_save(
     let hanabi_core::Action::Clue { target, clue } = proposal.action else {
         return;
     };
-    if proposal.move_kind() != Some(super::HGroupMoveKind::SaveClue) {
+    if proposal.move_kind() != Some(super::move_kind::HGroupMoveKind::SaveClue) {
         return;
     }
     let touched = super::hand::touched_cards(view, target, clue);
     if super::prospective::prospective_team_clue_signal_kinds(view, profile, target, clue, &touched)
-        .contains(&super::HGroupMoveKind::EightClueSave)
+        .contains(&super::move_kind::HGroupMoveKind::EightClueSave)
     {
-        proposal.name_specific_kind(super::HGroupMoveKind::EightClueSave);
+        proposal.name_specific_kind(super::move_kind::HGroupMoveKind::EightClueSave);
     }
 }
 
@@ -247,7 +253,7 @@ fn validate_proposals(
                 .iter_mut()
                 .find(|old| old.proposal.action == proposal.action)
             {
-                let bluff = proposal.move_kind() == Some(super::HGroupMoveKind::Bluff)
+                let bluff = proposal.move_kind() == Some(super::move_kind::HGroupMoveKind::Bluff)
                     && compiled.checks.response_safety.verdict == crate::PrincipleVerdict::Pass;
                 if super::interpretation_resolution::candidate_replaces(
                     old.proposal,
@@ -264,8 +270,9 @@ fn validate_proposals(
     enforce_five_stall_precedence(deductions, profile, replay, &mut retained, &mut rejected);
     // Stall precedence is applied only after admission: an invalid proposed
     // alternative cannot suppress the only lawful Burn.
-    let is_burn =
-        |compiled: &CompiledClueAction| compiled.move_kind() == Some(super::HGroupMoveKind::Burn);
+    let is_burn = |compiled: &CompiledClueAction| {
+        compiled.move_kind() == Some(super::move_kind::HGroupMoveKind::Burn)
+    };
     if !retained.iter().all(is_burn) {
         retained.retain(|compiled| !is_burn(compiled));
     }
@@ -295,7 +302,7 @@ fn enforce_five_stall_precedence(
     // A normal Save, or a Play Clue that cannot qualify for the Finesse
     // Position Exception, forbids a 5 Stall. This is admission, not a score
     // penalty that a speculative safer forecast can override.
-    if super::rule_enabled(profile, super::HGroupRuleId::Stalling)
+    if super::rules::rule_enabled(profile, super::rules::HGroupRuleId::Stalling)
         && retained.iter().any(|compiled| {
             compiled
                 .checks
@@ -305,7 +312,7 @@ fn enforce_five_stall_precedence(
         })
     {
         retained.retain(|compiled| {
-            if compiled.move_kind() == Some(super::HGroupMoveKind::FiveStall) {
+            if compiled.move_kind() == Some(super::move_kind::HGroupMoveKind::FiveStall) {
                 rejected.push(RejectedConventionAction {
                     action: compiled.proposal.action,
                     reason: crate::ConventionRejectionReason::StallPrecedence,
@@ -329,7 +336,7 @@ fn normal_clue_precludes_fpe(
     if proposal.is_save() {
         return true;
     }
-    if proposal.purpose() != super::CluePurpose::Play {
+    if proposal.purpose() != super::candidate::CluePurpose::Play {
         return false;
     }
     let view = deductions.view();
@@ -339,19 +346,21 @@ fn normal_clue_precludes_fpe(
     let gotten = replay.gotten();
     let touched = super::hand::touched_cards(view, target, clue);
     let hand = &replay.hands[target.index()];
-    super::focus(hand, &touched, super::chop(hand, &gotten), &gotten).is_some_and(|focus| {
-        super::sight_of(view, focus).is_seen_as(|identity| {
-            !super::is_playable_now(view, identity)
-                || super::finesse_position(&view.hands[target.index()], &gotten, 0)
-                    .is_none_or(|card| card.id != focus)
-        })
-    })
+    super::hand::focus(hand, &touched, super::hand::chop(hand, &gotten), &gotten).is_some_and(
+        |focus| {
+            super::identity::sight_of(view, focus).is_seen_as(|identity| {
+                !super::identity::is_playable_now(view, identity)
+                    || super::hand::finesse_position(&view.hands[target.index()], &gotten, 0)
+                        .is_none_or(|card| card.id != focus)
+            })
+        },
+    )
 }
 
 pub(in crate::h_group) fn h_group_clue_candidates(
     deductions: &LogicalDeductions,
     profile: HGroupProfile,
-) -> Vec<super::CompiledClueAction> {
+) -> Vec<super::candidate_pipeline::CompiledClueAction> {
     let analysis = super::decision::build_h_group_analysis(deductions, profile);
     super::decision::analysis_clue_candidates(deductions, profile, &analysis).to_vec()
 }
@@ -360,8 +369,8 @@ pub(in crate::h_group) fn h_group_clue_candidates_from_replay(
     deductions: &LogicalDeductions,
     profile: HGroupProfile,
     replay: &HGroupState,
-) -> Vec<super::CompiledClueAction> {
-    super::with_prospective_analysis_cache(deductions.view(), profile, || {
+) -> Vec<super::candidate_pipeline::CompiledClueAction> {
+    super::prospective::with_prospective_analysis_cache(deductions.view(), profile, || {
         compile(deductions, profile, replay).admitted
     })
 }

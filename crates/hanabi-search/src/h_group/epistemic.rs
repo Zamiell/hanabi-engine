@@ -1,11 +1,13 @@
 use hanabi_core::{Card, CardId, PlayerId};
 
+use super::model::HGroupInferences;
 #[cfg(any(test, debug_assertions))]
 use super::{
-    ConventionKnowledge, HGroupIdentityStatus, HGroupPlayObligation, KnowledgeSource,
-    is_convention_trash, is_eventually_useful,
+    identity::is_convention_trash, identity::is_eventually_useful,
+    knowledge_effects::ConventionKnowledge, knowledge_effects::KnowledgeSource,
+    model::HGroupIdentityStatus, model::HGroupPlayObligation,
 };
-use super::{HGroupInferences, IdentitySet, LogicalDeductions};
+use crate::{IdentitySet, LogicalDeductions};
 
 #[cfg(any(test, debug_assertions))]
 /// Canonical owner-relative read model used by diagnostics and regressions.

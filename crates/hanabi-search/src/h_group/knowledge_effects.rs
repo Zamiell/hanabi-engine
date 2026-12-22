@@ -2,11 +2,12 @@ use std::sync::Arc;
 
 use hanabi_core::{Card, CardId};
 
-use super::transition::FactChangeKind;
 use super::{
-    ConventionTransitionDelta, ConventionTransitionResult, HGroupCardInference,
-    HGroupIdentityStatus, HGroupPlayObligation, IdentitySet, LogicalDeductions, PromiseId,
+    connection::PromiseId,
+    model::{HGroupCardInference, HGroupIdentityStatus, HGroupPlayObligation},
+    transition::{ConventionTransitionDelta, ConventionTransitionResult, FactChangeKind},
 };
+use crate::{IdentitySet, LogicalDeductions};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum KnowledgeSource {

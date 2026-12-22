@@ -1,8 +1,12 @@
 //! Keep a teammate's private-information policy and its consequences in the
 //! same possible world. Only bounded, exhaustive splits earn branch evidence.
-use super::{HGroupProfile, PerspectiveDepth, PerspectiveProjector, infer_h_group_from_replay};
-use crate::{AnalysisControl, AnalysisStopped, IdentitySet, LogicalDeductions};
+
 use hanabi_core::{Card, CardId, PlayerView};
+
+use super::{
+    decision::infer_h_group_from_replay, model::PerspectiveDepth, perspective::PerspectiveProjector,
+};
+use crate::{AnalysisControl, AnalysisStopped, HGroupProfile, IdentitySet, LogicalDeductions};
 
 pub(super) enum Split {
     Unneeded,
@@ -43,7 +47,7 @@ pub(super) fn threatened_chop(
         return Ok(Split::Unresolved);
     };
     let replay = super::replay_h_group(&deductions, profile);
-    let notes = super::convention_card_inferences(&deductions, &replay);
+    let notes = super::interpretation::convention_card_inferences(&deductions, &replay);
     let mut domains = Vec::new();
     for (owner, hand) in public.hands.iter().enumerate() {
         if owner == actor.index() {
@@ -85,7 +89,7 @@ pub(super) fn threatened_chop(
 
 fn enumerate(
     public: &PlayerView,
-    replay: &super::HGroupState,
+    replay: &super::model::HGroupState,
     domains: Vec<(CardId, IdentitySet)>,
 ) -> Split {
     // An ordinary first rank Play Clue promises distinct useful copies. Do
@@ -94,7 +98,7 @@ fn enumerate(
         .clues
         .iter()
         .filter(|clue| {
-            clue.kind == super::HGroupClueKind::Play
+            clue.kind == super::model::HGroupClueKind::Play
                 && matches!(clue.clue, hanabi_core::Clue::Rank(_))
                 && clue.non_focus_trash_identities.is_empty()
                 && !clue.previously_gotten.contains(&clue.focus)
@@ -162,8 +166,9 @@ fn enumerate(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use hanabi_core::{Action, Clue, PlayerId, Rank, Suit};
+
+    use super::*;
 
     fn reviewed_window() -> (PlayerView, PlayerView) {
         let fixture = crate::test_fixtures::p4v0s9();
@@ -270,7 +275,7 @@ mod tests {
                     "{assignments:?}"
                 );
                 assert_eq!(
-                    super::super::select_h_group_action(&d, HGroupProfile::Max),
+                    super::super::decision::select_h_group_action(&d, HGroupProfile::Max),
                     Some(clue),
                     "{assignments:?}"
                 );
