@@ -83,7 +83,7 @@ use crate::ClueRecognition;
 use crate::HGroupLevel;
 pub use action_preference::ActionPreference;
 use action_preference::priority;
-use action_schedule::{ActionSchedule, StackTimeline};
+use action_schedule::ActionSchedule;
 pub use action_schedule::{ActionWindow, TurnCommitment};
 use bluff::{
     BluffTargetKind, bluff_play_connects, bluff_target_kind_at, bluff_target_order_is_legal,

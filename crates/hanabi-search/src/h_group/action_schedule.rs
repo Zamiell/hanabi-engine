@@ -417,32 +417,3 @@ fn owner_of(replay: &HGroupState, card: CardId) -> Option<PlayerId> {
         .position(|hand| hand.contains(&card))
         .map(PlayerId::from_index)
 }
-
-/// Stack heights at a point in time. The time itself is never read; this
-/// remains only until its two remaining callers use the heights directly.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct StackTimeline {
-    heights: [u8; 5],
-}
-
-impl StackTimeline {
-    /// The heights recorded with a clue on `_turn`.
-    pub(super) const fn at_clue(_turn: u32, heights: [u8; 5]) -> Self {
-        Self { heights }
-    }
-
-    pub(super) fn before_player_turn(
-        view: &PlayerView,
-        replay: &HGroupState,
-        player: PlayerId,
-    ) -> Self {
-        let schedule = ActionSchedule::from_replay(view, replay);
-        Self {
-            heights: schedule.stack_heights_before(view, player),
-        }
-    }
-
-    pub(super) const fn heights(self) -> [u8; 5] {
-        self.heights
-    }
-}

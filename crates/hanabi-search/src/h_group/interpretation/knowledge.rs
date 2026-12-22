@@ -3,9 +3,10 @@ use super::{
     Card, CardId, CardSet, Clue, ConventionKnowledge, HGroupCardInference, HGroupConnection,
     HGroupConnectionKind, HGroupMoveKind, HGroupPlayObligation, HGroupState, IdentityClaims,
     IdentitySet, LogicalDeductions, MaterializedCardFact, ObservedEvent, PlayerView, Rank,
-    StackTimeline, is_eventually_useful, replay_identity_is_queued, snapshot_good_touch_identities,
+    is_eventually_useful, replay_identity_is_queued, snapshot_good_touch_identities,
     was_clued_before,
 };
+use crate::h_group::action_schedule::ActionSchedule;
 use crate::h_group::knowledge_effects::{
     CardKnowledgeEffect, KnowledgeSource, effects_between, initial_card_inferences,
 };
@@ -250,7 +251,7 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
         // reaches the stack later, the old focus becomes known trash;
         // it does not silently migrate to the next still-live rank.
         // Only an explicit Fix may reinterpret that promise.
-        let clue_stack_heights = StackTimeline::at_clue(clue.turn, clue.stack_heights).heights();
+        let clue_stack_heights = clue.stack_heights;
         let direct_at_clue = identities_at_distance_at(identities, clue_stack_heights, 0);
         let delayed_plan = clue.play_identities.all_nonempty(|identity| {
             identity.rank.number() > clue.stack_heights[identity.suit.index()] + 1
@@ -1084,8 +1085,8 @@ impl<'a> ConventionKnowledgeCompiler<'a> {
 
     fn apply_active_connection_promises(&mut self) {
         let view = self.deductions.view();
-        let observer_turn_stack_heights =
-            StackTimeline::before_player_turn(view, self.replay, view.observer).heights();
+        let observer_turn_stack_heights = ActionSchedule::from_replay(view, self.replay)
+            .stack_heights_before(view, view.observer);
         for pending in self
             .replay
             .pending_connections
