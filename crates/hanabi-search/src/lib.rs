@@ -7,6 +7,7 @@ pub use diagnostics::{
     capture_evidence,
 };
 mod budget;
+mod cache;
 mod control;
 pub use control::{AnalysisControl, AnalysisStopped, CancellationToken};
 mod baseline;

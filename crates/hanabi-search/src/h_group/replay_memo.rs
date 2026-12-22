@@ -1,6 +1,6 @@
 //! Request- and replay-scoped memoization of H-Group history reductions.
 
-use std::{cell::RefCell, collections::HashMap};
+use std::cell::RefCell;
 
 use hanabi_core::PlayerView;
 
@@ -8,7 +8,7 @@ use super::{
     history_reducer::replay_h_group_inner_uncached,
     model::{HGroupState, PerspectiveDepth},
 };
-use crate::{HGroupProfile, LogicalDeductions};
+use crate::{HGroupProfile, LogicalDeductions, cache::TwoGenerationCache};
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct ReplayMemoKey {
@@ -30,50 +30,56 @@ use test_knobs::BYPASS_REQUEST_REPLAY_MEMO;
 use test_knobs::LEGACY_REPLAY_MEMO;
 
 pub(super) struct ReplayMemo {
-    pub(super) entries: HashMap<ReplayMemoKey, HGroupState>,
-    pub(super) previous: HashMap<ReplayMemoKey, HGroupState>,
-    pub(super) limit: usize,
+    pub(super) cache: TwoGenerationCache<ReplayMemoKey, HGroupState>,
     #[cfg(test)]
     pub(super) legacy: bool,
 }
 
 impl ReplayMemo {
-    pub(super) fn get(&mut self, key: &ReplayMemoKey) -> Option<HGroupState> {
-        if let Some(value) = self.entries.get(key) {
-            return Some(value.clone());
+    fn new(limit: usize) -> Self {
+        #[cfg(test)]
+        let legacy = LEGACY_REPLAY_MEMO.get()
+            || std::env::var_os("HANABI_REPLAY_MEMO").is_some_and(|mode| mode == "clear");
+        Self {
+            cache: TwoGenerationCache::new(limit),
+            #[cfg(test)]
+            legacy,
         }
-        let (key, value) = self.previous.remove_entry(key)?;
-        let result = value.clone();
-        self.insert(key, value);
-        Some(result)
+    }
+
+    pub(super) fn get(&mut self, key: &ReplayMemoKey) -> Option<HGroupState> {
+        self.cache.get(key)
     }
 
     pub(super) fn insert(&mut self, key: ReplayMemoKey, value: HGroupState) {
         #[cfg(test)]
         if self.legacy {
-            if self.entries.len() >= self.limit {
-                self.entries.clear();
+            if self.cache.len() >= self.cache.limit() {
+                self.cache.clear();
                 crate::test_profile::replay_flush();
             }
-            self.entries.insert(key, value);
+            self.cache.insert_unbounded(key, value);
             return;
         }
         // Promote hits from the previous generation. At capacity, retire only
-        // that older generation, retaining the current working set. Both maps
-        // together remain within the request's original entry bound.
-        self.previous.remove(&key);
-        let generation_limit = (self.limit / 2).max(1);
-        if self.entries.len() >= generation_limit && !self.entries.contains_key(&key) {
-            #[cfg(test)]
-            crate::test_profile::replay_rotation(self.previous.len());
-            self.previous.clear();
-            if self.limit > 1 {
-                std::mem::swap(&mut self.entries, &mut self.previous);
-            } else {
-                self.entries.clear();
-            }
+        // that older generation, retaining the current working set. Both
+        // generations together remain within the request's entry bound.
+        let retired = self.cache.insert(key, value);
+        #[cfg(test)]
+        if let Some(retired) = retired {
+            crate::test_profile::replay_rotation(retired);
         }
-        self.entries.insert(key, value);
+        #[cfg(not(test))]
+        let _ = retired;
+    }
+
+    /// The two-generation policy regardless of the test knobs.
+    #[cfg(test)]
+    pub(super) fn two_generation(limit: usize) -> Self {
+        Self {
+            cache: TwoGenerationCache::new(limit),
+            legacy: false,
+        }
     }
 }
 
@@ -103,14 +109,7 @@ pub(super) fn begin_replay_memo(limit: usize) -> ReplayMemoGuard {
         if memo.is_some() {
             return false;
         }
-        *memo = Some(ReplayMemo {
-            entries: HashMap::new(),
-            previous: HashMap::new(),
-            limit,
-            #[cfg(test)]
-            legacy: LEGACY_REPLAY_MEMO.get()
-                || std::env::var_os("HANABI_REPLAY_MEMO").is_some_and(|mode| mode == "clear"),
-        });
+        *memo = Some(ReplayMemo::new(limit));
         true
     });
     ReplayMemoGuard(owns_scope)
@@ -175,7 +174,7 @@ pub(super) fn replay_h_group_inner(
             let memo = borrow.as_mut().expect("replay memo scope is active");
             memo.insert(key, replay.clone());
             #[cfg(test)]
-            crate::test_profile::replay_peak(memo.entries.len() + memo.previous.len());
+            crate::test_profile::replay_peak(memo.cache.len());
         });
         replay
     })

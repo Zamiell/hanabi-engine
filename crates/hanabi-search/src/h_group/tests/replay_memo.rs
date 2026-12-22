@@ -113,8 +113,8 @@ fn request_memo_is_bounded_nested_and_cleared_on_unwind() {
             }
             H_GROUP_REPLAY_MEMO.with_borrow(|memo| {
                 let memo = memo.as_ref().unwrap();
-                assert_eq!(memo.limit, 2);
-                assert!(memo.entries.len() + memo.previous.len() <= 2);
+                assert_eq!(memo.cache.limit(), 2);
+                assert!(memo.cache.len() <= 2);
             });
         }
         panic!("exercise unwinding cleanup");
@@ -141,35 +141,28 @@ fn generations_promote_hits_and_evict_only_older_entries() {
             counterfactual: false,
         })
         .collect::<Vec<_>>();
-    let mut memo = ReplayMemo {
-        entries: HashMap::new(),
-        previous: HashMap::new(),
-        limit: 4,
-        legacy: false,
-    };
+    let mut memo = ReplayMemo::two_generation(4);
     for key in &keys[..3] {
         memo.insert(key.clone(), value.clone());
     }
-    assert_eq!(memo.previous.len(), 2);
+    assert_eq!(memo.cache.previous_len(), 2);
     assert!(memo.get(&keys[0]).is_some()); // Promote the frequently reused entry.
     memo.insert(keys[3].clone(), value.clone());
     assert!(memo.get(&keys[1]).is_none()); // Only the unreferenced old entry is gone.
     for key in [&keys[0], &keys[2], &keys[3]] {
         assert!(memo.get(key).is_some());
-        assert!(memo.entries.len() + memo.previous.len() <= memo.limit);
+        assert!(memo.cache.len() <= memo.cache.limit());
     }
     // Replacement must not leave a stale duplicate in the older generation.
     memo.insert(keys[0].clone(), value.clone());
-    assert!(!memo.previous.contains_key(&keys[0]));
-    assert!(memo.entries.contains_key(&keys[0]));
+    assert!(!memo.cache.in_previous(&keys[0]));
+    assert!(memo.cache.in_current(&keys[0]));
     for limit in [1, 2, 3] {
-        memo.entries.clear();
-        memo.previous.clear();
-        memo.limit = limit;
+        memo = ReplayMemo::two_generation(limit);
         for key in &keys {
             memo.insert(key.clone(), value.clone());
             assert!(memo.get(key).is_some());
-            assert!(memo.entries.len() + memo.previous.len() <= limit);
+            assert!(memo.cache.len() <= limit);
         }
     }
 }

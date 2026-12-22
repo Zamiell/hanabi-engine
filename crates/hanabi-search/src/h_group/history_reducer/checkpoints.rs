@@ -3,7 +3,7 @@
 use hanabi_core::{EndReason, GameStatus, PlayerView};
 
 use super::ReplayReducer;
-use crate::h_group::replay_memo::ReplayMemoKey;
+use crate::{cache::TwoGenerationCache, h_group::replay_memo::ReplayMemoKey};
 
 /// How many full rounds after an entry its reduction may see. With one round,
 /// three reviewed readings changed; two rounds keep every reviewed reading.
@@ -22,29 +22,13 @@ pub(super) type CheckpointKey = ReplayMemoKey;
 
 /// Two generations of at most `CHECKPOINT_LIMIT` entries each; reaching the
 /// bound drops cached states only. Lives only within a replay memo scope.
-#[derive(Default)]
-struct Checkpoints {
-    entries: std::collections::HashMap<CheckpointKey, ReplayReducer>,
-    previous: std::collections::HashMap<CheckpointKey, ReplayReducer>,
-}
+struct Checkpoints(TwoGenerationCache<CheckpointKey, ReplayReducer>);
 
 const CHECKPOINT_LIMIT: usize = 4_096;
 
-impl Checkpoints {
-    fn get(&mut self, key: &CheckpointKey) -> Option<ReplayReducer> {
-        if let Some(state) = self.entries.get(key) {
-            return Some(state.clone());
-        }
-        let state = self.previous.remove(key)?;
-        self.insert(key.clone(), state.clone());
-        Some(state)
-    }
-
-    fn insert(&mut self, key: CheckpointKey, state: ReplayReducer) {
-        if self.entries.len() >= CHECKPOINT_LIMIT {
-            self.previous = std::mem::take(&mut self.entries);
-        }
-        self.entries.insert(key, state);
+impl Default for Checkpoints {
+    fn default() -> Self {
+        Self(TwoGenerationCache::new(2 * CHECKPOINT_LIMIT))
     }
 }
 
@@ -71,11 +55,13 @@ pub(in crate::h_group) fn clear_checkpoints() {
 
 /// The state cached for `key`, if any.
 pub(super) fn cached_checkpoint(key: &CheckpointKey) -> Option<ReplayReducer> {
-    CHECKPOINTS.with_borrow_mut(|memo| memo.get(key))
+    CHECKPOINTS.with_borrow_mut(|memo| memo.0.get(key))
 }
 
 pub(super) fn store_checkpoint(key: CheckpointKey, state: ReplayReducer) {
-    CHECKPOINTS.with_borrow_mut(|memo| memo.insert(key, state));
+    CHECKPOINTS.with_borrow_mut(|memo| {
+        memo.0.insert(key, state);
+    });
 }
 
 /// Round boundaries, oldest first, that settle at least one entry and lie

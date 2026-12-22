@@ -36,7 +36,8 @@ use super::{
 };
 use crate::{
     HGroupProfile, IdentitySet, LogicalDeductions, ProjectedPositionValue, ProjectionEvidence,
-    SupportedConvention, SymbolicLineOutcome, information_set::HandAssignmentVisitEnd,
+    SupportedConvention, SymbolicLineOutcome, cache::BoundedFifo,
+    information_set::HandAssignmentVisitEnd,
 };
 
 #[derive(Clone, Copy)]
@@ -55,10 +56,13 @@ const WITNESS_CACHE_LIMIT: usize = 256;
 
 thread_local! {
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
-    static CACHE: RefCell<Vec<CacheEntry>> = const { RefCell::new(Vec::new()) };
-    static WITNESS_CACHE: RefCell<Vec<WitnessCacheEntry>> = const { RefCell::new(Vec::new()) };
+    static CACHE: RefCell<BoundedFifo<CacheEntry>> =
+        const { RefCell::new(BoundedFifo::new(CACHE_LIMIT)) };
+    static WITNESS_CACHE: RefCell<BoundedFifo<WitnessCacheEntry>> =
+        const { RefCell::new(BoundedFifo::new(WITNESS_CACHE_LIMIT)) };
     /// Deductions proven at a real position, reused by every forecast of it.
-    static CARRIED_CACHE: RefCell<Vec<ProvenAt>> = const { RefCell::new(Vec::new()) };
+    static CARRIED_CACHE: RefCell<BoundedFifo<ProvenAt>> =
+        const { RefCell::new(BoundedFifo::new(CACHE_LIMIT)) };
     #[cfg(test)]
     static BYPASS_PROJECTION_CACHE: Cell<bool> = const { Cell::new(false) };
 }
@@ -69,9 +73,9 @@ pub(super) fn is_active() -> bool {
 
 #[cfg(test)]
 pub(super) fn clear_test_caches() {
-    CACHE.with_borrow_mut(Vec::clear);
-    WITNESS_CACHE.with_borrow_mut(Vec::clear);
-    CARRIED_CACHE.with_borrow_mut(Vec::clear);
+    CACHE.with_borrow_mut(BoundedFifo::clear);
+    WITNESS_CACHE.with_borrow_mut(BoundedFifo::clear);
+    CARRIED_CACHE.with_borrow_mut(BoundedFifo::clear);
 }
 
 struct Guard(bool);
@@ -291,7 +295,6 @@ pub(super) fn deduce(
     }
     if let Some(cached) = CACHE.with_borrow(|cache| {
         cache
-            .iter()
             .find(|entry| {
                 entry.view == *view
                     && entry.profile == profile
@@ -350,9 +353,6 @@ pub(super) fn deduce(
     }
     if !result.is_empty() {
         CARRIED_CACHE.with_borrow_mut(|cache| {
-            if cache.len() == CACHE_LIMIT {
-                cache.remove(0);
-            }
             cache.push(ProvenAt {
                 observer: view.observer,
                 profile,
@@ -362,9 +362,6 @@ pub(super) fn deduce(
         });
     }
     CACHE.with_borrow_mut(|cache| {
-        if cache.len() == CACHE_LIMIT {
-            cache.remove(0);
-        }
         cache.push(CacheEntry {
             view: view.clone(),
             profile,
@@ -568,7 +565,6 @@ fn cached_substitution_witness(
 ) -> Option<Arc<SubstitutionWitness>> {
     if let Some(result) = WITNESS_CACHE.with_borrow(|cache| {
         cache
-            .iter()
             .find(|entry| entry.view == *view && entry.profile == profile && entry.chosen == chosen)
             .map(|entry| entry.witness.clone())
     }) {
@@ -576,9 +572,6 @@ fn cached_substitution_witness(
     }
     let result = substitution_witness(view, profile, chosen).map(Arc::new);
     WITNESS_CACHE.with_borrow_mut(|cache| {
-        if cache.len() == WITNESS_CACHE_LIMIT {
-            cache.remove(0);
-        }
         cache.push(WitnessCacheEntry {
             view: view.clone(),
             profile,
