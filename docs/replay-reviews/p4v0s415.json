@@ -124,7 +124,7 @@
     "regressions": [
       "h_group::tests::replay::p4v0s415::reviewed_load_clue_rewinds_priority_before_good_touch",
       "h_group::facts::tests::priority_retraction_removes_only_priority_identity_claims",
-      "h_group::tests::optimal_replay_move_26_compares_clarity_and_team_tempo"
+      "h_group::tests::replay::p4v0s415::optimal_replay_move_26_compares_clarity_and_team_tempo"
     ]
   },
   {
@@ -216,8 +216,8 @@
       "limitation": "The exemption does not prefer b3; it only removes the false safety veto. Ordinary priority (b3 825 vs y1 800) and the planner decide."
     },
     "regressions": [
-      "h_group::tests::reviewed_paused_priority_play_into_a_loadable_successor_is_safe",
-      "h_group::tests::recognizes_expert_replay_priority_blue_three_line"
+      "h_group::tests::replay::p4v0s415::reviewed_paused_priority_play_into_a_loadable_successor_is_safe",
+      "h_group::tests::replay::p4v0s415::recognizes_expert_replay_priority_blue_three_line"
     ],
     "coverageNote": "Includes a no-clue-token negative control."
   },
@@ -652,7 +652,7 @@
       "h_group::tests::replay::p4v0s415::reviewed_duplicate_collateral_uses_leftmost_play_before_trash",
       "planner::tests::reviewed_duplicate_touch_wins_with_recorded_safe_continuation"
     ],
-    "validation": "Three new focused regressions pass, including the integrated optimal clue and diagnostic witness. Related duplicate group: 11 pass, 2 pre-existing failures also present in completed full baseline d959b3dc260947ee9c96e3a31996fb10 at revision82bd9a5846daa5ab0c4c742fbe72e94787430e75 (p4v0s1::demonstrated_bluff_eliminates_older_good_touch_duplicates; second_replay_move_twenty_two_rejects_a_good_touch_duplicate). scripts/check.sh --fast passes. Full ordinary Rust suite is deferred to CI for these localized convention fixes; CI has not been observed."
+    "validation": "Three new focused regressions pass, including the integrated optimal clue and diagnostic witness. Related duplicate group: 11 pass, 2 pre-existing failures also present in completed full baseline d959b3dc260947ee9c96e3a31996fb10 at revision82bd9a5846daa5ab0c4c742fbe72e94787430e75 (p4v0s1::demonstrated_bluff_eliminates_older_good_touch_duplicates; p4v0s9::move_twenty_two_rejects_a_good_touch_duplicate). scripts/check.sh --fast passes. Full ordinary Rust suite is deferred to CI for these localized convention fixes; CI has not been observed."
   },
   {
     "id": "t37-yellow-four-refund-timing-versus-purple-three-priority",
@@ -859,8 +859,8 @@
       "implementation": "A Trash Chop Move is admitted only if a moved card needs a pseudo-save: useful, with no gotten copy elsewhere, and not directly cluable (not playable now, and not a 2, 5 or critical card that a Save Clue could reach), or if it moves at least two needed critical cards (Level 4's multiple-critical reason). Otherwise it has no Minimum Clue Value. The 2/5/critical exclusion follows Level 4's rule against a TCM on a card that can be clued directly with a Save Clue; it is not part of the user's ruling."
     },
     "regressions": [
-      "h_group::tests::reviewed_trash_chop_move_of_duplicate_purple_twos_has_no_value",
-      "h_group::tests::rejects_no_value_five_fill_in_before_move_32"
+      "h_group::tests::replay::p4v0s415::reviewed_trash_chop_move_of_duplicate_purple_twos_has_no_value",
+      "h_group::tests::replay::p4v0s415::rejects_no_value_five_fill_in_before_move_32"
     ],
     "coverageNote": "Controls on the same position: a lone playable purple 2 and a lone green 5 are rejected; a one-away purple 3 is admitted. The multiple-critical-cards reason has no legal control in this position and is uncovered."
   },
@@ -880,7 +880,7 @@
       "supersedes": "The 4 to Alice best-move expectation added on 2026-09-07 (aac19b5) with no recorded reasoning.",
       "implementation": "No engine change. The engine already chose 3 to Donald: after eight forecast moves its line is a point ahead (23 to 22), while 4 to Alice keeps more clue tokens (7 to 4). The engine does not compute future efficiency; that figure is the user's, not checked here."
     },
-    "regressions": ["h_group::tests::move_35_prefers_rank_three_to_donald"],
+    "regressions": ["h_group::tests::replay::p4v0s415::move_35_prefers_rank_three_to_donald"],
     "coverageNote": "Move-parity only: no test checks the efficiency reasoning itself."
   }
 ]
