@@ -307,10 +307,7 @@ mod tests {
 
     #[test]
     fn tracing_preserves_reviewed_position_decision_and_hidden_information() {
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "h_group/tests/fixtures/game-p4v0s1-before-turn18-revision.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s1_before_turn18();
         let state = replay.state_at_turn(2).unwrap();
         let view = state.view_for(state.current_player()).unwrap();
         let run = || {

@@ -108,8 +108,8 @@ Regression contract:
   protection token already available. These are implementation regressions, not
   new user rulings; zero-token discards and useful-card transfers are not
   treated as equivalent evidence.
-- `first_seed_donald_discard_does_not_invent_playable_three_risk` verifies that
-  the turn-40 planner consumes the reduced risk domain, not the raw logical one.
+- `p4v0s1::donald_discard_does_not_invent_playable_three_risk` verifies that the
+  turn-40 planner consumes the reduced risk domain, not the raw logical one.
 - Existing turn-33/38 tests cover fresh non-chop cards, visible replacements,
   delayed evidence, and planner risk evaluation.
 - `save_principle_does_not_infer_safe_chop_for_an_occupied_player` checks that
@@ -294,9 +294,9 @@ validation still applies.
 `reviewed_purple_play_with_known_duplicate_collateral` checks the actual
 position and the projected post-p2 position without future draws, including
 missing-evidence and useful-focus controls. Historical
-`first_seed_four_save_accounts_for_collateral_trash` retains secured g4 as
-possible while requiring every collateral alternative to be physically dead or
-that visible clued g4.
+`p4v0s1::four_save_accounts_for_collateral_trash` retains secured g4 as possible
+while requiring every collateral alternative to be physically dead or that
+visible clued g4.
 
 The same reviewed normal clue must retain its meaning after a connector is
 played. Record `t29-public-connector-play-must-not-rewrite-purple-as-ejection`
@@ -330,8 +330,8 @@ justify an earlier decision. A demonstrated Bluff must cancel its competing
 Finesse, including the inferred identity subsequently exported to teammates.
 
 `reviewed_good_touch_identities_reach_priority_and_bluff_consumers` checks both
-reviewed positions with hidden owner faces, then exercises each downstream
-recognition and action/export regression. Existing prior-obligation and
+reviewed positions with hidden owner faces; each downstream recognition and
+action/export regression runs as its own test. Existing prior-obligation and
 unresolved-response controls remain in place.
 
 ## Fully clued does not erase a known playable transfer
@@ -350,7 +350,7 @@ manufacture its own locked-hand precondition.
 `reviewed_known_playable_discard_from_fully_clued_hand_transfers` checks the
 actual and projected continuation from three perspectives, including Cathy’s
 hidden hand and downstream playability. The earlier
-`fourth_replay_gentlemans_discard_is_not_a_self_created_sacrifice` retains its
+`p4v0s3::gentlemans_discard_is_not_a_self_created_sacrifice` retains its
 pre-event protection checks.
 
 ## A saved card can already have an executable continuation

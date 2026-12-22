@@ -1,6 +1,7 @@
 //! Reviewed-position checks of the decision helpers.
 
-use hanabi_core::{Action, CardId, Clue, PlayerId, Rank, Suit};
+use crate::test_fixtures::*;
+use hanabi_core::{Action, CardId, Clue, Rank, Suit};
 
 use super::{
     action_priority::early_game_clue_handoff_priority, constraints::clue_protects_chop, *,
@@ -11,14 +12,9 @@ use crate::{HGroupProfile, LogicalDeductions, h_group::replay_h_group};
 fn reviewed_safe_discard_handoff_requires_early_game_and_safe_trash() {
     // User-reviewed p4v0s3 turn 9: Alice can pass green to Bob without
     // ending Early Game; Bob's ordinary chop discard would end it.
-    let fixture = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "../tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json"
-    ))
-    .expect("reviewed replay");
-    let state = fixture.state_at_turn(8).expect("legal prefix");
-    let deductions =
-        LogicalDeductions::new(state.view_for(state.current_player()).expect("actor view"))
-            .expect("valid deductions");
+    let fixture = crate::test_fixtures::p4v0s3_before_turn1_purple();
+    let state = position(fixture, 9);
+    let deductions = actor_deductions(&state);
     let mut analysis = build_h_group_analysis(&deductions, HGroupProfile::Max);
     let priority = early_game_clue_handoff_priority(
         &deductions,
@@ -56,17 +52,14 @@ fn reviewed_safe_discard_handoff_requires_early_game_and_safe_trash() {
 fn reviewed_purple_play_clue_protects_the_endangered_five() {
     // Prior reviewed p4v0s1 turn 30: purple to Cathy protects p5 while
     // Donald holds its clued p3/p4 connectors. Test admission, not optimality.
-    let fixture = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "../tests/fixtures/game-p4v0s1-before-turn27-revision.json"
-    ))
-    .unwrap();
-    let state = fixture.state_at_turn(29).unwrap();
-    let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(1)).unwrap()).unwrap();
+    let fixture = crate::test_fixtures::p4v0s1_before_turn27();
+    let state = position(fixture, 30);
+    let deductions = deductions_for(&state, BOB);
     let analysis = build_h_group_analysis(&deductions, HGroupProfile::Max);
     let decisions =
         analyze_h_group_actions_from_analysis(&deductions, HGroupProfile::Max, &analysis);
     let purple = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Suit(Suit::Purple),
     };
     assert!(
@@ -96,7 +89,7 @@ fn reviewed_purple_play_clue_protects_the_endangered_five() {
     // Same target and delayed Play purpose alone are insufficient: a 4
     // clue does not touch the endangered p5.
     candidate.action = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Rank(Rank::Four),
     };
     assert!(!clue_protects_chop(
@@ -108,23 +101,20 @@ fn reviewed_purple_play_clue_protects_the_endangered_five() {
     let compiled = super::super::prospective::compiled_prospective_clue(
         deductions.view(),
         HGroupProfile::Max,
-        PlayerId::new(2),
+        CATHY,
         Clue::Suit(Suit::Purple),
         &[CardId::new(22)],
     )
     .unwrap();
-    let recipient = compiled.projection(PlayerId::new(2)).unwrap();
+    let recipient = compiled.projection(CATHY).unwrap();
     assert!(recipient.inferred.gotten().contains(&CardId::new(22)));
     assert!(!recipient.inferred.playable_now.contains(&CardId::new(22)));
 }
 
 #[test]
 fn reviewed_burn_certificate_requires_public_cards_funding_and_time() {
-    let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-        "../../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"
-    ))
-    .unwrap();
-    let state = replay.state_at_turn(43).unwrap();
+    let replay = crate::test_fixtures::p4v0s415();
+    let state = position(replay, 44);
     let view = state.view_for(state.current_player()).unwrap();
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let notes = replay_h_group(&deductions, HGroupProfile::Max);

@@ -1,12 +1,16 @@
 use super::*;
 use crate::{InformationSet, SupportedConvention};
 
-fn expert_replays() -> [(&'static str, HanabiLiveReplay); 4] {
+/// Reviewed replays for the whole-game invariants, labelled by fixture file.
+fn expert_replays() -> [(&'static str, &'static HanabiLiveReplay); 4] {
     [
-        ("game-p4v0s415", reviewed_rank_three_branch_p4v0s415()),
-        ("game-p4v0s9", expert_replay_p4v0s9()),
-        ("game-p4v0s2", expert_replay_p4v0s2()),
-        ("game-p4v0s3", expert_replay_p4v0s3()),
+        ("game-p4v0s415-reviewed-branch", p4v0s415_reviewed_branch()),
+        ("game-p4v0s9", p4v0s9()),
+        ("game-p4v0s2", p4v0s2()),
+        (
+            "game-p4v0s3-before-turn1-purple-revision",
+            p4v0s3_before_turn1_purple(),
+        ),
     ]
 }
 
@@ -67,54 +71,13 @@ fn documentation_urls_match_the_variant_doc_links() {
 }
 
 #[test]
-fn knowledge_transition_partition_preserves_effect_multiplicity() {
-    // Data-structure invariant: an ordered program can repeat an effect
-    // after intervening changes. Partition occurrences, not unique values.
-    let fixture = reviewed_rank_three_branch_p4v0s415();
-    let state = fixture.state_at_turn(2).unwrap();
-    let d = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
-    let mut r = replay_h_group(&d, HGroupProfile::Max);
-    let first = r.knowledge.effects()[0];
-    let other = *r
-        .knowledge
-        .effects()
-        .iter()
-        .find(|effect| **effect != first)
-        .unwrap();
-    r.knowledge = ConventionKnowledge::new(vec![first, other, first]);
-    for transition in &mut r.transitions {
-        transition.delta.knowledge_changes.clear();
-    }
-    r.knowledge.attach_to_transitions(&mut r.transitions);
-    assert_eq!(r.validate(), Ok(()));
-    let index = r
-        .transitions
-        .iter()
-        .position(|t| t.delta.knowledge_changes.contains(&first))
-        .unwrap();
-    r.transitions[index].delta.knowledge_changes.push(first);
-    assert!(
-        r.validate().is_err(),
-        "an extra occurrence is not a partition"
-    );
-    r.transitions[index].delta.knowledge_changes.pop();
-    r.transitions[index].delta.knowledge_changes.pop();
-    assert!(
-        r.validate().is_err(),
-        "a missing occurrence is not a partition"
-    );
-}
-
-#[test]
 fn every_expert_replay_prefix_satisfies_state_and_knowledge_invariants() {
     for (fixture_name, fixture) in expert_replays() {
         for turn in 0..=u32::try_from(fixture.actions.len()).expect("replay fits in u32") {
             let state = fixture.state_at_turn(turn).expect("turn exists");
             for observer in 0..state.num_players() {
                 let observer = PlayerId::new(observer);
-                let deductions =
-                    LogicalDeductions::new(state.view_for(observer).expect("observer exists"))
-                        .expect("valid deductions");
+                let deductions = deductions_for(&state, observer);
                 let replay = replay_h_group_inner(
                     &deductions,
                     HGroupProfile::Max,
@@ -194,9 +157,7 @@ fn demonstrated_relational_claims_leave_a_nonempty_exact_belief() {
     // By this position an earlier Purple-2 OneOf claim has been demonstrated
     // by a card that left the hand. The surviving candidates must be excluded
     // from Purple 2, not incorrectly forced to become it.
-    let state = reviewed_rank_three_branch_p4v0s415()
-        .state_at_turn(42)
-        .expect("fixture prefix is legal");
+    let state = position(p4v0s415_reviewed_branch(), 43);
     let view = state
         .view_for(state.current_player())
         .expect("current player has a view");
@@ -253,9 +214,7 @@ fn generated_legal_histories_preserve_knowledge_and_state_invariants() {
         for turn in 0..12_u32 {
             for observer_index in 0..state.num_players() {
                 let observer = PlayerId::new(observer_index);
-                let deductions =
-                    LogicalDeductions::new(state.view_for(observer).expect("observer exists"))
-                        .expect("generated logical state is valid");
+                let deductions = deductions_for(&state, observer);
                 let replay = replay_h_group_inner(
                     &deductions,
                     HGroupProfile::Max,
@@ -290,12 +249,11 @@ fn generated_legal_histories_preserve_knowledge_and_state_invariants() {
 
 #[test]
 fn transition_proposals_are_a_unique_causal_partition_of_post_event_signals() {
-    let fixture = reviewed_rank_three_branch_p4v0s415();
+    let fixture = p4v0s415_reviewed_branch();
     for turn in 0..=u32::try_from(fixture.actions.len()).expect("replay fits in u32") {
         let state = fixture.state_at_turn(turn).expect("turn exists");
         let observer = state.current_player();
-        let deductions = LogicalDeductions::new(state.view_for(observer).expect("observer exists"))
-            .expect("valid deductions");
+        let deductions = deductions_for(&state, observer);
         let replay = replay_h_group_inner(
             &deductions,
             HGroupProfile::Max,
@@ -320,12 +278,11 @@ fn transition_proposals_are_a_unique_causal_partition_of_post_event_signals() {
 
 #[test]
 fn every_legal_replay_clue_is_either_admitted_or_explained() {
-    let fixture = reviewed_rank_three_branch_p4v0s415();
+    let fixture = p4v0s415_reviewed_branch();
     for turn in 0..u32::try_from(fixture.actions.len()).expect("replay fits in u32") {
         let state = fixture.state_at_turn(turn).expect("turn exists");
         let actor = state.current_player();
-        let deductions = LogicalDeductions::new(state.view_for(actor).expect("actor exists"))
-            .expect("valid deductions");
+        let deductions = deductions_for(&state, actor);
         let analysis = SupportedConvention::HGroup(HGroupProfile::Max).analyze(&deductions);
         for action in deductions
             .view()
@@ -352,9 +309,9 @@ fn every_legal_replay_clue_is_either_admitted_or_explained() {
 
 #[test]
 fn every_replay_clue_uses_the_same_hypothetical_and_recipient_interpretation() {
-    let fixture = reviewed_rank_three_branch_p4v0s415();
+    let fixture = p4v0s415_reviewed_branch();
     for turn in 0..u32::try_from(fixture.actions.len()).expect("replay fits in u32") {
-        let action = replay_action_at_turn(&fixture, turn);
+        let action = replay_action_at_turn(fixture, turn);
         let Action::Clue { target, clue } = action else {
             continue;
         };
@@ -384,9 +341,7 @@ fn every_replay_clue_uses_the_same_hypothetical_and_recipient_interpretation() {
         );
 
         let after = fixture.state_at_turn(turn + 1).expect("next turn exists");
-        let actual_deductions =
-            LogicalDeductions::new(after.view_for(target).expect("recipient exists"))
-                .expect("actual recipient deductions are valid");
+        let actual_deductions = deductions_for(&after, target);
         let actual_replay = replay_h_group_inner(
             &actual_deductions,
             HGroupProfile::Max,
@@ -437,7 +392,7 @@ fn every_replay_clue_uses_the_same_hypothetical_and_recipient_interpretation() {
 
 #[test]
 fn observer_epistemic_state_is_invariant_to_leaked_own_hand_truth() {
-    let fixture = reviewed_rank_three_branch_p4v0s415();
+    let fixture = p4v0s415_reviewed_branch();
     for turn in 0..=u32::try_from(fixture.actions.len()).expect("replay fits in u32") {
         let state = fixture.state_at_turn(turn).expect("turn exists");
         for player in 0..state.num_players() {
@@ -465,57 +420,11 @@ fn observer_epistemic_state_is_invariant_to_leaked_own_hand_truth() {
 }
 
 #[test]
-fn cancelling_a_promise_atomically_retracts_its_materialized_effects() {
-    let mut pending = ConnectionManager::default();
-    let card = CardId::new(5);
-    let focus = CardId::new(9);
-    let promise = pending.start(
-        3,
-        ConnectionObligation {
-            promise: PromiseId::UNASSIGNED,
-            actor: PlayerId::new(1),
-            cards: vec![card],
-            expected: Card::new(Suit::Red, Rank::Two),
-            focus_identity: Card::new(Suit::Red, Rank::Three),
-            kind: HGroupConnectionKind::Finesse,
-            focus,
-            step: 0,
-        },
-    );
-    let source = EffectSource::Promise(promise);
-    let mut invisible = ProvenancedCardSet::default();
-    let mut playing = ProvenancedCardSet::default();
-    let mut forced = ProvenancedCardSet::default();
-    invisible.insert_from(source, card);
-    playing.insert_from(source, focus);
-
-    let transition_start = pending.transitions().len();
-    pending.cancel_where(
-        4,
-        ConnectionTransitionReason::FocusInvalidated,
-        |connection| connection.promise == promise,
-    );
-    reconcile_connection_fact_lifecycles(
-        &pending,
-        transition_start,
-        &mut invisible,
-        &mut playing,
-        &mut forced,
-    );
-
-    assert!(!invisible.contains(&card));
-    assert!(!playing.contains(&focus));
-    assert_eq!(invisible.retractions().len(), 1);
-    assert_eq!(playing.retractions().len(), 1);
-}
-
-#[test]
 fn production_transition_delta_records_exact_clue_cards() {
-    let fixture = reviewed_rank_three_branch_p4v0s415();
-    let state = fixture.state_at_turn(1).expect("first move is legal");
+    let fixture = p4v0s415_reviewed_branch();
+    let state = position(fixture, 2);
     let observer = state.current_player();
-    let deductions = LogicalDeductions::new(state.view_for(observer).expect("observer exists"))
-        .expect("valid deductions");
+    let deductions = deductions_for(&state, observer);
     let expected = match &deductions.view().history[0].event {
         ObservedEvent::Clued { touched, .. } => touched.iter().copied().collect::<CardSet>(),
         event => panic!("first replay event should be a clue, got {event:?}"),
@@ -546,13 +455,9 @@ fn a_bluff_with_an_unseen_blind_card_supersedes_the_focus_play_claim() {
     // her own (unseen) finesse card, so Donald's focus is no longer claimed
     // as the purple 2 it would be for a direct Play Clue. Incremental facts
     // must match a complete reduction of the same signals.
-    let (_, fixture) = expert_replays()
-        .into_iter()
-        .find(|(name, _)| *name == "game-p4v0s3")
-        .expect("p4v0s3 is an expert replay");
-    let state = fixture.state_at_turn(16).expect("turn exists");
-    let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(2)).expect("Cathy"))
-        .expect("valid deductions");
+    let fixture = p4v0s3_before_turn1_purple();
+    let state = position(fixture, 17);
+    let deductions = deductions_for(&state, CATHY);
     let replay = replay_h_group_inner(
         &deductions,
         HGroupProfile::Max,
@@ -579,14 +484,10 @@ fn a_bluff_with_an_unseen_blind_card_supersedes_the_focus_play_claim() {
 /// leaks fixed in 1659cec, 949f520, 167dc74, ec47d83 and 2812a3e).
 #[test]
 fn a_teammate_model_ignores_the_teammates_own_hidden_cards() {
-    let fixtures = [
-        include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s1.json"),
-        include_str!("../../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"),
-    ];
+    let fixtures = [p4v0s1(), p4v0s415()];
     let mut failures = Vec::new();
     let mut checked = 0;
-    for (fixture, json) in fixtures.iter().enumerate() {
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(json).unwrap();
+    for (fixture, replay) in fixtures.into_iter().enumerate() {
         for turn in (4..replay.actions.len()).step_by(6) {
             let state = replay.state_at_turn(u32::try_from(turn).unwrap()).unwrap();
             let forecaster = state.current_player();

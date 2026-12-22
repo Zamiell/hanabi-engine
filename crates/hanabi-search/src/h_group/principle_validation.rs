@@ -680,16 +680,12 @@ fn creates_false_anxiety(context: &ValidationContext<'_>) -> bool {
 mod tests {
     use super::*;
     use hanabi_core::{Clue, PlayerId, Suit};
-    use hanabi_protocol::HanabiLiveReplay;
 
     #[test]
     fn reviewed_critical_save_exception_requires_protection_evidence() {
         // Human-reviewed historical p4v0s1 turn 34: 4s saves Alice's last
         // y4 despite b4 collateral; yellow would touch the trash y2 instead.
-        let fixture = HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s1-before-turn18-revision.json"
-        ))
-        .unwrap();
+        let fixture = crate::test_fixtures::p4v0s1_before_turn18();
         let state = fixture.state_at_turn(33).unwrap();
         let d = LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();
         let replay = super::super::replay_h_group(&d, HGroupProfile::Max);
@@ -729,10 +725,7 @@ mod tests {
     fn principle_failures_and_unknowns_cannot_be_rescued_by_labels_or_scores() {
         // Prior reviewed p4v0s1 turn 33; substitute only the outcome evidence
         // to exercise the validator's contract, not to assert a new strategy.
-        let fixture = HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s1-before-turn27-revision.json"
-        ))
-        .unwrap();
+        let fixture = crate::test_fixtures::p4v0s1_before_turn27();
         let state = fixture.state_at_turn(32).unwrap();
         let deductions =
             LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();

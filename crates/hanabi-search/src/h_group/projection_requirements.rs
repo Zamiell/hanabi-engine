@@ -275,10 +275,7 @@ mod admission_tests {
         // p4v0s415 T16: Cathy visibly holds the unique r5. Hiding a
         // teammate's card (as a symbolic forecast does for draws) cannot put
         // a second r5 there and block Cathy's later Priority response.
-        let fixture = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"
-        ))
-        .unwrap();
+        let fixture = crate::test_fixtures::p4v0s415();
         let state = fixture.state_at_turn(15).unwrap();
         let mut view = state.view_for(PlayerId::new(3)).unwrap();
         view.hands[0]
@@ -315,10 +312,7 @@ mod admission_tests {
 
     #[test]
     fn clue_admission_dependencies_do_not_take_the_non_play_shortcut() {
-        let fixture = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "tests/fixtures/game-p4v0s1-before-turn8-revision.json"
-        ))
-        .unwrap();
+        let fixture = crate::test_fixtures::p4v0s1_before_turn8();
         let state = fixture.state_at_turn(18).unwrap();
         let view = state.view_for(state.current_player()).unwrap();
         for (verdict, expected) in [

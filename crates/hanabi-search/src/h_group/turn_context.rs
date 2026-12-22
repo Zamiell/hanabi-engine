@@ -258,13 +258,7 @@ mod tests {
 
     #[test]
     fn indexed_identities_match_the_history_scan() {
-        let path = format!(
-            "{}/../hanabi-protocol/tests/fixtures/game-p4v0s415.json",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        let replay =
-            hanabi_protocol::HanabiLiveReplay::from_json(&std::fs::read_to_string(path).unwrap())
-                .unwrap();
+        let replay = crate::test_fixtures::p4v0s415();
         for position in (1..=u32::try_from(replay.actions.len()).unwrap()).step_by(5) {
             let state = replay.state_at_turn(position).unwrap();
             for observer in 0..4 {

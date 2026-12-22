@@ -221,29 +221,36 @@ fn h_group_max_self_play_200() {
             .parse::<usize>()
             .unwrap()
     });
-    finish_report(
-        &root,
-        &output,
-        &games,
+    let run = Run {
+        root: &root,
+        output: &output,
         count,
         workers,
-        started.elapsed().as_secs_f64(),
         update,
-        start == 1 && count == 200,
-    );
+        full_suite: start == 1 && count == 200,
+    };
+    finish_report(&run, &games, started.elapsed().as_secs_f64());
 }
 
-#[allow(clippy::too_many_arguments)]
-fn finish_report(
-    root: &std::path::Path,
-    output: &std::path::Path,
-    games: &[GameResult],
+/// The settings of one self-play run, for its report.
+struct Run<'a> {
+    root: &'a std::path::Path,
+    output: &'a std::path::Path,
     count: usize,
     workers: usize,
-    seconds: f64,
     update: bool,
     full_suite: bool,
-) {
+}
+
+fn finish_report(run: &Run<'_>, games: &[GameResult], seconds: f64) {
+    let &Run {
+        root,
+        output,
+        count,
+        workers,
+        update,
+        full_suite,
+    } = run;
     let measured = baseline(games);
     let errors = games.iter().filter(|game| game.error.is_some()).count();
     let strikeouts = games.iter().filter(|game| game.strikes == 3).count();

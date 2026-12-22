@@ -17,10 +17,10 @@
     "regressions": [
       "h_group::efficiency::tests::reviewed_low_future_efficiency_needs_no_multi_card_clues",
       "h_group::efficiency::tests::starting_four_player_efficiency_matches_hanab_live",
-      "h_group::tests::replay::third_replay_move_thirty_one_does_not_defer_a_one_for_one_play_clue",
-      "h_group::tests::second_replay_move_twenty_two_rejects_a_good_touch_duplicate",
+      "h_group::tests::replay::p4v0s2::move_thirty_one_does_not_defer_a_one_for_one_play_clue",
+      "h_group::tests::replay::p4v0s9::move_twenty_two_rejects_a_good_touch_duplicate",
       "h_group::strategic_value::tests::reviewed_opening_preserves_the_three_bluff_before_a_draw",
-      "h_group::tests::replay::fourth_replay_two_save_preserves_positional_red_options"
+      "h_group::tests::replay::p4v0s3::two_save_preserves_positional_red_options"
     ],
     "coverageNote": "The 1.00 cutoff itself is not a user ruling; only the low-efficiency case (0.46) is."
   },
@@ -40,7 +40,7 @@
     },
     "regressions": [
       "planner::tests::reviewed_gentlemans_discard_keeps_bob_off_his_blue_four_chop",
-      "h_group::tests::replay::third_replay_move_thirteen_uses_the_actors_gentlemans_discard_perspective",
+      "h_group::tests::replay::p4v0s2::move_thirteen_uses_the_actors_gentlemans_discard_perspective",
       "planner::tests::reviewed_convention_known_play_earns_teammate_handoff"
     ],
     "coverageNote": "The user reasoned without a projection; the engine measures runway at the projected frontier (#20), where Bob holds yellow 1 (play line) versus purple 4 and yellow 1 (discard line). The direct no-projection visible-play count is not implemented."
@@ -60,8 +60,8 @@
       "implementation": "Inverse planning (docs/inverse-planning.md) checks every green-4 world from Cathy's historical view. Its certificate now compares the two clues at the last frontier where both lines take the same subsequent actions (Donald's next discard), instead of only at the longest common horizon. The engine's declined alternative is 4 to Bob: yellow to Bob would also touch Bob's yellow 1 on chop, which is trash, and the engine rejects that clue. This is an assistant note, not part of the ruling."
     },
     "regressions": [
-      "h_group::tests::replay::third_replay_declined_rank_four_resolves_alices_card_as_yellow_four",
-      "h_group::tests::replay::third_replay_green_four_counterfactual_prefers_rank_four_to_bob",
+      "h_group::tests::replay::p4v0s2::declined_rank_four_resolves_alices_card_as_yellow_four",
+      "h_group::tests::replay::p4v0s2::green_four_counterfactual_prefers_rank_four_to_bob",
       "h_group::inverse_planning::tests::incomplete_joint_enumeration_never_excludes_an_identity"
     ],
     "coverageNote": "The user named a yellow clue to Bob. The engine's proof uses 4 to Bob, because yellow also touches trash on Bob's chop."
@@ -101,7 +101,7 @@
       "engineFix": "The planner only certified a perfect finish for an unbranched line, so the discard (which branches on the unseen card's identity) never counted, and it treated two certain perfect finishes as equal. A discard's line now counts as a certain finish when every revealed-identity branch wins, lasting as long as its slowest branch, and the sooner certain finish is preferred."
     },
     "regressions": [
-      "h_group::tests::replay::third_replay_move_forty_discards_before_the_green_finesse",
+      "h_group::tests::replay::p4v0s2::move_forty_discards_before_the_green_finesse",
       "planner::tests::a_sooner_certain_perfect_finish_beats_a_later_one"
     ],
     "coverageNote": "The first tests the one-turn policy's choice and that the fixture line reaches 25 at #46; the second (slow tier) projects both lines and checks the certain finish lengths (7 and 8 actions). Neither runs the full planner's root selection."

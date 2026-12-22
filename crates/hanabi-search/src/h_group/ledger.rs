@@ -440,4 +440,56 @@ mod tests {
         assert_eq!(facts.retractions().len(), 2);
         assert_eq!(facts.validate(), Ok(()));
     }
+
+    use crate::h_group::{
+        ConnectionManager, ConnectionObligation, ConnectionTransitionReason, HGroupConnectionKind,
+        PromiseId,
+    };
+    use crate::test_fixtures::BOB;
+    use hanabi_core::{Card, Rank, Suit};
+
+    #[test]
+    fn cancelling_a_promise_atomically_retracts_its_materialized_effects() {
+        let mut pending = ConnectionManager::default();
+        let card = CardId::new(5);
+        let focus = CardId::new(9);
+        let promise = pending.start(
+            3,
+            ConnectionObligation {
+                promise: PromiseId::UNASSIGNED,
+                actor: BOB,
+                cards: vec![card],
+                expected: Card::new(Suit::Red, Rank::Two),
+                focus_identity: Card::new(Suit::Red, Rank::Three),
+                kind: HGroupConnectionKind::Finesse,
+                focus,
+                step: 0,
+            },
+        );
+        let source = EffectSource::Promise(promise);
+        let mut invisible = ProvenancedCardSet::default();
+        let mut playing = ProvenancedCardSet::default();
+        let mut forced = ProvenancedCardSet::default();
+        invisible.insert_from(source, card);
+        playing.insert_from(source, focus);
+
+        let transition_start = pending.transitions().len();
+        pending.cancel_where(
+            4,
+            ConnectionTransitionReason::FocusInvalidated,
+            |connection| connection.promise == promise,
+        );
+        reconcile_connection_fact_lifecycles(
+            &pending,
+            transition_start,
+            &mut invisible,
+            &mut playing,
+            &mut forced,
+        );
+
+        assert!(!invisible.contains(&card));
+        assert!(!playing.contains(&focus));
+        assert_eq!(invisible.retractions().len(), 1);
+        assert_eq!(playing.retractions().len(), 1);
+    }
 }

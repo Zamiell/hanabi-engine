@@ -241,10 +241,7 @@ mod tests {
     use super::*;
 
     fn reviewed_source() -> PlayerView {
-        let fixture = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s415.json"
-        ))
-        .unwrap();
+        let fixture = crate::test_fixtures::p4v0s415();
         fixture
             .state_at_turn(31)
             .unwrap()

@@ -716,10 +716,7 @@ mod tests {
     use hanabi_core::{Clue, PlayerId, Rank, Suit};
 
     fn reviewed_position() -> PlayerView {
-        let replay = hanabi_protocol::HanabiLiveReplay::from_json(include_str!(
-            "../../../hanabi-protocol/tests/fixtures/game-p4v0s2.json"
-        ))
-        .unwrap();
+        let replay = crate::test_fixtures::p4v0s2();
         replay
             .state_at_turn(36)
             .unwrap()

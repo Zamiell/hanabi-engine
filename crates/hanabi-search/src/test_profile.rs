@@ -76,6 +76,23 @@ thread_local! {
     static PROFILE: RefCell<Option<Profile>> = const { RefCell::new(None) };
 }
 
+/// Runs `f` and returns its result with the elapsed time. With
+/// `HANABI_PROFILE_REPLAY` set, it also prints the profile of `f` for `seed`
+/// at Hanab Live `turn`.
+pub(crate) fn profiled<T>(seed: &str, turn: u32, f: impl FnOnce() -> T) -> (T, Duration) {
+    let profiling = std::env::var_os("HANABI_PROFILE_REPLAY").is_some();
+    if profiling {
+        start();
+    }
+    let started = Instant::now();
+    let result = f();
+    let elapsed = started.elapsed();
+    if profiling {
+        finish(seed, turn, elapsed);
+    }
+    (result, elapsed)
+}
+
 pub(crate) fn start() {
     PROFILE.with_borrow_mut(|profile| {
         assert!(profile.is_none(), "profiling sessions must not overlap");

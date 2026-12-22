@@ -18,7 +18,7 @@
       "reviewStatus": "Implementation issue resolved using existing regression authority; status unresolved does not claim a new human explanation. The subsequent turn3 strategy comparison remains open."
     },
     "regressions": [
-      "h_group::tests::reviewed_hard_three_retains_only_the_shared_first_response"
+      "h_group::tests::replay::p4v0s9::reviewed_hard_three_retains_only_the_shared_first_response"
     ],
     "coverageNote": "Checks owner identities, obligation, no second obligation, admission, action, and controls removing coverage, changing slot, adding direct/unsafe interpretations and an alternative hypothesis for the same focus. The older multi-turn test advances beyond opening admission but still fails its turn3 convention-policy choice assertion."
   },
@@ -116,7 +116,7 @@
       ]
     },
     "regressions": [
-      "h_group::tests::reviewed_projected_twos_respect_givers_ambiguous_good_touch"
+      "h_group::tests::replay::p4v0s9::reviewed_projected_twos_respect_givers_ambiguous_good_touch"
     ],
     "coverageNote": "Checks the hypothetical branch in ordinary and masked forecast views, owner ambiguity, common Good Touch rejection, downstream admission, and a control where the old card is clarified to y2.",
     "validation": "New regression passes. Proven-safe duplicate continuation, owner collateral ordering and integrated duplicate clue tests pass. scripts/check.sh --fast passes. Broad reviewed_ selection:72 passed,18 failed,1 ignored;16 failures occur in full baseline d959b3dc260947ee9c96e3a31996fb10 (revision82bd9a5846daa5ab0c4c742fbe72e94787430e75). The other two, every_reviewed_root_is_projected_despite_unequal_priorities and reviewed_same_priority_play_prefers_scheduled_five_refund, pass isolated reruns (36.64s and28.49s). No full suite or observed CI pass claimed."
@@ -163,7 +163,7 @@
       "result": "Restarted replay matches turns1-5 after admission correction; the next disagreement is turn6."
     },
     "regressions": [
-      "h_group::tests::reviewed_five_pull_requires_the_recipients_response"
+      "h_group::tests::replay::p4v0s9::reviewed_five_pull_requires_the_recipients_response"
     ],
     "coverageNote": "Checks declared responder/slot, common UnprovenResponse rejection, downstream admission and preservation of the normal purple clue. Related reviewed Five Stall precedence test covers the distinct legitimate Stall category."
   },
@@ -187,7 +187,7 @@
       "result": "After both inference corrections, Alice now plays her remaining r2 at17. Restarted replay still agrees1-5 and differs6, with SavePrinciple preferring blue to Alice over2s."
     },
     "regressions": [
-      "h_group::tests::reviewed_first_touch_of_chop_moved_collateral_keeps_good_touch"
+      "h_group::tests::replay::p4v0s9::reviewed_first_touch_of_chop_moved_collateral_keeps_good_touch"
     ],
     "coverageNote": "Checks first-touch collateral provenance, removal of played g2, retention of r2, downstream playable status, and a pre-clue chop-move-only negative control. Also checks that the focused g2 remains possible after g1 is demonstrated before the recipient’s first response."
   },
@@ -243,11 +243,11 @@
       "assumptions": "No future draws or hidden Bob identities assumed. Projected discards are policy choices, not forced game actions."
     },
     "regressions": [
-      "h_group::tests::reviewed_five_pull_requires_the_recipients_response",
-      "h_group::tests::reviewed_first_touch_of_chop_moved_collateral_keeps_good_touch"
+      "h_group::tests::replay::p4v0s9::reviewed_five_pull_requires_the_recipients_response",
+      "h_group::tests::replay::p4v0s9::reviewed_first_touch_of_chop_moved_collateral_keeps_good_touch"
     ],
     "coverageNote": "Inference/admission bugs covered. No test asserts an unreviewed strategy resolution.",
-    "validation": "Two new regressions and related Five Stall precedence, safe duplicate collateral, unclued suffix, older response and queued green controls pass. scripts/check.sh --fast passes. Related second_replay_direct_blue_two_play_clue_persists_until_played fails at learning_rules.rs:222, the same fresh blue clue misclassified as Fix assertion as full baseline d959b3dc260947ee9c96e3a31996fb10 at revision82bd9a5846daa5ab0c4c742fbe72e94787430e75. Full suite deferred to CI; CI not observed."
+    "validation": "Two new regressions and related Five Stall precedence, safe duplicate collateral, unclued suffix, older response and queued green controls pass. scripts/check.sh --fast passes. Related p4v0s9::direct_blue_two_play_clue_persists_until_played fails at learning_rules.rs:222, the same fresh blue clue misclassified as Fix assertion as full baseline d959b3dc260947ee9c96e3a31996fb10 at revision82bd9a5846daa5ab0c4c742fbe72e94787430e75. Full suite deferred to CI; CI not observed."
   },
   {
     "id": "t7-play-before-loading-occupied-alice",
@@ -332,10 +332,10 @@
       "limits": "Regression branches explicitly replace Bob’s actual r3 with each non-red suit other than his existing y3 and hide every post-root draw. These are hypothetical information cases, not a fixture edit or a claim that Bob knows his suit. It checks Cathy’s selected action, recipient waiting/protection, and later playability. It does not claim that the original Bob-masked strategic projection now combines the conditional policies or that the replay root agrees."
     },
     "regressions": [
-      "h_group::tests::reviewed_delayed_red_three_uses_givers_visible_nonduplicate"
+      "h_group::tests::replay::p4v0s9::reviewed_delayed_red_three_uses_givers_visible_nonduplicate"
     ],
     "coverageNote": "Covers red/blue/green/purple replacement cases, actual duplicate rejection, masked-source negative control, and downstream inference. Bob-rooted contingent-policy aggregation is not covered by this localized admission regression.",
-    "validation": "Focused conditional regression passes. Related good_touch tests:8 pass,2 fail identically with and without the production patch: fifth_replay_demonstrated_bluff_eliminates_older_good_touch_duplicates (replay.rs:2783) and second_replay_move_twenty_two_rejects_a_good_touch_duplicate (learning_rules.rs:906). Fast checks pass; all three majority regressions pass. Optimized original Bob-rooted turn6 analysis completes in11.64s without budget exhaustion and still prefers blue: it does not yet aggregate the conditional private-information policies. Full suite deferred; CI not observed."
+    "validation": "Focused conditional regression passes. Related good_touch tests:8 pass,2 fail identically with and without the production patch: p4v0s1::demonstrated_bluff_eliminates_older_good_touch_duplicates (replay.rs:2783) and p4v0s9::move_twenty_two_rejects_a_good_touch_duplicate (learning_rules.rs:906). Fast checks pass; all three majority regressions pass. Optimized original Bob-rooted turn6 analysis completes in11.64s without budget exhaustion and still prefers blue: it does not yet aggregate the conditional private-information policies. Full suite deferred; CI not observed."
   },
   {
     "id": "t6-conditional-protection-policies-keep-their-own-losses",
@@ -448,7 +448,7 @@
       "conversation": "2026-10-01 autonomous replay audit",
       "quote": "If there are obvious bugs, then fix them autonomously.",
       "documentation": "https://hanabi.github.io/level-3/#the-fix-clue",
-      "authority": "Existing reviewed regression second_replay_direct_blue_two_play_clue_persists_until_played establishes the b2 promise; no new user strategy ruling."
+      "authority": "Existing reviewed regression p4v0s9::direct_blue_two_play_clue_persists_until_played establishes the b2 promise; no new user strategy ruling."
     },
     "explanation": {
       "bug": "The opening y2 layer was cancelled after Bob demonstrated y1. Its historical identity claim still named Donald’s #15. At turn14, #15 was a conditional suffix of an unrelated live p3 layer behind #17. signaled_card_fix combined the old y2 claim with the new invisible-card membership, falsely classified blue as Fix, and lost b2 knowledge through turn20.",
@@ -457,11 +457,11 @@
       "reviewBoundary": "This is an implementation correction; no new optimal turn20 action is asserted by this record."
     },
     "regressions": [
-      "h_group::tests::second_replay_direct_blue_two_play_clue_persists_until_played",
-      "h_group::tests::reviewed_cancelled_identity_cannot_turn_a_fresh_clue_into_a_fix",
-      "h_group::tests::replay::first_replay_move_seven_is_a_fix_of_the_promised_red_one",
-      "h_group::tests::replay::reviewed_hidden_fix_survives_nested_perspectives",
-      "h_group::tests::replay::reviewed_yellow_out_of_order_fix_uses_bobs_connector"
+      "h_group::tests::replay::p4v0s9::direct_blue_two_play_clue_persists_until_played",
+      "h_group::tests::replay::p4v0s9::reviewed_cancelled_identity_cannot_turn_a_fresh_clue_into_a_fix",
+      "h_group::tests::replay::p4v0s415::move_seven_is_a_fix_of_the_promised_red_one",
+      "h_group::tests::replay::p4v0s415::reviewed_hidden_fix_survives_nested_perspectives",
+      "h_group::tests::replay::p4v0s1::reviewed_yellow_out_of_order_fix_uses_bobs_connector"
     ]
   },
   {
@@ -534,20 +534,20 @@
       "implementationAudit2026-12-14": "Assistant note, not a ruling: the engine had drifted back to playing blue 2. At the shared horizon of nine actions the blue 2 line had already given Cathy's blue 5 Save while the fixture's line gives it one action later with five clue tokens, and the development comparison counted that as an extra developed card. A funded pending critical Save now counts for the line that still owes it, as preserves_funded_progress already allowed. Regression: planner::tests::a_funded_pending_save_is_not_missing_development."
     },
     "regressions": [
-      "h_group::tests::replay::reviewed_fours_bluff_requires_known_yellow_three_for_collateral"
+      "h_group::tests::replay::p4v0s9::reviewed_fours_bluff_requires_known_yellow_three_for_collateral"
     ],
     "coverageNote": "Reproduces the pre-fix admission failure with blank future draws, checks hidden/ambiguous Bob3s, giver/forecast admission and downstream choice, and permits the hypothetical refinement where Bob knows y3 without revealing its face. Related legitimate turn19/21 Bluffs and Hard3 coverage retained.",
     "validation": {
       "passed": [
         "reviewed_fours_bluff_requires_known_yellow_three_for_collateral (including pre-fix reproduction)",
-        "current_turn_twenty_one_purple_bluffs_bobs_green_two",
-        "current_turn_nineteen_bluff_requires_the_reactors_response",
+        "h_group::tests::replay::p4v0s1::turn_twenty_one_purple_bluffs_bobs_green_two",
+        "h_group::tests::replay::p4v0s1::turn_nineteen_bluff_requires_the_reactors_response",
         "reviewed_green_bluff_requires_minimum_clue_value",
         "scripts/check.sh --fast",
         "Turn20 CLI comparison: fixture yellow to Alice selected"
       ],
       "existingFailures": [
-        "fifth_replay_bluffs_through_the_givers_known_green_four",
+        "h_group::tests::replay::p4v0s1::bluffs_through_the_givers_known_green_four",
         "level_thirteen_admits_the_opening_hard_three_self_bluff"
       ],
       "failureEvidence": "Both failures are recorded in target/workflow/failure-baseline.json and the previous completed full run 3cfd856dd6db426b88ef2d4d3e79cb71; not accepted as new baseline changes.",
@@ -619,7 +619,7 @@
     "regressions": [
       "planner::tests::reviewed_ejection_clarification_does_not_spend_extra_tokens",
       "planner::tests::reviewed_clandestine_finesse_precedes_ejection_clarification",
-      "h_group::tests::replay::reviewed_ejection_can_be_disrupted_by_donalds_draw"
+      "h_group::tests::replay::p4v0s9::reviewed_ejection_can_be_disrupted_by_donalds_draw"
     ],
     "coverageNote": "Comparator regression includes equal-resources, extra-score and extra-commitment controls. Draw regression preserves the actual replay prefix and checks admission and Bob’s ordinary response for blank/b3/irrelevant draws. Full-position and related clarification checks recorded after completion; no fixture changes or scan-ahead authorized by this localized correction.",
     "validation": {
@@ -645,7 +645,7 @@
       "engineFix": "The PTD inference now runs after the action's effects, applies only to the next player, and is skipped when the actor sees, in hands both can see, a chop needing a Save Clue, a clean Play Clue, or (before any 5 Stall) a 5 to stall on. A protected card of unknown identity no longer counts as a Good Touch duplicate in that check."
     },
     "regressions": [
-      "h_group::tests::permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits"
+      "h_group::tests::regressions::permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits"
     ],
     "coverageNote": "Asserts no PermissionToDiscard signal from Donald's #5 play in Alice's view. Related ruling: p4v0s1 t19-permission-to-discard-clears-cathys-chop."
   }

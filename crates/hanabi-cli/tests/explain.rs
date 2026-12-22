@@ -1,14 +1,17 @@
-use std::{path::PathBuf, process::Command};
+mod common;
+
+use std::process::Command;
+
+use common::{assert_success, engine, expert_fixture};
 
 fn command() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_hanabi-engine"));
-    command
-        .arg("analyze")
-        .arg(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../hanabi-protocol/tests/fixtures/game-p4v0s1.json"),
-        )
-        .args(["--turn", "0", "--exact-world-limit", "1"]);
+    let mut command = engine();
+    command.arg("analyze").arg(expert_fixture("p4v0s1")).args([
+        "--turn",
+        "0",
+        "--exact-world-limit",
+        "1",
+    ]);
     command
 }
 
@@ -18,11 +21,7 @@ fn explanation_json_is_clean_and_includes_the_fixture_outside_line_limit() {
         .args(["--format", "json", "--lines", "1"])
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert_success(&output);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["schemaVersion"], 2);
     assert_eq!(report["completedActions"], 0);
@@ -78,11 +77,7 @@ fn h_group_explanation_retains_scores_rejections_and_actor_domains() {
         ])
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert_success(&output);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let candidates = report["candidates"].as_array().unwrap();
     assert!(
@@ -157,11 +152,7 @@ fn explicitly_requested_candidate_and_live_turn_are_supported() {
         ])
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert_success(&output);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["hanabLiveTurn"], 1);
     assert!(
