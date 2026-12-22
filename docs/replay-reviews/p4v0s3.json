@@ -16,7 +16,7 @@
       "result": "Bob now stalls at #18 (purple to Donald as a Burn) in the forecast, and the engine selects the fixture's 3 clue at #11. The user then had the old planner test planner::tests::reviewed_turn_eleven_self_bluff_avoids_the_blue_three_bottom_deck_risk deleted (2026-12-10): its assertion that the 3-clue line loses no Bottom Deck Risk card had become false once forecasts reached Alice's #17 red 4 discard, which every line shares."
     },
     "regressions": [
-      "h_group::tests::a_double_discard_situation_stalls_instead_of_discarding_chop"
+      "h_group::tests::regressions::a_double_discard_situation_stalls_instead_of_discarding_chop"
     ],
     "coverageNote": "The regression projects Cathy's forecast and requires Bob not to discard at #18; it also checks the Double Discard identity is red 4 and that no situation exists after Alice's #13 play (negative control). A remaining copy visible in another hand ends the situation; the p4v0s1 #29 timing regression (planner::tests::reviewed_turn_twenty_nine_clarification_preserves_save_timing) covers that case, where Cathy sees Donald's purple 4 after Bob discards the other. No remaining test asserts the #11 root choice itself."
   },
@@ -38,7 +38,7 @@
       "unresolved": "The second half of the quote (Bob may play yellow 3 first because Cathy has a 2 Save to give in the Early Game) is not implemented. The engine still requires Bob to protect Cathy's chop before playing; whether Bob may rely on Cathy's clue is awaiting the user's answer."
     },
     "regressions": [
-      "h_group::tests::a_play_clue_on_the_endangered_chop_satisfies_the_save_before_a_due_play"
+      "h_group::tests::regressions::a_play_clue_on_the_endangered_chop_satisfies_the_save_before_a_due_play"
     ]
   },
   {
@@ -179,7 +179,7 @@
       "assistantNotes": "The assistant's reading of the withdrawal (Cathy knows her own 2s are not purple 2, so she is free to give the 2 Save) is an inference, not the user's words."
     },
     "regressions": [
-      "h_group::tests::a_giver_cannot_promise_a_delayed_play_through_their_own_unknown_card"
+      "h_group::tests::regressions::a_giver_cannot_promise_a_delayed_play_through_their_own_unknown_card"
     ],
     "coverageNote": "The regression covers Alice's reading of Cathy's 3 clue at #20 (purple 3, not 'green 3 or purple 3'), an engine bug the new line exposed. No test pins the root choices; the replay scan still disagrees at #12, #18, #22, #23 and #24 (2026-12-15)."
   },
@@ -199,7 +199,7 @@
       "result": "With the fixture line no longer cut off before #26, the engine agrees with the fixture at #18 (Bob plays purple 2). The user was asked about that move but has not ruled on it; the agreement is the engine's, by its preference for a known play between lines that are otherwise incomparable."
     },
     "regressions": [
-      "h_group::tests::a_forecast_discards_instead_of_a_clue_through_the_forecasters_unseen_cards"
+      "h_group::tests::regressions::a_forecast_discards_instead_of_a_clue_through_the_forecasters_unseen_cards"
     ],
     "coverageNote": "The regression covers the fixture move's forecast at #18: Alice discards red 4, marked as assumed with a possible loss, and the line continues. Bob's selected move at #18 is covered by the replay scan only."
   }

@@ -815,7 +815,7 @@
     "regressions": [
       "planner::tests::reviewed_secured_finish_prefers_fill_in_burn",
       "planner::tests::reviewed_equivalent_winning_play_clues_prefer_color",
-      "h_group::decision::secured_finish_tests::reviewed_burn_certificate_requires_public_cards_funding_and_time"
+      "h_group::decision::tests::reviewed_burn_certificate_requires_public_cards_funding_and_time"
     ]
   },
   {

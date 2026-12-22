@@ -1169,7 +1169,7 @@
       "result": "Bob’s projected turn30 now clues purple to Cathy as recorded. This does not resolve the root turn28 comparison."
     },
     "regressions": [
-      "h_group::decision::urgent_protection_tests::reviewed_purple_play_clue_protects_the_endangered_five"
+      "h_group::decision::tests::reviewed_purple_play_clue_protects_the_endangered_five"
     ],
     "coverageNote": "Checks actual admission and recipient protection without immediate play; controls discard exclusion and a rank4 clue not touching p5. Related protect filter: eight pass, three failures reproduced at unchanged HEAD.",
     "historicalFixture": "crates/hanabi-search/src/h_group/tests/fixtures/game-p4v0s1-before-turn27-revision.json",
@@ -2418,8 +2418,8 @@
       "result": "At the 6-action checkpoint the 4-to-Bob line counted 6 secured identities and purple to Bob 4. After both fixes purple to Bob counts Alice's red 1, the phantom yellow 3 is gone, the two lines are endpoint-equivalent, and the engine chooses purple to Bob over 4 to Bob. The comparison against the reviewed 4 to Alice remains unresolved (t19-two-bluffs-have-higher-clue-efficiency)."
     },
     "regressions": [
-      "h_group::tests::a_bluff_target_who_clues_instead_of_blind_playing_refutes_the_bluff",
-      "h_group::tests::a_prompt_does_not_start_a_surreptitious_finesse"
+      "h_group::tests::regressions::a_bluff_target_who_clues_instead_of_blind_playing_refutes_the_bluff",
+      "h_group::tests::regressions::a_prompt_does_not_start_a_surreptitious_finesse"
     ],
     "coverageNote": "Tests the refuted-Bluff claim withdrawal with a revealed-Bluff negative control, and the Prompt exclusion from the Surreptitious Finesse with the resulting #24 Bluff recognition. The root choice among 4 to Alice, purple to Bob and 4 to Bob is not covered here."
   },
@@ -2439,7 +2439,7 @@
       "effectAtT19": "Cathy's chop now reads green 3 / blue 1 / blue 3 / purple 1 / purple 3. Discarding it can still lose a green 3 (bottom-deck risk), so both #19 lines still stop at that discard; the 4-to-Alice versus purple-to-Bob question stays open."
     },
     "regressions": [
-      "h_group::tests::permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits"
+      "h_group::tests::regressions::permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits"
     ],
     "coverageNote": "Covers Cathy's #19 chop exclusions, a negative control at p4v0s3 #19 (Bob plays while Donald's chop is blue 5), and p4v0s9 #5 (Donald sees Play Clues for Alice). Does not cover the #19 move choice."
   },
@@ -2521,7 +2521,7 @@
       "comparison": "Engine: 5 to Cathy; Alice blind-plays purple 2 at #25 and Cathy blind-plays red 2 at #27, reaching score 13 with a clue after one rotation versus 12 with none for red to Cathy, and score 15 with 7 secured cards versus 6 after ten actions. In the fixture: red to Cathy, a Play Clue on red 2 that also gets red 4; Bob later spends a clue on Alice's purple 2."
     },
     "regressions": [
-      "h_group::tests::a_chop_move_ignition_blind_play_tells_the_chop_moved_player_to_play",
+      "h_group::tests::regressions::a_chop_move_ignition_blind_play_tells_the_chop_moved_player_to_play",
       "planner::tests::reviewed_turn_twenty_four_prefers_the_chop_move_ignition"
     ],
     "coverageNote": "Covers Alice's ignition, Cathy's post-blind-play inference with a pre-blind-play control, and Donald's planner choice (slow tier). Multi-card Chop Move Ignitions are not covered."
@@ -2542,7 +2542,7 @@
       "openQuestion": "The engine still prefers green to Bob over the fixture's red to Cathy through a preference cycle involving 2 to Cathy; that is a separate question."
     },
     "regressions": [
-      "h_group::tests::donalds_model_of_alice_keeps_her_purple_two_finesse"
+      "h_group::tests::regressions::donalds_model_of_alice_keeps_her_purple_two_finesse"
     ],
     "coverageNote": "Covers Donald's model of Alice at #21 in the green-to-Bob line. The #20 clue choice is not covered."
   },
@@ -2561,8 +2561,8 @@
       "engineFix": "Cathy's superpositions and waiting were already correct. The planner had preferred 2 to Cathy over red through forecast noise (FundedProgress), forming a cycle that green to Bob won. Admitted clues to one player that touch the same cards with the same move kind and the same resulting connections are now one move, and the color clue outranks the rank clue (SameMoveInformation), ahead of the forecasts. An intermediate weighted-information version was replaced by color over rank after the user's ruling in t4-branch-same-move-color-over-rank."
     },
     "regressions": [
-      "h_group::tests::cathys_red_two_superposition_waits_for_the_queued_finesse",
-      "h_group::tests::red_to_cathy_outranks_the_same_move_two_to_cathy",
+      "h_group::tests::regressions::cathys_red_two_superposition_waits_for_the_queued_finesse",
+      "h_group::tests::regressions::red_to_cathy_outranks_the_same_move_two_to_cathy",
       "planner::tests::reviewed_turn_twenty_prefers_red_over_the_same_move_two_to_cathy"
     ],
     "coverageNote": "Covers Cathy's notes through #26 for red and through #23 for the hypothetical 2 branch, and the same-move pairing at #20. The planner regression (slow tier) asserts the engine plays red to Cathy at #20 by SameMoveInformation."

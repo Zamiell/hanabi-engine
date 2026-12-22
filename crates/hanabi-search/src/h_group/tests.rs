@@ -7,17 +7,16 @@ use std::collections::HashMap;
 const MAX_TEST_CONTINUATION_TURNS: usize = 512;
 
 mod architecture;
+mod learning_rules;
+mod regressions;
 mod replay;
 mod replay_memo;
 mod snapshots;
-
+mod strategy;
 // Convention expectations come from reviewed replay positions. The support
 // module provides only algorithmic self-play completion checks, not invented
 // convention scenarios. See docs/testing.md for the provenance policy.
-include!("tests/support.rs");
-include!("tests/learning_rules.rs");
-include!("tests/regressions.rs");
-include!("tests/strategy.rs");
+mod support;
 
 fn reviewed_rank_three_branch_p4v0s415() -> HanabiLiveReplay {
     // Preserve the reviewed rank-3 branch for position-specific convention

@@ -1,17 +1,10 @@
-struct TestOutcome {
-    actions: Vec<Action>,
-}
+use super::*;
 
-impl TestOutcome {
-    fn turns(&self) -> usize {
-        self.actions.len()
-    }
-}
-
-fn continuation_to_terminal(
+/// Rolls `state` forward with the H-Group policy, returning every action taken.
+pub(super) fn continuation_to_terminal(
     mut state: FullState,
     convention: crate::SupportedConvention,
-) -> Result<TestOutcome, String> {
+) -> Result<Vec<Action>, String> {
     let profile = convention
         .profile()
         .ok_or_else(|| "H-Group test requires an H-Group profile".to_owned())?;
@@ -38,5 +31,5 @@ fn continuation_to_terminal(
     if !state.is_terminal() {
         return Err("H-Group continuation exceeded its test turn limit".to_owned());
     }
-    Ok(TestOutcome { actions })
+    Ok(actions)
 }

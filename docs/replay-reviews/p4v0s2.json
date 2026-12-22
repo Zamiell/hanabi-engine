@@ -18,7 +18,7 @@
       "h_group::efficiency::tests::reviewed_low_future_efficiency_needs_no_multi_card_clues",
       "h_group::efficiency::tests::starting_four_player_efficiency_matches_hanab_live",
       "h_group::tests::replay::third_replay_move_thirty_one_does_not_defer_a_one_for_one_play_clue",
-      "h_group::tests::second_replay_move_twenty_two_rejects_a_good_touch_duplicate",
+      "h_group::tests::learning_rules::second_replay_move_twenty_two_rejects_a_good_touch_duplicate",
       "h_group::strategic_value::tests::reviewed_opening_preserves_the_three_bluff_before_a_draw",
       "h_group::tests::replay::fourth_replay_two_save_preserves_positional_red_options"
     ],
