@@ -1,8 +1,6 @@
-use std::{
-    io::Write,
-    path::PathBuf,
-    process::{Command, Stdio},
-};
+mod common;
+
+use common::{assert_success, engine, hanabi_live_test_data, run_with_stdin};
 
 fn live_snapshot() -> serde_json::Value {
     serde_json::json!({
@@ -43,10 +41,7 @@ fn live_snapshot() -> serde_json::Value {
 
 #[test]
 fn protocol_handshake_is_versioned_json_not_help_text() {
-    let output = Command::new(env!("CARGO_BIN_EXE_hanabi-engine"))
-        .arg("protocol-info")
-        .output()
-        .unwrap();
+    let output = engine().arg("protocol-info").output().unwrap();
     assert!(output.status.success());
     let info: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(info["protocol"], "hanabi-live-session");
@@ -55,7 +50,7 @@ fn protocol_handshake_is_versioned_json_not_help_text() {
     assert!(capabilities.contains(&serde_json::json!("planning-details")));
     assert!(capabilities.contains(&serde_json::json!("exact-budgets")));
     assert!(
-        !Command::new(env!("CARGO_BIN_EXE_hanabi-engine"))
+        !engine()
             .args(["protocol-info", "unexpected"])
             .output()
             .unwrap()
@@ -94,20 +89,11 @@ fn traced_opening_snapshot() -> serde_json::Value {
 
 #[test]
 fn deterministic_planner_selects_the_rank_two_opening() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_hanabi-engine"))
-        .args(["live-action", "--include-planning-details"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    write!(child.stdin.take().unwrap(), "{}", traced_opening_snapshot()).unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+    let output = run_with_stdin(
+        engine().args(["live-action", "--include-planning-details"]),
+        &traced_opening_snapshot().to_string(),
     );
+    assert_success(&output);
     let response: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(response["action"]["type"], 3);
     assert_eq!(response["action"]["target"], 1);
@@ -118,10 +104,7 @@ fn deterministic_planner_selects_the_rank_two_opening() {
 
 #[test]
 fn help_describes_turn_semantics_and_planner_options() {
-    let output = Command::new(env!("CARGO_BIN_EXE_hanabi-engine"))
-        .arg("--help")
-        .output()
-        .unwrap();
+    let output = engine().arg("--help").output().unwrap();
 
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).unwrap();
@@ -137,26 +120,9 @@ fn help_describes_turn_semantics_and_planner_options() {
 #[test]
 fn live_action_defaults_to_h_group_max_and_emits_server_json() {
     let snapshot = live_snapshot().to_string();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_hanabi-engine"))
-        .arg("live-action")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(snapshot.as_bytes())
-        .unwrap();
-    let output = child.wait_with_output().unwrap();
+    let output = run_with_stdin(engine().arg("live-action"), &snapshot);
 
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert_success(&output);
     let command: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(command["tableID"], 17);
     assert!(command["type"].as_u64().is_some_and(|kind| kind <= 3));
@@ -174,25 +140,12 @@ fn live_session_serves_multiple_requests_from_one_process() {
         "tableID": 17,
         "actions": [],
     });
-    let mut child = Command::new(env!("CARGO_BIN_EXE_hanabi-engine"))
-        .arg("live-session")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    {
-        let mut input = child.stdin.take().unwrap();
-        writeln!(input, "{initialize}").unwrap();
-        writeln!(input, "{append}").unwrap();
-    }
-    let output = child.wait_with_output().unwrap();
-
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+    let output = run_with_stdin(
+        engine().arg("live-session"),
+        &format!("{initialize}\n{append}\n"),
     );
+
+    assert_success(&output);
     let responses = String::from_utf8(output.stdout).unwrap();
     let responses = responses
         .lines()
@@ -213,21 +166,12 @@ fn live_session_can_emit_player_safe_planning_details() {
         "kind": "initialize",
         "snapshot": live_snapshot(),
     });
-    let mut child = Command::new(env!("CARGO_BIN_EXE_hanabi-engine"))
-        .args(["live-session", "--include-planning-details"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    writeln!(child.stdin.take().unwrap(), "{initialize}").unwrap();
-    let output = child.wait_with_output().unwrap();
-
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+    let output = run_with_stdin(
+        engine().args(["live-session", "--include-planning-details"]),
+        &format!("{initialize}\n"),
     );
+
+    assert_success(&output);
     let response: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(response["action"]["tableID"], 17);
     assert_eq!(response["planning"]["phase"], "symbolic");
@@ -238,7 +182,7 @@ fn live_session_can_emit_player_safe_planning_details() {
 
 #[test]
 fn rejects_an_unregistered_convention() {
-    let output = Command::new(env!("CARGO_BIN_EXE_hanabi-engine"))
+    let output = engine()
         .args([
             "analyze",
             "unused.json",
@@ -257,7 +201,7 @@ fn rejects_an_unregistered_convention() {
 
 #[test]
 fn validates_h_group_profile_options_before_reading_a_replay() {
-    let missing = Command::new(env!("CARGO_BIN_EXE_hanabi-engine"))
+    let missing = engine()
         .args([
             "analyze",
             "unused.json",
@@ -275,7 +219,7 @@ fn validates_h_group_profile_options_before_reading_a_replay() {
             .contains("--h-group-level is required when --convention h-group")
     );
 
-    let irrelevant = Command::new(env!("CARGO_BIN_EXE_hanabi-engine"))
+    let irrelevant = engine()
         .args([
             "analyze",
             "unused.json",
@@ -293,7 +237,7 @@ fn validates_h_group_profile_options_before_reading_a_replay() {
             .contains("--h-group-level requires --convention h-group")
     );
 
-    let out_of_range = Command::new(env!("CARGO_BIN_EXE_hanabi-engine"))
+    let out_of_range = engine()
         .args([
             "analyze",
             "unused.json",
@@ -316,22 +260,16 @@ fn validates_h_group_profile_options_before_reading_a_replay() {
 
 #[test]
 fn analyzes_a_real_hanabi_live_prefix() {
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../hanabi-live/packages/client/test_data/no_variant.json");
-    if !fixture.exists() {
+    let Some(fixture) = hanabi_live_test_data("no_variant.json") else {
         return;
-    }
+    };
 
-    let output = Command::new(env!("CARGO_BIN_EXE_hanabi-engine"))
+    let output = engine()
         .args(["analyze", fixture.to_str().unwrap(), "--turn", "17"])
         .output()
         .unwrap();
 
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert_success(&output);
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("Turn: 17  Actor: Cathy (P2)"));
     assert!(stdout.contains("Convention: none"));
@@ -339,7 +277,7 @@ fn analyzes_a_real_hanabi_live_prefix() {
     assert!(stdout.contains("consistent worlds"));
     assert!(stdout.contains("slot 1 is newest"));
 
-    let h_group = Command::new(env!("CARGO_BIN_EXE_hanabi-engine"))
+    let h_group = engine()
         .args([
             "analyze",
             fixture.to_str().unwrap(),
@@ -352,11 +290,7 @@ fn analyzes_a_real_hanabi_live_prefix() {
         ])
         .output()
         .unwrap();
-    assert!(
-        h_group.status.success(),
-        "{}",
-        String::from_utf8_lossy(&h_group.stderr)
-    );
+    assert_success(&h_group);
     let stdout = String::from_utf8(h_group.stdout).unwrap();
     assert!(stdout.contains("Convention: h-group (level 5)"));
     assert!(stdout.contains(&format!(

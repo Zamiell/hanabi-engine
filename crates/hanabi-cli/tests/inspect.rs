@@ -1,22 +1,16 @@
 //! `hanabi-engine inspect` prints one player's reading of a replay position.
 
-use std::{path::PathBuf, process::Command};
+mod common;
+
+use common::{engine, expert_fixture, run_ok};
 
 fn inspect(arguments: &[&str]) -> String {
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../hanabi-protocol/tests/fixtures/game-p4v0s1.json");
-    let output = Command::new(env!("CARGO_BIN_EXE_hanabi-engine"))
-        .arg("inspect")
-        .arg(fixture)
-        .args(arguments)
-        .output()
-        .expect("the engine binary runs");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).expect("the report is UTF-8")
+    run_ok(
+        engine()
+            .arg("inspect")
+            .arg(expert_fixture("p4v0s1"))
+            .args(arguments),
+    )
 }
 
 /// p4v0s1 #32: after Bob's red to Alice, Cathy's own reading holds the Finesse
