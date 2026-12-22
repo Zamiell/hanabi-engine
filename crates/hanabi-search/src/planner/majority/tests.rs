@@ -102,15 +102,8 @@ fn reviewed_visible_coverage_applies_to_root_and_forecast() {
         .unwrap()
         .view_for(PlayerId::new(2))
         .unwrap();
-    let result = crate::analyze_position(
-        &source,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig {
-            objective: crate::PlanningObjective::PerfectScore,
-            ..crate::PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let result =
+        crate::test_fixtures::analyze_max(&source, crate::PlanningObjective::PerfectScore).unwrap();
     let play_action = Action::Play(CardId::new(10));
     assert_eq!(result.planner.best_action, play_action);
     let play = result

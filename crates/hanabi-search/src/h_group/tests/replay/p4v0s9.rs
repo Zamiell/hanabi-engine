@@ -36,7 +36,7 @@ fn projected_ejection_cannot_force_a_green_five_misplay() {
             clue: Clue::Suit(Suit::Blue),
         })
         .unwrap();
-    let public = state.view_for(BOB).unwrap();
+    let public = view_at(&state, BOB);
     let projected = PerspectiveProjector::new(&public, HGroupProfile::Max)
         .project_with_evidence(CATHY, PerspectiveDepth::NestedRecipients)
         .unwrap();
@@ -54,13 +54,8 @@ fn finesse_establishes_one_more_play_than_rank_two() {
     // yields one more play than p2 + b2 plus that same b1. Protection of an
     // unthreatened b2 must not erase the extra established play.
     let state = position(p4v0s9(), 10);
-    let view = state.view_for(state.current_player()).unwrap();
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let view = actor_view(&state);
+    let analysis = analyze_max(&view, crate::PlanningObjective::ExpectedScore).unwrap();
     let four = Action::Clue {
         target: CATHY,
         clue: Clue::Rank(Rank::Four),
@@ -180,7 +175,7 @@ fn reviewed_fours_bluff_requires_known_yellow_three_for_collateral() {
     // p4v0s9 turn20 hypothetical: Donald b2, Alice p1 discard, Bob 4s.
     // User review: Bob's unknown 3s cannot establish the y3 needed by y4.
     let state = position(p4v0s9(), 20);
-    let root = state.view_for(DONALD).unwrap();
+    let root = view_at(&state, DONALD);
     let played = ProspectiveTransition::successful_play(
         &root,
         DONALD,
@@ -258,7 +253,7 @@ fn reviewed_fours_bluff_requires_known_yellow_three_for_collateral() {
     let mut actual = state;
     actual.apply(Action::Play(CardId::new(15))).unwrap();
     actual.apply(Action::Discard(CardId::new(22))).unwrap();
-    let mut bob = actual.view_for(BOB).unwrap();
+    let mut bob = view_at(&actual, BOB);
     for held in bob
         .hands
         .iter_mut()
@@ -288,7 +283,7 @@ fn reviewed_ejection_can_be_disrupted_by_donalds_draw() {
     // Bob's reading of Alice's later blue clue; a blank draw is not proof
     // that the Ejection is robust. Branch from the reviewed position only.
     let state = position(p4v0s9(), 32);
-    let root = state.view_for(DONALD).unwrap();
+    let root = view_at(&state, DONALD);
     let after = ProspectiveTransition::discard(
         &root,
         DONALD,
@@ -727,7 +722,7 @@ fn rank_four_preserves_the_givers_connector() {
     // Reviewed p4v0s9 turn 31: Cathy's line uses Donald's visible green 3,
     // not another observer's alternative Clandestine line through Bob.
     let state = position(p4v0s9(), 31);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     let action = Action::Clue {
@@ -1411,7 +1406,7 @@ fn reviewed_projected_twos_respect_givers_ambiguous_good_touch() {
         clue: Clue::Rank(Rank::Two),
     };
     for projected in [false, true] {
-        let mut view = state.view_for(BOB).unwrap();
+        let mut view = view_at(&state, BOB);
         if projected {
             for (owner, hand) in view.hands.iter_mut().enumerate() {
                 for card in hand {
@@ -1554,7 +1549,7 @@ fn reviewed_first_touch_of_chop_moved_collateral_keeps_good_touch() {
     );
     state.apply(Action::Play(CardId::new(3))).unwrap();
     for masked in [false, true] {
-        let mut view = state.view_for(ALICE).unwrap();
+        let mut view = view_at(&state, ALICE);
         if masked {
             for (owner, hand) in view.hands.iter_mut().enumerate() {
                 for card in hand {
@@ -1593,7 +1588,7 @@ fn reviewed_delayed_red_three_uses_givers_visible_nonduplicate() {
         clue: Clue::Suit(Suit::Red),
     };
     for suit in [Suit::Red, Suit::Blue, Suit::Green, Suit::Purple] {
-        let mut view = state.view_for(CATHY).unwrap();
+        let mut view = view_at(&state, CATHY);
         view.hands[1][1].identity = Some(Card::new(suit, Rank::Three));
         for hand in &mut view.hands {
             for card in hand {

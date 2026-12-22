@@ -39,7 +39,7 @@ fn rank_four_locks_alice_into_the_leftmost_anxiety_play() {
     // cards chop-moved. At zero tokens Alice must play leftmost slot 3 (r3).
     // https://hanabi.github.io/level-9/#the-anxiety-play-forcing-a-locked-player-to-play
     let state = position(p4v0s3_before_turn1_purple(), 33);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     assert_eq!(view.clue_tokens, 0);
     let d = LogicalDeductions::new(view).unwrap();
     let inferred = infer_h_group(&d, HGroupProfile::Max);
@@ -49,7 +49,7 @@ fn rank_four_locks_alice_into_the_leftmost_anxiety_play() {
         "{inferred:#?}"
     );
     let state = position(p4v0s3_before_turn1_purple(), 30);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let four = Action::Clue {
         target: ALICE,
@@ -60,12 +60,7 @@ fn rank_four_locks_alice_into_the_leftmost_anxiety_play() {
         candidates.iter().any(|candidate| candidate.action == four),
         "{candidates:#?}"
     );
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let analysis = analyze_max(&view, crate::PlanningObjective::ExpectedScore).unwrap();
     // This regression owns admission and the forced-play prefix. Full replay
     // parity still checks the root choice and the unresolved later 4 identity.
     let projection = &analysis
@@ -98,13 +93,8 @@ fn turn_twenty_six_does_not_assume_an_unfinished_play_line_is_safe() {
     // play forecast merely because it reaches a later loss. An unresolved
     // clue in the play line is not evidence that the continuation is safe.
     let state = position(p4v0s3_before_turn1_purple(), 26);
-    let view = state.view_for(state.current_player()).unwrap();
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let view = actor_view(&state);
+    let analysis = analyze_max(&view, crate::PlanningObjective::ExpectedScore).unwrap();
     assert_eq!(
         analysis.planner.best_action,
         Action::Discard(CardId::new(7)),
@@ -119,13 +109,8 @@ fn turn_thirty_visible_replacements_remove_discard_bdr() {
     // visible replacements. Bob's unknown chop must not acquire BDR merely
     // because it could contain an unseen critical card. The blue line loses r4.
     let state = position(p4v0s3_before_turn1_purple(), 30);
-    let view = state.view_for(state.current_player()).unwrap();
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let view = actor_view(&state);
+    let analysis = analyze_max(&view, crate::PlanningObjective::ExpectedScore).unwrap();
     let discard = analysis
         .planner
         .root_actions
@@ -166,7 +151,7 @@ fn red_one_precedes_transferred_green_four() {
     // Human-reviewed p4v0s3 turn 27: the GD establishes g4, but r1 leads
     // into Cathy's clued r2. A globally known transfer is not an urgent finesse.
     let state = position(p4v0s3_before_turn1_purple(), 27);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
     assert_eq!(
@@ -174,12 +159,7 @@ fn red_one_precedes_transferred_green_four() {
         Some(&CardId::new(29)),
         "{inferred:#?}"
     );
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let analysis = analyze_max(&view, crate::PlanningObjective::ExpectedScore).unwrap();
     assert_eq!(analysis.planner.best_action, Action::Play(CardId::new(29)));
 }
 
@@ -240,7 +220,7 @@ fn two_save_preserves_positional_red_options() {
     // Position. Saving r2 leaves a possible r1 -> prompted r2 -> r3 line.
     // Donald may hold r3, but neither its identity nor a future Bluff is known.
     let state = position(p4v0s3_before_turn1_purple(), 24);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
     let candidate = |rank| {
@@ -267,12 +247,7 @@ fn two_save_preserves_positional_red_options() {
     assert_eq!(save.foregone_blind_plays, 0);
     assert_eq!(save.conditional_prompt_chains, 1);
     assert!(view.hands[3].iter().all(|card| card.identity.is_none()));
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let analysis = analyze_max(&view, crate::PlanningObjective::ExpectedScore).unwrap();
     assert_eq!(
         analysis.planner.best_action,
         candidate(Rank::Two).action,
@@ -285,7 +260,7 @@ fn rank_four_recipient_does_not_stomp_the_red_one() {
     // Reviewed alternative at p4v0s3 turn 24: Donald's 4s promises Alice
     // r4 through Cathy's r1. Alice must not spend another clue naming r1.
     let state = position(p4v0s3_before_turn1_purple(), 24);
-    let source = state.view_for(DONALD).unwrap();
+    let source = view_at(&state, DONALD);
     let source = ProspectiveTransition::clue_by(
         &source,
         DONALD,
@@ -323,7 +298,7 @@ fn rank_four_recipient_does_not_stomp_the_red_one() {
 #[test]
 fn two_save_does_not_invent_a_prompt_on_a_chop_moved_card() {
     let state = position(p4v0s3_before_turn1_purple(), 22);
-    let view = state.view_for(BOB).unwrap();
+    let view = view_at(&state, BOB);
     let d = LogicalDeductions::new(view.clone()).unwrap();
     // Human-reviewed turn 22. The old precheck treated Cathy's Chop-Moved
     // p4 as a potential r1 Prompt using only its literal clue mask. Trust the
@@ -384,7 +359,7 @@ fn green_continuation_plays_instead_of_inventing_an_urgent_ejection() {
     // the transferred p2, then Cathy plays g2 to advance the green Finesse.
     // In particular Alice's hidden cards and Bob's new draw stay unknown.
     let state = position(p4v0s3_before_turn1_purple(), 17);
-    let source = state.view_for(ALICE).unwrap();
+    let source = view_at(&state, ALICE);
     let source = ProspectiveTransition::clue_by(
         &source,
         ALICE,
@@ -514,7 +489,7 @@ fn turn_seventeen_admits_the_reviewed_green_connection() {
     // Prompt merely because Bob must wait for this Reverse Finesse.
     // https://hanabi.github.io/level-2/#the-reverse-finesse
     let state = position(p4v0s3_before_turn1_purple(), 17);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let target = BOB;
     let clue = Clue::Suit(Suit::Green);
@@ -757,7 +732,7 @@ fn gentlemans_discard_is_not_a_self_created_sacrifice() {
 #[test]
 fn projects_the_received_purple_two() {
     let state = position(p4v0s3_before_turn1_purple(), 17);
-    let source = state.view_for(ALICE).unwrap();
+    let source = view_at(&state, ALICE);
     let source = ProspectiveTransition::clue_by(
         &source,
         ALICE,

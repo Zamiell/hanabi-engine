@@ -42,16 +42,8 @@ fn compare_positions(turns: &[u32]) {
             .iter()
             .map(|&turn| {
                 let state = fixture.state_at_turn(turn).unwrap();
-                let view = state.view_for(state.current_player()).unwrap();
-                let analysis = crate::analyze_position(
-                    &view,
-                    crate::SupportedConvention::HGroup(HGroupProfile::Max),
-                    crate::PlannerConfig {
-                        objective: crate::PlanningObjective::PerfectScore,
-                        ..crate::PlannerConfig::default()
-                    },
-                )
-                .unwrap();
+                let view = actor_view(&state);
+                let analysis = analyze_max(&view, crate::PlanningObjective::PerfectScore).unwrap();
                 let replay = replay_h_group(analysis.information.deductions(), HGroupProfile::Max);
                 assert!(H_GROUP_REPLAY_MEMO.with_borrow(Option::is_none));
                 (
@@ -178,7 +170,7 @@ fn benchmark_reviewed_replay_cache() {
         std::env::var("HANABI_CACHE_BENCH_HORIZON").map_or(4, |value| value.parse().unwrap());
     for turn in turns.split(',').map(|value| value.parse::<u32>().unwrap()) {
         let state = fixture.state_at_turn(turn - 1).unwrap();
-        let view = state.view_for(state.current_player()).unwrap();
+        let view = actor_view(&state);
         let convention = crate::SupportedConvention::HGroup(HGroupProfile::Max);
         let run = |legacy| {
             let _legacy = KnobGuard::new(&LEGACY_REPLAY_MEMO, legacy);
@@ -232,20 +224,12 @@ fn benchmark_reviewed_move_cache() {
     let turns = std::env::var("HANABI_CACHE_BENCH_TURNS").unwrap_or_else(|_| "20,31,32,41".into());
     for turn in turns.split(',').map(|value| value.parse::<u32>().unwrap()) {
         let state = fixture.state_at_turn(turn - 1).unwrap();
-        let view = state.view_for(state.current_player()).unwrap();
+        let view = actor_view(&state);
         let run = |legacy| {
             let _legacy = KnobGuard::new(&LEGACY_REPLAY_MEMO, legacy);
             inverse_planning::clear_test_caches();
             let started = std::time::Instant::now();
-            let analysis = crate::analyze_position(
-                &view,
-                crate::SupportedConvention::HGroup(HGroupProfile::Max),
-                crate::PlannerConfig {
-                    objective: crate::PlanningObjective::PerfectScore,
-                    ..crate::PlannerConfig::default()
-                },
-            )
-            .unwrap();
+            let analysis = analyze_max(&view, crate::PlanningObjective::PerfectScore).unwrap();
             let planner = &analysis.planner;
             eprintln!(
                 "MOVE_CACHE_BENCH\tturn={turn}\tlegacy={legacy}\tseconds={:.6}\texhausted={}\tcompleted={}/{}\tbest={:?}",
@@ -284,7 +268,7 @@ fn cancellation_does_not_leave_a_request_memo() {
     let control = crate::AnalysisControl::new(cancellation, None, u64::MAX);
     assert!(
         crate::analyze_position_with_control(
-            &state.view_for(state.current_player()).unwrap(),
+            &actor_view(&state),
             crate::SupportedConvention::HGroup(HGroupProfile::Max),
             crate::PlannerConfig::default(),
             &control,
@@ -299,7 +283,7 @@ fn memo_key_distinguishes_observer_and_reasoning_stage() {
     let fixture = p4v0s2();
     let state = position(fixture, 2);
     let key = ReplayMemoKey {
-        view: state.view_for(ALICE).unwrap(),
+        view: view_at(&state, ALICE),
         profile: HGroupProfile::Max,
         perspective_depth: PerspectiveDepth::NestedRecipients,
         allow_blind_reverse_empathy: false,
@@ -307,7 +291,7 @@ fn memo_key_distinguishes_observer_and_reasoning_stage() {
     };
     let mut keys = std::collections::HashSet::from([key.clone()]);
     let mut other = key.clone();
-    other.view = state.view_for(BOB).unwrap();
+    other.view = view_at(&state, BOB);
     assert!(keys.insert(other));
     let mut other = key.clone();
     other.counterfactual = true;

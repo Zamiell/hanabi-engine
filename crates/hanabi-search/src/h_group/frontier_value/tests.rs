@@ -6,7 +6,7 @@ fn reviewed_delayed_five_clue_commits_play_and_identifies_purple_five() {
     // while filling in p5. No unseen replacement draw is assumed.
     let replay = crate::test_fixtures::p4v0s415();
     let state = replay.state_at_turn(27).unwrap();
-    let source = state.view_for(state.current_player()).unwrap();
+    let source = crate::test_fixtures::actor_view(&state);
     let target = PlayerId::new(0);
     let action = Action::Clue {
         target,
@@ -256,14 +256,10 @@ fn reviewed_blue_two_opportunity_beats_a_surplus_five_token() {
     // otherwise she discards. His actual b3 is never supplied to planning.
     let replay = crate::test_fixtures::p4v0s3_before_turn10();
     let state = replay.state_at_turn(35).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = crate::test_fixtures::actor_view(&state);
     assert!(view.hands[3].iter().all(|card| card.identity.is_none()));
-    let result = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let result =
+        crate::test_fixtures::analyze_max(&view, crate::PlanningObjective::ExpectedScore).unwrap();
     let blue = Action::Clue {
         target: PlayerId::new(1),
         clue: Clue::Suit(Suit::Blue),
@@ -368,13 +364,9 @@ fn reviewed_turn_eight_compares_productivity_and_waiting_options() {
     // p4v0s2 turn 8; draw opportunities are not deterministic draws.
     let replay = crate::test_fixtures::p4v0s2();
     let state = replay.state_at_turn(7).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
-    let result = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let view = crate::test_fixtures::actor_view(&state);
+    let result =
+        crate::test_fixtures::analyze_max(&view, crate::PlanningObjective::ExpectedScore).unwrap();
     let value = |target, clue| {
         result
             .planner

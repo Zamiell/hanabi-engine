@@ -30,7 +30,7 @@ fn final_clue_does_not_override_an_available_play() {
     let fixture = p4v0s415_before_turn27();
     let state = position(fixture, 45);
     let analysis = crate::analyze_position(
-        &state.view_for(ALICE).unwrap(),
+        &view_at(&state, ALICE),
         crate::SupportedConvention::HGroup(HGroupProfile::Max),
         crate::PlannerConfig::default(),
     )
@@ -71,7 +71,7 @@ fn final_clue_does_not_override_an_available_play() {
     // Resource-accounting counterfactual, not an assertion about optimal play:
     // without tokens the same completion needs funding, so do not claim that
     // the transfer token is surplus just because all needed cards are held.
-    let mut unfunded = state.view_for(ALICE).unwrap();
+    let mut unfunded = view_at(&state, ALICE);
     unfunded.clue_tokens = 0;
     let d = LogicalDeductions::new(unfunded).unwrap();
     let actions = analyze_h_group_convention(&d, HGroupProfile::Max);
@@ -153,7 +153,7 @@ fn reviewed_finessed_red_three_cannot_be_promised_by_a_later_three_clue() {
         };
         (note(17), note(18))
     };
-    let view = state.view_for(DONALD).unwrap();
+    let view = view_at(&state, DONALD);
     // Donald's own red hypotheses (red 1 to red 4) settle to red 4 once
     // red 1 and red 2 play and the 3 clue rules out red 3, so he records
     // the same finesse on Cathy's red 3 that everyone else saw on #7.
@@ -193,7 +193,7 @@ fn demonstrated_layer_pause_is_not_vetoed_by_generic_play_order() {
     // permission and downstream forecast, not an unconditional pause rule.
     let fixture = p4v0s415();
     let state = position(fixture, 12);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let mut inferred = infer_h_group(&deductions, HGroupProfile::Max);
     let ordered = ordered_playable_cards(&view, &inferred, HGroupProfile::Max);
@@ -223,7 +223,7 @@ fn demonstrated_layer_pause_is_not_vetoed_by_generic_play_order() {
         );
     }
     let state = position(fixture, 10);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let (_, projection) = crate::SupportedConvention::HGroup(HGroupProfile::Max)
         .project_symbolic_projection(
             &view,
@@ -279,7 +279,7 @@ fn demonstrated_yellow_layer_is_shared_across_observer_projections() {
         }
     }
     let state = position(fixture, 12);
-    let view = state.view_for(DONALD).unwrap();
+    let view = view_at(&state, DONALD);
     let outcome = crate::h_group::symbolic_line::project_h_group_line(
         &view,
         HGroupProfile::Max,
@@ -338,7 +338,7 @@ fn elimination_finesse_slot_selection_respects_notes_and_chop_moves() {
 fn elimination_finesse_is_admitted_and_understood_by_its_owner() {
     let fixture = p4v0s415_reviewed_branch();
     let state = position(fixture, 35);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let target = DONALD;
     let clue = Clue::Rank(Rank::Three);
@@ -412,7 +412,7 @@ fn turn_thirty_one_bluff_keeps_secured_duplicate_playable() {
     // https://hanabi.github.io/level-13/#the-3-bluff
     let fixture = p4v0s415_before_turn27();
     let state = position(fixture, 31);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
     let newest = inferred
@@ -428,12 +428,8 @@ fn turn_thirty_one_bluff_keeps_secured_duplicate_playable() {
     );
     assert_eq!(newest.promised_identity, None, "no unseen p2 exists");
     assert_eq!(newest.play_obligation, Some(HGroupPlayObligation::Forced));
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .expect("the owner's hand must admit a consistent world");
+    let analysis = analyze_max(&view, crate::PlanningObjective::ExpectedScore)
+        .expect("the owner's hand must admit a consistent world");
     assert_eq!(analysis.planner.best_action, Action::Play(CardId::new(32)));
 }
 
@@ -478,7 +474,7 @@ fn move_thirty_bluff_must_not_touch_played_purple_one() {
     // https://hanabi.github.io/beginner/good-touch-principle/
     let fixture = p4v0s415_before_turn27();
     let state = position(fixture, 30);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     assert_eq!(view.play_stacks[Suit::Purple.index()].len(), 1);
     assert_eq!(
         view.identity(CardId::new(26)),
@@ -635,7 +631,7 @@ fn reviewed_hidden_fix_survives_nested_perspectives() {
             clue: Clue::Suit(Suit::Blue),
         })
         .unwrap();
-    let view = state.view_for(ALICE).unwrap();
+    let view = view_at(&state, ALICE);
     let (_, r) = PerspectiveProjector::new(&view, HGroupProfile::Max)
         .project(BOB, PerspectiveDepth::NestedRecipients)
         .unwrap();
@@ -765,7 +761,7 @@ fn reviewed_opening_clued_play_is_not_a_bluff_response() {
 fn reviewed_four_clue_does_not_invent_a_second_red_five_in_a_draw() {
     let fixture = p4v0s415();
     let state = position(fixture, 16);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let (_, projection) = crate::SupportedConvention::HGroup(HGroupProfile::Max)
         .project_symbolic_projection(
             &view,
@@ -792,7 +788,7 @@ fn reviewed_finesse_commits_green_three_but_direct_green_leaves_it_waiting() {
     // preserve Donald's hidden hand and leave all subsequent draws unknown.
     let fixture = p4v0s415();
     let state = position(fixture, 16);
-    let source = state.view_for(DONALD).unwrap();
+    let source = view_at(&state, DONALD);
     for finesse in [true, false] {
         let after = if finesse {
             let clue = ProspectiveTransition::clue_by(
@@ -949,7 +945,7 @@ fn reviewed_duplicate_collateral_uses_leftmost_play_before_trash() {
         }
     }
     let state = position(fixture, 42);
-    let view = state.view_for(BOB).unwrap();
+    let view = view_at(&state, BOB);
     assert!(view.hands[1].iter().all(|card| card.identity.is_none()));
     let d = LogicalDeductions::new(view).unwrap();
     let inferred = infer_h_group(&d, HGroupProfile::Max);
@@ -1068,15 +1064,8 @@ fn move_35_prefers_rank_three_to_donald() {
     let view = state
         .view_for(state.current_player())
         .expect("current player has a view");
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig {
-            objective: crate::PlanningObjective::PerfectScore,
-            ..crate::PlannerConfig::default()
-        },
-    )
-    .expect("fixture position is analyzable");
+    let analysis = analyze_max(&view, crate::PlanningObjective::PerfectScore)
+        .expect("fixture position is analyzable");
     assert_eq!(
         analysis.planner.best_action,
         Action::Clue {
@@ -1232,15 +1221,8 @@ fn final_move_exhausts_all_worlds_before_the_last_draw() {
         "the old exact-search gate would reject this position"
     );
 
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig {
-            objective: crate::PlanningObjective::PerfectScore,
-            ..crate::PlannerConfig::default()
-        },
-    )
-    .expect("the final position is analyzable");
+    let analysis = analyze_max(&view, crate::PlanningObjective::PerfectScore)
+        .expect("the final position is analyzable");
     assert_eq!(analysis.planner.phase, crate::PlannerPhase::Exact);
     assert!(analysis.planner.world_count.is_exact());
     assert_eq!(
@@ -1350,15 +1332,8 @@ fn rejects_no_value_five_fill_in_before_move_32() {
         "an already-playing blue 5 plus a non-playable purple 5 has no clue value: {candidates:#?}"
     );
 
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig {
-            objective: crate::PlanningObjective::PerfectScore,
-            ..crate::PlannerConfig::default()
-        },
-    )
-    .expect("fixture position is analyzable");
+    let analysis = analyze_max(&view, crate::PlanningObjective::PerfectScore)
+        .expect("fixture position is analyzable");
     assert_eq!(
         analysis.planner.best_action,
         Action::Discard(CardId::new(21))
@@ -1950,7 +1925,7 @@ fn reviewed_paused_priority_play_into_a_loadable_successor_is_safe() {
     // https://hanabi.github.io/level-25/#the-load-clue
     let replay = p4v0s415_reviewed_branch();
     let state = position(replay, 12);
-    let view = state.view_for(DONALD).unwrap();
+    let view = view_at(&state, DONALD);
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     assert!(
         !crate::h_group::prospective::prospective_play_has_unsafe_inference(
@@ -1979,7 +1954,7 @@ fn reviewed_trash_chop_move_of_duplicate_purple_twos_has_no_value() {
     // purple 2s. A TCM pseudo-saves cards that cannot be clued directly; here
     // one purple 2 can be discarded and the other clued directly.
     let state = position(p4v0s415_reviewed_branch(), 32);
-    let view = state.view_for(state.current_player()).expect("view");
+    let view = actor_view(&state);
     let yellow = Action::Clue {
         target: BOB,
         clue: Clue::Suit(Suit::Yellow),

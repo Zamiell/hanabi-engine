@@ -73,7 +73,7 @@ fn purple_four_progress_precedes_premature_protection() {
     // The unseen r4 in Donald's hand and future draws must not enter this line.
     let state = position(p4v0s1_before_turn18(), 28);
     let analysis = crate::analyze_position(
-        &state.view_for(DONALD).unwrap(),
+        &view_at(&state, DONALD),
         crate::SupportedConvention::HGroup(HGroupProfile::Max),
         crate::PlannerConfig {
             objective: crate::PlanningObjective::PerfectScore,
@@ -129,16 +129,8 @@ fn safe_discharge_beats_surplus_discard() {
     // Human-reviewed turn 35: yellow obtains r4 + r5 for one clue with
     // no BDR; Cathy's face-unknown #18 is a safe discard, not a better plan.
     let state = position(p4v0s1_before_turn18(), 35);
-    let view = state.view_for(state.current_player()).unwrap();
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig {
-            objective: crate::PlanningObjective::PerfectScore,
-            ..crate::PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let view = actor_view(&state);
+    let analysis = analyze_max(&view, crate::PlanningObjective::PerfectScore).unwrap();
     let yellow = Action::Clue {
         target: ALICE,
         clue: Clue::Suit(Suit::Yellow),
@@ -243,7 +235,7 @@ fn discharge_response_survives_bobs_projection() {
     // Same reviewed line, but Bob's hand is unavailable to the forecast.
     // Perspective changes must not lose the third-position demonstration.
     let state = position(p4v0s1_before_turn18(), 34);
-    let view = state.view_for(BOB).unwrap();
+    let view = view_at(&state, BOB);
     let after_four = prospective_clue_view(
         &view,
         ALICE,
@@ -284,7 +276,7 @@ fn known_own_copy_prevents_false_discard_elimination() {
     // Alice's exact r2 is hidden physically, but is already known. Cathy's
     // later duplicate r2 discard must not claim another r2 in Cathy's hand.
     let state = position(p4v0s1_before_turn18(), 29);
-    let mut view = state.view_for(state.current_player()).unwrap();
+    let mut view = actor_view(&state);
     let actions = [
         Action::Clue {
             target: CATHY,
@@ -341,7 +333,7 @@ fn trash_push_does_not_need_a_second_play_clue() {
     // Alternative branch from p4v0s1 turn 46: 2s to Alice pushes her g3
     // and ignites Cathy's y3. The pushed g3 remains due after Cathy plays.
     let state = position(p4v0s1_before_turn34(), 46);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let after = prospective_clue_view(&view, ALICE, Clue::Rank(Rank::Two), &[CardId::new(29)]);
     let after = prospective_play_view(
         &after,
@@ -388,7 +380,7 @@ fn direct_clue_handoff_preserves_recipient_work() {
     // It remains the same downstream play if she gives the y3 clue herself,
     // even when that retained commitment is absent from her *new* effects.
     let state = position(p4v0s1_before_turn34(), 44);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let notes = infer_h_group(&d, HGroupProfile::Max);
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
@@ -417,7 +409,7 @@ fn unloaded_donald_draws_and_hands_save_to_alice() {
     // cards, Alice has y4. Alice can give the same 5 Save before Bob acts.
     // Conditional y3 belongs in Donald's hand rather than behind Alice's y4.
     let state = position(p4v0s1_before_turn34(), 40);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let inferred = infer_h_group(&d, HGroupProfile::Max);
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
@@ -459,12 +451,7 @@ fn unloaded_donald_draws_and_hands_save_to_alice() {
         )
         .is_some()
     );
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let analysis = analyze_max(&view, crate::PlanningObjective::ExpectedScore).unwrap();
     assert_eq!(
         analysis.planner.best_action,
         Action::Discard(CardId::new(23))
@@ -480,7 +467,7 @@ fn reviewed_turn_twenty_six_discard_has_no_bottom_deck_risk() {
     // reviewed_save_principle_exclusions_apply_after_plays_and_clues.
     let fixture = p4v0s1_before_turn19();
     let state = position(fixture, 26);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let notes = infer_h_group(&d, HGroupProfile::Max);
     let card = CardId::new(5);
@@ -539,7 +526,7 @@ fn reviewed_save_principle_exclusions_apply_after_plays_and_clues() {
         (&historical, 44, 32),
     ] {
         let state = fixture.state_at_turn(turn - 1).unwrap();
-        let view = state.view_for(state.current_player()).unwrap();
+        let view = actor_view(&state);
         let d = LogicalDeductions::new(view.clone()).unwrap();
         let notes = infer_h_group(&d, HGroupProfile::Max);
         let card = CardId::new(id);
@@ -576,13 +563,8 @@ fn donald_discard_does_not_invent_playable_three_risk() {
     // User-reviewed live turn 40: an available 5 Save is not grounds to
     // reintroduce excluded y3/g3 possibilities into Donald's BDR estimate.
     let state = position(p4v0s1_before_turn18(), 40);
-    let view = state.view_for(state.current_player()).unwrap();
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let view = actor_view(&state);
+    let analysis = analyze_max(&view, crate::PlanningObjective::ExpectedScore).unwrap();
     let discard = analysis
         .planner
         .root_actions
@@ -616,7 +598,7 @@ fn forecast_discharge_needs_giver_evidence() {
     // after yellow Save and trash discards, Bob cannot assume Cathy's
     // hidden chop is y3 simply because a Discharge would promise y3.
     let state = position(p4v0s1_before_turn18(), 39);
-    let mut view = state.view_for(CATHY).unwrap();
+    let mut view = view_at(&state, CATHY);
     let actions = [
         Action::Clue {
             target: ALICE,
@@ -730,7 +712,7 @@ fn missing_connectors_compare_both_drawers() {
     // draws, conditional on each missing 3, with the same y4 Save funded.
     // Never use the actual r3 on Bob's chop or assign an unseen 5 to him.
     let state = position(p4v0s1_before_turn34(), 38);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
     let save = candidates
@@ -772,12 +754,7 @@ fn missing_connectors_compare_both_drawers() {
         .is_some(),
         "handoff was rejected"
     );
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let analysis = analyze_max(&view, crate::PlanningObjective::ExpectedScore).unwrap();
     assert_eq!(
         analysis.planner.best_action,
         Action::Discard(CardId::new(16)),
@@ -792,13 +769,8 @@ fn four_save_projects_the_reviewed_discharge() {
     // That Save enables the reviewed yellow UTD and Unnecessary Trash Push:
     // it is no longer an inert Early Save while the direct line gets two plays.
     let state = position(p4v0s1_before_turn18(), 34);
-    let view = state.view_for(state.current_player()).unwrap();
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let view = actor_view(&state);
+    let analysis = analyze_max(&view, crate::PlanningObjective::ExpectedScore).unwrap();
     let play_clue = Action::Clue {
         target: DONALD,
         clue: Clue::Rank(Rank::Four),
@@ -830,7 +802,7 @@ fn chop_safety_survives_later_token_exhaustion() {
     // rules out y3/g3 on Bob's chop. Her turn-37 zero-token play does not
     // erase that evidence, nor does Bob's unplayable clued 5.
     let state = position(p4v0s1_before_turn18(), 38);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let notes = infer_h_group(&d, HGroupProfile::Max);
     let card = CardId::new(16);
@@ -841,12 +813,7 @@ fn chop_safety_survives_later_token_exhaustion() {
         assert!(d.possible_identities(card).unwrap().contains(identity));
         assert!(!domain.contains(identity), "{identity:?}: {domain:?}");
     }
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let analysis = analyze_max(&view, crate::PlanningObjective::ExpectedScore).unwrap();
     let discard = analysis
         .planner
         .root_actions
@@ -894,7 +861,7 @@ fn red_four_enables_red_five_instead_of_a_scream() {
     // Fixture turn 36: Cathy has just clued Alice's r5. Donald should play
     // his known r4, not Scream to protect Alice's y4 and prevent r5 playing.
     let state = position(p4v0s1_before_turn18(), 36);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let d = LogicalDeductions::new(view).unwrap();
     let replay = replay_h_group(&d, HGroupProfile::Max);
     let notes = infer_h_group_from_replay(&d, replay.clone(), HGroupProfile::Max);
@@ -915,7 +882,7 @@ fn unloaded_hand_uses_declined_protection_to_draw_safely() {
     // User-reviewed p4v0s1 turn 33: Alice has no work queued; Bob can give
     // the same r4 clue. Do not use Alice's actual y1 or her hidden new r5.
     let state = position(p4v0s1_before_turn18(), 33);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let notes = infer_h_group(&deductions, HGroupProfile::Max);
     let card = CardId::new(1);
@@ -955,12 +922,7 @@ fn unloaded_hand_uses_declined_protection_to_draw_safely() {
             .unwrap()
             .contains(Card::new(Suit::Green, Rank::Three))
     );
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let analysis = analyze_max(&view, crate::PlanningObjective::ExpectedScore).unwrap();
     let discard = analysis
         .planner
         .root_actions
@@ -981,13 +943,8 @@ fn two_for_one_survives_unresolved_discard_comparison() {
     // User-reviewed turn 4: neither 1s nor 4s proves avoidance of BDR;
     // retain the stronger 2-for-1 instead of awarding an unfinished line zero.
     let state = position(p4v0s1_before_turn18(), 4);
-    let view = state.view_for(state.current_player()).unwrap();
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let view = actor_view(&state);
+    let analysis = analyze_max(&view, crate::PlanningObjective::ExpectedScore).unwrap();
     assert_eq!(
         analysis.planner.best_action,
         Action::Clue {
@@ -1000,7 +957,7 @@ fn two_for_one_survives_unresolved_discard_comparison() {
 #[test]
 fn critical_five_is_not_zero_value_in_a_chop_exchange() {
     let state = position(p4v0s1_before_turn18(), 18);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     assert_eq!(
         crate::h_group::symbolic_line::important_discard(
             &view,
@@ -1027,7 +984,7 @@ fn tempo_does_not_exchange_purple_four_for_red_three() {
     // User-reviewed alternative from Donald's turn 4. His unknown 3s are
     // not replacements for Bob's visible r3. Draws remain blank.
     let state = position(p4v0s1_before_turn18(), 4);
-    let mut view = state.view_for(state.current_player()).unwrap();
+    let mut view = actor_view(&state);
     for action in [
         Action::Clue {
             target: ALICE,
@@ -1123,7 +1080,7 @@ fn projected_bob_plays_blue_one_before_queueing_yellow_two() {
     // b1 to play; merely counting another held card must not force him to
     // spend a clue on Donald's y2 instead. Cathy's hidden cards stay hidden.
     let state = position(p4v0s1_before_turn18(), 3);
-    let mut view = state.view_for(state.current_player()).unwrap();
+    let mut view = actor_view(&state);
     for action in [
         Action::Clue {
             target: BOB,
@@ -1170,7 +1127,7 @@ fn demonstrated_reverse_layer_survives_nonadjacent_recipient() {
     // User-reviewed red branch, p4v0s1 turn 25: Alice's p2 blind play
     // demonstrated the red connection to Cathy, with Bob between them.
     let state = position(p4v0s1_before_turn18(), 18);
-    let mut view = state.view_for(state.current_player()).unwrap();
+    let mut view = actor_view(&state);
     for action in [
         Action::Clue {
             target: CATHY,
@@ -1216,12 +1173,8 @@ fn generation_discard_projects_reviewed_direct_green_line() {
     // User-reviewed Donald perspective at turn 20, for both root clues.
     // Future draws remain blank; #1 being y1 is visible to Donald, not Alice.
     let state = position(p4v0s1_before_turn18(), 20);
-    let analysis = crate::analyze_position(
-        &state.view_for(state.current_player()).unwrap(),
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let analysis =
+        analyze_max(&actor_view(&state), crate::PlanningObjective::ExpectedScore).unwrap();
     let clue = |target, clue| Action::Clue {
         target: PlayerId::new(target),
         clue,
@@ -1263,7 +1216,7 @@ fn generation_discard_projects_reviewed_direct_green_line() {
         // The user permits a finesse/bluff as well as a direct clue. Test
         // the named direct-green branch explicitly, without requiring it to
         // beat every other clue to g2 (e.g. a rank clue also touching r2).
-        let mut view = state.view_for(state.current_player()).unwrap();
+        let mut view = actor_view(&state);
         for action in expected.iter().take(6) {
             let (d, r) = PerspectiveProjector::new(&view, HGroupProfile::Max)
                 .project(view.current_player, PerspectiveDepth::NestedRecipients)
@@ -1322,12 +1275,8 @@ fn fives_chop_move_prevents_critical_purple_five_loss() {
     // Reviewed turn-18 continuation: Donald must save Cathy's p5 at turn
     // 20, not give red and discard that critical card in the continuation.
     let state = position(p4v0s1_before_turn18(), 20);
-    let analysis = crate::analyze_position(
-        &state.view_for(state.current_player()).unwrap(),
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let analysis =
+        analyze_max(&actor_view(&state), crate::PlanningObjective::ExpectedScore).unwrap();
     let five = Action::Clue {
         target: CATHY,
         clue: Clue::Rank(Rank::Five),
@@ -1352,16 +1301,9 @@ fn known_five_refund_does_not_force_scream_discard() {
     // b5, returning a clue. Level 7 forbids forcing the riskier Scream when
     // a less dangerous way to provide the token is available.
     let state = position(p4v0s1_before_turn18(), 22);
-    assert_eq!(
-        state.view_for(state.current_player()).unwrap().clue_tokens,
-        0
-    );
-    let analysis = crate::analyze_position(
-        &state.view_for(state.current_player()).unwrap(),
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    assert_eq!(actor_view(&state).clue_tokens, 0);
+    let analysis =
+        analyze_max(&actor_view(&state), crate::PlanningObjective::ExpectedScore).unwrap();
     let expected = Action::Play(CardId::new(17));
     assert!(
         analysis
@@ -1379,7 +1321,7 @@ fn self_finesse_survives_nested_hidden_connector() {
     // completed the r1 Self-Finesse. Her r2 must not become Unrecognized when
     // Donald projects Alice's next turn with his own cards hidden.
     let state = position(p4v0s1_before_turn18(), 28);
-    let view = state.view_for(DONALD).unwrap();
+    let view = view_at(&state, DONALD);
     let (d, r) = PerspectiveProjector::new(&view, HGroupProfile::Max)
         .project(ALICE, PerspectiveDepth::NestedRecipients)
         .unwrap();
@@ -1438,7 +1380,7 @@ fn fresh_bluff_precedes_an_older_clued_prompt() {
     // User-reviewed purple branch at p4v0s1 turn 24: Donald must show
     // the Bluff immediately; his clued p3 remains due afterwards.
     let state = position(p4v0s1_before_turn18(), 18);
-    let mut view = state.view_for(state.current_player()).unwrap();
+    let mut view = actor_view(&state);
     for action in [
         Action::Clue {
             target: DONALD,
@@ -1504,7 +1446,7 @@ fn purple_line_uses_fives_chop_move() {
         target: CATHY,
         clue: Clue::Rank(Rank::Five),
     };
-    let source = state.view_for(state.current_player()).unwrap();
+    let source = actor_view(&state);
     let mut public = source.clone();
     for action in [purple, Action::Discard(CardId::new(9))] {
         let (d, r) = PerspectiveProjector::new(&public, HGroupProfile::Max)
@@ -1616,7 +1558,7 @@ fn red_line_protects_the_five_before_the_next_play() {
         clue: Clue::Suit(Suit::Red),
     };
     let (_, projection) = crate::h_group::symbolic_line::project_h_group_projection(
-        &state.view_for(state.current_player()).unwrap(),
+        &actor_view(&state),
         HGroupProfile::Max,
         red,
         5,
@@ -1648,12 +1590,8 @@ fn play_is_not_penalized_for_a_longer_discard_forecast() {
     // eventually reach Donald's unknown chop; the longer line is not more
     // dangerous merely because its forecast sees more intervening turns.
     let state = position(p4v0s1_before_turn18(), 12);
-    let analysis = crate::analyze_position(
-        &state.view_for(state.current_player()).unwrap(),
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let analysis =
+        analyze_max(&actor_view(&state), crate::PlanningObjective::ExpectedScore).unwrap();
     assert_eq!(
         analysis.planner.best_action,
         Action::Play(CardId::new(15)),
@@ -1667,7 +1605,7 @@ fn blank_draw_does_not_enable_an_unsafe_double_bluff() {
     // Reviewed p4v0s1 turn 7 counterfactual. Unknown draws must not add
     // purple touches; Cathy cannot bluff Donald's unplayable finesse card.
     let state = position(p4v0s1_before_turn18(), 7);
-    let view = state.view_for(CATHY).unwrap();
+    let view = view_at(&state, CATHY);
     let (outcome, evidence) = crate::h_group::symbolic_line::project_h_group_projection(
         &view,
         HGroupProfile::Max,
@@ -1736,7 +1674,7 @@ fn four_charm_does_not_secure_visibly_false_connectors() {
     // Recipient connector assumptions that disagree with Alice's visible
     // cards cannot count as additional saved cards or protected BDR.
     let state = position(p4v0s1_before_turn18(), 1);
-    let view = state.view_for(ALICE).unwrap();
+    let view = view_at(&state, ALICE);
     let (outcome, _) = crate::h_group::symbolic_line::project_h_group_projection(
         &view,
         HGroupProfile::Max,
@@ -1759,13 +1697,8 @@ fn burn_preserves_the_final_playing_clock() {
     // p4v0s1 turn 48: y5, g4 and g5 are known; all needed cards are held.
     // https://hanabi.github.io/level-8/#burning-end-game-stalling
     let state = position(p4v0s1_before_turn18(), 48);
-    let view = state.view_for(state.current_player()).unwrap();
-    let analysis = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let view = actor_view(&state);
+    let analysis = analyze_max(&view, crate::PlanningObjective::ExpectedScore).unwrap();
     assert!(
         matches!(analysis.planner.best_action, Action::Clue { .. }),
         "{:#?}",
@@ -1788,7 +1721,7 @@ fn fully_clued_endgame_clues_are_all_burns() {
     // Human-reviewed p4v0s1 turn 48: even a new collateral touch cannot
     // communicate another needed play after every remaining play is clued.
     let state = position(p4v0s1_before_turn11(), 48);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let clues = view
         .legal_actions()
         .into_iter()
@@ -1840,13 +1773,8 @@ fn clues_the_last_missing_connector_before_surplus_discard() {
     // Reviewed p4v0s1 turn 46: g3/g4 are visible; Bob knows his own g5.
     // Seven tokens already fund the remaining clues. No draw is required.
     let state = position(p4v0s1_before_turn11(), 46);
-    let source = state.view_for(state.current_player()).unwrap();
-    let analysis = crate::analyze_position(
-        &source,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let source = actor_view(&state);
+    let analysis = analyze_max(&source, crate::PlanningObjective::ExpectedScore).unwrap();
     assert_eq!(
         analysis.planner.best_action,
         Action::Clue {
@@ -1901,14 +1829,10 @@ fn bluffs_through_the_givers_known_green_four() {
     );
     assert!(!bob.playable_now.contains(&CardId::new(19)));
     assert_eq!(
-        crate::analyze_position(
-            d.view(),
-            crate::SupportedConvention::HGroup(HGroupProfile::Max),
-            crate::PlannerConfig::default()
-        )
-        .unwrap()
-        .planner
-        .best_action,
+        analyze_max(d.view(), crate::PlanningObjective::ExpectedScore)
+            .unwrap()
+            .planner
+            .best_action,
         green,
         "the same r5 play additionally protects Bob's critical g5"
     );
@@ -1965,12 +1889,7 @@ fn bluff_interrupts_an_ordinary_clued_play() {
         convention.forced_action.is_none(),
         "an ordinary b5 play is not mandatory"
     );
-    let analysis = crate::analyze_position(
-        d.view(),
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let analysis = analyze_max(d.view(), crate::PlanningObjective::ExpectedScore).unwrap();
     assert_eq!(
         analysis.planner.best_action, action,
         "the reviewed 2-for-1 expires after Cathy's draw; b5 and its unneeded refund can wait"
@@ -2048,7 +1967,7 @@ fn demonstrated_bluff_eliminates_older_good_touch_duplicates() {
 fn purple_double_bluff_is_admitted() {
     let fixture = p4v0s1_before_turn11();
     let state = position(fixture, 14);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let action = Action::Clue {
         target: ALICE,
@@ -2191,7 +2110,7 @@ fn double_bluff_keeps_observer_relative_focus_domains() {
 #[test]
 fn opening_charm_projection_excludes_the_clue_givers_hand() {
     let state = position(p4v0s1_before_turn18(), 1);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let action = Action::Clue {
         target: CATHY,
@@ -2356,7 +2275,7 @@ fn projected_purple_retains_critical_save_alternative() {
     // Bob's p4 discard, Cathy's purple clue must retain the critical p4
     // alternative, not force Donald to play it as p2. Future draws stay blank.
     let state = position(p4v0s1_before_turn18(), 11);
-    let mut view = state.view_for(state.current_player()).unwrap();
+    let mut view = actor_view(&state);
     for action in [
         Action::Clue {
             target: BOB,
@@ -2447,7 +2366,7 @@ fn turn_twenty_one_purple_bluffs_bobs_green_two() {
     // https://hanabi.github.io/level-11/#bluffs-through-already-clued-cards
     let replay = p4v0s1_before_turn19();
     let state = position(replay, 21);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     assert!(view.hands[0].iter().all(|card| card.identity.is_none()));
     let action = Action::Clue {
         target: DONALD,
@@ -2491,7 +2410,7 @@ fn reviewed_turn_twenty_seven_projection() -> (LogicalDeductions, crate::h_group
     // The reveal is a conditional outcome; his replacement draw stays unknown.
     let fixture = p4v0s1_before_turn19();
     let state = position(fixture, 26);
-    let source = state.view_for(state.current_player()).unwrap();
+    let source = actor_view(&state);
     let after = crate::h_group::perspective::ProspectiveTransition::discard(
         &source,
         BOB,
@@ -2599,7 +2518,7 @@ fn reviewed_green_bluff_requires_minimum_clue_value() {
         (20, DONALD, Clue::Suit(Suit::Purple), true),
     ] {
         let state = fixture.state_at_turn(turn).unwrap();
-        let mut view = state.view_for(state.current_player()).unwrap();
+        let mut view = actor_view(&state);
         // Model the turn-28 forecast without leaking its subsequent draws.
         if turn == 32 {
             for card in view.hands.iter_mut().flatten() {
@@ -2658,7 +2577,7 @@ fn reviewed_turn_thirty_known_trash_prevents_false_anxiety() {
     let fixture = p4v0s1_before_turn26_purple();
     let state = position(fixture, 30);
     for hide_draws in [false, true] {
-        let mut view = state.view_for(BOB).unwrap();
+        let mut view = view_at(&state, BOB);
         if hide_draws {
             for card in view.hands.iter_mut().flatten() {
                 if card.id.index() >= 30 {
@@ -2726,7 +2645,7 @@ fn reviewed_purple_play_with_known_duplicate_collateral() {
     let (projected, _) = PerspectiveProjector::new(&after_play, HGroupProfile::Max)
         .project(BOB, PerspectiveDepth::NestedRecipients)
         .unwrap();
-    for view in [state.view_for(BOB).unwrap(), projected.view().clone()] {
+    for view in [view_at(&state, BOB), projected.view().clone()] {
         let clue = Clue::Suit(Suit::Purple);
         let compiled = crate::h_group::prospective::ProspectiveClue::new(
             &view,
@@ -2787,7 +2706,7 @@ fn reviewed_purple_connectors_survive_their_public_plays() {
     // rewrite that old clue as an Ejection or turn his p4 into p1.
     let fixture = p4v0s1_before_turn19();
     let state = position(fixture, 29);
-    let root = state.view_for(ALICE).unwrap();
+    let root = view_at(&state, ALICE);
     let after_play = ProspectiveTransition::successful_play(
         &root,
         ALICE,
@@ -3023,7 +2942,7 @@ fn reviewed_red_three_priority_prompt_reaches_cathy() {
 fn reviewed_clarification_releases_priority_projection_dependency() {
     let f = p4v0s1_before_turn19();
     let state = position(f, 34);
-    let view = state.view_for(BOB).unwrap();
+    let view = view_at(&state, BOB);
     let after = ProspectiveTransition::clue_by(
         &view,
         BOB,
@@ -3055,7 +2974,7 @@ fn reviewed_turn_forty_three_bluff_retracts_the_hidden_green_finesse() {
     // known through public Good Touch, without exposing her hidden faces.
     let f = p4v0s1_before_turn19();
     let state = position(f, 43);
-    let view = state.view_for(CATHY).unwrap();
+    let view = view_at(&state, CATHY);
     let saved = ProspectiveTransition::clue_by(
         &view,
         CATHY,
@@ -3154,7 +3073,7 @@ fn reviewed_yellow_clue_cannot_duplicate_its_own_new_finesse() {
     // Clue needs an earlier Finesse; this yellow clue creates Alice's y3.
     let f = p4v0s1_before_turn19();
     let state = position(f, 43);
-    let view = state.view_for(CATHY).unwrap();
+    let view = view_at(&state, CATHY);
     let played = ProspectiveTransition::successful_play(
         &view,
         CATHY,
@@ -3192,7 +3111,7 @@ fn reviewed_yellow_clue_cannot_duplicate_its_own_new_finesse() {
 fn reviewed_yellow_out_of_order_fix_uses_bobs_connector() {
     let f = p4v0s1_before_turn19();
     let state = position(f, 43);
-    let view = state.view_for(CATHY).unwrap();
+    let view = view_at(&state, CATHY);
     let played = ProspectiveTransition::successful_play(
         &view,
         CATHY,

@@ -54,7 +54,7 @@ fn reviewed_turn_nineteen_counts_new_cards_not_old_connectors() {
         ),
     ];
     for (state, action, kind, efficiency) in cases {
-        let source = state.view_for(state.current_player()).unwrap();
+        let source = crate::test_fixtures::actor_view(&state);
         let team = compiled_baseline_team(&source, HGroupProfile::Max);
         let baselines = (0..source.hands.len())
             .map(|player| {
@@ -78,7 +78,7 @@ fn reviewed_red_finesse_adds_two_plays_not_one() {
     // must not manufacture a separate red-4 promise.
     let replay = crate::test_fixtures::p4v0s2();
     let state = replay.state_at_turn(4).unwrap();
-    let source = state.view_for(state.current_player()).unwrap();
+    let source = crate::test_fixtures::actor_view(&state);
     let team = compiled_baseline_team(&source, HGroupProfile::Max);
     let baselines = (0..4)
         .map(|player| {
@@ -134,7 +134,7 @@ fn first_seed_delayed_red_five_protects_the_chop_before_its_deadline() {
     // Alice acts. A red clue gives Alice r5 to play, protecting y4 on chop.
     let replay = crate::test_fixtures::p4v0s1_before_turn34();
     let state = replay.state_at_turn(34).unwrap();
-    let source = state.view_for(state.current_player()).unwrap();
+    let source = crate::test_fixtures::actor_view(&state);
     let team = compiled_baseline_team(&source, HGroupProfile::Max);
     let mut baselines = (0..4)
         .map(|player| {
@@ -182,7 +182,7 @@ fn reviewed_yellow_five_protection_is_independent_of_clue_label() {
     // yellow gives Cathy the exact identity and its future play.
     let replay = crate::test_fixtures::p4v0s3_before_turn1_purple();
     let state = replay.state_at_turn(4).unwrap();
-    let source = state.view_for(state.current_player()).unwrap();
+    let source = crate::test_fixtures::actor_view(&state);
     let team = compiled_baseline_team(&source, HGroupProfile::Max);
     let baselines = (0..4)
         .map(|player| {
@@ -264,7 +264,7 @@ fn reviewed_opening_preserves_the_three_bluff_before_a_draw() {
     // playing p1 first leaves both blue cards available for a later clue.
     let replay = crate::test_fixtures::p4v0s1_before_turn18();
     let state = replay.state_at_turn(0).unwrap();
-    let mut source = state.view_for(state.current_player()).unwrap();
+    let mut source = crate::test_fixtures::actor_view(&state);
     let deductions = LogicalDeductions::new(source.clone()).unwrap();
     let candidates =
         super::super::interpretation::h_group_clue_candidates(&deductions, HGroupProfile::Max)
@@ -329,7 +329,7 @@ fn reviewed_opening_does_not_merge_bluff_and_clandestine_alternatives() {
     // Clandestine Finesse is 3-for-1. Neither invents extra purple plays.
     let replay = crate::test_fixtures::p4v0s2();
     let state = replay.state_at_turn(1).unwrap();
-    let source = state.view_for(state.current_player()).unwrap();
+    let source = crate::test_fixtures::actor_view(&state);
     let team = compiled_baseline_team(&source, HGroupProfile::Max);
     let baselines = (0..4)
         .map(|player| {
@@ -392,7 +392,7 @@ fn reviewed_turn_ten_credits_direct_and_indirect_purple_three_protection() {
     // p3 (#17), although the rank-4 clue only physically touches Cathy.
     let replay = crate::test_fixtures::p4v0s9();
     let state = replay.state_at_turn(9).unwrap();
-    let source = state.view_for(state.current_player()).unwrap();
+    let source = crate::test_fixtures::actor_view(&state);
     let team = compiled_baseline_team(&source, HGroupProfile::Max);
     let baselines = (0..4)
         .map(|player| {
@@ -442,7 +442,7 @@ fn reviewed_double_bluff_alternative_does_not_rescue_a_safe_red_two() {
     // Alice or Bob has time to arrange the red-2 clue afterwards.
     let replay = crate::test_fixtures::p4v0s1_before_turn18();
     let state = replay.state_at_turn(13).unwrap();
-    let source = state.view_for(state.current_player()).unwrap();
+    let source = crate::test_fixtures::actor_view(&state);
     let team = compiled_baseline_team(&source, HGroupProfile::Max);
     let baselines = (0..4)
         .map(|player| {

@@ -7,7 +7,7 @@ use crate::{IdentitySet, SymbolicStopReason};
 fn reviewed_turn_thirty_compares_equal_elapsed_time() {
     let replay = crate::test_fixtures::p4v0s1_before_turn11();
     let state = replay.state_at_turn(29).unwrap();
-    let source = state.view_for(state.current_player()).unwrap();
+    let source = crate::test_fixtures::actor_view(&state);
     let roots = [
         Action::Play(CardId::new(17)),
         Action::Clue {
@@ -45,12 +45,9 @@ fn reviewed_turn_thirty_compares_equal_elapsed_time() {
     assert!(values[1].playable_finesse_opportunities > values[0].playable_finesse_opportunities);
     assert!(values[1].development_preference(values[0], 1, 2));
     assert!(!values[0].development_preference(values[1], 2, 1));
-    let analysis = crate::analyze_position(
-        &source,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig::default(),
-    )
-    .unwrap();
+    let analysis =
+        crate::test_fixtures::analyze_max(&source, crate::PlanningObjective::ExpectedScore)
+            .unwrap();
     assert_eq!(
         analysis.planner.best_action, roots[1],
         "{:#?}",
@@ -355,7 +352,7 @@ fn reviewed_turn_eleven_distinguishes_blue_three_risk_from_yellow_trash() {
     // visible b3; the 3s Self-Bluff instead leaves Bob to discard y1.
     let replay = crate::test_fixtures::p4v0s3_before_turn1_purple();
     let state = replay.state_at_turn(10).unwrap();
-    let source = state.view_for(state.current_player()).unwrap();
+    let source = crate::test_fixtures::actor_view(&state);
     assert_eq!(
         important_discard(&source, HGroupProfile::Max, CardId::new(17)),
         (
@@ -382,7 +379,7 @@ fn reviewed_fourth_replay_purple_allows_rank_three_self_bluff() {
     // rank-3 clue to Donald is a Self-Bluff on Donald's newest card.
     let replay = crate::test_fixtures::p4v0s3_before_turn1_purple();
     let state = replay.state_at_turn(9).unwrap();
-    let mut public = state.view_for(state.current_player()).unwrap();
+    let mut public = crate::test_fixtures::actor_view(&state);
     for clue in [
         Clue::Suit(hanabi_core::Suit::Purple),
         Clue::Rank(hanabi_core::Rank::Three),
@@ -421,7 +418,7 @@ fn reviewed_fourth_replay_purple_allows_rank_three_self_bluff() {
 fn reviewed_fourth_replay_turn_ten_projects_strategic_followups() {
     let replay = crate::test_fixtures::p4v0s3_before_turn1_purple();
     let state = replay.state_at_turn(9).unwrap();
-    let source = state.view_for(state.current_player()).unwrap();
+    let source = crate::test_fixtures::actor_view(&state);
     for (target, suit) in [
         (3, hanabi_core::Suit::Purple),
         (2, hanabi_core::Suit::Green),
@@ -472,7 +469,7 @@ fn reviewed_fourth_replay_turn_ten_projects_strategic_followups() {
 fn reviewed_purple_projection_does_not_invent_a_finesse_from_an_unseen_focus() {
     let replay = crate::test_fixtures::p4v0s3_before_turn1_purple();
     let state = replay.state_at_turn(9).unwrap();
-    let source = state.view_for(state.current_player()).unwrap();
+    let source = crate::test_fixtures::actor_view(&state);
     let plan = project_h_group_plan(
         &source,
         HGroupProfile::Max,
@@ -494,7 +491,7 @@ fn reviewed_purple_line_keeps_the_draw_blank() {
         clue: Clue::Suit(hanabi_core::Suit::Purple),
     };
     // Branch from the reviewed position, not the fixture's later history.
-    let source = state.view_for(state.current_player()).unwrap();
+    let source = crate::test_fixtures::actor_view(&state);
     let mut public = source.clone();
     for action in [root, Action::Play(CardId::new(8))] {
         let (d, r) = PerspectiveProjector::new(&public, HGroupProfile::Max)
@@ -573,7 +570,7 @@ fn priority_projection_does_not_prove_absence_from_a_blank_hand() {
     // cannot be used as either present or absent in Bob's visible hands.
     let replay = crate::test_fixtures::p4v0s415();
     let state = replay.state_at_turn(18).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = crate::test_fixtures::actor_view(&state);
     let (outcome, evidence) = project_h_group_projection(
         &view,
         HGroupProfile::Max,
@@ -648,7 +645,7 @@ fn priority_projection_does_not_prove_absence_from_a_blank_hand() {
 fn clue_givers_blank_hand_does_not_create_a_charm_branch() {
     let replay = crate::test_fixtures::p4v0s1_before_turn18();
     let state = replay.state_at_turn(0).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = crate::test_fixtures::actor_view(&state);
     let target = PlayerId::new(2);
     let clue = Clue::Rank(hanabi_core::Rank::Four);
     let public = ProspectiveTransition::clue_by(
@@ -673,7 +670,7 @@ fn reviewed_save_continues_through_the_next_policy_choice() {
     // p4v0s2 turn 8: test projection mechanics, not optimality of the Save.
     let replay = crate::test_fixtures::p4v0s2();
     let state = replay.state_at_turn(7).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = crate::test_fixtures::actor_view(&state);
     let root = Action::Clue {
         target: PlayerId::new(2),
         clue: Clue::Rank(hanabi_core::Rank::Two),
@@ -689,7 +686,7 @@ fn reusing_selected_perspectives_preserves_complete_projection_evidence() {
     // to assert that the Save is strategically preferred.
     let replay = crate::test_fixtures::p4v0s2();
     let state = replay.state_at_turn(7).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = crate::test_fixtures::actor_view(&state);
     let root = Action::Clue {
         target: PlayerId::new(2),
         clue: Clue::Rank(hanabi_core::Rank::Two),

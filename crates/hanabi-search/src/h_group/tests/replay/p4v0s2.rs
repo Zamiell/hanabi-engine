@@ -43,7 +43,7 @@ fn reviewed_rank_two_opening_queues_purple_before_an_early_five_save() {
     // User-reviewed p4v0s2 turn 2 line, projected from Bob's information.
     // Unknown draws and Bob's hand must not be filled from simulator truth.
     let state = position(p4v0s2(), 2);
-    let view = state.view_for(BOB).unwrap();
+    let view = view_at(&state, BOB);
     let root = Action::Clue {
         target: DONALD,
         clue: Clue::Rank(Rank::Two),
@@ -94,7 +94,7 @@ fn reviewed_rank_two_opening_queues_purple_before_an_early_five_save() {
 #[test]
 fn reviewed_yellow_play_is_not_a_redundant_invisible_alternative() {
     let state = position(p4v0s2(), 8);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     // User-reviewed p4v0s2 turn 8: y1 is new information even though Bob
     // already has g2 to play; loading the hand is strategy, not illegality.
     let d = LogicalDeductions::new(view).unwrap();
@@ -338,7 +338,7 @@ fn counterfactual_yellow_line_is_not_interrupted_by_an_early_save() {
     let mut state = state;
     state.apply(root).expect("legal counterfactual clue");
     let analysis = crate::analyze_position(
-        &state.view_for(ALICE).unwrap(),
+        &view_at(&state, ALICE),
         crate::SupportedConvention::HGroup(HGroupProfile::Max),
         crate::PlannerConfig::default(),
     )
@@ -378,7 +378,7 @@ fn counterfactual_finesse_checks_the_rest_of_alices_hand() {
         fixture.deck.swap(2, 39);
         let interpretation = |fixture: &HanabiLiveReplay| {
             let state = position(fixture, 36);
-            let view = state.view_for(DONALD).unwrap();
+            let view = view_at(&state, DONALD);
             crate::h_group::prospective::ProspectiveClue::new(
                 &view,
                 HGroupProfile::Max,
@@ -842,7 +842,7 @@ fn yellow_to_bob_must_not_expose_critical_chop() {
     // User-reviewed p4v0s2 turn 25: y2 through Donald's y1 is still
     // possible, so Alice cannot rely on Bob playing the focused y1.
     let state = position(p4v0s2(), 25);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let after = prospective_clue_view(
         &view,
         BOB,
@@ -879,7 +879,7 @@ fn turn_six_blue_is_a_five_color_ejection() {
     // User-reviewed p4v0s2 turn 6: Cathy ejects p2 #9 and Donald saves b5 #12.
     // https://hanabi.github.io/level-16/#the-5-color-ejection-5ce
     let state = position(p4v0s2(), 6);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let after = prospective_clue_view(&view, DONALD, Clue::Suit(Suit::Blue), &[CardId::new(12)]);
     let (cathy, _) = projected_h_group_replay(&after, HGroupProfile::Max, CATHY).unwrap();
@@ -939,7 +939,7 @@ fn cathy_does_not_stomp_donalds_pending_purple_finesse() {
     // User-reviewed p4v0s2 turn 3 after Bob's hypothetical purple to Alice.
     // Project Cathy from Bob's view, without revealing Bob's own cards.
     let state = position(p4v0s2(), 2);
-    let source = state.view_for(BOB).unwrap();
+    let source = view_at(&state, BOB);
     let after = ProspectiveTransition::clue_by(
         &source,
         BOB,
@@ -1293,15 +1293,8 @@ fn move_ten_preserves_the_visible_red_continuation() {
         candidate.preserves_visible_continuation(),
         "cluing now preserves Donald's red 2, which unlocks the visible red 3"
     );
-    let analysis = crate::analyze_position(
-        deductions.view(),
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig {
-            objective: crate::PlanningObjective::PerfectScore,
-            ..crate::PlannerConfig::default()
-        },
-    )
-    .expect("move-10 position is analyzable");
+    let analysis = analyze_max(deductions.view(), crate::PlanningObjective::PerfectScore)
+        .expect("move-10 position is analyzable");
     assert_eq!(analysis.planner.best_action, rank_four);
 }
 
@@ -1313,15 +1306,8 @@ fn move_thirteen_uses_the_actors_gentlemans_discard_perspective() {
         .view_for(state.current_player())
         .expect("Alice has a view");
     let deductions = LogicalDeductions::new(view).expect("logical view");
-    let analysis = crate::analyze_position(
-        deductions.view(),
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig {
-            objective: crate::PlanningObjective::PerfectScore,
-            ..crate::PlannerConfig::default()
-        },
-    )
-    .expect("move-13 position is analyzable");
+    let analysis = analyze_max(deductions.view(), crate::PlanningObjective::PerfectScore)
+        .expect("move-13 position is analyzable");
 
     assert_eq!(
         analysis.planner.best_action,

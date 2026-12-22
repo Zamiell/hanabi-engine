@@ -12,10 +12,13 @@
 
 use std::sync::LazyLock;
 
-use hanabi_core::{FullState, PlayerId};
+use hanabi_core::{FullState, PlayerId, PlayerView};
 use hanabi_protocol::HanabiLiveReplay;
 
-use crate::LogicalDeductions;
+use crate::{
+    AnalyzePositionError, HGroupProfile, LogicalDeductions, PlannerConfig, PlanningObjective,
+    PositionAnalysis, SupportedConvention,
+};
 
 macro_rules! fixtures {
     ($($(#[$doc:meta])* $name:ident => $path:literal;)*) => {$(
@@ -137,6 +140,34 @@ pub(crate) fn deductions_for(state: &FullState, player: PlayerId) -> LogicalDedu
         .unwrap_or_else(|| panic!("{player:?} has a view"));
     LogicalDeductions::new(view)
         .unwrap_or_else(|error| panic!("{player:?}'s view is logical: {error}"))
+}
+
+/// `player`'s view of `state`.
+pub(crate) fn view_at(state: &FullState, player: PlayerId) -> PlayerView {
+    state
+        .view_for(player)
+        .unwrap_or_else(|| panic!("{player:?} has a view"))
+}
+
+/// The view of the player to move in `state`.
+pub(crate) fn actor_view(state: &FullState) -> PlayerView {
+    view_at(state, state.current_player())
+}
+
+/// Max-level H-Group analysis of `view` under `objective`, with the default
+/// planner limits.
+pub(crate) fn analyze_max(
+    view: &PlayerView,
+    objective: PlanningObjective,
+) -> Result<PositionAnalysis, AnalyzePositionError> {
+    crate::analyze_position(
+        view,
+        SupportedConvention::HGroup(HGroupProfile::Max),
+        PlannerConfig {
+            objective,
+            ..PlannerConfig::default()
+        },
+    )
 }
 
 /// The deductions of the player to move in `state`.

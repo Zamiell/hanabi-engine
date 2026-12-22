@@ -314,7 +314,7 @@ fn permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits() {
     let card = |suit, rank| Card::new(suit, rank);
     let chop = CardId::new(9);
     let state = position(replay, 19);
-    let cathy = state.view_for(CATHY).unwrap();
+    let cathy = view_at(&state, CATHY);
     let deductions = LogicalDeductions::new(cathy).unwrap();
     let replayed = replay_h_group(&deductions, HGroupProfile::Max);
     let excluded = replayed.cards.facts.excluded_identities(chop);
@@ -387,7 +387,7 @@ fn a_chop_move_ignition_blind_play_tells_the_chop_moved_player_to_play() {
     // Negative control, p4v0s9 #16: Donald's blind-play completes the
     // Finesse from #10, so it is not a Chop Move Ignition of the #15 clue.
     let state = position(p4v0s9(), 20);
-    let view = state.view_for(ALICE).unwrap();
+    let view = view_at(&state, ALICE);
     let replayed = replay_h_group(&LogicalDeductions::new(view).unwrap(), HGroupProfile::Max);
     assert!(
         !replayed
@@ -420,7 +420,7 @@ fn red_to_cathy_queues_a_finesse_behind_alices_purple_two() {
 
     // The #1 3 Bluff leaves no purple 3 claim from that clue, even for
     // Cathy, who sees the card.
-    let cathy = replay_for(state.view_for(CATHY).unwrap());
+    let cathy = replay_for(view_at(&state, CATHY));
     assert_eq!(
         cathy.cards.facts.known_identity_before(donalds_three, 18),
         None
@@ -428,7 +428,7 @@ fn red_to_cathy_queues_a_finesse_behind_alices_purple_two() {
     // Negative control: before the #19 purple clue Donald has no such play.
     let before = position(replay, 19);
     assert!(
-        !replay_for(before.view_for(DONALD).unwrap())
+        !replay_for(view_at(&before, DONALD))
             .pending_connections
             .iter()
             .any(|connection| connection.expected == purple_three),
@@ -460,7 +460,7 @@ fn red_to_cathy_queues_a_finesse_behind_alices_purple_two() {
 
     let mut after = state.clone();
     after.apply(red_to_cathy).unwrap();
-    let alice = replay_for(after.view_for(ALICE).unwrap());
+    let alice = replay_for(view_at(&after, ALICE));
     let red_one = Card::new(Suit::Red, Rank::One);
     assert!(
         alice.pending_connections.iter().any(|connection| {
@@ -537,7 +537,7 @@ fn donalds_model_of_alice_keeps_her_purple_two_finesse() {
             clue: Clue::Suit(Suit::Green),
         })
         .unwrap();
-    let source = state.view_for(DONALD).unwrap();
+    let source = view_at(&state, DONALD);
     let alice_slot_one = CardId::new(24);
     let donalds_prompted_three = CardId::new(14);
     let (deductions, replay) =
@@ -1299,7 +1299,7 @@ fn a_blind_play_behind_a_prompt_is_not_a_double_bluff() {
     let replay = p4v0s1();
     let state = position(replay, 7);
     let alice = ALICE;
-    let bob_view = state.view_for(BOB).unwrap();
+    let bob_view = view_at(&state, BOB);
     let (deductions, modelled) = PerspectiveProjector::new(&bob_view, HGroupProfile::Max)
         .project(alice, PerspectiveDepth::NestedRecipients)
         .expect("Bob can model Alice");

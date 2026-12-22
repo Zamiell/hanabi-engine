@@ -115,7 +115,7 @@ fn reviewed_purple_play_clue_protects_the_endangered_five() {
 fn reviewed_burn_certificate_requires_public_cards_funding_and_time() {
     let replay = crate::test_fixtures::p4v0s415();
     let state = position(replay, 44);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let notes = replay_h_group(&deductions, HGroupProfile::Max);
     assert!(secured_finish_without_discard(&view, &notes));

@@ -135,15 +135,8 @@ fn reviewed_secured_finish_prefers_fill_in_burn() {
     // Alice's p5 and Bob's g5 finish; a discard gains no useful resource.
     let replay = crate::test_fixtures::p4v0s415();
     let state = position(replay, 44);
-    let analysis = crate::analyze_position(
-        &state.view_for(state.current_player()).unwrap(),
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let analysis =
+        analyze_max(&actor_view(&state), crate::PlanningObjective::PerfectScore).unwrap();
     let fill = Action::Clue {
         target: BOB,
         clue: Clue::Rank(Rank::Five),
@@ -203,15 +196,8 @@ fn reviewed_equivalent_winning_play_clues_prefer_color() {
     // already accounted for, negative information has no remaining value.
     let replay = crate::test_fixtures::p4v0s415();
     let state = position(replay, 43);
-    let analysis = crate::analyze_position(
-        &state.view_for(state.current_player()).unwrap(),
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let analysis =
+        analyze_max(&actor_view(&state), crate::PlanningObjective::PerfectScore).unwrap();
     let clue = |clue| Action::Clue { target: BOB, clue };
     let green = clue(Clue::Suit(hanabi_core::Suit::Green));
     let five = clue(Clue::Rank(Rank::Five));
@@ -271,15 +257,7 @@ fn reviewed_same_priority_play_prefers_scheduled_five_refund() {
     let replay = crate::test_fixtures::p4v0s415();
     let state = position(replay, 37);
     let (analysis, _) = crate::diagnostics::capture_decisions(|| {
-        crate::analyze_position(
-            &state.view_for(state.current_player()).unwrap(),
-            SupportedConvention::HGroup(crate::HGroupProfile::Max),
-            PlannerConfig {
-                objective: PlanningObjective::PerfectScore,
-                ..PlannerConfig::default()
-            },
-        )
-        .unwrap()
+        analyze_max(&actor_view(&state), crate::PlanningObjective::PerfectScore).unwrap()
     });
     let yellow = Action::Play(hanabi_core::CardId::new(31));
     let purple = Action::Play(hanabi_core::CardId::new(33));
@@ -357,15 +335,7 @@ fn reviewed_duplicate_touch_wins_with_recorded_safe_continuation() {
     let replay = crate::test_fixtures::p4v0s415();
     let state = position(replay, 32);
     let (analysis, _) = crate::diagnostics::capture_decisions(|| {
-        crate::analyze_position(
-            &state.view_for(state.current_player()).unwrap(),
-            SupportedConvention::HGroup(crate::HGroupProfile::Max),
-            PlannerConfig {
-                objective: PlanningObjective::PerfectScore,
-                ..PlannerConfig::default()
-            },
-        )
-        .unwrap()
+        analyze_max(&actor_view(&state), crate::PlanningObjective::PerfectScore).unwrap()
     });
     let purple = Action::Clue {
         target: BOB,
@@ -397,15 +367,8 @@ fn reviewed_delayed_five_play_prefers_useful_purple_clarification() {
     // User-reviewed p4v0s415 T28: b5 can wait for g4; 5s also identifies p5.
     let replay = crate::test_fixtures::p4v0s415();
     let state = position(replay, 28);
-    let analysis = crate::analyze_position(
-        &state.view_for(state.current_player()).unwrap(),
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let analysis =
+        analyze_max(&actor_view(&state), crate::PlanningObjective::PerfectScore).unwrap();
     let five = Action::Clue {
         target: ALICE,
         clue: Clue::Rank(Rank::Five),
@@ -463,7 +426,7 @@ fn reviewed_turn50_move_budget_returns_an_admitted_incomplete_result() {
     // including symbolic inference, rather than only exact-world enumeration.
     let replay = crate::test_fixtures::p4v0s1_before_turn8();
     let state = position(replay, 50);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let information = InformationSet::new(&view).unwrap();
     let convention = SupportedConvention::HGroup(crate::HGroupProfile::Max);
     let analysis = convention.analyze(information.deductions());
@@ -540,7 +503,7 @@ fn reviewed_endgame_followup_stops_at_a_certified_perfect_finish() {
     let replay = crate::test_fixtures::p4v0s1_before_turn19();
     for turn in [51, 52] {
         let state = replay.state_at_turn(turn).unwrap();
-        let view = state.view_for(state.current_player()).unwrap();
+        let view = actor_view(&state);
         let deductions = LogicalDeductions::new(view).unwrap();
         let profile = crate::HGroupProfile::Max;
         let control = crate::AnalysisControl::default();
@@ -569,15 +532,8 @@ fn reviewed_endgame_followup_stops_at_a_certified_perfect_finish() {
 fn reviewed_turn_forty_four_prefers_a_demonstrated_perfect_finish() {
     let replay = crate::test_fixtures::p4v0s1_before_turn19();
     let state = position(replay, 44);
-    let analysis = crate::analyze_position(
-        &state.view_for(state.current_player()).unwrap(),
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let analysis =
+        analyze_max(&actor_view(&state), crate::PlanningObjective::PerfectScore).unwrap();
     let green = Action::Clue {
         target: BOB,
         clue: Clue::Suit(hanabi_core::Suit::Green),
@@ -673,15 +629,8 @@ fn reviewed_turn_twenty_nine_clarification_preserves_save_timing() {
     // worth accelerating Bob's discards and the yellow5 Save deadline.
     let replay = crate::test_fixtures::p4v0s1_before_turn19();
     let state = position(replay, 29);
-    let analysis = crate::analyze_position(
-        &state.view_for(state.current_player()).unwrap(),
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let analysis =
+        analyze_max(&actor_view(&state), crate::PlanningObjective::PerfectScore).unwrap();
     let play = Action::Play(hanabi_core::CardId::new(24));
     let save = Action::Clue {
         target: CATHY,
@@ -745,15 +694,8 @@ fn reviewed_gentlemans_discard_keeps_bob_off_his_blue_four_chop() {
     // purple 4, keeps him busy longer and gains a clue.
     let replay = crate::test_fixtures::p4v0s2();
     let state = position(replay, 13);
-    let analysis = crate::analyze_position(
-        &state.view_for(state.current_player()).unwrap(),
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let analysis =
+        analyze_max(&actor_view(&state), crate::PlanningObjective::PerfectScore).unwrap();
     let value = |action| {
         analysis
             .planner
@@ -805,15 +747,8 @@ fn reviewed_turn_nineteen_prefers_the_purple_reverse_finesse() {
     // 4-to-Alice ruling. The fixture supplies the move, not a reason.
     let replay = crate::test_fixtures::p4v0s1_before_turn8();
     let state = position(replay, 19);
-    let analysis = crate::analyze_position(
-        &state.view_for(state.current_player()).unwrap(),
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let analysis =
+        analyze_max(&actor_view(&state), crate::PlanningObjective::PerfectScore).unwrap();
     let purple = Action::Clue {
         target: BOB,
         clue: hanabi_core::Clue::Suit(hanabi_core::Suit::Purple),
@@ -829,15 +764,8 @@ fn reviewed_turn_twenty_prefers_red_over_the_same_move_two_to_cathy() {
     // 4. The fixture plays red to Cathy.
     let replay = crate::test_fixtures::p4v0s1_before_turn8();
     let state = position(replay, 20);
-    let analysis = crate::analyze_position(
-        &state.view_for(state.current_player()).unwrap(),
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let analysis =
+        analyze_max(&actor_view(&state), crate::PlanningObjective::PerfectScore).unwrap();
     let cathy = CATHY;
     let red = Action::Clue {
         target: cathy,
@@ -867,15 +795,8 @@ fn reviewed_turn_twenty_four_prefers_the_chop_move_ignition() {
     // clue; red to Cathy gets only red 2 and red 4.
     let replay = crate::test_fixtures::p4v0s1_chop_move_ignition_branch();
     let state = position(replay, 24);
-    let analysis = crate::analyze_position(
-        &state.view_for(state.current_player()).unwrap(),
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let analysis =
+        analyze_max(&actor_view(&state), crate::PlanningObjective::PerfectScore).unwrap();
     assert_eq!(
         analysis.planner.best_action,
         Action::Clue {
@@ -894,19 +815,11 @@ fn reviewed_turn_thirty_four_lets_the_player_without_useful_cards_discard() {
     // player with the fewest useful cards discards. Bob holds none.
     let replay = crate::test_fixtures::p4v0s1();
     let state = position(replay, 34);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let held = |player| super::discard_assignment::known_useful_cards(&view, PlayerId::new(player));
     // Alice: red 5 and yellow 4. Cathy: red 4 and green 4. Donald: yellow 5.
     assert_eq!([held(0), held(1), held(2), held(3)], [2, 0, 2, 1]);
-    let analysis = crate::analyze_position(
-        &view,
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let analysis = analyze_max(&view, crate::PlanningObjective::PerfectScore).unwrap();
     let chop = view.hands[1].iter().map(|card| card.id).min().unwrap();
     let discard = Action::Discard(chop);
     assert_eq!(analysis.planner.best_action, discard);
@@ -958,7 +871,7 @@ fn reviewed_turn_forty_two_discards_to_draw_the_missing_green_three() {
     // useful card. Cathy holds the clued green 4, so green 3 is slow there.
     let replay = crate::test_fixtures::p4v0s1();
     let state = position(replay, 42);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let count = |f: fn(&PlayerView, PlayerId) -> usize| {
         [0, 1, 2, 3].map(|player| f(&view, PlayerId::new(player)))
     };
@@ -969,15 +882,7 @@ fn reviewed_turn_forty_two_discards_to_draw_the_missing_green_three() {
         [2, 1, 1, 1]
     );
     assert_eq!(count(super::discard_assignment::slow_draws), [0, 0, 1, 0]);
-    let analysis = crate::analyze_position(
-        &view,
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let analysis = analyze_max(&view, crate::PlanningObjective::PerfectScore).unwrap();
     // Bob's chop is slot 3: his green 5 in slot 4 is clued.
     let mut unclued = view.hands[1]
         .iter()
@@ -1006,16 +911,8 @@ fn unprojected_discard_does_not_beat_a_known_play_on_save_pressure() {
     // and won a play/Save/discard cycle. Bob must not discard there.
     let replay = crate::test_fixtures::p4v0s3();
     let state = position(replay, 7);
-    let view = state.view_for(state.current_player()).unwrap();
-    let analysis = crate::analyze_position(
-        &view,
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let view = actor_view(&state);
+    let analysis = analyze_max(&view, crate::PlanningObjective::PerfectScore).unwrap();
     let clue = analysis
         .planner
         .root_actions
@@ -1043,16 +940,8 @@ fn chop_move_of_a_bottom_deck_risk_wins_among_incomparable_lines() {
     // minimizes BDR, where lines are incomparable in other ways."
     let replay = crate::test_fixtures::p4v0s3();
     let state = position(replay, 7);
-    let view = state.view_for(state.current_player()).unwrap();
-    let analysis = crate::analyze_position(
-        &view,
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let view = actor_view(&state);
+    let analysis = analyze_max(&view, crate::PlanningObjective::PerfectScore).unwrap();
     let root = |target: u8, clue: hanabi_core::Clue| {
         analysis
             .planner
@@ -1102,16 +991,8 @@ fn unprojected_discard_does_not_beat_a_save_on_waiting_opportunity() {
     // projects nothing, so its empty forecast must not outrank the Save.
     let replay = crate::test_fixtures::p4v0s3();
     let state = position(replay, 7);
-    let view = state.view_for(state.current_player()).unwrap();
-    let analysis = crate::analyze_position(
-        &view,
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let view = actor_view(&state);
+    let analysis = analyze_max(&view, crate::PlanningObjective::PerfectScore).unwrap();
     let clue = analysis
         .planner
         .root_actions
@@ -1156,16 +1037,8 @@ fn turn_fifty_three_proven_own_card_is_not_an_assumption() {
     // assumption, and the clue's win is as certain as the discard's.
     let replay = crate::test_fixtures::p4v0s1();
     let state = position(replay, 53);
-    let view = state.view_for(state.current_player()).unwrap();
-    let analysis = crate::analyze_position(
-        &view,
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let view = actor_view(&state);
+    let analysis = analyze_max(&view, crate::PlanningObjective::PerfectScore).unwrap();
     let clue = analysis
         .planner
         .root_actions
@@ -1192,15 +1065,8 @@ fn turn_eighteen_forecast_lets_bob_play_blue_five_after_the_purple_clue() {
     // https://hanabi.github.io/level-2/#the-double-finesse--triple-finesse--quadruple-finesse
     let replay = crate::test_fixtures::p4v0s1();
     let state = position(replay, 18);
-    let analysis = crate::analyze_position(
-        &state.view_for(state.current_player()).unwrap(),
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let analysis =
+        analyze_max(&actor_view(&state), crate::PlanningObjective::PerfectScore).unwrap();
     let purple = Action::Clue {
         target: ALICE,
         clue: hanabi_core::Clue::Suit(hanabi_core::Suit::Purple),
@@ -1260,16 +1126,8 @@ fn without_handoff_evidence(
 fn reviewed_turn_eighteen_leaves_the_clue_to_a_teammate() {
     let replay = crate::test_fixtures::p4v0s1_before_turn8();
     let state = position(replay, 18);
-    let view = state.view_for(state.current_player()).unwrap();
-    let analysis = crate::analyze_position(
-        &view,
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let view = actor_view(&state);
+    let analysis = analyze_max(&view, crate::PlanningObjective::PerfectScore).unwrap();
     let play = Action::Play(hanabi_core::CardId::new(17));
     let candidate = analysis
         .planner
@@ -1354,15 +1212,8 @@ fn reviewed_finesse_continuation_outweighs_weaker_clue_handoff() {
     // whereas green to Bob plays g2 and leaves g3 waiting in hand.
     let replay = crate::test_fixtures::p4v0s415();
     let state = position(replay, 16);
-    let analysis = crate::analyze_position(
-        &state.view_for(state.current_player()).unwrap(),
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let analysis =
+        analyze_max(&actor_view(&state), crate::PlanningObjective::PerfectScore).unwrap();
     let action = Action::Clue {
         target: ALICE,
         clue: Clue::Rank(Rank::Four),
@@ -1438,16 +1289,8 @@ fn reviewed_convention_known_play_earns_teammate_handoff() {
     ];
     for (replay, turn, card, target, clue, response, literal) in cases {
         let state = replay.state_at_turn(turn).unwrap();
-        let view = state.view_for(state.current_player()).unwrap();
-        let analysis = crate::analyze_position(
-            &view,
-            SupportedConvention::HGroup(crate::HGroupProfile::Max),
-            PlannerConfig {
-                objective: PlanningObjective::PerfectScore,
-                ..PlannerConfig::default()
-            },
-        )
-        .unwrap();
+        let view = actor_view(&state);
+        let analysis = analyze_max(&view, crate::PlanningObjective::PerfectScore).unwrap();
         let action = Action::Play(hanabi_core::CardId::new(card));
         let play = analysis
             .planner
@@ -1548,15 +1391,8 @@ fn reviewed_clandestine_finesse_precedes_ejection_clarification() {
     // paying to identify b5 and drawing before a fragile Ejection.
     let replay = crate::test_fixtures::p4v0s9();
     let state = position(replay, 32);
-    let analysis = crate::analyze_position(
-        &state.view_for(state.current_player()).unwrap(),
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig {
-            objective: PlanningObjective::PerfectScore,
-            ..PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let analysis =
+        analyze_max(&actor_view(&state), crate::PlanningObjective::PerfectScore).unwrap();
     let finesse = Action::Clue {
         target: ALICE,
         clue: Clue::Rank(Rank::Four),
@@ -1768,12 +1604,8 @@ fn reviewed_turn_fourteen_preserves_known_card_over_speculative_discard() {
     // efficiency. Analyze only Bob's view, not future deck identities.
     let replay = crate::test_fixtures::p4v0s1_before_turn18();
     let state = position(replay, 14);
-    let analysis = crate::analyze_position(
-        &state.view_for(state.current_player()).unwrap(),
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig::default(),
-    )
-    .unwrap();
+    let analysis =
+        analyze_max(&actor_view(&state), crate::PlanningObjective::ExpectedScore).unwrap();
     let clue = |suit| Action::Clue {
         target: DONALD,
         clue: hanabi_core::Clue::Suit(suit),
@@ -1808,12 +1640,8 @@ fn a_chosen_discard_is_no_loss_against_a_line_that_only_postpones_it() {
     // discard is forced by an empty clue bank.
     let replay = crate::test_fixtures::p4v0s2();
     let state = position(replay, 6);
-    let analysis = crate::analyze_position(
-        &state.view_for(state.current_player()).unwrap(),
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig::default(),
-    )
-    .unwrap();
+    let analysis =
+        analyze_max(&actor_view(&state), crate::PlanningObjective::ExpectedScore).unwrap();
     let donald = DONALD;
     let candidate = |clue| {
         analysis
@@ -1872,13 +1700,8 @@ fn reviewed_turn_eleven_optional_future_discard_does_not_cancel_immediate_risk()
     // No hidden hand identity or deck order is supplied to planning.
     let replay = crate::test_fixtures::p4v0s1_before_turn18();
     let state = position(replay, 11);
-    let view = state.view_for(state.current_player()).unwrap();
-    let analysis = crate::analyze_position(
-        &view,
-        SupportedConvention::HGroup(crate::HGroupProfile::Max),
-        PlannerConfig::default(),
-    )
-    .unwrap();
+    let view = actor_view(&state);
+    let analysis = analyze_max(&view, crate::PlanningObjective::ExpectedScore).unwrap();
     assert!(
         analysis
             .information
@@ -2119,7 +1942,7 @@ fn delayed_known_bdr_is_not_avoidance_at_the_shared_cutoff() {
 fn a_sooner_certain_perfect_finish_beats_a_later_one() {
     let replay = crate::test_fixtures::p4v0s2_before_turn39();
     let state = position(replay, 40);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let project = |root| {
         crate::h_group::project_h_group_projection(
             &view,
@@ -2338,8 +2161,7 @@ fn partial_endpoint_pruning_preserves_the_reviewed_yellow_clue() {
     // thereby hand the decision to an unprojected discard.
     let replay = crate::test_fixtures::p4v0s415();
     let state = position(replay, 26);
-    let information =
-        InformationSet::new(&state.view_for(state.current_player()).unwrap()).unwrap();
+    let information = InformationSet::new(&actor_view(&state)).unwrap();
     let result = plan_move(
         &information,
         SupportedConvention::HGroup(crate::HGroupProfile::Max),
@@ -2392,8 +2214,7 @@ fn reviewed_two_for_one_beats_a_speculative_finesse_tiebreaker() {
     // 1s to Alice is a 1-for-1 with a speculative future y2 finesse.
     let replay = crate::test_fixtures::p4v0s1_before_turn18();
     let state = position(replay, 3);
-    let information =
-        InformationSet::new(&state.view_for(state.current_player()).unwrap()).unwrap();
+    let information = InformationSet::new(&actor_view(&state)).unwrap();
     let result = plan_move(
         &information,
         SupportedConvention::HGroup(crate::HGroupProfile::Max),
@@ -2454,7 +2275,7 @@ fn every_reviewed_root_is_projected_despite_unequal_priorities() {
     // This asserts planner mechanics, not that the Save is optimal.
     let replay = crate::test_fixtures::p4v0s2();
     let state = position(replay, 8);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let information = InformationSet::new(&view).unwrap();
     let result = plan_move(
         &information,
@@ -2535,7 +2356,7 @@ fn every_reviewed_root_is_projected_despite_unequal_priorities() {
 #[test]
 fn opening_planning_is_deterministic_and_symbolic() {
     let state = FullState::new_standard(2, standard_deck()).unwrap();
-    let information = InformationSet::new(&state.view_for(ALICE).unwrap()).unwrap();
+    let information = InformationSet::new(&view_at(&state, ALICE)).unwrap();
     let first = plan_move(
         &information,
         SupportedConvention::None,
@@ -2614,7 +2435,7 @@ fn required_policy_tier_outweighs_a_larger_heuristic_number() {
 #[test]
 fn exact_solver_compiles_each_public_observation_once() {
     let state = FullState::new_standard(2, standard_deck()).unwrap();
-    let view = state.view_for(ALICE).unwrap();
+    let view = view_at(&state, ALICE);
     let mut cache = ConventionAnalysisCache::default();
 
     cache
@@ -2630,8 +2451,7 @@ fn exact_solver_compiles_each_public_observation_once() {
 fn exact_solver_respects_observation_groups() {
     let state = crate::test_fixtures::standard_deck_played_until_empty();
     assert!(!state.is_terminal());
-    let information =
-        InformationSet::new(&state.view_for(state.current_player()).unwrap()).unwrap();
+    let information = InformationSet::new(&actor_view(&state)).unwrap();
     let result = plan_move(
         &information,
         SupportedConvention::None,

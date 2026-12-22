@@ -9,7 +9,7 @@ fn reviewed_first_replay_five_stall_cannot_override_a_normal_play_clue() {
     // alternative 5 Stall cannot use FPE: y3 is not currently playable.
     let fixture = crate::test_fixtures::p4v0s415();
     let state = position(fixture, 5);
-    let view = state.view_for(state.current_player()).unwrap();
+    let view = actor_view(&state);
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let yellow = Action::Clue {
         target: CATHY,
@@ -59,15 +59,7 @@ fn reviewed_first_replay_five_stall_cannot_override_a_normal_play_clue() {
         );
         assert!(retained.iter().any(|c| c.action == five));
     }
-    let result = crate::analyze_position(
-        &view,
-        crate::SupportedConvention::HGroup(HGroupProfile::Max),
-        crate::PlannerConfig {
-            objective: crate::PlanningObjective::PerfectScore,
-            ..crate::PlannerConfig::default()
-        },
-    )
-    .unwrap();
+    let result = analyze_max(&view, crate::PlanningObjective::PerfectScore).unwrap();
     assert_eq!(result.planner.best_action, yellow);
 }
 
@@ -77,7 +69,7 @@ fn proposed_bluff_must_prove_its_declared_response() {
     // blue to Bob, 1s to Alice, y1, b1. Unknown draws remain blank.
     let fixture = crate::test_fixtures::p4v0s1();
     let state = position(fixture, 3);
-    let mut view = state.view_for(CATHY).unwrap();
+    let mut view = view_at(&state, CATHY);
     for (giver, target, clue, touched) in [
         (
             2,
