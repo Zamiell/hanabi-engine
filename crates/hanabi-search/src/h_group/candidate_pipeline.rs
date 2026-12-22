@@ -73,6 +73,7 @@ fn contradicts_tempo_reading(
     view: &hanabi_core::PlayerView,
     profile: HGroupProfile,
     proposal: &ClueProposal,
+    touched: &[hanabi_core::CardId],
 ) -> bool {
     let hanabi_core::Action::Clue { target, clue } = proposal.action else {
         return false;
@@ -85,9 +86,8 @@ fn contradicts_tempo_reading(
         super::move_kind::HGroupMoveKind::TempoClue
             | super::move_kind::HGroupMoveKind::TempoClueChopMove
     );
-    let touched = super::hand::touched_cards(view, target, clue);
     let Some(record) =
-        super::prospective::ProspectiveClue::new(view, profile, target, clue, &touched)
+        super::prospective::ProspectiveClue::new(view, profile, target, clue, touched)
             .tempo_reading()
     else {
         return tempo_kind;
@@ -105,7 +105,7 @@ fn contradicts_tempo_reading(
     }
     // The giver's own reading names a Tempo Clue; another kind must be one
     // that same reading records.
-    !super::prospective::ProspectiveClue::new(view, profile, target, clue, &touched)
+    !super::prospective::ProspectiveClue::new(view, profile, target, clue, touched)
         .compile()
         .and_then(|compiled| compiled.signal_kinds(view.current_player))
         .is_some_and(|kinds| kinds.contains(&kind))
@@ -165,8 +165,9 @@ fn contradicts_giver_reading(
     view: &hanabi_core::PlayerView,
     profile: HGroupProfile,
     proposal: &ClueProposal,
+    touched: &[hanabi_core::CardId],
 ) -> bool {
-    if contradicts_tempo_reading(view, profile, proposal) {
+    if contradicts_tempo_reading(view, profile, proposal, touched) {
         return true;
     }
     let hanabi_core::Action::Clue { target, clue } = proposal.action else {
@@ -175,8 +176,7 @@ fn contradicts_giver_reading(
     let Some(kind) = proposal.move_kind() else {
         return false;
     };
-    let touched = super::hand::touched_cards(view, target, clue);
-    !reading_names(view, profile, target, clue, &touched, kind)
+    !reading_names(view, profile, target, clue, touched, kind)
 }
 
 /// Generation proposes every save as a generic Save Clue. When the giver's
@@ -187,6 +187,7 @@ fn name_eight_clue_save(
     view: &hanabi_core::PlayerView,
     profile: HGroupProfile,
     proposal: &mut ClueProposal,
+    touched: &[hanabi_core::CardId],
 ) {
     let hanabi_core::Action::Clue { target, clue } = proposal.action else {
         return;
@@ -194,8 +195,7 @@ fn name_eight_clue_save(
     if proposal.move_kind() != Some(super::move_kind::HGroupMoveKind::SaveClue) {
         return;
     }
-    let touched = super::hand::touched_cards(view, target, clue);
-    if super::prospective::ProspectiveClue::new(view, profile, target, clue, &touched)
+    if super::prospective::ProspectiveClue::new(view, profile, target, clue, touched)
         .team_signal_kinds()
         .contains(&super::move_kind::HGroupMoveKind::EightClueSave)
     {
@@ -214,7 +214,14 @@ fn validate_proposals(
     for mut proposal in proposals {
         crate::budget::checkpoint();
         debug_assert!(proposal.validate().is_ok(), "malformed clue proposal");
-        if contradicts_giver_reading(deductions.view(), profile, &proposal) {
+        // The reading checks below share one touched-card computation.
+        let touched = match proposal.action {
+            hanabi_core::Action::Clue { target, clue } => {
+                super::hand::touched_cards(deductions.view(), target, clue)
+            }
+            _ => Vec::new(),
+        };
+        if contradicts_giver_reading(deductions.view(), profile, &proposal, &touched) {
             rejected.push(RejectedConventionAction {
                 action: proposal.action,
                 reason: crate::ConventionRejectionReason::NoConventionMeaning,
@@ -222,7 +229,7 @@ fn validate_proposals(
             });
             continue;
         }
-        name_eight_clue_save(deductions.view(), profile, &mut proposal);
+        name_eight_clue_save(deductions.view(), profile, &mut proposal, &touched);
         let outcome =
             super::clue_outcome::scheduled_clue_outcome(deductions.view(), profile, &proposal);
         let validation = super::principle_validation::validate(
