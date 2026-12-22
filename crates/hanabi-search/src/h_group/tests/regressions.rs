@@ -997,20 +997,22 @@ fn admitted_clue_kinds_agree_with_the_readings() {
                 .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
                 .map(|card| card.id)
                 .collect::<Vec<_>>();
-            let tempo = crate::h_group::prospective::prospective_tempo_reading(
-                view,
-                HGroupProfile::Max,
-                target,
-                clue,
-                &touched,
-            );
-            let signals = crate::h_group::prospective::compiled_prospective_clue(
+            let tempo = crate::h_group::prospective::ProspectiveClue::new(
                 view,
                 HGroupProfile::Max,
                 target,
                 clue,
                 &touched,
             )
+            .tempo_reading();
+            let signals = crate::h_group::prospective::ProspectiveClue::new(
+                view,
+                HGroupProfile::Max,
+                target,
+                clue,
+                &touched,
+            )
+            .compile()
             .and_then(|compiled| compiled.signal_kinds(player))
             .unwrap_or_default();
             let context = format!(

@@ -45,11 +45,7 @@ use super::{
         HGroupPlayObligation, HGroupState, PlayerSet, RequiredFix,
     },
     move_kind::HGroupMoveKind,
-    prospective::{
-        projected_h_group_replay, prospective_clue_has_unsafe_connection,
-        prospective_clue_marks_focus_saved, prospective_clue_primary_interpretation,
-        prospective_clue_signal_kinds, prospective_team_clue_signal_kinds,
-    },
+    prospective::projected_h_group_replay,
     rules::{HGroupRuleId, rule_enabled},
     transition::MaterializedCardFact,
     turn_context::HistoricalView,

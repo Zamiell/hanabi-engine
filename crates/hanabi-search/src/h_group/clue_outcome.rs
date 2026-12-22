@@ -1,5 +1,4 @@
 //! Canonical causal outcome compilation, independent of candidate preferences.
-
 use hanabi_core::{Action, Card, CardId, PlayerId, PlayerView};
 
 use super::{
@@ -13,9 +12,9 @@ use super::{
         ActionCommitment, CluedCardSuperposition, LineOutcome, RecipientCardConsequence,
         RecipientCardDisposition,
     },
-    prospective::{compiled_baseline_team, compiled_prospective_clue},
+    prospective::compiled_baseline_team,
 };
-use crate::{HGroupProfile, IdentitySet};
+use crate::{HGroupProfile, IdentitySet, h_group::prospective::ProspectiveClue};
 
 /// Compile a scheduling alternative with the same owner-relative outcome
 /// calculation used for ordinary clue valuation.
@@ -54,7 +53,7 @@ pub(super) fn clue_line_value(
         return None;
     };
     let touched = super::hand::touched_cards(source, target, clue);
-    let compiled = compiled_prospective_clue(source, profile, target, clue, &touched)?;
+    let compiled = ProspectiveClue::new(source, profile, target, clue, &touched).compile()?;
     compiled.outcome(source, profile, baselines, canonical_kind)
 }
 
@@ -824,6 +823,7 @@ mod tests {
     use hanabi_core::{Clue, Rank, Suit};
 
     use super::*;
+    use crate::h_group::prospective::ProspectiveClue;
 
     #[test]
     fn reviewed_causal_outcomes_are_identical_with_and_without_cache() {
@@ -854,14 +854,10 @@ mod tests {
                         .filter(|card| card.identity.is_some_and(|id| clue.matches(id)))
                         .map(|card| card.id)
                         .collect::<Vec<_>>();
-                    let compiled = compiled_prospective_clue(
-                        &source,
-                        HGroupProfile::Max,
-                        target,
-                        clue,
-                        &touched,
-                    )
-                    .unwrap();
+                    let compiled =
+                        ProspectiveClue::new(&source, HGroupProfile::Max, target, clue, &touched)
+                            .compile()
+                            .unwrap();
                     for kind in [
                         Some(HGroupMoveKind::Bluff),
                         Some(HGroupMoveKind::PlayClue),

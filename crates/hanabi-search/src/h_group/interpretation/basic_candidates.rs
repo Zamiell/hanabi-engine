@@ -1,6 +1,5 @@
 //! The basic clue candidates: Play, Save and Fix Clues, the Anxiety Play,
 //! End-Game Burns, and the Tempo Clue fallback.
-
 use super::{
     Action, Card, CardId, CardSet, Clue, ClueConnectionStep, ClueProposal, CluePurpose,
     ClueSchedule, ClueValue, ConnectionClueMatch, ConnectionScoreContext, FixCondition,
@@ -10,11 +9,10 @@ use super::{
     card_is_trash, chop, clue_accounts_for_every_copy, clue_score, connection_steps_to,
     convention_card_inferences, convention_information_value, five_chop_moved_card, focus,
     infer_h_group_from_replay, is_critical_save_identity, is_eventually_useful, is_playable_now,
-    loaded_plan, play_clue_score, prompt_reaches, prospective_clue_has_unsafe_connection,
-    prospective_clue_marks_focus_saved, prospective_clue_primary_interpretation,
-    prospective_clue_signal_kinds, prospective_team_clue_signal_kinds, rule_enabled, touched_cards,
-    two_save_allowed, was_clued_before,
+    loaded_plan, play_clue_score, prompt_reaches, rule_enabled, touched_cards, two_save_allowed,
+    was_clued_before,
 };
+use crate::h_group::prospective::ProspectiveClue;
 
 // Prefer filling in a useful known card over repeating its existing clue.
 // A card with no clue yet is not known: touching it is a new touch, not a
@@ -281,21 +279,18 @@ impl BasicClueContext<'_> {
         let five_chop_move = rule_enabled(profile, HGroupRuleId::ChopMoves)
             && clue == Clue::Rank(Rank::Five)
             && five_chop_moved_card(layout, &touched, gotten).is_some();
-        let repairs_required_fix = crate::h_group::prospective::repairs_recipient_connection(
-            view,
-            profile,
-            giver_inferred,
-            target,
-            clue,
-            &touched,
-        ) || replay.required_fixes.iter().any(|obligation| {
-            let required = obligation.required;
-            required.actor == view.current_player
-                && fix_condition_is_live(view, obligation.condition)
-                && required.target == target
-                && touched.contains(&required.focus)
-                && clue.matches(required.identity)
-        });
+        let repairs_required_fix = crate::h_group::prospective::ProspectiveClue::new(
+            view, profile, target, clue, &touched,
+        )
+        .repairs_recipient_connection(giver_inferred)
+            || replay.required_fixes.iter().any(|obligation| {
+                let required = obligation.required;
+                required.actor == view.current_player
+                    && fix_condition_is_live(view, obligation.condition)
+                    && required.target == target
+                    && touched.contains(&required.focus)
+                    && clue.matches(required.identity)
+            });
         let repairs_focus_inversion =
             replay
                 .signals
@@ -355,9 +350,9 @@ impl BasicClueContext<'_> {
             // repairs the recipient's note. Apply the same safety check as
             // the explicit RequiredFix path above before making it mandatory.
             // https://hanabi.github.io/level-3/#the-fix-clue
-            if prospective_clue_has_unsafe_connection(
-                view, profile, target, focus, clue, &touched, false,
-            ) {
+            if ProspectiveClue::new(view, profile, target, clue, &touched)
+                .has_unsafe_connection(focus, false)
+            {
                 return None;
             }
             // A Fix repairs an existing false or ambiguous promise. Once the
@@ -493,7 +488,7 @@ impl BasicClueContext<'_> {
             &replay.cards.invalidated_focuses,
         );
         let fallback_signals =
-            prospective_team_clue_signal_kinds(view, profile, target, clue, &touched);
+            ProspectiveClue::new(view, profile, target, clue, &touched).team_signal_kinds();
         let recipient_focus_inversion = fallback_signals.contains(&HGroupMoveKind::FocusInversion);
         let mixed_touch_continuation = matches!(clue, Clue::Suit(_))
             && touched.len() > newly_informed.len()
@@ -501,7 +496,8 @@ impl BasicClueContext<'_> {
         if play_score.is_none()
             && save_score.is_none()
             && (recipient_focus_inversion || mixed_touch_continuation)
-            && prospective_clue_primary_interpretation(view, profile, target, clue, &touched)
+            && ProspectiveClue::new(view, profile, target, clue, &touched)
+                .primary_interpretation()
                 .is_some_and(|interpretation| {
                     let height = view.stack_heights()[focus_identity.suit.index()];
                     let predecessors_are_queued =
@@ -641,17 +637,12 @@ impl BasicClueContext<'_> {
             // A continuation can delay this recipient's new play behind their
             // own obligation, not behind an unrelated player's pending layer.
             && replay.pending_connections.iter().any(|connection| connection.actor == target)
-            && prospective_clue_signal_kinds(view, profile, target, clue, &touched)
+            && ProspectiveClue::new(view, profile, target, clue, &touched).signal_kinds()
                 .contains(&HGroupMoveKind::ContinuationClue);
         if play_score.is_some()
             && !repairable_lie
-            && prospective_clue_has_unsafe_connection(
-                view,
-                profile,
-                target,
+            && ProspectiveClue::new(view, profile, target, clue, &touched).has_unsafe_connection(
                 focus,
-                clue,
-                &touched,
                 is_playable_now(view, focus_identity) && !is_continuation_clue,
             )
         {
@@ -709,9 +700,10 @@ impl BasicClueContext<'_> {
             && hand
                 .iter()
                 .all(|card| gotten.contains(&card.id) || touched.contains(&card.id))
-            && crate::h_group::prospective::prospective_anxiety_play(
+            && crate::h_group::prospective::ProspectiveClue::new(
                 view, profile, target, clue, &touched,
             )
+            .anxiety_play()
             .is_some()
         {
             // The play comes from the locked hand, not necessarily a touched
@@ -725,10 +717,9 @@ impl BasicClueContext<'_> {
                 clue_score::DIRECT_PLAY + u16::from(matches!(clue, Clue::Suit(_))),
             ))
         } else if let Some(score) = save_score
-            && !prospective_clue_has_unsafe_connection(
-                view, profile, target, focus, clue, &touched, false,
-            )
-            && prospective_clue_marks_focus_saved(view, profile, target, focus, clue, &touched)
+            && !ProspectiveClue::new(view, profile, target, clue, &touched)
+                .has_unsafe_connection(focus, false)
+            && ProspectiveClue::new(view, profile, target, clue, &touched).marks_focus_saved(focus)
         {
             Some(ClueProposal::save(
                 action,
@@ -891,7 +882,6 @@ fn fully_clued_endgame_burns(
 
 /// When the giver owes a Fix whose condition is live, the only clues are
 /// the ones that give it, ranked by the negative information they add.
-#[expect(clippy::too_many_lines)]
 fn required_fix_candidates(
     deductions: &LogicalDeductions,
     profile: HGroupProfile,
@@ -943,15 +933,7 @@ fn required_fix_candidates(
                     // still allow some other playable identity.
                     && (contradicts_promised_play || unambiguously_stops_play)
                     && required_focus_card.is_some_and(|card| !card.clues.has_positive_clue(clue))
-                    && !prospective_clue_has_unsafe_connection(
-                        view,
-                        profile,
-                        target,
-                        required.focus,
-                        clue,
-                        &touched,
-                        false,
-                    ))
+                    && !ProspectiveClue::new(view, profile, target, clue, &touched).has_unsafe_connection(required.focus, false))
                 .then(|| {
                     let information =
                         convention_information_value(view, profile, replay, target, clue, &touched);
@@ -1125,9 +1107,10 @@ fn tempo_clue_candidates(
             // already known to be playable. Re-cluing a card already bound to
             // play is a Burn Clue and is not admitted by this fallback. The
             // giver's own recognition names its kind.
-            let Some(reading) = crate::h_group::prospective::prospective_tempo_reading(
+            let Some(reading) = crate::h_group::prospective::ProspectiveClue::new(
                 view, profile, target, clue, &touched,
-            ) else {
+            )
+            .tempo_reading() else {
                 continue;
             };
             let (kind, purpose) = match reading.reading {

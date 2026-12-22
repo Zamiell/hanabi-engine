@@ -8,10 +8,10 @@ use super::{
     line_state::{ProjectedLineState, projected_line_state},
     move_kind::HGroupMoveKind,
     outcome::{LineOutcome, RecipientCardDisposition},
-    prospective::{compiled_baseline_team, compiled_prospective_clue},
+    prospective::compiled_baseline_team,
     rules::{HGroupRuleId, rule_enabled},
 };
-use crate::{HGroupProfile, IdentitySet, LogicalDeductions};
+use crate::{HGroupProfile, IdentitySet, LogicalDeductions, h_group::prospective::ProspectiveClue};
 
 const TEAM_ACTION_COVERAGE_PENALTY: u16 = 80;
 const TEAM_ACTION_COUNT_PENALTY: u16 = 100;
@@ -660,7 +660,8 @@ fn expiring_multi_card_opportunity(
         return None;
     };
     let touched = super::hand::touched_cards(source, target, clue);
-    let evidence = compiled_prospective_clue(source, profile, target, clue, &touched)?
+    let evidence = ProspectiveClue::new(source, profile, target, clue, &touched)
+        .compile()?
         .line_evidence(source, candidate.move_kind())?;
     let reactor = source.current_player.next_player(source.hands.len());
     let anchor = evidence.positional_anchor?;
@@ -703,7 +704,8 @@ fn positional_opportunity_losses(
             continue;
         };
         let touched = super::hand::touched_cards(source, target, clue);
-        let Some(compiled) = compiled_prospective_clue(source, profile, target, clue, &touched)
+        let Some(compiled) =
+            ProspectiveClue::new(source, profile, target, clue, &touched).compile()
         else {
             continue;
         };
@@ -998,7 +1000,7 @@ fn clue_establishes_actor_recognized_action(
         return Some(false);
     };
     let touched = super::hand::touched_cards(source, target, clue);
-    let compiled = compiled_prospective_clue(source, profile, target, clue, &touched)?;
+    let compiled = ProspectiveClue::new(source, profile, target, clue, &touched).compile()?;
     let baseline_team = compiled_baseline_team(source, profile);
     for player in 0..source.hands.len() {
         let observer = PlayerId::from_index(player);

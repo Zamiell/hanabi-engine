@@ -172,22 +172,22 @@ fn first_seed_projected_purple_five_keeps_its_direct_clue() {
         clue: Clue::Suit(hanabi_core::Suit::Purple),
     };
     let touched = [CardId::new(22)];
-    let primary = super::super::prospective::prospective_clue_primary_interpretation(
+    let primary = super::super::prospective::ProspectiveClue::new(
         d.view(),
         HGroupProfile::Max,
         PlayerId::new(2),
         Clue::Suit(hanabi_core::Suit::Purple),
         &touched,
-    );
-    let hazard = super::super::prospective::prospective_clue_hazard(
+    )
+    .primary_interpretation();
+    let hazard = super::super::prospective::ProspectiveClue::new(
         d.view(),
         HGroupProfile::Max,
         PlayerId::new(2),
-        CardId::new(22),
         Clue::Suit(hanabi_core::Suit::Purple),
         &touched,
-        true,
-    );
+    )
+    .hazard(CardId::new(22), true);
     assert!(hazard.is_none());
     assert_eq!(
         primary.as_ref().unwrap().play_identities,

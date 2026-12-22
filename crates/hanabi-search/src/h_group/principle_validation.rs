@@ -1,5 +1,4 @@
 //! Common, label-independent principle checks over compiled clue effects.
-
 use hanabi_core::{Action, CardId, Clue, MAX_CLUE_TOKENS, PlayerId, PlayerView, Rank};
 
 use super::{
@@ -8,11 +7,11 @@ use super::{
     model::{CardSet, HGroupCardInference, HGroupState},
     move_kind::HGroupMoveKind,
     outcome::LineOutcome,
-    prospective::{CompiledProspectiveClue, compiled_baseline_team, compiled_prospective_clue},
+    prospective::{CompiledProspectiveClue, compiled_baseline_team},
 };
 use crate::{
     CluePrinciple, CluePrincipleCheck, CluePrincipleChecks, ConventionRejectionReason,
-    HGroupProfile, LogicalDeductions, PrincipleVerdict,
+    HGroupProfile, LogicalDeductions, PrincipleVerdict, h_group::prospective::ProspectiveClue,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -52,7 +51,7 @@ impl<'a> ValidationContext<'a> {
             unreachable!("clue proposal")
         };
         let touched = super::hand::touched_cards(source, target, clue);
-        let compiled = compiled_prospective_clue(source, profile, target, clue, &touched);
+        let compiled = ProspectiveClue::new(source, profile, target, clue, &touched).compile();
         let promptable = replay.promptable();
         let gotten = replay.gotten_from(&promptable);
         let notes = super::interpretation::convention_card_inferences(deductions, replay);
@@ -190,13 +189,14 @@ fn source_creates_false_anxiety(context: &ValidationContext<'_>) -> bool {
 /// permission.
 /// <https://hanabi.github.io/level-6/#the-valuable-tempo-clue>
 fn tempo_exception(context: &ValidationContext<'_>) -> Option<&'static str> {
-    match super::prospective::prospective_tempo_reading(
+    match super::prospective::ProspectiveClue::new(
         context.source(),
         context.profile,
         context.target,
         context.clue,
         &context.touched,
-    )?
+    )
+    .tempo_reading()?
     .reading
     {
         super::facts::TempoReading::Valuable => {

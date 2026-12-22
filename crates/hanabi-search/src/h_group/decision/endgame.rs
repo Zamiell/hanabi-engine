@@ -253,10 +253,10 @@ pub(super) fn direct_play_completes_without_extra_token(
                     && candidate.immediate_play()
                     && matches!(candidate.action, Action::Clue { target, clue }
                     if target.index() == owner && clue.matches(identity)
-                        && crate::h_group::prospective::prospective_clue_primary_interpretation(
+                        && crate::h_group::prospective::ProspectiveClue::new(
                             view, profile, target, clue,
                             &crate::h_group::hand::touched_cards(view, target, clue)
-                        ).is_some_and(|meaning| meaning.focus == *unresolved && meaning.play_identities.contains(identity)))
+                        ).primary_interpretation().is_some_and(|meaning| meaning.focus == *unresolved && meaning.play_identities.contains(identity)))
             });
         if !can_clue {
             return false;

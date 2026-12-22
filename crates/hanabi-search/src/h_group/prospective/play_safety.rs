@@ -1,14 +1,13 @@
 //! Whether a prospective play or Save leaves an observer with an unsafe or
 //! misleading inference.
-
 use super::{
     Card, CardId, Clue, HGroupClueKind, HGroupProfile, HGroupSaveKind, HandAssignmentVisitEnd,
     IdentitySet, LogicalDeductions, PerspectiveProjector, PlayerId, PlayerView, ProspectiveClueKey,
-    ProspectiveSaveKey, Rank, cache_save_validation, cached_save_validation,
-    compiled_prospective_clue, infer_h_group, infer_h_group_from_replay, is_playable_now,
-    projected_h_group_replay, prospective_clue_view, prospective_play_view,
+    ProspectiveSaveKey, Rank, cache_save_validation, cached_save_validation, infer_h_group,
+    infer_h_group_from_replay, is_playable_now, projected_h_group_replay, prospective_clue_view,
+    prospective_play_view,
 };
-use crate::h_group;
+use crate::{h_group, h_group::prospective::ProspectiveClue};
 
 /// The most source-hand worlds a contextual Save validation enumerates. An
 /// incomplete enumeration proves nothing safe.
@@ -139,95 +138,99 @@ fn assumed_play_misleads_observer(
     })
 }
 
-pub(in crate::h_group) fn prospective_clue_marks_focus_saved(
-    source: &PlayerView,
-    profile: HGroupProfile,
-    target: PlayerId,
-    focus: CardId,
-    clue: Clue,
-    touched: &[CardId],
-) -> bool {
-    let key = ProspectiveSaveKey {
-        clue: ProspectiveClueKey {
+impl ProspectiveClue<'_> {
+    pub(in crate::h_group) fn marks_focus_saved(self, focus: CardId) -> bool {
+        let Self {
+            source,
+            profile,
             target,
             clue,
-            touched: touched.to_vec(),
-        },
-        focus,
-    };
-    if let Some(safe) = cached_save_validation(source, profile, &key) {
-        return safe;
-    }
-    let Some(compiled) = compiled_prospective_clue(source, profile, target, clue, touched) else {
-        return false;
-    };
-    if !compiled.projection(target).is_some_and(|projection| {
-        projection.inferred.is_saved(focus)
-            && h_group::identity::sight_of(source, focus).is_seen_as(|actual| {
-                projection
-                    .inferred
-                    .cards
-                    .iter()
-                    .any(|note| note.card == focus && note.identities.contains(actual))
-            })
-    }) {
-        cache_save_validation(source, profile, key, false);
-        return false;
-    }
+            touched,
+        } = self;
+        let key = ProspectiveSaveKey {
+            clue: ProspectiveClueKey {
+                target,
+                clue,
+                touched: touched.to_vec(),
+            },
+            focus,
+        };
+        if let Some(safe) = cached_save_validation(source, profile, &key) {
+            return safe;
+        }
+        let Some(compiled) = self.compile() else {
+            return false;
+        };
+        if !compiled.projection(target).is_some_and(|projection| {
+            projection.inferred.is_saved(focus)
+                && h_group::identity::sight_of(source, focus).is_seen_as(|actual| {
+                    projection
+                        .inferred
+                        .cards
+                        .iter()
+                        .any(|note| note.card == focus && note.identities.contains(actual))
+                })
+        }) {
+            cache_save_validation(source, profile, key, false);
+            return false;
+        }
 
-    // Ordinary Level 1 Save precedence is independent of the giver's hidden
-    // hand. Rank 2/5 clues may be represented as `PlayOrSave` when the focus
-    // spans both categories, but it remains saved in every branch. A genuinely
-    // critical focus is likewise invariant, including a color clue with
-    // both a playable identity and a Critical Save alternative. Resolving
-    // more of the giver's cards may narrow the recipient's Save identities
-    // but cannot turn the focus into a non-Save. Eight-Clue Saves remain contextual and require
-    // the exhaustive check below.
-    let primary_save_is_hidden_hand_invariant =
-        compiled
-            .primary_interpretation()
-            .is_some_and(|interpretation| {
-                interpretation.focus == focus
-                    && (matches!(
-                        interpretation.kind,
-                        HGroupClueKind::Save(
-                            HGroupSaveKind::Five | HGroupSaveKind::Two | HGroupSaveKind::Critical
-                        )
-                    ) || matches!(interpretation.kind, HGroupClueKind::PlayOrSave)
-                        && !interpretation.save_identities.is_empty()
-                        && (matches!(clue, Clue::Rank(Rank::Two | Rank::Five))
-                            || interpretation.save_identities.iter().all(|identity| {
-                                h_group::identity::is_critical_save_identity(source, identity)
-                            })))
-            });
-    if primary_save_is_hidden_hand_invariant {
-        cache_save_validation(source, profile, key, true);
-        return true;
-    }
+        // Ordinary Level 1 Save precedence is independent of the giver's hidden
+        // hand. Rank 2/5 clues may be represented as `PlayOrSave` when the focus
+        // spans both categories, but it remains saved in every branch. A genuinely
+        // critical focus is likewise invariant, including a color clue with
+        // both a playable identity and a Critical Save alternative. Resolving
+        // more of the giver's cards may narrow the recipient's Save identities
+        // but cannot turn the focus into a non-Save. Eight-Clue Saves remain contextual and require
+        // the exhaustive check below.
+        let primary_save_is_hidden_hand_invariant =
+            compiled
+                .primary_interpretation()
+                .is_some_and(|interpretation| {
+                    interpretation.focus == focus
+                        && (matches!(
+                            interpretation.kind,
+                            HGroupClueKind::Save(
+                                HGroupSaveKind::Five
+                                    | HGroupSaveKind::Two
+                                    | HGroupSaveKind::Critical
+                            )
+                        ) || matches!(interpretation.kind, HGroupClueKind::PlayOrSave)
+                            && !interpretation.save_identities.is_empty()
+                            && (matches!(clue, Clue::Rank(Rank::Two | Rank::Five))
+                                || interpretation.save_identities.iter().all(|identity| {
+                                    h_group::identity::is_critical_save_identity(source, identity)
+                                })))
+                });
+        if primary_save_is_hidden_hand_invariant {
+            cache_save_validation(source, profile, key, true);
+            return true;
+        }
 
-    // The recipient sees the giver's complete hand even though the giver does
-    // not. Stream joint, card-count-consistent giver hands and stop at the
-    // first counterexample. A traversal limit is not a proof of safety.
-    let mut unsafe_world_found = false;
-    let Some(visit) = PerspectiveProjector::new(source, profile).visit_source_hand_worlds(
-        MAX_SAVE_VALIDATION_WORLDS,
-        |world| {
-            let after_clue = prospective_clue_view(world, target, clue, touched);
-            let unsafe_world =
-                PerspectiveProjector::project_resolved_owned(after_clue, profile, target)
-                    .is_none_or(|(deductions, replay)| {
-                        replay.cards.chop_moved.contains(&focus)
-                            || !infer_h_group_from_replay(&deductions, replay, profile)
-                                .is_saved(focus)
-                    });
-            unsafe_world_found = unsafe_world;
-            unsafe_world
-        },
-    ) else {
-        cache_save_validation(source, profile, key, false);
-        return false;
-    };
-    let safe = exhaustive_world_validation_is_safe(visit.end, unsafe_world_found);
-    cache_save_validation(source, profile, key, safe);
-    safe
+        // The recipient sees the giver's complete hand even though the giver does
+        // not. Stream joint, card-count-consistent giver hands and stop at the
+        // first counterexample. A traversal limit is not a proof of safety.
+        let mut unsafe_world_found = false;
+        let Some(visit) = PerspectiveProjector::new(source, profile).visit_source_hand_worlds(
+            MAX_SAVE_VALIDATION_WORLDS,
+            |world| {
+                let after_clue = prospective_clue_view(world, target, clue, touched);
+                let unsafe_world =
+                    PerspectiveProjector::project_resolved_owned(after_clue, profile, target)
+                        .is_none_or(|(deductions, replay)| {
+                            replay.cards.chop_moved.contains(&focus)
+                                || !infer_h_group_from_replay(&deductions, replay, profile)
+                                    .is_saved(focus)
+                        });
+                unsafe_world_found = unsafe_world;
+                unsafe_world
+            },
+        ) else {
+            cache_save_validation(source, profile, key, false);
+            return false;
+        };
+        let safe = exhaustive_world_validation_is_safe(visit.end, unsafe_world_found);
+        cache_save_validation(source, profile, key, safe);
+        safe
+    }
 }

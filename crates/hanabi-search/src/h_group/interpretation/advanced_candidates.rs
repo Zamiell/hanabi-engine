@@ -1,6 +1,5 @@
 //! Advanced clue candidates: each legal clue that a player's own recognition
 //! reads as a named convention, with the giver-side safety checks and value.
-
 use super::{
     Action, BluffTargetKind, Card, CardId, CardSet, Clue, ClueProposal, CluePurpose, ClueSchedule,
     ClueValue, ConnectionScoreContext, GoodTouchContext, HGroupCardInference, HGroupClueKind,
@@ -9,9 +8,9 @@ use super::{
     chop, clue_score, connection_steps_to, delayed_connection_score, finesse_position,
     five_chop_moved_card, five_pulled_card, focus, good_touch, is_convention_trash,
     is_critical_save_identity, is_eventually_useful, is_playable_at, is_playable_now,
-    named_interpretation_replaces_ordinary, prospective_clue_has_unsafe_connection, rule_enabled,
-    touched_cards,
+    named_interpretation_replaces_ordinary, rule_enabled, touched_cards,
 };
+use crate::h_group::prospective::ProspectiveClue;
 
 /// What each player would read if one legal clue were given.
 ///
@@ -34,9 +33,10 @@ impl ClueReading {
         touched: &[CardId],
     ) -> Self {
         Self {
-            compiled: crate::h_group::prospective::compiled_prospective_clue(
+            compiled: crate::h_group::prospective::ProspectiveClue::new(
                 view, profile, target, clue, touched,
-            ),
+            )
+            .compile(),
             kinds: (0..view.hands.len()).map(|_| OnceCell::new()).collect(),
         }
     }
@@ -709,9 +709,10 @@ pub(super) fn advanced_clue_candidates(
                 || endgame_stalling)
         {
             if reading.anyone_reads(view, HGroupMoveKind::FillInClue)
-                && crate::h_group::prospective::fill_in_narrows_superposition(
+                && crate::h_group::prospective::ProspectiveClue::new(
                     view, profile, target, clue, &touched,
                 )
+                .fill_in_narrows_superposition()
             {
                 Some((HGroupMoveKind::FillInClue, 40))
             } else {
@@ -1062,9 +1063,8 @@ fn generic_play_is_safe(
                         || replay.cards.invalidated_focuses.contains(&focus),
                 )
                 .is_some()
-                    && !prospective_clue_has_unsafe_connection(
-                        view, profile, target, focus, clue, touched, false,
-                    )
+                    && !ProspectiveClue::new(view, profile, target, clue, touched)
+                        .has_unsafe_connection(focus, false)
         })
 }
 
@@ -1254,9 +1254,8 @@ fn advanced_proposal(
     if !read_only_as_stall
         && (!replaces_ordinary_play || target == view.current_player.next_player(view.hands.len()))
         && clue_focus.is_some_and(|focus| {
-            prospective_clue_has_unsafe_connection(
-                view, profile, target, focus, clue, touched, false,
-            )
+            ProspectiveClue::new(view, profile, target, clue, touched)
+                .has_unsafe_connection(focus, false)
         })
     {
         // Advanced classifications can create indirect effects (for

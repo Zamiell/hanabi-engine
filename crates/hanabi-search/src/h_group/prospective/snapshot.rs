@@ -106,6 +106,36 @@ impl TeamConventionSnapshot {
     }
 }
 
+/// A hypothetical clue from the observer of `source`: who receives it, what
+/// it names, and which cards it touches. Every prospective query about the
+/// same clue takes these together, under the same convention profile.
+#[derive(Clone, Copy)]
+pub(in crate::h_group) struct ProspectiveClue<'a> {
+    pub(super) source: &'a PlayerView,
+    pub(super) profile: HGroupProfile,
+    pub(super) target: PlayerId,
+    pub(super) clue: Clue,
+    pub(super) touched: &'a [CardId],
+}
+
+impl<'a> ProspectiveClue<'a> {
+    pub(in crate::h_group) const fn new(
+        source: &'a PlayerView,
+        profile: HGroupProfile,
+        target: PlayerId,
+        clue: Clue,
+        touched: &'a [CardId],
+    ) -> Self {
+        Self {
+            source,
+            profile,
+            target,
+            clue,
+            touched,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct ProspectiveClueKey {
     pub(super) target: PlayerId,
@@ -433,68 +463,213 @@ pub(super) fn prospective_baseline_projection(
     TeamConventionSnapshot::new(source.clone(), profile).projection(observer)
 }
 
-/// A Fix must repair the recipient's actual dangerous note, not just match
-/// the true identity of a card while focusing a different slot.
-/// <https://hanabi.github.io/level-3/#the-fix-clue>
-pub(in crate::h_group) fn repairs_recipient_connection(
-    source: &PlayerView,
-    profile: HGroupProfile,
-    giver: &HGroupInferences,
-    target: PlayerId,
-    clue: Clue,
-    touched: &[CardId],
-) -> bool {
-    let Some(before) = prospective_baseline_projection(source, profile, target) else {
-        return false;
-    };
-    let Some(connection) = before.inferred.connection else {
-        return false;
-    };
-    // Playing our own pending layer can resolve the recipient's apparent
-    // obligation. Their projection cannot see our hidden connector; do not
-    // turn that uncertainty into a mandatory Fix that interrupts the layer.
-    if giver.connection.is_some_and(|own| {
-        own.identity == connection.identity
-            || giver
-                .cards
-                .iter()
-                .any(|card| card.card == own.card && card.identities.contains(connection.identity))
-    }) {
-        return false;
+impl ProspectiveClue<'_> {
+    /// A Fix must repair the recipient's actual dangerous note, not just match
+    /// the true identity of a card while focusing a different slot.
+    /// <https://hanabi.github.io/level-3/#the-fix-clue>
+    pub(in crate::h_group) fn repairs_recipient_connection(self, giver: &HGroupInferences) -> bool {
+        let Self {
+            source,
+            profile,
+            target,
+            clue,
+            touched,
+        } = self;
+
+        let Some(before) = prospective_baseline_projection(source, profile, target) else {
+            return false;
+        };
+        let Some(connection) = before.inferred.connection else {
+            return false;
+        };
+        // Playing our own pending layer can resolve the recipient's apparent
+        // obligation. Their projection cannot see our hidden connector; do not
+        // turn that uncertainty into a mandatory Fix that interrupts the layer.
+        if giver.connection.is_some_and(|own| {
+            own.identity == connection.identity
+                || giver.cards.iter().any(|card| {
+                    card.card == own.card && card.identities.contains(connection.identity)
+                })
+        }) {
+            return false;
+        }
+        // A projected teammate cannot see an unknown focus in our hand. A
+        // connector inferred only by filling in that missing focus is a possible
+        // branch, not proof that the teammate is about to misplay.
+        if giver
+            .cards
+            .iter()
+            .any(|card| card.card == connection.focus && card.identities.iter().count() != 1)
+        {
+            return false;
+        }
+        let Some(actual) = source.identity(connection.card) else {
+            return false;
+        };
+        if !before.inferred.playable_now.contains(&connection.card)
+            || !is_playable_now(source, connection.identity)
+            || is_playable_now(source, actual)
+            || clue.matches(connection.identity)
+            || !touched.contains(&connection.card)
+        {
+            return false;
+        }
+        let Some(after) = self.compile() else {
+            return false;
+        };
+        let Some(owner) = after.team.projection(target) else {
+            return false;
+        };
+        owner.inferred.card(connection.card).is_some_and(|card| {
+            card.focused
+                && card.identities.contains(actual)
+                && card.play_obligation.is_none()
+                && !owner.inferred.playable_now.contains(&card.card)
+        })
     }
-    // A projected teammate cannot see an unknown focus in our hand. A
-    // connector inferred only by filling in that missing focus is a possible
-    // branch, not proof that the teammate is about to misplay.
-    if giver
-        .cards
-        .iter()
-        .any(|card| card.card == connection.focus && card.identities.iter().count() != 1)
-    {
-        return false;
+
+    /// A new clue marking is not information if convention knowledge already
+    /// implies it. Fill-Ins require a strict, nonempty reduction in an owner's
+    /// effective superposition on at least one touched card.
+    /// <https://hanabi.github.io/level-9/#the-fill-in-clue>
+    pub(in crate::h_group) fn fill_in_narrows_superposition(self) -> bool {
+        let Self {
+            source,
+            profile,
+            target,
+            touched,
+            ..
+        } = self;
+        let Some(before) = compiled_baseline_team(source, profile).projection(target) else {
+            return false;
+        };
+        let Some(after) = self
+            .compile()
+            .and_then(|snapshot| snapshot.projection(target))
+        else {
+            return false;
+        };
+        touched.iter().any(|id| {
+            let old = before.inferred.card(*id);
+            let new = after.inferred.card(*id);
+            old.zip(new).is_some_and(|(old, new)| {
+                h_group::primary::strictly_narrows(old.identities, new.identities)
+            })
+        })
     }
-    let Some(actual) = source.identity(connection.card) else {
-        return false;
-    };
-    if !before.inferred.playable_now.contains(&connection.card)
-        || !is_playable_now(source, connection.identity)
-        || is_playable_now(source, actual)
-        || clue.matches(connection.identity)
-        || !touched.contains(&connection.card)
-    {
-        return false;
+
+    /// Applies a hypothetical clue once and materializes the recipient-relative
+    /// convention snapshot consumed by candidate admission, hazard checking, and
+    /// strategic evaluation. All consumers therefore observe the same reducer
+    /// result instead of independently replaying the hypothetical history.
+    pub(in crate::h_group) fn compile(self) -> Option<CompiledProspectiveClue> {
+        let Self {
+            source,
+            profile,
+            target,
+            clue,
+            touched,
+        } = self;
+
+        let key = ProspectiveClueKey {
+            target,
+            clue,
+            touched: touched.to_vec(),
+        };
+        if let Some(cached) = PROSPECTIVE_ANALYSIS_CACHE.with(|cache| {
+            let cache = cache.borrow();
+            let cache = cache.as_ref()?;
+            (cache.matches(source, profile))
+                .then(|| {
+                    cache
+                        .clue_snapshots
+                        .iter()
+                        .find(|(candidate, _)| candidate == &key)
+                        .map(|(_, snapshot)| snapshot.clone())
+                })
+                .flatten()
+        }) {
+            return cached;
+        }
+
+        let after = prospective_clue_view(source, target, clue, touched);
+        #[cfg(test)]
+        PROSPECTIVE_SNAPSHOT_REDUCTIONS.with(|count| count.set(count.get() + 1));
+        let team = TeamConventionSnapshot::new(after.clone(), profile);
+        let computed = team.projection(target).map(|_| CompiledProspectiveClue {
+            action: Action::Clue { target, clue },
+            turn: source.turn,
+            after,
+            team,
+            line_evidence: Rc::new(RefCell::new(Vec::new())),
+            outcomes: Rc::new(RefCell::new(Vec::new())),
+        });
+        PROSPECTIVE_ANALYSIS_CACHE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            if let Some(cache) = cache.as_mut()
+                && cache.matches(source, profile)
+            {
+                cache.clue_snapshots.push((key, computed.clone()));
+            }
+        });
+        computed
     }
-    let Some(after) = compiled_prospective_clue(source, profile, target, clue, touched) else {
-        return false;
-    };
-    let Some(owner) = after.team.projection(target) else {
-        return false;
-    };
-    owner.inferred.card(connection.card).is_some_and(|card| {
-        card.focused
-            && card.identities.contains(actual)
-            && card.play_obligation.is_none()
-            && !owner.inferred.playable_now.contains(&card.card)
-    })
+
+    /// Exact convention signals the recipient would attach to a hypothetical
+    /// clue. Candidate generation uses the same reducer as replay instead of
+    /// maintaining a second, inevitably incomplete catalog of Max-only moves.
+    pub(in crate::h_group) fn signal_kinds(self) -> Vec<HGroupMoveKind> {
+        let Self { target, .. } = self;
+        let Some(snapshot) = self.compile() else {
+            return Vec::new();
+        };
+        snapshot.signal_kinds(target).unwrap_or_default()
+    }
+
+    /// The giver's own recognition of a Tempo Clue, compiled prospectively. This
+    /// is the single meaning candidate generation and Minimum Clue Value use.
+    /// <https://hanabi.github.io/level-6/#the-tempo-clue>
+    pub(in crate::h_group) fn tempo_reading(self) -> Option<h_group::facts::TempoRecord> {
+        let Self { source, .. } = self;
+        self.compile()?
+            .projection(source.current_player)?
+            .replay
+            .cards
+            .facts
+            .tempo_reading(source.turn)
+    }
+
+    /// Convention names recognized anywhere on the team after a hypothetical
+    /// clue. Some moves are deliberately hidden from the clue receiver: the
+    /// Bluff actor recognizes a Bluff, while observers who can see a layered
+    /// connector recognize a Clandestine Finesse. Candidate classification must
+    /// retain those signals even when the recipient can only write the ordinary
+    /// delayed Play interpretation.
+    pub(in crate::h_group) fn team_signal_kinds(self) -> Vec<HGroupMoveKind> {
+        let Self { source, .. } = self;
+        let Some(snapshot) = self.compile() else {
+            return Vec::new();
+        };
+        snapshot.team_signal_kinds(source.hands.len())
+    }
+
+    /// Primary meaning assigned by the same replay reducer that handles a real
+    /// clue. Candidate admission uses this instead of maintaining a second
+    /// Play/Save/Fix precedence ladder.
+    pub(in crate::h_group) fn primary_kind(self) -> Option<h_group::model::HGroupClueKind> {
+        self.compile()?
+            .primary_interpretation()
+            .map(|interpretation| interpretation.kind)
+    }
+
+    /// Complete primary interpretation assigned by the recipient-side replay.
+    /// Candidate construction uses this when convention focus differs from the
+    /// raw physical focus (for example, a Focus Inversion).
+    pub(in crate::h_group) fn primary_interpretation(
+        self,
+    ) -> Option<h_group::model::HGroupClueInterpretation> {
+        self.compile()?.primary_interpretation()
+    }
 }
 
 /// Reuses the current position's team projection inside one candidate
@@ -514,170 +689,6 @@ pub(in crate::h_group) fn compiled_baseline_team(
                 |cache| cache.baseline_team.clone(),
             )
     })
-}
-
-/// A new clue marking is not information if convention knowledge already
-/// implies it. Fill-Ins require a strict, nonempty reduction in an owner's
-/// effective superposition on at least one touched card.
-/// <https://hanabi.github.io/level-9/#the-fill-in-clue>
-pub(in crate::h_group) fn fill_in_narrows_superposition(
-    source: &PlayerView,
-    profile: HGroupProfile,
-    target: PlayerId,
-    clue: Clue,
-    touched: &[CardId],
-) -> bool {
-    let Some(before) = compiled_baseline_team(source, profile).projection(target) else {
-        return false;
-    };
-    let Some(after) = compiled_prospective_clue(source, profile, target, clue, touched)
-        .and_then(|snapshot| snapshot.projection(target))
-    else {
-        return false;
-    };
-    touched.iter().any(|id| {
-        let old = before.inferred.card(*id);
-        let new = after.inferred.card(*id);
-        old.zip(new).is_some_and(|(old, new)| {
-            h_group::primary::strictly_narrows(old.identities, new.identities)
-        })
-    })
-}
-
-/// Applies a hypothetical clue once and materializes the recipient-relative
-/// convention snapshot consumed by candidate admission, hazard checking, and
-/// strategic evaluation. All consumers therefore observe the same reducer
-/// result instead of independently replaying the hypothetical history.
-pub(in crate::h_group) fn compiled_prospective_clue(
-    source: &PlayerView,
-    profile: HGroupProfile,
-    target: PlayerId,
-    clue: Clue,
-    touched: &[CardId],
-) -> Option<CompiledProspectiveClue> {
-    let key = ProspectiveClueKey {
-        target,
-        clue,
-        touched: touched.to_vec(),
-    };
-    if let Some(cached) = PROSPECTIVE_ANALYSIS_CACHE.with(|cache| {
-        let cache = cache.borrow();
-        let cache = cache.as_ref()?;
-        (cache.matches(source, profile))
-            .then(|| {
-                cache
-                    .clue_snapshots
-                    .iter()
-                    .find(|(candidate, _)| candidate == &key)
-                    .map(|(_, snapshot)| snapshot.clone())
-            })
-            .flatten()
-    }) {
-        return cached;
-    }
-
-    let after = prospective_clue_view(source, target, clue, touched);
-    #[cfg(test)]
-    PROSPECTIVE_SNAPSHOT_REDUCTIONS.with(|count| count.set(count.get() + 1));
-    let team = TeamConventionSnapshot::new(after.clone(), profile);
-    let computed = team.projection(target).map(|_| CompiledProspectiveClue {
-        action: Action::Clue { target, clue },
-        turn: source.turn,
-        after,
-        team,
-        line_evidence: Rc::new(RefCell::new(Vec::new())),
-        outcomes: Rc::new(RefCell::new(Vec::new())),
-    });
-    PROSPECTIVE_ANALYSIS_CACHE.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        if let Some(cache) = cache.as_mut()
-            && cache.matches(source, profile)
-        {
-            cache.clue_snapshots.push((key, computed.clone()));
-        }
-    });
-    computed
-}
-
-/// Exact convention signals the recipient would attach to a hypothetical
-/// clue. Candidate generation uses the same reducer as replay instead of
-/// maintaining a second, inevitably incomplete catalog of Max-only moves.
-pub(in crate::h_group) fn prospective_clue_signal_kinds(
-    source: &PlayerView,
-    profile: HGroupProfile,
-    target: PlayerId,
-    clue: Clue,
-    touched: &[CardId],
-) -> Vec<HGroupMoveKind> {
-    let Some(snapshot) = compiled_prospective_clue(source, profile, target, clue, touched) else {
-        return Vec::new();
-    };
-    snapshot.signal_kinds(target).unwrap_or_default()
-}
-
-/// The giver's own recognition of a Tempo Clue, compiled prospectively. This
-/// is the single meaning candidate generation and Minimum Clue Value use.
-/// <https://hanabi.github.io/level-6/#the-tempo-clue>
-pub(in crate::h_group) fn prospective_tempo_reading(
-    source: &PlayerView,
-    profile: HGroupProfile,
-    target: PlayerId,
-    clue: Clue,
-    touched: &[CardId],
-) -> Option<h_group::facts::TempoRecord> {
-    compiled_prospective_clue(source, profile, target, clue, touched)?
-        .projection(source.current_player)?
-        .replay
-        .cards
-        .facts
-        .tempo_reading(source.turn)
-}
-
-/// Convention names recognized anywhere on the team after a hypothetical
-/// clue. Some moves are deliberately hidden from the clue receiver: the
-/// Bluff actor recognizes a Bluff, while observers who can see a layered
-/// connector recognize a Clandestine Finesse. Candidate classification must
-/// retain those signals even when the recipient can only write the ordinary
-/// delayed Play interpretation.
-pub(in crate::h_group) fn prospective_team_clue_signal_kinds(
-    source: &PlayerView,
-    profile: HGroupProfile,
-    target: PlayerId,
-    clue: Clue,
-    touched: &[CardId],
-) -> Vec<HGroupMoveKind> {
-    let Some(snapshot) = compiled_prospective_clue(source, profile, target, clue, touched) else {
-        return Vec::new();
-    };
-    snapshot.team_signal_kinds(source.hands.len())
-}
-
-/// Primary meaning assigned by the same replay reducer that handles a real
-/// clue. Candidate admission uses this instead of maintaining a second
-/// Play/Save/Fix precedence ladder.
-pub(in crate::h_group) fn prospective_clue_primary_kind(
-    source: &PlayerView,
-    profile: HGroupProfile,
-    target: PlayerId,
-    clue: Clue,
-    touched: &[CardId],
-) -> Option<h_group::model::HGroupClueKind> {
-    compiled_prospective_clue(source, profile, target, clue, touched)?
-        .primary_interpretation()
-        .map(|interpretation| interpretation.kind)
-}
-
-/// Complete primary interpretation assigned by the recipient-side replay.
-/// Candidate construction uses this when convention focus differs from the
-/// raw physical focus (for example, a Focus Inversion).
-pub(in crate::h_group) fn prospective_clue_primary_interpretation(
-    source: &PlayerView,
-    profile: HGroupProfile,
-    target: PlayerId,
-    clue: Clue,
-    touched: &[CardId],
-) -> Option<h_group::model::HGroupClueInterpretation> {
-    compiled_prospective_clue(source, profile, target, clue, touched)?.primary_interpretation()
 }
 
 pub(super) fn cached_save_validation(

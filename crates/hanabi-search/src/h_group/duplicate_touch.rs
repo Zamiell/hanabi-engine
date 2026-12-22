@@ -2,7 +2,6 @@
 //! User-reviewed p4v0s415 T32: a teammate obtains the missing intermediate
 //! before the recipient can misplay collateral; leftmost order then consumes
 //! the real successor and renders the extra touched copy harmless.
-
 use std::cell::Cell;
 
 use hanabi_core::{Action, Card, CardId, PlayerId, PlayerView};
@@ -14,10 +13,9 @@ use super::{
     model::PerspectiveDepth,
     perspective::PerspectiveProjector,
     play_order::ordered_playable_cards,
-    prospective::compiled_prospective_clue,
     was_clued_before,
 };
-use crate::{HGroupProfile, IdentitySet};
+use crate::{HGroupProfile, IdentitySet, h_group::prospective::ProspectiveClue};
 
 thread_local! {
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
@@ -55,7 +53,7 @@ pub(super) fn certify(
         return None;
     };
     let touched = super::hand::touched_cards(source, target, clue);
-    let compiled = compiled_prospective_clue(source, profile, target, clue, &touched)?;
+    let compiled = ProspectiveClue::new(source, profile, target, clue, &touched).compile()?;
     let recipient = compiled.projection(target)?;
     let focus = recipient
         .inferred

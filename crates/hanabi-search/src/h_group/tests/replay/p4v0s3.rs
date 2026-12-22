@@ -14,7 +14,7 @@ use crate::{
         move_kind::HGroupMoveKind,
         perspective::{PerspectiveProjector, ProspectiveTransition},
         play_order::ordered_playable_cards,
-        prospective::{prospective_clue_primary_interpretation, prospective_clue_signal_kinds},
+        prospective::ProspectiveClue,
     },
 };
 
@@ -218,15 +218,14 @@ fn red_clue_checks_cathys_actual_decision_turn() {
             .identities,
         IdentitySet::singleton(Card::new(Suit::Red, Rank::One))
     );
-    let hazard = crate::h_group::prospective::prospective_clue_hazard(
+    let hazard = crate::h_group::prospective::ProspectiveClue::new(
         d.view(),
         HGroupProfile::Max,
         CATHY,
-        CardId::new(29),
         Clue::Suit(Suit::Red),
         &[CardId::new(9), CardId::new(29)],
-        true,
-    );
+    )
+    .hazard(CardId::new(29), true);
     assert_eq!(hazard, None);
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
     assert!(
@@ -519,13 +518,9 @@ fn turn_seventeen_admits_the_reviewed_green_connection() {
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let target = BOB;
     let clue = Clue::Suit(Suit::Green);
-    let interpretation = prospective_clue_primary_interpretation(
-        &view,
-        HGroupProfile::Max,
-        target,
-        clue,
-        &[CardId::new(7)],
-    );
+    let interpretation =
+        ProspectiveClue::new(&view, HGroupProfile::Max, target, clue, &[CardId::new(7)])
+            .primary_interpretation();
     let interpretation = interpretation.expect("recipient recognizes the delayed play");
     assert_eq!(
         interpretation.focus_identities,
@@ -611,13 +606,14 @@ fn move_three_uses_the_charm_settled_prompt_without_inverting_focus() {
         .map(|card| card.id)
         .collect::<Vec<_>>();
     assert!(
-        !prospective_clue_signal_kinds(
+        !ProspectiveClue::new(
             deductions.view(),
             HGroupProfile::Max,
             DONALD,
             rank_two,
-            &rank_two_touched,
+            &rank_two_touched
         )
+        .signal_kinds()
         .contains(&HGroupMoveKind::FocusInversion),
         "a 2 Save remains chop-focused; filling in the collateral yellow 2 does not invert focus",
     );

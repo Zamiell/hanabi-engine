@@ -1,12 +1,11 @@
 //! Reviewed-position checks of the decision helpers.
 
-use crate::test_fixtures::*;
 use hanabi_core::{Action, CardId, Clue, Rank, Suit};
 
 use super::{
     action_priority::early_game_clue_handoff_priority, constraints::clue_protects_chop, *,
 };
-use crate::{HGroupProfile, LogicalDeductions, h_group::replay_h_group};
+use crate::{HGroupProfile, LogicalDeductions, h_group::replay_h_group, test_fixtures::*};
 
 #[test]
 fn reviewed_safe_discard_handoff_requires_early_game_and_safe_trash() {
@@ -98,13 +97,14 @@ fn reviewed_purple_play_clue_protects_the_endangered_five() {
         &analysis.inferences,
         &candidate
     ));
-    let compiled = super::super::prospective::compiled_prospective_clue(
+    let compiled = super::super::prospective::ProspectiveClue::new(
         deductions.view(),
         HGroupProfile::Max,
         CATHY,
         Clue::Suit(Suit::Purple),
         &[CardId::new(22)],
     )
+    .compile()
     .unwrap();
     let recipient = compiled.projection(CATHY).unwrap();
     assert!(recipient.inferred.gotten().contains(&CardId::new(22)));

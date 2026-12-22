@@ -13,16 +13,12 @@
 //! User-reviewed p4v0s1 #20: red to Cathy and 2 to Cathy both touch only her
 //! red 2 as a Queued Finesse on Alice's red 1. Red also tells her green 4 it is
 //! not red, which makes it strictly better.
-
 use std::cell::OnceCell;
 
 use hanabi_core::{Action, CardId, Clue, PlayerView};
 
-use super::{
-    decision::{HGroupAnalysis, analysis_clue_candidates},
-    prospective::compiled_prospective_clue,
-};
-use crate::{HGroupProfile, LogicalDeductions};
+use super::decision::{HGroupAnalysis, analysis_clue_candidates};
+use crate::{HGroupProfile, LogicalDeductions, h_group::prospective::ProspectiveClue};
 
 #[derive(PartialEq, Eq)]
 struct LineSignature {
@@ -49,7 +45,7 @@ fn line_signature(
     let Action::Clue { target, clue } = action else {
         return None;
     };
-    let compiled = compiled_prospective_clue(view, profile, target, clue, touched)?;
+    let compiled = ProspectiveClue::new(view, profile, target, clue, touched).compile()?;
     let giver = compiled.projection(view.observer)?;
     let mut connections = giver
         .replay
@@ -157,7 +153,7 @@ pub(super) fn bottom_deck_chop_moves(
                 return None;
             };
             let touched = touched_cards(view, candidate.action)?;
-            let compiled = compiled_prospective_clue(view, profile, target, clue, &touched)?;
+            let compiled = ProspectiveClue::new(view, profile, target, clue, &touched).compile()?;
             let giver = compiled.projection(view.observer)?;
             giver
                 .replay

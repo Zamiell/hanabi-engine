@@ -87,7 +87,8 @@ fn contradicts_tempo_reading(
     );
     let touched = super::hand::touched_cards(view, target, clue);
     let Some(record) =
-        super::prospective::prospective_tempo_reading(view, profile, target, clue, &touched)
+        super::prospective::ProspectiveClue::new(view, profile, target, clue, &touched)
+            .tempo_reading()
     else {
         return tempo_kind;
     };
@@ -104,7 +105,8 @@ fn contradicts_tempo_reading(
     }
     // The giver's own reading names a Tempo Clue; another kind must be one
     // that same reading records.
-    !super::prospective::compiled_prospective_clue(view, profile, target, clue, &touched)
+    !super::prospective::ProspectiveClue::new(view, profile, target, clue, &touched)
+        .compile()
         .and_then(|compiled| compiled.signal_kinds(view.current_player))
         .is_some_and(|kinds| kinds.contains(&kind))
 }
@@ -122,9 +124,8 @@ pub(in crate::h_group) fn reading_names(
     kind: super::move_kind::HGroupMoveKind,
 ) -> bool {
     use super::move_kind::HGroupMoveKind as K;
-    let kinds = super::prospective::prospective_team_clue_signal_kinds(
-        view, profile, target, clue, touched,
-    );
+    let kinds = super::prospective::ProspectiveClue::new(view, profile, target, clue, touched)
+        .team_signal_kinds();
     kinds.contains(&kind)
         || match kind {
             K::Ejection => kinds.iter().any(|read| read.is_ejection()),
@@ -194,7 +195,8 @@ fn name_eight_clue_save(
         return;
     }
     let touched = super::hand::touched_cards(view, target, clue);
-    if super::prospective::prospective_team_clue_signal_kinds(view, profile, target, clue, &touched)
+    if super::prospective::ProspectiveClue::new(view, profile, target, clue, &touched)
+        .team_signal_kinds()
         .contains(&super::move_kind::HGroupMoveKind::EightClueSave)
     {
         proposal.name_specific_kind(super::move_kind::HGroupMoveKind::EightClueSave);

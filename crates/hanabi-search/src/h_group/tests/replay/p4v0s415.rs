@@ -18,11 +18,7 @@ use crate::{
         move_kind::HGroupMoveKind,
         perspective::{PerspectiveProjector, ProspectiveTransition},
         play_order::ordered_playable_cards,
-        prospective::{
-            compiled_prospective_clue, projected_h_group_replay, prospective_clue_hazard,
-            prospective_clue_primary_interpretation, prospective_clue_signal_kinds,
-            prospective_clue_view,
-        },
+        prospective::{ProspectiveClue, projected_h_group_replay, prospective_clue_view},
         replay_memo::replay_h_group_inner,
     },
 };
@@ -352,25 +348,14 @@ fn elimination_finesse_is_admitted_and_understood_by_its_owner() {
             .any(|candidate| candidate.action == Action::Clue { target, clue })
     );
     assert_eq!(
-        prospective_clue_hazard(
-            &view,
-            HGroupProfile::Max,
-            target,
-            CardId::new(33),
-            clue,
-            &[CardId::new(33)],
-            false
-        ),
+        ProspectiveClue::new(&view, HGroupProfile::Max, target, clue, &[CardId::new(33)])
+            .hazard(CardId::new(33), false),
         None
     );
-    let interpretation = prospective_clue_primary_interpretation(
-        &view,
-        HGroupProfile::Max,
-        target,
-        clue,
-        &[CardId::new(33)],
-    )
-    .unwrap();
+    let interpretation =
+        ProspectiveClue::new(&view, HGroupProfile::Max, target, clue, &[CardId::new(33)])
+            .primary_interpretation()
+            .unwrap();
     assert!(interpretation.hypotheses.iter().any(|hypothesis| {
         hypothesis.connection_steps.iter().any(|step| {
             step.actor == BOB
@@ -557,15 +542,14 @@ fn move_ten_admits_the_direct_rank_three_play_clue() {
         target: DONALD,
         clue: Clue::Rank(Rank::Three),
     };
-    let hazard = prospective_clue_hazard(
+    let hazard = ProspectiveClue::new(
         deductions.view(),
         HGroupProfile::Max,
         DONALD,
-        CardId::new(18),
         Clue::Rank(Rank::Three),
         &[CardId::new(18)],
-        true,
-    );
+    )
+    .hazard(CardId::new(18), true);
     let mut after = state.clone();
     after
         .apply(expected)
@@ -682,13 +666,14 @@ fn reviewed_load_clue_rewinds_priority_before_good_touch() {
         Some(Card::new(Suit::Blue, Rank::Four))
     );
     for clue in [Clue::Suit(Suit::Blue), Clue::Rank(Rank::Four)] {
-        let snapshot = crate::h_group::prospective::compiled_prospective_clue(
+        let snapshot = crate::h_group::prospective::ProspectiveClue::new(
             d.view(),
             HGroupProfile::Max,
             target,
             clue,
             &touched,
         )
+        .compile()
         .unwrap();
         let bob = snapshot.projection(target).unwrap();
         assert!(
@@ -715,15 +700,14 @@ fn reviewed_load_clue_rewinds_priority_before_good_touch() {
         );
         assert!(!bob.inferred.playable_now.contains(&CardId::new(7)));
         assert_eq!(
-            crate::h_group::prospective::prospective_clue_hazard(
+            crate::h_group::prospective::ProspectiveClue::new(
                 d.view(),
                 HGroupProfile::Max,
                 target,
-                touched[0],
                 clue,
-                &touched,
-                true
-            ),
+                &touched
+            )
+            .hazard(touched[0], true),
             None
         );
         assert!(
@@ -1400,15 +1384,14 @@ fn recognizes_expert_replay_layered_reverse_finesse() {
     let view = state
         .view_for(state.current_player())
         .expect("current player exists");
-    let hazard = prospective_clue_hazard(
+    let hazard = ProspectiveClue::new(
         &view,
         HGroupProfile::Max,
         ALICE,
-        CardId::new(2),
         Clue::Suit(Suit::Yellow),
         &[CardId::new(2)],
-        true,
-    );
+    )
+    .hazard(CardId::new(2), true);
     assert_eq!(hazard, None);
 
     let deductions = LogicalDeductions::new(view).expect("valid deductions");
@@ -1427,15 +1410,14 @@ fn recognizes_expert_replay_queued_yellow_three() {
     let view = state
         .view_for(state.current_player())
         .expect("current player exists");
-    let hazard = prospective_clue_hazard(
+    let hazard = ProspectiveClue::new(
         &view,
         HGroupProfile::Max,
         CATHY,
-        CardId::new(16),
         Clue::Suit(Suit::Yellow),
         &[CardId::new(10), CardId::new(16)],
-        true,
-    );
+    )
+    .hazard(CardId::new(16), true);
     let after = prospective_clue_view(
         &view,
         CATHY,
@@ -1450,13 +1432,14 @@ fn recognizes_expert_replay_queued_yellow_three() {
         hazard,
         None,
         "signals={:?}; inferred={recipient_inferred:#?}; replay={recipient_replay:#?}",
-        prospective_clue_signal_kinds(
+        ProspectiveClue::new(
             &view,
             HGroupProfile::Max,
             CATHY,
             Clue::Suit(Suit::Yellow),
-            &[CardId::new(10), CardId::new(16)],
+            &[CardId::new(10), CardId::new(16)]
         )
+        .signal_kinds()
     );
 
     let deductions = LogicalDeductions::new(view).expect("valid deductions");
@@ -1592,15 +1575,14 @@ fn recognizes_expert_replay_priority_blue_three_line() {
         "{recipient:#?}"
     );
     assert_eq!(
-        prospective_clue_hazard(
+        ProspectiveClue::new(
             deductions.view(),
             HGroupProfile::Max,
             DONALD,
-            CardId::new(18),
             Clue::Rank(Rank::Three),
-            &[CardId::new(18)],
-            true,
-        ),
+            &[CardId::new(18)]
+        )
+        .hazard(CardId::new(18), true),
         None,
         "{recipient:#?}"
     );
@@ -1684,13 +1666,14 @@ fn optimal_replay_move_26_compares_clarity_and_team_tempo() {
     };
     // Cathy's Priority r5 has already left her hand. It cannot turn this
     // later 5 clue into a Load Clue repairing that completed promise.
-    let compiled = compiled_prospective_clue(
+    let compiled = ProspectiveClue::new(
         deductions.view(),
         HGroupProfile::Max,
         CATHY,
         Clue::Rank(Rank::Five),
         &[CardId::new(10)],
     )
+    .compile()
     .unwrap();
     let recipient = compiled.projection(CATHY).unwrap();
     assert!(!recipient.inferred.signals.iter().any(|signal| {
@@ -1792,15 +1775,14 @@ fn recognizes_expert_replay_rank_four_fill_in_after_green_fix() {
             && card.identities == IdentitySet::singleton(Card::new(Suit::Green, Rank::Four))
     }));
     assert_eq!(
-        prospective_clue_hazard(
+        ProspectiveClue::new(
             deductions.view(),
             HGroupProfile::Max,
             ALICE,
-            CardId::new(3),
             Clue::Rank(Rank::Four),
-            &[CardId::new(3)],
-            false,
-        ),
+            &[CardId::new(3)]
+        )
+        .hazard(CardId::new(3), false),
         None,
         "recipient={recipient:#?}; replay={projected_replay:#?}"
     );

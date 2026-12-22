@@ -15,10 +15,7 @@ use crate::{
         move_kind::HGroupMoveKind,
         perspective::{PerspectiveProjector, ProspectiveTransition},
         plan::SavePrincipleViolation,
-        prospective::{
-            prospective_clue_hazard, prospective_clue_primary_interpretation,
-            prospective_clue_view, prospective_play_view, prospective_team_clue_signal_kinds,
-        },
+        prospective::{ProspectiveClue, prospective_clue_view, prospective_play_view},
         replay_memo::replay_h_group_inner,
     },
 };
@@ -41,13 +38,14 @@ fn turn_nineteen_bluff_requires_the_reactors_response() {
             .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
             .map(|card| card.id)
             .collect::<Vec<_>>();
-        let compiled = crate::h_group::prospective::compiled_prospective_clue(
+        let compiled = crate::h_group::prospective::ProspectiveClue::new(
             d.view(),
             HGroupProfile::Max,
             target,
             clue,
             &touched,
         )
+        .compile()
         .unwrap();
         let donald = compiled.projection(DONALD).unwrap();
         let blind = CardId::new(23);
@@ -2275,29 +2273,14 @@ fn move_four_recognizes_the_visible_blue_continuation() {
         .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
         .map(|card| card.id)
         .collect::<Vec<_>>();
-    let signals = prospective_team_clue_signal_kinds(
-        deductions.view(),
-        HGroupProfile::Max,
-        CATHY,
-        clue,
-        &touched,
-    );
-    let primary = prospective_clue_primary_interpretation(
-        deductions.view(),
-        HGroupProfile::Max,
-        CATHY,
-        clue,
-        &touched,
-    );
-    let hazard = prospective_clue_hazard(
-        deductions.view(),
-        HGroupProfile::Max,
-        CATHY,
-        CardId::new(11),
-        clue,
-        &touched,
-        false,
-    );
+    let signals =
+        ProspectiveClue::new(deductions.view(), HGroupProfile::Max, CATHY, clue, &touched)
+            .team_signal_kinds();
+    let primary =
+        ProspectiveClue::new(deductions.view(), HGroupProfile::Max, CATHY, clue, &touched)
+            .primary_interpretation();
+    let hazard = ProspectiveClue::new(deductions.view(), HGroupProfile::Max, CATHY, clue, &touched)
+        .hazard(CardId::new(11), false);
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
 
     assert!(
@@ -2561,13 +2544,14 @@ fn reviewed_turn_twenty_seven_counts_givers_known_duplicate() {
         .filter(|c| c.identity.is_some_and(|id| id.rank == Rank::One))
         .map(|c| c.id)
         .collect::<Vec<_>>();
-    let compiled = crate::h_group::prospective::compiled_prospective_clue(
+    let compiled = crate::h_group::prospective::ProspectiveClue::new(
         d.view(),
         HGroupProfile::Max,
         ALICE,
         Clue::Rank(Rank::One),
         &touched,
     )
+    .compile()
     .unwrap();
     for (knows, expected) in [(true, 1), (false, 2)] {
         let mut prior = notes.clone();
@@ -2744,13 +2728,14 @@ fn reviewed_purple_play_with_known_duplicate_collateral() {
         .unwrap();
     for view in [state.view_for(BOB).unwrap(), projected.view().clone()] {
         let clue = Clue::Suit(Suit::Purple);
-        let compiled = crate::h_group::prospective::compiled_prospective_clue(
+        let compiled = crate::h_group::prospective::ProspectiveClue::new(
             &view,
             HGroupProfile::Max,
             CATHY,
             clue,
             &[CardId::new(22), CardId::new(30)],
         )
+        .compile()
         .unwrap();
         let d = LogicalDeductions::new(view).unwrap();
         let replay = replay_h_group(&d, HGroupProfile::Max);

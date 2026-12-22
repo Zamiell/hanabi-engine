@@ -91,13 +91,14 @@ fn reviewed_red_line_save_credits_negative_information_play() {
             .unwrap();
         let before = infer_h_group_from_replay(&before.0, before.1, HGroupProfile::Max);
         assert!(!before.playable_now.contains(&r4));
-        let after = super::super::prospective::compiled_prospective_clue(
+        let after = super::super::prospective::ProspectiveClue::new(
             &view,
             HGroupProfile::Max,
             target,
             Clue::Rank(Rank::Five),
             &touched,
         )
+        .compile()
         .unwrap()
         .projection(target)
         .unwrap();

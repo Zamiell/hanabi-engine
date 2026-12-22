@@ -13,11 +13,7 @@ use crate::{
         model::{HGroupClueKind, PerspectiveDepth},
         move_kind::HGroupMoveKind,
         perspective::{PerspectiveProjector, ProspectiveTransition},
-        prospective::{
-            projected_h_group_replay, prospective_clue_hazard,
-            prospective_clue_primary_interpretation, prospective_clue_view,
-            prospective_team_clue_signal_kinds,
-        },
+        prospective::{ProspectiveClue, projected_h_group_replay, prospective_clue_view},
     },
 };
 
@@ -383,13 +379,14 @@ fn counterfactual_finesse_checks_the_rest_of_alices_hand() {
         let interpretation = |fixture: &HanabiLiveReplay| {
             let state = position(fixture, 36);
             let view = state.view_for(DONALD).unwrap();
-            crate::h_group::prospective::prospective_clue_primary_interpretation(
+            crate::h_group::prospective::ProspectiveClue::new(
                 &view,
                 HGroupProfile::Max,
                 BOB,
                 Clue::Suit(Suit::Yellow),
                 &[CardId::new(28)],
             )
+            .primary_interpretation()
             .unwrap()
             .focus_identities
         };
@@ -508,8 +505,8 @@ fn move_forty_discards_before_the_green_finesse() {
         .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
         .map(|card| card.id)
         .collect::<Vec<_>>();
-    let interpretation =
-        prospective_clue_primary_interpretation(&view, HGroupProfile::Max, target, clue, &touched);
+    let interpretation = ProspectiveClue::new(&view, HGroupProfile::Max, target, clue, &touched)
+        .primary_interpretation();
     let interpretation = interpretation.expect("recipient recognizes the green clue");
     assert_eq!(interpretation.kind, HGroupClueKind::Play);
     assert_eq!(interpretation.focus, CardId::new(23));
@@ -634,29 +631,27 @@ fn move_two_keeps_the_valid_but_stalled_purple_line() {
                 .contains(Card::new(Suit::Green, Rank::Two)),
         "Bob retains the correlated green-1/green-2 promise from Alice's opening clue",
     );
-    let hazard = prospective_clue_hazard(
+    let hazard = ProspectiveClue::new(
         deductions.view(),
         HGroupProfile::Max,
         ALICE,
-        CardId::new(0),
         Clue::Suit(Suit::Purple),
         &[CardId::new(0)],
-        false,
-    );
+    )
+    .hazard(CardId::new(0), false);
     assert_eq!(
         hazard, None,
         "purple to Alice is a convention-valid Layered Finesse",
     );
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
-    let rank_two_hazard = prospective_clue_hazard(
+    let rank_two_hazard = ProspectiveClue::new(
         deductions.view(),
         HGroupProfile::Max,
         DONALD,
-        CardId::new(13),
         Clue::Rank(Rank::Two),
         &[CardId::new(13)],
-        false,
-    );
+    )
+    .hazard(CardId::new(13), false);
     let mut rank_two_state = state.clone();
     rank_two_state
         .apply(Action::Clue {
@@ -734,13 +729,14 @@ fn move_two_distinguishes_bluff_from_clandestine_finesse() {
             .filter(|card| card.identity.is_some_and(|identity| clue.matches(identity)))
             .map(|card| card.id)
             .collect::<Vec<_>>();
-        prospective_team_clue_signal_kinds(
+        ProspectiveClue::new(
             deductions.view(),
             HGroupProfile::Max,
             target,
             clue,
             &touched,
         )
+        .team_signal_kinds()
     };
     let red_signals = signal_kinds(red);
     let two_signals = signal_kinds(two);
@@ -1159,22 +1155,22 @@ fn move_six_admits_the_blue_stacked_ejection() {
         clue: Clue::Suit(Suit::Blue),
     };
     let touched = vec![CardId::new(12)];
-    let signals = prospective_team_clue_signal_kinds(
+    let signals = ProspectiveClue::new(
         deductions.view(),
         HGroupProfile::Max,
         DONALD,
         Clue::Suit(Suit::Blue),
         &touched,
-    );
-    let hazard = prospective_clue_hazard(
+    )
+    .team_signal_kinds();
+    let hazard = ProspectiveClue::new(
         deductions.view(),
         HGroupProfile::Max,
         DONALD,
-        CardId::new(12),
         Clue::Suit(Suit::Blue),
         &touched,
-        false,
-    );
+    )
+    .hazard(CardId::new(12), false);
 
     assert!(
         signals.contains(&HGroupMoveKind::StackedEjection),

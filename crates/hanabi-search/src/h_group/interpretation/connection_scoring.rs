@@ -98,13 +98,14 @@ pub(super) fn play_clue_score(
             })
             .collect::<Vec<_>>();
         if !lower_touches.is_empty() {
-            let compiled = crate::h_group::prospective::compiled_prospective_clue(
+            let compiled = crate::h_group::prospective::ProspectiveClue::new(
                 view,
                 profile,
                 target,
                 clue,
                 clue_touched,
-            );
+            )
+            .compile();
             // A genuinely new connector still needs an Out-of-Order Fix.
             // Recipient-known trash is not a connector: use the same compiled
             // owner knowledge as common Good Touch validation, not its face.

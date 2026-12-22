@@ -17,8 +17,7 @@ use crate::{
         move_kind::HGroupMoveKind,
         perspective::{PerspectiveProjector, ProspectiveTransition},
         prospective::{
-            projected_h_group_replay, prospective_clue_hazard, prospective_clue_signal_kinds,
-            prospective_clue_view, prospective_play_view, prospective_team_clue_signal_kinds,
+            ProspectiveClue, projected_h_group_replay, prospective_clue_view, prospective_play_view,
         },
         rules::HGroupRuleId,
         transition::MutationDomain,
@@ -120,29 +119,30 @@ fn move_fourteen_admits_blue_to_donald() {
         .map(|card| card.id)
         .collect::<Vec<_>>();
     let focus = *touched.last().expect("blue clue touches Donald");
-    let hazard = prospective_clue_hazard(
-        deductions.view(),
-        HGroupProfile::Max,
-        DONALD,
-        focus,
-        Clue::Suit(Suit::Blue),
-        &touched,
-        false,
-    );
-    let signals = prospective_team_clue_signal_kinds(
+    let hazard = ProspectiveClue::new(
         deductions.view(),
         HGroupProfile::Max,
         DONALD,
         Clue::Suit(Suit::Blue),
         &touched,
-    );
-    let recipient_signals = prospective_clue_signal_kinds(
+    )
+    .hazard(focus, false);
+    let signals = ProspectiveClue::new(
         deductions.view(),
         HGroupProfile::Max,
         DONALD,
         Clue::Suit(Suit::Blue),
         &touched,
-    );
+    )
+    .team_signal_kinds();
+    let recipient_signals = ProspectiveClue::new(
+        deductions.view(),
+        HGroupProfile::Max,
+        DONALD,
+        Clue::Suit(Suit::Blue),
+        &touched,
+    )
+    .signal_kinds();
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
 
     assert!(
@@ -1242,13 +1242,14 @@ fn move_twenty_five_treats_rank_five_as_a_five_chop_move() {
         clue: Clue::Rank(Rank::Five),
     };
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
-    let kinds = prospective_clue_signal_kinds(
+    let kinds = ProspectiveClue::new(
         deductions.view(),
         HGroupProfile::Max,
         DONALD,
         Clue::Rank(Rank::Five),
         &[CardId::new(21), CardId::new(29)],
-    );
+    )
+    .signal_kinds();
     let after_five = prospective_clue_view(
         deductions.view(),
         DONALD,

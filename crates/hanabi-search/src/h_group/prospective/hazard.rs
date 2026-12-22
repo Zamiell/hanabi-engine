@@ -1,34 +1,180 @@
 //! Connection hazards a prospective clue creates for its recipient and the
 //! other players.
-
 use super::{
-    Action, Card, CardId, Clue, ConnectionObligation, HGroupInferences, HGroupMoveKind,
-    HGroupProfile, HGroupState, IdentitySet, PerspectiveDepth, PerspectiveProjector, PlayerId,
-    PlayerView, ProspectiveTransition, TeamConventionSnapshot, compiled_baseline_team,
-    compiled_prospective_clue, infer_h_group_from_replay, is_playable_now,
-    prospective_baseline_projection, prospective_clue_view, replay_identity_is_queued,
+    Action, Card, CardId, ConnectionObligation, HGroupInferences, HGroupMoveKind, HGroupProfile,
+    HGroupState, IdentitySet, PerspectiveDepth, PerspectiveProjector, PlayerId, PlayerView,
+    ProspectiveTransition, TeamConventionSnapshot, compiled_baseline_team,
+    infer_h_group_from_replay, is_playable_now, prospective_baseline_projection,
+    prospective_clue_view, replay_identity_is_queued,
 };
-use crate::h_group::{self, identity::sight_of};
+use crate::h_group::{self, identity::sight_of, prospective::ProspectiveClue};
 
-pub(in crate::h_group) fn prospective_clue_has_unsafe_connection(
-    source: &PlayerView,
-    profile: HGroupProfile,
-    target: PlayerId,
-    focus: CardId,
-    clue: Clue,
-    touched: &[CardId],
-    expect_immediate_focus: bool,
-) -> bool {
-    let hazard = prospective_clue_hazard(
-        source,
-        profile,
-        target,
-        focus,
-        clue,
-        touched,
-        expect_immediate_focus,
-    );
-    hazard.is_some()
+impl ProspectiveClue<'_> {
+    pub(in crate::h_group) fn has_unsafe_connection(
+        self,
+        focus: CardId,
+        expect_immediate_focus: bool,
+    ) -> bool {
+        let hazard = self.hazard(focus, expect_immediate_focus);
+        hazard.is_some()
+    }
+
+    /// A clue may create a play by leaving a newly locked recipient at zero
+    /// tokens, rather than by immediately promising its focus. Use the ordinary
+    /// recipient policy at their actual arrival; never fill unknown draws.
+    /// <https://hanabi.github.io/level-9/#the-anxiety-play-forcing-a-locked-player-to-play>
+    pub(in crate::h_group) fn anxiety_play(self) -> Option<CardId> {
+        let Self {
+            source,
+            profile,
+            target,
+            clue,
+            touched,
+        } = self;
+
+        if source.clue_tokens != 1
+            || !h_group::rules::rule_enabled(profile, h_group::rules::HGroupRuleId::Stalling)
+        {
+            return None;
+        }
+        let after = prospective_clue_view(source, target, clue, touched);
+        let arrival = project_recipient_arrival(&after, profile, target, touched)?;
+        let projection = arrival.projection(target)?;
+        let Action::Play(card) =
+            h_group::decision::select_h_group_action(&projection.deductions, profile)?
+        else {
+            return None;
+        };
+        (projection.inferred.card(card).is_some_and(|note| {
+            note.play_obligation == Some(h_group::model::HGroupPlayObligation::Anxiety)
+        }) && sight_of(source, card)
+            .is_seen_as(|identity| is_playable_now(projection.deductions.view(), identity)))
+        .then_some(card)
+    }
+
+    pub(in crate::h_group) fn hazard(
+        self,
+        focus: CardId,
+        expect_immediate_focus: bool,
+    ) -> Option<ProspectiveClueHazard> {
+        let Self { source, target, .. } = self;
+        let Some(snapshot) = self.compile() else {
+            return Some(ProspectiveClueHazard::ProjectionFailed);
+        };
+        let Some(initial_recipient) = snapshot.team.projection(target) else {
+            return Some(ProspectiveClueHazard::ProjectionFailed);
+        };
+        let Some(baseline) = prospective_baseline_projection(source, self.profile, target) else {
+            return Some(ProspectiveClueHazard::ProjectionFailed);
+        };
+        let arrival = (expect_immediate_focus
+            && snapshot.after.current_player != target
+            && !initial_recipient.inferred.playable_now.contains(&focus))
+        .then(|| project_recipient_arrival(&snapshot.after, self.profile, target, self.touched))
+        .flatten();
+        let team = arrival.as_ref().unwrap_or(&snapshot.team);
+        let after_clue = &team.source;
+        let Some(recipient) = team.projection(target) else {
+            return Some(ProspectiveClueHazard::ProjectionFailed);
+        };
+        let replay = &recipient.replay;
+        let inferred = &recipient.inferred;
+        let intervening_bluff = has_intervening_bluff(source, &snapshot.team, target, focus);
+        if let Some(hazard) = recipient_projection_hazard(
+            RecipientProjectionComparison {
+                source: arrival.as_ref().map_or(source, |_| after_clue),
+                replay,
+                inferred,
+                baseline: &baseline.replay,
+                baseline_inferred: &baseline.inferred,
+            },
+            focus,
+            expect_immediate_focus,
+            intervening_bluff,
+        ) {
+            return Some(hazard);
+        }
+        // Candidate safety must use the recipient's resolved action note, not the
+        // raw set of every clue-time branch. A rank clue can initially admit both
+        // direct and delayed identities, then settle to its sole direct play after
+        // connection validation. Treating a discarded delayed branch as a live
+        // Good Touch promise incorrectly rejects the direct clue as duplication.
+        let (new_play_identities, new_connection_cards) = prospective_new_good_touch_identities(
+            source,
+            replay,
+            inferred,
+            target,
+            focus,
+            arrival.is_some(),
+        );
+        let Some(duplicates_existing_promise) = duplicates_good_touch_superposition(
+            source,
+            self.profile,
+            focus,
+            new_play_identities,
+            &new_connection_cards,
+        ) else {
+            return Some(ProspectiveClueHazard::ProjectionFailed);
+        };
+        if duplicates_existing_promise {
+            // Good Touch reserves every delayed branch of a clue's convention
+            // superposition, not just the focus card's visible face in the
+            // giver's hand. Immediate multi-1 alternatives are not independent
+            // identity promises. An unresolved promise in the giver's own hand is
+            // exempt because the recipient sees its identity and resolves the
+            // correlation. Once the giver also knows its exact identity, however,
+            // Good Touch forbids creating the same promise in another hand.
+            // Source: https://hanabi.github.io/level-1/#good-touch-principle
+            return Some(ProspectiveClueHazard::DuplicateGoodTouchPromise);
+        }
+        if expect_immediate_focus
+            && sight_of(source, focus).is_seen_as(|identity| is_playable_now(source, identity))
+            && recipient_follow_up_is_unsafe(source, after_clue, self.profile, target, focus)
+        {
+            return Some(ProspectiveClueHazard::RecipientWrongConnection);
+        }
+        if other_player_projection_is_unsafe(source, after_clue, self.profile, target, team) {
+            return Some(ProspectiveClueHazard::OtherPlayerWrongPromise);
+        }
+        // Good Touch includes connectors, not only the focused identity. A
+        // Finesse must not make one player play a card while this same clue
+        // touches a different, useful copy in the recipient's hand.
+        // https://hanabi.github.io/beginner/good-touch-principle/
+        if replay.pending_connections.iter().any(|connection| {
+            connection.focus == focus
+                && (arrival.is_none() || new_play_identities.contains(connection.focus_identity))
+                && is_new_connection(connection, &baseline.replay)
+                && self.touched.iter().any(|card| {
+                    !connection.cards.contains(card)
+                    && source.identity(*card) == Some(connection.expected)
+                    // A collateral card the recipient knows is trash carries
+                    // no competing play promise. Keep checking genuinely new
+                    // duplicate promises, using pre-clue Good Touch evidence.
+                    && !recipient.knows_trash(*card, &baseline.replay.promptable())
+                })
+        }) {
+            return Some(ProspectiveClueHazard::DuplicateGoodTouchPromise);
+        }
+        if self.touched.len() <= 1 {
+            return None;
+        }
+        replay
+            .pending_connections
+            .iter()
+            .filter(|connection| connection.focus == focus)
+            .filter(|connection| {
+                arrival.is_none() || new_play_identities.contains(connection.focus_identity)
+            })
+            .filter(|connection| is_new_connection(connection, &baseline.replay))
+            .any(|connection| {
+                connection.cards.iter().copied().any(|card| {
+                    sight_of(source, card).is_seen_as(|actual| {
+                        actual != connection.expected && !is_playable_now(source, actual)
+                    })
+                })
+            })
+            .then_some(ProspectiveClueHazard::FalseConnectionIdentity)
+    }
 }
 
 thread_local! {
@@ -90,37 +236,6 @@ pub(in crate::h_group) fn project_recipient_arrival(
         position = after;
     }
     None
-}
-
-/// A clue may create a play by leaving a newly locked recipient at zero
-/// tokens, rather than by immediately promising its focus. Use the ordinary
-/// recipient policy at their actual arrival; never fill unknown draws.
-/// <https://hanabi.github.io/level-9/#the-anxiety-play-forcing-a-locked-player-to-play>
-pub(in crate::h_group) fn prospective_anxiety_play(
-    source: &PlayerView,
-    profile: HGroupProfile,
-    target: PlayerId,
-    clue: Clue,
-    touched: &[CardId],
-) -> Option<CardId> {
-    if source.clue_tokens != 1
-        || !h_group::rules::rule_enabled(profile, h_group::rules::HGroupRuleId::Stalling)
-    {
-        return None;
-    }
-    let after = prospective_clue_view(source, target, clue, touched);
-    let arrival = project_recipient_arrival(&after, profile, target, touched)?;
-    let projection = arrival.projection(target)?;
-    let Action::Play(card) =
-        h_group::decision::select_h_group_action(&projection.deductions, profile)?
-    else {
-        return None;
-    };
-    (projection.inferred.card(card).is_some_and(|note| {
-        note.play_obligation == Some(h_group::model::HGroupPlayObligation::Anxiety)
-    }) && sight_of(source, card)
-        .is_seen_as(|identity| is_playable_now(projection.deductions.view(), identity)))
-    .then_some(card)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -280,137 +395,6 @@ fn has_intervening_bluff(
                 })
             })
         })
-}
-
-pub(in crate::h_group) fn prospective_clue_hazard(
-    source: &PlayerView,
-    profile: HGroupProfile,
-    target: PlayerId,
-    focus: CardId,
-    clue: Clue,
-    touched: &[CardId],
-    expect_immediate_focus: bool,
-) -> Option<ProspectiveClueHazard> {
-    let Some(snapshot) = compiled_prospective_clue(source, profile, target, clue, touched) else {
-        return Some(ProspectiveClueHazard::ProjectionFailed);
-    };
-    let Some(initial_recipient) = snapshot.team.projection(target) else {
-        return Some(ProspectiveClueHazard::ProjectionFailed);
-    };
-    let Some(baseline) = prospective_baseline_projection(source, profile, target) else {
-        return Some(ProspectiveClueHazard::ProjectionFailed);
-    };
-    let arrival = (expect_immediate_focus
-        && snapshot.after.current_player != target
-        && !initial_recipient.inferred.playable_now.contains(&focus))
-    .then(|| project_recipient_arrival(&snapshot.after, profile, target, touched))
-    .flatten();
-    let team = arrival.as_ref().unwrap_or(&snapshot.team);
-    let after_clue = &team.source;
-    let Some(recipient) = team.projection(target) else {
-        return Some(ProspectiveClueHazard::ProjectionFailed);
-    };
-    let replay = &recipient.replay;
-    let inferred = &recipient.inferred;
-    let intervening_bluff = has_intervening_bluff(source, &snapshot.team, target, focus);
-    if let Some(hazard) = recipient_projection_hazard(
-        RecipientProjectionComparison {
-            source: if arrival.is_some() {
-                after_clue
-            } else {
-                source
-            },
-            replay,
-            inferred,
-            baseline: &baseline.replay,
-            baseline_inferred: &baseline.inferred,
-        },
-        focus,
-        expect_immediate_focus,
-        intervening_bluff,
-    ) {
-        return Some(hazard);
-    }
-    // Candidate safety must use the recipient's resolved action note, not the
-    // raw set of every clue-time branch. A rank clue can initially admit both
-    // direct and delayed identities, then settle to its sole direct play after
-    // connection validation. Treating a discarded delayed branch as a live
-    // Good Touch promise incorrectly rejects the direct clue as duplication.
-    let (new_play_identities, new_connection_cards) = prospective_new_good_touch_identities(
-        source,
-        replay,
-        inferred,
-        target,
-        focus,
-        arrival.is_some(),
-    );
-    let Some(duplicates_existing_promise) = duplicates_good_touch_superposition(
-        source,
-        profile,
-        focus,
-        new_play_identities,
-        &new_connection_cards,
-    ) else {
-        return Some(ProspectiveClueHazard::ProjectionFailed);
-    };
-    if duplicates_existing_promise {
-        // Good Touch reserves every delayed branch of a clue's convention
-        // superposition, not just the focus card's visible face in the
-        // giver's hand. Immediate multi-1 alternatives are not independent
-        // identity promises. An unresolved promise in the giver's own hand is
-        // exempt because the recipient sees its identity and resolves the
-        // correlation. Once the giver also knows its exact identity, however,
-        // Good Touch forbids creating the same promise in another hand.
-        // Source: https://hanabi.github.io/level-1/#good-touch-principle
-        return Some(ProspectiveClueHazard::DuplicateGoodTouchPromise);
-    }
-    if expect_immediate_focus
-        && sight_of(source, focus).is_seen_as(|identity| is_playable_now(source, identity))
-        && recipient_follow_up_is_unsafe(source, after_clue, profile, target, focus)
-    {
-        return Some(ProspectiveClueHazard::RecipientWrongConnection);
-    }
-    if other_player_projection_is_unsafe(source, after_clue, profile, target, team) {
-        return Some(ProspectiveClueHazard::OtherPlayerWrongPromise);
-    }
-    // Good Touch includes connectors, not only the focused identity. A
-    // Finesse must not make one player play a card while this same clue
-    // touches a different, useful copy in the recipient's hand.
-    // https://hanabi.github.io/beginner/good-touch-principle/
-    if replay.pending_connections.iter().any(|connection| {
-        connection.focus == focus
-            && (arrival.is_none() || new_play_identities.contains(connection.focus_identity))
-            && is_new_connection(connection, &baseline.replay)
-            && touched.iter().any(|card| {
-                !connection.cards.contains(card)
-                    && source.identity(*card) == Some(connection.expected)
-                    // A collateral card the recipient knows is trash carries
-                    // no competing play promise. Keep checking genuinely new
-                    // duplicate promises, using pre-clue Good Touch evidence.
-                    && !recipient.knows_trash(*card, &baseline.replay.promptable())
-            })
-    }) {
-        return Some(ProspectiveClueHazard::DuplicateGoodTouchPromise);
-    }
-    if touched.len() <= 1 {
-        return None;
-    }
-    replay
-        .pending_connections
-        .iter()
-        .filter(|connection| connection.focus == focus)
-        .filter(|connection| {
-            arrival.is_none() || new_play_identities.contains(connection.focus_identity)
-        })
-        .filter(|connection| is_new_connection(connection, &baseline.replay))
-        .any(|connection| {
-            connection.cards.iter().copied().any(|card| {
-                sight_of(source, card).is_seen_as(|actual| {
-                    actual != connection.expected && !is_playable_now(source, actual)
-                })
-            })
-        })
-        .then_some(ProspectiveClueHazard::FalseConnectionIdentity)
 }
 
 /// Checks the deterministic continuation immediately implied by a direct Play

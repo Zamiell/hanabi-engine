@@ -1,9 +1,9 @@
 use super::{
     Action, ClueProposal, CluePurpose, ClueRecognition, ConventionRejectionReason, HGroupClueKind,
     HGroupMoveKind, HGroupProfile, HGroupState, LogicalDeductions, PlayerView,
-    RejectedConventionAction, chop, focus, prospective_team_clue_signal_kinds,
+    RejectedConventionAction, chop, focus,
 };
-use crate::h_group::hand::touched_cards;
+use crate::h_group::{hand::touched_cards, prospective::ProspectiveClue};
 
 /// Classifies every legal clue excluded from the convention action set.
 /// Candidate generation remains the source of admissibility; this pass makes
@@ -79,10 +79,10 @@ pub(in crate::h_group) fn recipient_replay_assessment(
         return ClueRecognition::GeneratorProof;
     };
     let touched = touched_cards(view, target, clue);
-    let signals = prospective_team_clue_signal_kinds(view, profile, target, clue, &touched);
-    let interpretation = super::super::prospective::prospective_clue_primary_interpretation(
-        view, profile, target, clue, &touched,
-    );
+    let signals = ProspectiveClue::new(view, profile, target, clue, &touched).team_signal_kinds();
+    let interpretation =
+        super::super::prospective::ProspectiveClue::new(view, profile, target, clue, &touched)
+            .primary_interpretation();
     if let Some(meaning) = &interpretation {
         crate::diagnostics::record_meaning(view, candidate.action, meaning);
     }
@@ -106,10 +106,9 @@ pub(in crate::h_group) fn recipient_replay_assessment(
             )
         }),
         CluePurpose::Advanced if candidate.move_kind() == Some(HGroupMoveKind::AnxietyPlay) => {
-            super::super::prospective::prospective_anxiety_play(
-                view, profile, target, clue, &touched,
-            )
-            .is_some()
+            super::super::prospective::ProspectiveClue::new(view, profile, target, clue, &touched)
+                .anxiety_play()
+                .is_some()
         }
         CluePurpose::Advanced => !signals.is_empty(),
     };

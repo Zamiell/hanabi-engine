@@ -29,7 +29,8 @@ mod play_safety;
 mod snapshot;
 mod subjective;
 
-pub(super) use hazard::*;
+#[cfg(test)]
+pub(super) use hazard::project_recipient_arrival;
 pub(super) use play_safety::*;
 pub(super) use snapshot::*;
 pub(super) use subjective::*;
@@ -58,30 +59,19 @@ mod tests {
 
         with_prospective_analysis_cache(&source, HGroupProfile::Max, || {
             PROSPECTIVE_SNAPSHOT_REDUCTIONS.with(|count| count.set(0));
-            let _ =
-                prospective_clue_signal_kinds(&source, HGroupProfile::Max, target, clue, &touched);
-            let _ = prospective_clue_hazard(
-                &source,
-                HGroupProfile::Max,
-                target,
-                focus,
-                clue,
-                &touched,
-                false,
-            );
+            let _ = ProspectiveClue::new(&source, HGroupProfile::Max, target, clue, &touched)
+                .signal_kinds();
+            let _ = ProspectiveClue::new(&source, HGroupProfile::Max, target, clue, &touched)
+                .hazard(focus, false);
             PROSPECTIVE_SNAPSHOT_REDUCTIONS.with(|count| assert_eq!(count.get(), 1));
-            let first =
-                compiled_prospective_clue(&source, HGroupProfile::Max, target, clue, &touched)
-                    .unwrap();
+            let first = ProspectiveClue::new(&source, HGroupProfile::Max, target, clue, &touched)
+                .compile()
+                .unwrap();
             let same_position = source.clone();
-            let second = compiled_prospective_clue(
-                &same_position,
-                HGroupProfile::Max,
-                target,
-                clue,
-                &touched,
-            )
-            .unwrap();
+            let second =
+                ProspectiveClue::new(&same_position, HGroupProfile::Max, target, clue, &touched)
+                    .compile()
+                    .unwrap();
             assert!(Rc::ptr_eq(
                 &first.projection(target).unwrap(),
                 &second.projection(target).unwrap()

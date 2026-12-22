@@ -1,6 +1,5 @@
 //! Hard convention requirements, urgent protection, and the predictable
 //! action that planning must respect.
-
 use hanabi_core::{Action, PlayerId, PlayerView, Rank};
 
 use super::{
@@ -24,8 +23,7 @@ use crate::{
         move_kind::HGroupMoveKind,
         perspective::ProspectiveTransition,
         prospective::{
-            projected_h_group_replay, prospective_clue_primary_kind,
-            prospective_play_has_unsafe_inference, prospective_team_clue_signal_kinds,
+            ProspectiveClue, projected_h_group_replay, prospective_play_has_unsafe_inference,
         },
         rules::{HGroupRuleId, rule_enabled},
     },
@@ -345,9 +343,10 @@ pub(super) fn candidate_is_lie_component_finesse(
         return false;
     };
     let touched = crate::h_group::hand::touched_cards(view, target, clue);
-    prospective_clue_primary_kind(view, profile, target, clue, &touched)
+    ProspectiveClue::new(view, profile, target, clue, &touched).primary_kind()
         == Some(HGroupClueKind::Unrecognized)
-        && prospective_team_clue_signal_kinds(view, profile, target, clue, &touched)
+        && ProspectiveClue::new(view, profile, target, clue, &touched)
+            .team_signal_kinds()
             .contains(&HGroupMoveKind::LieComponentFinesse)
 }
 
