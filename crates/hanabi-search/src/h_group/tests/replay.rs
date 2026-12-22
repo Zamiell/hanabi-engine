@@ -11,10 +11,10 @@ fn current_turn_nineteen_bluff_requires_the_reactors_response() {
     // connection after 4s to Donald. A teammate's imagined Self-Bluff cannot
     // replace that reading. 4s to Alice really does get Donald's r1 immediately.
     let replay = p4v0s1_before_turn8();
-    let state = replay.state_at_turn(18).unwrap();
-    let d = LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();
+    let state = position(replay, 19);
+    let d = actor_deductions(&state);
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
-    for (target, reacts) in [(PlayerId::new(3), false), (PlayerId::new(0), true)] {
+    for (target, reacts) in [(DONALD, false), (ALICE, true)] {
         let clue = Clue::Rank(Rank::Four);
         let action = Action::Clue { target, clue };
         let touched = d.view().hands[target.index()]
@@ -30,7 +30,7 @@ fn current_turn_nineteen_bluff_requires_the_reactors_response() {
             &touched,
         )
         .unwrap();
-        let donald = compiled.projection(PlayerId::new(3)).unwrap();
+        let donald = compiled.projection(DONALD).unwrap();
         let blind = CardId::new(23);
         let response = donald.inferred.playable_now.contains(&blind)
             || donald
@@ -54,9 +54,9 @@ fn current_turn_nineteen_bluff_requires_the_reactors_response() {
 fn first_seed_purple_four_progress_precedes_premature_protection() {
     // User-reviewed 2026-09-20, p4v0s1 turn 28, Donald's perspective.
     // The unseen r4 in Donald's hand and future draws must not enter this line.
-    let state = p4v0s1_before_turn18().state_at_turn(27).unwrap();
+    let state = position(p4v0s1_before_turn18(), 28);
     let analysis = crate::analyze_position(
-        &state.view_for(PlayerId::new(3)).unwrap(),
+        &state.view_for(DONALD).unwrap(),
         crate::SupportedConvention::HGroup(HGroupProfile::Max),
         crate::PlannerConfig {
             objective: crate::PlanningObjective::PerfectScore,
@@ -75,14 +75,14 @@ fn first_seed_purple_four_progress_precedes_premature_protection() {
         play,
         Action::Play(CardId::new(26)),
         Action::Clue {
-            target: PlayerId::new(2),
+            target: CATHY,
             clue: Clue::Suit(Suit::Purple),
         },
         Action::Play(CardId::new(22)),
         Action::Play(CardId::new(13)),
         Action::Discard(CardId::new(1)),
         Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Rank(Rank::Four),
         },
         Action::Discard(CardId::new(18)),
@@ -111,7 +111,7 @@ fn first_seed_purple_four_progress_precedes_premature_protection() {
 fn first_seed_safe_discharge_beats_surplus_discard() {
     // Human-reviewed turn 35: yellow obtains r4 + r5 for one clue with
     // no BDR; Cathy's face-unknown #18 is a safe discard, not a better plan.
-    let state = p4v0s1_before_turn18().state_at_turn(34).unwrap();
+    let state = position(p4v0s1_before_turn18(), 35);
     let view = state.view_for(state.current_player()).unwrap();
     let analysis = crate::analyze_position(
         &view,
@@ -123,7 +123,7 @@ fn first_seed_safe_discharge_beats_surplus_discard() {
     )
     .unwrap();
     let yellow = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Suit(Suit::Yellow),
     };
     let discard = Action::Discard(CardId::new(18));
@@ -147,10 +147,10 @@ fn first_seed_unknown_trash_discharge_and_unnecessary_push() {
     // Donald discharges #28, then Alice pushes #33 because r4 was directly
     // clueable. The older y4 already has a 4 clue; it is not a new benefit.
     let replay = p4v0s1_before_turn18();
-    let state = replay.state_at_turn(34).unwrap();
-    let d = LogicalDeductions::new(state.view_for(PlayerId::new(2)).unwrap()).unwrap();
+    let state = position(replay, 35);
+    let d = deductions_for(&state, CATHY);
     let action = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Suit(Suit::Yellow),
     };
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
@@ -158,12 +158,8 @@ fn first_seed_unknown_trash_discharge_and_unnecessary_push() {
         candidates.iter().any(|c| c.action == action),
         "{candidates:?}"
     );
-    let known_trash = prospective_clue_view(
-        d.view(),
-        PlayerId::new(0),
-        Clue::Suit(Suit::Blue),
-        &[CardId::new(36)],
-    );
+    let known_trash =
+        prospective_clue_view(d.view(), ALICE, Clue::Suit(Suit::Blue), &[CardId::new(36)]);
     let known = LogicalDeductions::new(known_trash).unwrap();
     assert!(
         !infer_h_group(&known, HGroupProfile::Max)
@@ -171,8 +167,8 @@ fn first_seed_unknown_trash_discharge_and_unnecessary_push() {
             .iter()
             .any(|s| s.turn == 34 && s.kind == HGroupMoveKind::UnknownTrashDischarge)
     );
-    let state = replay.state_at_turn(35).unwrap();
-    let d = LogicalDeductions::new(state.view_for(PlayerId::new(3)).unwrap()).unwrap();
+    let state = position(replay, 36);
+    let d = deductions_for(&state, DONALD);
     let notes = infer_h_group(&d, HGroupProfile::Max);
     assert!(
         notes
@@ -188,8 +184,8 @@ fn first_seed_unknown_trash_discharge_and_unnecessary_push() {
             .iter()
             .any(|s| s.turn == 34 && s.kind == HGroupMoveKind::UnknownTrashDischarge)
     );
-    let state = replay.state_at_turn(36).unwrap();
-    let d = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
+    let state = position(replay, 37);
+    let d = deductions_for(&state, ALICE);
     let notes = infer_h_group(&d, HGroupProfile::Max);
     assert!(
         notes
@@ -229,34 +225,34 @@ fn first_seed_unknown_trash_discharge_and_unnecessary_push() {
 fn first_seed_discharge_response_survives_bobs_projection() {
     // Same reviewed line, but Bob's hand is unavailable to the forecast.
     // Perspective changes must not lose the third-position demonstration.
-    let state = p4v0s1_before_turn18().state_at_turn(33).unwrap();
-    let view = state.view_for(PlayerId::new(1)).unwrap();
+    let state = position(p4v0s1_before_turn18(), 34);
+    let view = state.view_for(BOB).unwrap();
     let after_four = prospective_clue_view(
         &view,
-        PlayerId::new(0),
+        ALICE,
         Clue::Rank(Rank::Four),
         &[CardId::new(2), CardId::new(36)],
     );
     let after_yellow = ProspectiveTransition::symbolic_clue_by(
         &after_four,
-        PlayerId::new(2),
-        PlayerId::new(0),
+        CATHY,
+        ALICE,
         Clue::Suit(Suit::Yellow),
         &[CardId::new(2), CardId::new(29)],
     );
     let (d, replay) = PerspectiveProjector::new(&after_yellow, HGroupProfile::Max)
-        .project(PlayerId::new(3), PerspectiveDepth::NestedRecipients)
+        .project(DONALD, PerspectiveDepth::NestedRecipients)
         .unwrap();
     let notes = infer_h_group_from_replay(&d, replay, HGroupProfile::Max);
     assert!(notes.playable_now.contains(&CardId::new(28)), "{notes:?}");
     let after_play = prospective_play_view(
         &after_yellow,
-        PlayerId::new(3),
+        DONALD,
         CardId::new(28),
         Card::new(Suit::Red, Rank::Four),
     );
     let (d, replay) = PerspectiveProjector::new(&after_play, HGroupProfile::Max)
-        .project(PlayerId::new(0), PerspectiveDepth::NestedRecipients)
+        .project(ALICE, PerspectiveDepth::NestedRecipients)
         .unwrap();
     assert!(
         infer_h_group_from_replay(&d, replay, HGroupProfile::Max)
@@ -270,21 +266,21 @@ fn first_seed_known_own_copy_prevents_false_discard_elimination() {
     // Bug-reproduction branch from p4v0s1 turn 29, Alice's perspective.
     // Alice's exact r2 is hidden physically, but is already known. Cathy's
     // later duplicate r2 discard must not claim another r2 in Cathy's hand.
-    let state = p4v0s1_before_turn18().state_at_turn(28).unwrap();
+    let state = position(p4v0s1_before_turn18(), 29);
     let mut view = state.view_for(state.current_player()).unwrap();
     let actions = [
         Action::Clue {
-            target: PlayerId::new(2),
+            target: CATHY,
             clue: Clue::Suit(Suit::Purple),
         },
         Action::Discard(CardId::new(16)),
         Action::Play(CardId::new(22)),
         Action::Clue {
-            target: PlayerId::new(1),
+            target: BOB,
             clue: Clue::Rank(Rank::Five),
         },
         Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Suit(Suit::Purple),
         },
         Action::Discard(CardId::new(30)),
@@ -319,7 +315,7 @@ fn first_seed_known_own_copy_prevents_false_discard_elimination() {
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
     assert!(!inferred.signals.iter().any(|signal| signal.turn == 34
         && signal.kind == HGroupMoveKind::Elimination
-        && signal.target == Some(PlayerId::new(2))));
+        && signal.target == Some(CATHY)));
     assert!(inferred.playable_now.contains(&CardId::new(26)));
 }
 
@@ -327,28 +323,23 @@ fn first_seed_known_own_copy_prevents_false_discard_elimination() {
 fn first_seed_trash_push_does_not_need_a_second_play_clue() {
     // Alternative branch from p4v0s1 turn 46: 2s to Alice pushes her g3
     // and ignites Cathy's y3. The pushed g3 remains due after Cathy plays.
-    let state = p4v0s1_before_turn34().state_at_turn(45).unwrap();
+    let state = position(p4v0s1_before_turn34(), 46);
     let view = state.view_for(state.current_player()).unwrap();
-    let after = prospective_clue_view(
-        &view,
-        PlayerId::new(0),
-        Clue::Rank(Rank::Two),
-        &[CardId::new(29)],
-    );
+    let after = prospective_clue_view(&view, ALICE, Clue::Rank(Rank::Two), &[CardId::new(29)]);
     let after = prospective_play_view(
         &after,
-        PlayerId::new(2),
+        CATHY,
         CardId::new(42),
         Card::new(Suit::Yellow, Rank::Three),
     );
     let (deductions, replay) = PerspectiveProjector::new(&after, HGroupProfile::Max)
-        .project(PlayerId::new(3), PerspectiveDepth::NestedRecipients)
+        .project(DONALD, PerspectiveDepth::NestedRecipients)
         .unwrap();
     assert!(replay.cards.forced_playable.contains(&CardId::new(44)));
     let candidates = h_group_clue_candidates_from_replay(&deductions, HGroupProfile::Max, &replay);
     assert!(!candidates.iter().any(|candidate| candidate.action
         == Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Suit(Suit::Green),
         }
         && candidate.move_kind() == Some(HGroupMoveKind::PlayClue)));
@@ -359,18 +350,17 @@ fn first_seed_ignition_cannot_promise_both_copies_of_yellow_three() {
     // Derived from p4v0s1 turn 46; this asserts Good Touch, not an optimal move.
     // 1s pushes Donald's y3 and ignites Cathy's y3. Both cannot play.
     // 2s to Alice instead obtains different identities (g3 and y3).
-    let state = p4v0s1_before_turn34().state_at_turn(45).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
-    let deductions = LogicalDeductions::new(view).unwrap();
+    let state = position(p4v0s1_before_turn34(), 46);
+    let deductions = actor_deductions(&state);
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     assert!(!candidates.iter().any(|candidate| candidate.action
         == Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Rank(Rank::One),
         }));
     assert!(candidates.iter().any(|candidate| candidate.action
         == Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Rank(Rank::Two),
         }));
 }
@@ -380,7 +370,7 @@ fn first_seed_direct_clue_handoff_preserves_recipient_work() {
     // Derived p4v0s1 turn-44 regression: Alice already knows her y4.
     // It remains the same downstream play if she gives the y3 clue herself,
     // even when that retained commitment is absent from her *new* effects.
-    let state = p4v0s1_before_turn34().state_at_turn(43).unwrap();
+    let state = position(p4v0s1_before_turn34(), 44);
     let view = state.view_for(state.current_player()).unwrap();
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let notes = infer_h_group(&d, HGroupProfile::Max);
@@ -390,7 +380,7 @@ fn first_seed_direct_clue_handoff_preserves_recipient_work() {
         .find(|c| {
             c.action
                 == Action::Clue {
-                    target: PlayerId::new(2),
+                    target: CATHY,
                     clue: Clue::Suit(Suit::Yellow),
                 }
         })
@@ -409,7 +399,7 @@ fn first_seed_unloaded_donald_draws_and_hands_save_to_alice() {
     // User-reviewed p4v0s1 live turn 40: Donald has no known useful
     // cards, Alice has y4. Alice can give the same 5 Save before Bob acts.
     // Conditional y3 belongs in Donald's hand rather than behind Alice's y4.
-    let state = p4v0s1_before_turn34().state_at_turn(39).unwrap();
+    let state = position(p4v0s1_before_turn34(), 40);
     let view = state.view_for(state.current_player()).unwrap();
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let inferred = infer_h_group(&d, HGroupProfile::Max);
@@ -419,7 +409,7 @@ fn first_seed_unloaded_donald_draws_and_hands_save_to_alice() {
         .find(|c| {
             c.action
                 == Action::Clue {
-                    target: PlayerId::new(1),
+                    target: BOB,
                     clue: Clue::Rank(Rank::Five),
                 }
         })
@@ -469,7 +459,7 @@ fn reviewed_turn_twenty_six_discard_has_no_bottom_deck_risk() {
     // User-reviewed current p4v0s1 turn 26: y3/g3 would have been play
     // clued; all other useful possibilities have visible replacements.
     let fixture = p4v0s1_before_turn19();
-    let state = fixture.state_at_turn(25).unwrap();
+    let state = position(fixture, 26);
     let view = state.view_for(state.current_player()).unwrap();
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let notes = infer_h_group(&d, HGroupProfile::Max);
@@ -588,7 +578,7 @@ fn reviewed_save_principle_exclusions_apply_after_plays_and_clues() {
 fn first_seed_donald_discard_does_not_invent_playable_three_risk() {
     // User-reviewed live turn 40: an available 5 Save is not grounds to
     // reintroduce excluded y3/g3 possibilities into Donald's BDR estimate.
-    let state = p4v0s1_before_turn18().state_at_turn(39).unwrap();
+    let state = position(p4v0s1_before_turn18(), 40);
     let view = state.view_for(state.current_player()).unwrap();
     let analysis = crate::analyze_position(
         &view,
@@ -611,7 +601,7 @@ fn save_principle_does_not_infer_safe_chop_for_an_occupied_player() {
     // is not evidence that this player should abandon that response to draw.
     for turn in [6, 24, 36] {
         let state = p4v0s1_before_turn18().state_at_turn(turn - 1).unwrap();
-        let d = LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();
+        let d = actor_deductions(&state);
         let notes = infer_h_group(&d, HGroupProfile::Max);
         assert!(!notes.playable_now.is_empty() || notes.connection.is_some());
         let chop = notes.chops[d.view().observer.index()].unwrap();
@@ -628,21 +618,21 @@ fn first_seed_forecast_discharge_needs_giver_evidence() {
     // Bug-reproduction branch from reviewed turn 39, not an optimal line:
     // after yellow Save and trash discards, Bob cannot assume Cathy's
     // hidden chop is y3 simply because a Discharge would promise y3.
-    let state = p4v0s1_before_turn18().state_at_turn(38).unwrap();
-    let mut view = state.view_for(PlayerId::new(2)).unwrap();
+    let state = position(p4v0s1_before_turn18(), 39);
+    let mut view = state.view_for(CATHY).unwrap();
     let actions = [
         Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Suit(Suit::Yellow),
         },
         Action::Clue {
-            target: PlayerId::new(1),
+            target: BOB,
             clue: Clue::Rank(Rank::Five),
         },
         Action::Discard(CardId::new(36)),
         Action::Discard(CardId::new(30)),
         Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Suit(Suit::Purple),
         },
         Action::Discard(CardId::new(35)),
@@ -671,17 +661,14 @@ fn first_seed_forecast_discharge_needs_giver_evidence() {
         };
     }
     let (d, replay) = super::super::PerspectiveProjector::new(&view, HGroupProfile::Max)
-        .project(
-            PlayerId::new(1),
-            super::super::PerspectiveDepth::NestedRecipients,
-        )
+        .project(BOB, super::super::PerspectiveDepth::NestedRecipients)
         .unwrap();
     assert!(crate::h_group::sight_of(d.view(), CardId::new(18)).is_hidden());
     let candidates =
         super::super::h_group_clue_candidates_from_replay(&d, HGroupProfile::Max, &replay);
     assert!(!candidates.iter().any(|c| c.action
         == Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Rank(Rank::One)
         }
         && c.move_kind() == Some(HGroupMoveKind::TrashPushDischarge)));
@@ -692,14 +679,14 @@ fn first_seed_four_save_accounts_for_collateral_trash() {
     // p4v0s1 turn 39: y4 is the exact critical focus, g4 is already clued
     // in Cathy, and the other suits are complete. Alice's other touched
     // 4s cannot be useful, even though literal rank information permits it.
-    let mut state = p4v0s1_before_turn18().state_at_turn(38).unwrap();
+    let mut state = position(p4v0s1_before_turn18(), 39);
     state
         .apply(Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Rank(Rank::Four),
         })
         .unwrap();
-    let d = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
+    let d = deductions_for(&state, ALICE);
     let notes = infer_h_group(&d, HGroupProfile::Max);
     for id in [36, 38] {
         let note = notes
@@ -738,7 +725,7 @@ fn first_seed_missing_connectors_compare_both_drawers() {
     // Reviewed p4v0s1 turn 38: Bob's discard has zero BDR. Compare who
     // draws, conditional on each missing 3, with the same y4 Save funded.
     // Never use the actual r3 on Bob's chop or assign an unseen 5 to him.
-    let state = p4v0s1_before_turn34().state_at_turn(37).unwrap();
+    let state = position(p4v0s1_before_turn34(), 38);
     let view = state.view_for(state.current_player()).unwrap();
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
@@ -747,7 +734,7 @@ fn first_seed_missing_connectors_compare_both_drawers() {
         .find(|c| {
             c.action
                 == Action::Clue {
-                    target: PlayerId::new(0),
+                    target: ALICE,
                     clue: Clue::Rank(Rank::Four),
                 }
         })
@@ -800,7 +787,7 @@ fn first_seed_four_save_projects_the_reviewed_discharge() {
     // The user replaced the old turn-34 direct r4 clue with 4s to Alice.
     // That Save enables the reviewed yellow UTD and Unnecessary Trash Push:
     // it is no longer an inert Early Save while the direct line gets two plays.
-    let state = p4v0s1_before_turn18().state_at_turn(33).unwrap();
+    let state = position(p4v0s1_before_turn18(), 34);
     let view = state.view_for(state.current_player()).unwrap();
     let analysis = crate::analyze_position(
         &view,
@@ -809,11 +796,11 @@ fn first_seed_four_save_projects_the_reviewed_discharge() {
     )
     .unwrap();
     let play_clue = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Rank(Rank::Four),
     };
     let save = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Rank(Rank::Four),
     };
     let candidate = |action| {
@@ -838,7 +825,7 @@ fn first_seed_chop_safety_survives_later_token_exhaustion() {
     // User-reviewed p4v0s1 turn 38: Alice's earlier declined protection
     // rules out y3/g3 on Bob's chop. Her turn-37 zero-token play does not
     // erase that evidence, nor does Bob's unplayable clued 5.
-    let state = p4v0s1_before_turn18().state_at_turn(37).unwrap();
+    let state = position(p4v0s1_before_turn18(), 38);
     let view = state.view_for(state.current_player()).unwrap();
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let notes = infer_h_group(&d, HGroupProfile::Max);
@@ -869,17 +856,16 @@ fn first_seed_chop_safety_survives_later_token_exhaustion() {
 fn first_seed_known_purple_trash_does_not_invent_a_discharge() {
     // Counterfactual from p4v0s1 turn 34: Save Alice's critical y4. Purple
     // is complete, so purple to Donald is not an *unknown* trash discharge.
-    let mut state = p4v0s1_before_turn18().state_at_turn(33).unwrap();
+    let mut state = position(p4v0s1_before_turn18(), 34);
     state
         .apply(Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Rank(Rank::Four),
         })
         .unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
-    let d = LogicalDeductions::new(view).unwrap();
+    let d = actor_deductions(&state);
     let purple = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Suit(Suit::Purple),
     };
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
@@ -890,7 +876,7 @@ fn first_seed_known_purple_trash_does_not_invent_a_discharge() {
             .all(|candidate| candidate.move_kind() != Some(HGroupMoveKind::Discharge))
     );
     state.apply(purple).unwrap();
-    let d = LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();
+    let d = actor_deductions(&state);
     let notes = infer_h_group(&d, HGroupProfile::Max);
     assert!(!notes.playable_now.contains(&CardId::new(28)), "{notes:#?}");
     assert_eq!(
@@ -903,7 +889,7 @@ fn first_seed_known_purple_trash_does_not_invent_a_discharge() {
 fn first_seed_red_four_enables_red_five_instead_of_a_scream() {
     // Fixture turn 36: Cathy has just clued Alice's r5. Donald should play
     // his known r4, not Scream to protect Alice's y4 and prevent r5 playing.
-    let state = p4v0s1_before_turn18().state_at_turn(35).unwrap();
+    let state = position(p4v0s1_before_turn18(), 36);
     let view = state.view_for(state.current_player()).unwrap();
     let d = LogicalDeductions::new(view).unwrap();
     let replay = replay_h_group(&d, HGroupProfile::Max);
@@ -924,7 +910,7 @@ fn first_seed_red_four_enables_red_five_instead_of_a_scream() {
 fn first_seed_unloaded_hand_uses_declined_protection_to_draw_safely() {
     // User-reviewed p4v0s1 turn 33: Alice has no work queued; Bob can give
     // the same r4 clue. Do not use Alice's actual y1 or her hidden new r5.
-    let state = p4v0s1_before_turn18().state_at_turn(32).unwrap();
+    let state = position(p4v0s1_before_turn18(), 33);
     let view = state.view_for(state.current_player()).unwrap();
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let notes = infer_h_group(&deductions, HGroupProfile::Max);
@@ -990,7 +976,7 @@ fn first_seed_unloaded_hand_uses_declined_protection_to_draw_safely() {
 fn first_seed_two_for_one_survives_unresolved_discard_comparison() {
     // User-reviewed turn 4: neither 1s nor 4s proves avoidance of BDR;
     // retain the stronger 2-for-1 instead of awarding an unfinished line zero.
-    let state = p4v0s1_before_turn18().state_at_turn(3).unwrap();
+    let state = position(p4v0s1_before_turn18(), 4);
     let view = state.view_for(state.current_player()).unwrap();
     let analysis = crate::analyze_position(
         &view,
@@ -1001,7 +987,7 @@ fn first_seed_two_for_one_survives_unresolved_discard_comparison() {
     assert_eq!(
         analysis.planner.best_action,
         Action::Clue {
-            target: PlayerId::new(2),
+            target: CATHY,
             clue: Clue::Rank(Rank::Four)
         }
     );
@@ -1009,7 +995,7 @@ fn first_seed_two_for_one_survives_unresolved_discard_comparison() {
 
 #[test]
 fn first_seed_critical_five_is_not_zero_value_in_a_chop_exchange() {
-    let state = p4v0s1_before_turn18().state_at_turn(17).unwrap();
+    let state = position(p4v0s1_before_turn18(), 18);
     let view = state.view_for(state.current_player()).unwrap();
     assert_eq!(
         super::super::symbolic_line::important_discard(&view, HGroupProfile::Max, CardId::new(22))
@@ -1032,11 +1018,11 @@ fn first_seed_critical_five_is_not_zero_value_in_a_chop_exchange() {
 fn first_seed_tempo_does_not_exchange_purple_four_for_red_three() {
     // User-reviewed alternative from Donald's turn 4. His unknown 3s are
     // not replacements for Bob's visible r3. Draws remain blank.
-    let state = p4v0s1_before_turn18().state_at_turn(3).unwrap();
+    let state = position(p4v0s1_before_turn18(), 4);
     let mut view = state.view_for(state.current_player()).unwrap();
     for action in [
         Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Rank(Rank::One),
         },
         Action::Play(CardId::new(1)),
@@ -1060,7 +1046,7 @@ fn first_seed_tempo_does_not_exchange_purple_four_for_red_three() {
         .project(view.current_player, PerspectiveDepth::NestedRecipients)
         .unwrap();
     let action = Action::Clue {
-        target: PlayerId::new(1),
+        target: BOB,
         clue: Clue::Rank(Rank::Two),
     };
     assert_ne!(
@@ -1085,7 +1071,7 @@ fn first_seed_tempo_does_not_exchange_purple_four_for_red_three() {
         (
             Card::new(Suit::Yellow, Rank::Three),
             Action::Clue {
-                target: PlayerId::new(0),
+                target: ALICE,
                 clue: Clue::Suit(Suit::Blue),
             },
         ),
@@ -1128,15 +1114,15 @@ fn first_seed_projected_bob_plays_blue_one_before_queueing_yellow_two() {
     // User-reviewed hypothetical from p4v0s1 turn 3. At turn 6 Bob has
     // b1 to play; merely counting another held card must not force him to
     // spend a clue on Donald's y2 instead. Cathy's hidden cards stay hidden.
-    let state = p4v0s1_before_turn18().state_at_turn(2).unwrap();
+    let state = position(p4v0s1_before_turn18(), 3);
     let mut view = state.view_for(state.current_player()).unwrap();
     for action in [
         Action::Clue {
-            target: PlayerId::new(1),
+            target: BOB,
             clue: Clue::Suit(Suit::Blue),
         },
         Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Rank(Rank::One),
         },
         Action::Play(CardId::new(1)),
@@ -1175,22 +1161,22 @@ fn first_seed_projected_bob_plays_blue_one_before_queueing_yellow_two() {
 fn first_seed_demonstrated_reverse_layer_survives_nonadjacent_recipient() {
     // User-reviewed red branch, p4v0s1 turn 25: Alice's p2 blind play
     // demonstrated the red connection to Cathy, with Bob between them.
-    let state = p4v0s1_before_turn18().state_at_turn(17).unwrap();
+    let state = position(p4v0s1_before_turn18(), 18);
     let mut view = state.view_for(state.current_player()).unwrap();
     for action in [
         Action::Clue {
-            target: PlayerId::new(2),
+            target: CATHY,
             clue: Clue::Suit(Suit::Red),
         },
         Action::Discard(CardId::new(9)),
         Action::Clue {
-            target: PlayerId::new(2),
+            target: CATHY,
             clue: Clue::Rank(Rank::Five),
         },
         Action::Play(CardId::new(24)),
         Action::Play(CardId::new(17)),
         Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Suit(Suit::Purple),
         },
         Action::Play(CardId::new(14)),
@@ -1221,7 +1207,7 @@ fn first_seed_demonstrated_reverse_layer_survives_nonadjacent_recipient() {
 fn first_seed_generation_discard_projects_reviewed_direct_green_line() {
     // User-reviewed Donald perspective at turn 20, for both root clues.
     // Future draws remain blank; #1 being y1 is visible to Donald, not Alice.
-    let state = p4v0s1_before_turn18().state_at_turn(19).unwrap();
+    let state = position(p4v0s1_before_turn18(), 20);
     let analysis = crate::analyze_position(
         &state.view_for(state.current_player()).unwrap(),
         crate::SupportedConvention::HGroup(HGroupProfile::Max),
@@ -1327,7 +1313,7 @@ fn first_seed_generation_discard_projects_reviewed_direct_green_line() {
 fn first_seed_fives_chop_move_prevents_critical_purple_five_loss() {
     // Reviewed turn-18 continuation: Donald must save Cathy's p5 at turn
     // 20, not give red and discard that critical card in the continuation.
-    let state = p4v0s1_before_turn18().state_at_turn(19).unwrap();
+    let state = position(p4v0s1_before_turn18(), 20);
     let analysis = crate::analyze_position(
         &state.view_for(state.current_player()).unwrap(),
         crate::SupportedConvention::HGroup(HGroupProfile::Max),
@@ -1335,11 +1321,11 @@ fn first_seed_fives_chop_move_prevents_critical_purple_five_loss() {
     )
     .unwrap();
     let five = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Rank(Rank::Five),
     };
     let red = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Suit(Suit::Red),
     };
     // This regression covers the identified critical-loss comparison, not
@@ -1357,7 +1343,7 @@ fn first_seed_known_five_refund_does_not_force_scream_discard() {
     // User-reviewed purple line from p4v0s1 turn 18: at turn 22 Bob plays
     // b5, returning a clue. Level 7 forbids forcing the riskier Scream when
     // a less dangerous way to provide the token is available.
-    let state = p4v0s1_before_turn18().state_at_turn(21).unwrap();
+    let state = position(p4v0s1_before_turn18(), 22);
     assert_eq!(
         state.view_for(state.current_player()).unwrap().clue_tokens,
         0
@@ -1384,10 +1370,10 @@ fn first_seed_self_finesse_survives_nested_hidden_connector() {
     // p4v0s1 turn 28: Donald cannot see his own r1, but Alice has publicly
     // completed the r1 Self-Finesse. Her r2 must not become Unrecognized when
     // Donald projects Alice's next turn with his own cards hidden.
-    let state = p4v0s1_before_turn18().state_at_turn(27).unwrap();
-    let view = state.view_for(PlayerId::new(3)).unwrap();
+    let state = position(p4v0s1_before_turn18(), 28);
+    let view = state.view_for(DONALD).unwrap();
     let (d, r) = PerspectiveProjector::new(&view, HGroupProfile::Max)
-        .project(PlayerId::new(0), PerspectiveDepth::NestedRecipients)
+        .project(ALICE, PerspectiveDepth::NestedRecipients)
         .unwrap();
     let inferred = infer_h_group_from_replay(&d, r, HGroupProfile::Max);
     let note = inferred
@@ -1406,36 +1392,35 @@ fn first_seed_self_finesse_survives_nested_hidden_connector() {
 fn first_seed_recipient_self_finesse_requires_no_direct_play_alternative() {
     // User-reviewed p4v0s1 turn 24: the prior g2 Play Clue means Alice
     // cannot interpret 2s as a direct g2 play. Donald can leave r1 to her.
-    let state = p4v0s1_before_turn18().state_at_turn(23).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
-    let d = LogicalDeductions::new(view).unwrap();
+    let state = position(p4v0s1_before_turn18(), 24);
+    let d = actor_deductions(&state);
     let inferred = infer_h_group(&d, HGroupProfile::Max);
     assert_eq!(inferred.connection.unwrap().card, CardId::new(14));
 
     // Removing the earlier g2 promise (replacing green with a 5 Save)
     // preserves the direct-play alternative described by the user. Donald
     // must demonstrate r1, rather than let Alice bomb her r2 as g2.
-    let mut alternative = p4v0s1_before_turn18().state_at_turn(19).unwrap();
+    let mut alternative = position(p4v0s1_before_turn18(), 20);
     for action in [
         Action::Clue {
-            target: PlayerId::new(2),
+            target: CATHY,
             clue: Clue::Rank(Rank::Five),
         },
         Action::Play(CardId::new(24)),
         Action::Play(CardId::new(17)),
         Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Rank(Rank::Two),
         },
     ] {
         alternative.apply(action).unwrap();
     }
-    let d = LogicalDeductions::new(alternative.view_for(PlayerId::new(3)).unwrap()).unwrap();
+    let d = deductions_for(&alternative, DONALD);
     let inferred = infer_h_group(&d, HGroupProfile::Max);
     assert_eq!(inferred.connection.unwrap().card, CardId::new(23));
 
-    let state = p4v0s1_before_turn18().state_at_turn(24).unwrap();
-    let d = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
+    let state = position(p4v0s1_before_turn18(), 25);
+    let d = deductions_for(&state, ALICE);
     let inferred = infer_h_group(&d, HGroupProfile::Max);
     assert_eq!(inferred.connection.unwrap().card, CardId::new(21));
 }
@@ -1444,22 +1429,22 @@ fn first_seed_recipient_self_finesse_requires_no_direct_play_alternative() {
 fn first_seed_fresh_bluff_precedes_an_older_clued_prompt() {
     // User-reviewed purple branch at p4v0s1 turn 24: Donald must show
     // the Bluff immediately; his clued p3 remains due afterwards.
-    let state = p4v0s1_before_turn18().state_at_turn(17).unwrap();
+    let state = position(p4v0s1_before_turn18(), 18);
     let mut view = state.view_for(state.current_player()).unwrap();
     for action in [
         Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Suit(Suit::Purple),
         },
         Action::Discard(CardId::new(9)),
         Action::Clue {
-            target: PlayerId::new(2),
+            target: CATHY,
             clue: Clue::Rank(Rank::Five),
         },
         Action::Play(CardId::new(24)),
         Action::Play(CardId::new(17)),
         Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Rank(Rank::Four),
         },
     ] {
@@ -1495,7 +1480,7 @@ fn first_seed_fresh_bluff_precedes_an_older_clued_prompt() {
 fn first_seed_purple_line_uses_fives_chop_move() {
     // Reviewed p4v0s1 branch, turns 14-22. This does not change the fixture:
     // green to Donald, b4, g1, discard y4, then purple to Donald.
-    let mut state = p4v0s1_before_turn18().state_at_turn(14).unwrap();
+    let mut state = position(p4v0s1_before_turn18(), 15);
     for action in [
         Action::Play(CardId::new(11)),
         Action::Play(CardId::new(20)),
@@ -1504,11 +1489,11 @@ fn first_seed_purple_line_uses_fives_chop_move() {
         state.apply(action).unwrap();
     }
     let purple = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Suit(Suit::Purple),
     };
     let five = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Rank(Rank::Five),
     };
     let source = state.view_for(state.current_player()).unwrap();
@@ -1529,11 +1514,11 @@ fn first_seed_purple_line_uses_fives_chop_move() {
         .0;
     }
     let (donald, _) = PerspectiveProjector::new(&public, HGroupProfile::Max)
-        .project(PlayerId::new(3), PerspectiveDepth::NestedRecipients)
+        .project(DONALD, PerspectiveDepth::NestedRecipients)
         .unwrap();
     let candidates = h_group_clue_candidates(&donald, HGroupProfile::Max);
     let purple_to_cathy = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Suit(Suit::Purple),
     };
     let candidate = candidates
@@ -1610,7 +1595,7 @@ fn first_seed_purple_line_uses_fives_chop_move() {
 fn first_seed_red_line_protects_the_five_before_the_next_play() {
     // User-reviewed p4v0s1 branch: green to Donald at 14, b4, g1,
     // discard y4. Red to Cathy at 18 must not let her p5 be discarded.
-    let mut state = p4v0s1_before_turn18().state_at_turn(14).unwrap();
+    let mut state = position(p4v0s1_before_turn18(), 15);
     for action in [
         Action::Play(CardId::new(11)),
         Action::Play(CardId::new(20)),
@@ -1619,7 +1604,7 @@ fn first_seed_red_line_protects_the_five_before_the_next_play() {
         state.apply(action).unwrap();
     }
     let red = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Suit(Suit::Red),
     };
     let (_, projection) = super::super::symbolic_line::project_h_group_projection(
@@ -1640,7 +1625,7 @@ fn first_seed_red_line_protects_the_five_before_the_next_play() {
             red,
             Action::Discard(CardId::new(9)),
             Action::Clue {
-                target: PlayerId::new(2),
+                target: CATHY,
                 clue: Clue::Rank(Rank::Five)
             },
             Action::Play(CardId::new(24)),
@@ -1654,7 +1639,7 @@ fn first_seed_play_is_not_penalized_for_a_longer_discard_forecast() {
     // Human-reviewed p4v0s1 turn 12: play the promised y2. Both lines
     // eventually reach Donald's unknown chop; the longer line is not more
     // dangerous merely because its forecast sees more intervening turns.
-    let state = p4v0s1_before_turn18().state_at_turn(11).unwrap();
+    let state = position(p4v0s1_before_turn18(), 12);
     let analysis = crate::analyze_position(
         &state.view_for(state.current_player()).unwrap(),
         crate::SupportedConvention::HGroup(HGroupProfile::Max),
@@ -1673,8 +1658,8 @@ fn first_seed_play_is_not_penalized_for_a_longer_discard_forecast() {
 fn first_seed_blank_draw_does_not_enable_an_unsafe_double_bluff() {
     // Reviewed p4v0s1 turn 7 counterfactual. Unknown draws must not add
     // purple touches; Cathy cannot bluff Donald's unplayable finesse card.
-    let state = p4v0s1_before_turn18().state_at_turn(6).unwrap();
-    let view = state.view_for(PlayerId::new(2)).unwrap();
+    let state = position(p4v0s1_before_turn18(), 7);
+    let view = state.view_for(CATHY).unwrap();
     let (outcome, evidence) = super::super::symbolic_line::project_h_group_projection(
         &view,
         HGroupProfile::Max,
@@ -1701,11 +1686,11 @@ fn first_seed_blank_draw_does_not_enable_an_unsafe_double_bluff() {
     for action in [
         Action::Play(CardId::new(8)),
         Action::Clue {
-            target: PlayerId::new(1),
+            target: BOB,
             clue: Clue::Suit(Suit::Blue),
         },
         Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Suit(Suit::Yellow),
         },
         Action::Play(CardId::new(6)),
@@ -1730,7 +1715,7 @@ fn first_seed_blank_draw_does_not_enable_an_unsafe_double_bluff() {
     assert!(
         !candidates.iter().any(|candidate| candidate.action
             == Action::Clue {
-                target: PlayerId::new(1),
+                target: BOB,
                 clue: Clue::Suit(Suit::Purple),
             }),
         "{candidates:#?}"
@@ -1742,13 +1727,13 @@ fn first_seed_four_charm_does_not_secure_visibly_false_connectors() {
     // Reviewed p4v0s1 opening comparison: the 4 Charm saves g4 and b4.
     // Recipient connector assumptions that disagree with Alice's visible
     // cards cannot count as additional saved cards or protected BDR.
-    let state = p4v0s1_before_turn18().state_at_turn(0).unwrap();
-    let view = state.view_for(PlayerId::new(0)).unwrap();
+    let state = position(p4v0s1_before_turn18(), 1);
+    let view = state.view_for(ALICE).unwrap();
     let (outcome, _) = super::super::symbolic_line::project_h_group_projection(
         &view,
         HGroupProfile::Max,
         Action::Clue {
-            target: PlayerId::new(2),
+            target: CATHY,
             clue: Clue::Rank(Rank::Four),
         },
         2,
@@ -1786,10 +1771,10 @@ fn reviewed_rank_two_opening_queues_purple_before_an_early_five_save() {
     }
     // User-reviewed p4v0s2 turn 2 line, projected from Bob's information.
     // Unknown draws and Bob's hand must not be filled from simulator truth.
-    let state = p4v0s2().state_at_turn(1).unwrap();
-    let view = state.view_for(PlayerId::new(1)).unwrap();
+    let state = position(p4v0s2(), 2);
+    let view = state.view_for(BOB).unwrap();
     let root = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Rank(Rank::Two),
     };
     let (_, evidence) = super::super::symbolic_line::project_h_group_projection(
@@ -1805,25 +1790,25 @@ fn reviewed_rank_two_opening_queues_purple_before_an_early_five_save() {
         Action::Play(CardId::new(11)), // p1
         Action::Play(CardId::new(15)), // g1
         Action::Clue {
-            target: PlayerId::new(2),
+            target: CATHY,
             clue: Clue::Suit(Suit::Purple),
         },
         Action::Play(CardId::new(7)),  // g2
         Action::Play(CardId::new(10)), // r1
         Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Suit(Suit::Blue),
         },
         Action::Play(CardId::new(1)), // b1
         Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Suit(Suit::Purple),
         },
         Action::Play(CardId::new(9)),  // p2
         Action::Play(CardId::new(13)), // r2
         Action::Play(CardId::new(0)),  // p3
         Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Rank(Rank::Five),
         },
         Action::Discard(CardId::new(8)), // r4, turn 15 (not turn 11)
@@ -1839,9 +1824,8 @@ fn reviewed_rank_two_opening_queues_purple_before_an_early_five_save() {
 fn fourth_replay_anxiety_play_does_not_layer_a_gentlemans_discard() {
     // p4v0s3 turn 34: Alice's forced r3 play does not ask Bob to play g4.
     // Cathy already owns the exact g4 transferred by Bob on turn 26.
-    let state = p4v0s3_before_turn1_purple().state_at_turn(33).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
-    let d = LogicalDeductions::new(view).unwrap();
+    let state = position(p4v0s3_before_turn1_purple(), 34);
+    let d = actor_deductions(&state);
     let inferred = infer_h_group(&d, HGroupProfile::Max);
     assert!(inferred.connection.is_none(), "{inferred:#?}");
     assert_eq!(
@@ -1856,7 +1840,7 @@ fn fourth_replay_rank_four_locks_alice_into_the_leftmost_anxiety_play() {
     // Human-reviewed p4v0s3 turns 30–33: the 4s clue leaves both untouched
     // cards chop-moved. At zero tokens Alice must play leftmost slot 3 (r3).
     // https://hanabi.github.io/level-9/#the-anxiety-play-forcing-a-locked-player-to-play
-    let state = p4v0s3_before_turn1_purple().state_at_turn(32).unwrap();
+    let state = position(p4v0s3_before_turn1_purple(), 33);
     let view = state.view_for(state.current_player()).unwrap();
     assert_eq!(view.clue_tokens, 0);
     let d = LogicalDeductions::new(view).unwrap();
@@ -1866,11 +1850,11 @@ fn fourth_replay_rank_four_locks_alice_into_the_leftmost_anxiety_play() {
         Some(Action::Play(CardId::new(1))),
         "{inferred:#?}"
     );
-    let state = p4v0s3_before_turn1_purple().state_at_turn(29).unwrap();
+    let state = position(p4v0s3_before_turn1_purple(), 30);
     let view = state.view_for(state.current_player()).unwrap();
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let four = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Rank(Rank::Four),
     };
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
@@ -1915,7 +1899,7 @@ fn fourth_replay_turn_twenty_six_does_not_assume_an_unfinished_play_line_is_safe
     // Reviewed GD of g4. A longer GD forecast must not lose to the shorter
     // play forecast merely because it reaches a later loss. An unresolved
     // clue in the play line is not evidence that the continuation is safe.
-    let state = p4v0s3_before_turn1_purple().state_at_turn(25).unwrap();
+    let state = position(p4v0s3_before_turn1_purple(), 26);
     let view = state.view_for(state.current_player()).unwrap();
     let analysis = crate::analyze_position(
         &view,
@@ -1936,7 +1920,7 @@ fn fourth_replay_turn_thirty_visible_replacements_remove_discard_bdr() {
     // Human-reviewed p4v0s3 turn 30: all needed non-critical identities have
     // visible replacements. Bob's unknown chop must not acquire BDR merely
     // because it could contain an unseen critical card. The blue line loses r4.
-    let state = p4v0s3_before_turn1_purple().state_at_turn(29).unwrap();
+    let state = position(p4v0s3_before_turn1_purple(), 30);
     let view = state.view_for(state.current_player()).unwrap();
     let analysis = crate::analyze_position(
         &view,
@@ -1967,7 +1951,7 @@ fn fourth_replay_turn_thirty_visible_replacements_remove_discard_bdr() {
         .find(|candidate| {
             candidate.action
                 == Action::Clue {
-                    target: PlayerId::new(0),
+                    target: ALICE,
                     clue: Clue::Suit(Suit::Blue),
                 }
         })
@@ -1983,7 +1967,7 @@ fn fourth_replay_turn_thirty_visible_replacements_remove_discard_bdr() {
 fn fourth_replay_red_one_precedes_transferred_green_four() {
     // Human-reviewed p4v0s3 turn 27: the GD establishes g4, but r1 leads
     // into Cathy's clued r2. A globally known transfer is not an urgent finesse.
-    let state = p4v0s3_before_turn1_purple().state_at_turn(26).unwrap();
+    let state = position(p4v0s3_before_turn1_purple(), 27);
     let view = state.view_for(state.current_player()).unwrap();
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
@@ -2005,26 +1989,26 @@ fn fourth_replay_red_one_precedes_transferred_green_four() {
 fn fourth_replay_red_clue_checks_cathys_actual_decision_turn() {
     // p4v0s3 turn 25: r1/r3 is unresolved immediately after red. Bob acts
     // before Cathy; admission must evaluate his response before rejecting r1.
-    let state = p4v0s3_before_turn1_purple().state_at_turn(24).unwrap();
-    let d = LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();
+    let state = position(p4v0s3_before_turn1_purple(), 25);
+    let d = actor_deductions(&state);
     let red = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Suit(Suit::Red),
     };
     let after = ProspectiveTransition::clue(
         d.view(),
-        PlayerId::new(2),
+        CATHY,
         Clue::Suit(Suit::Red),
         &[CardId::new(9), CardId::new(29)],
     );
     let arrival = super::super::prospective::project_recipient_arrival(
         &after,
         HGroupProfile::Max,
-        PlayerId::new(2),
+        CATHY,
         &[CardId::new(9), CardId::new(29)],
     )
     .unwrap();
-    let recipient = arrival.projection(PlayerId::new(2)).unwrap();
+    let recipient = arrival.projection(CATHY).unwrap();
     assert_eq!(recipient.deductions.view().turn, 26);
     assert_eq!(
         recipient
@@ -2039,7 +2023,7 @@ fn fourth_replay_red_clue_checks_cathys_actual_decision_turn() {
     let hazard = super::super::prospective::prospective_clue_hazard(
         d.view(),
         HGroupProfile::Max,
-        PlayerId::new(2),
+        CATHY,
         CardId::new(29),
         Clue::Suit(Suit::Red),
         &[CardId::new(9), CardId::new(29)],
@@ -2058,7 +2042,7 @@ fn fourth_replay_two_save_preserves_positional_red_options() {
     // Human-reviewed p4v0s3 turn 24: Bob/Cathy both have r1 on Finesse
     // Position. Saving r2 leaves a possible r1 -> prompted r2 -> r3 line.
     // Donald may hold r3, but neither its identity nor a future Bluff is known.
-    let state = p4v0s3_before_turn1_purple().state_at_turn(23).unwrap();
+    let state = position(p4v0s3_before_turn1_purple(), 24);
     let view = state.view_for(state.current_player()).unwrap();
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
@@ -2068,7 +2052,7 @@ fn fourth_replay_two_save_preserves_positional_red_options() {
             .find(|candidate| {
                 candidate.action
                     == Action::Clue {
-                        target: PlayerId::new(2),
+                        target: CATHY,
                         clue: Clue::Rank(rank),
                     }
             })
@@ -2103,17 +2087,17 @@ fn fourth_replay_two_save_preserves_positional_red_options() {
 fn fourth_replay_rank_four_recipient_does_not_stomp_the_red_one() {
     // Reviewed alternative at p4v0s3 turn 24: Donald's 4s promises Alice
     // r4 through Cathy's r1. Alice must not spend another clue naming r1.
-    let state = p4v0s3_before_turn1_purple().state_at_turn(23).unwrap();
-    let source = state.view_for(PlayerId::new(3)).unwrap();
+    let state = position(p4v0s3_before_turn1_purple(), 24);
+    let source = state.view_for(DONALD).unwrap();
     let source = ProspectiveTransition::clue_by(
         &source,
-        PlayerId::new(3),
-        PlayerId::new(0),
+        DONALD,
+        ALICE,
         Clue::Rank(Rank::Four),
         &[CardId::new(3), CardId::new(22)],
     );
     let (d, replay) = PerspectiveProjector::new(&source, HGroupProfile::Max)
-        .project(PlayerId::new(0), PerspectiveDepth::NestedRecipients)
+        .project(ALICE, PerspectiveDepth::NestedRecipients)
         .unwrap();
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
     let inferred = infer_h_group(&d, HGroupProfile::Max);
@@ -2130,7 +2114,7 @@ fn fourth_replay_rank_four_recipient_does_not_stomp_the_red_one() {
     assert!(
         !candidates.iter().any(|candidate| candidate.action
             == Action::Clue {
-                target: PlayerId::new(2),
+                target: CATHY,
                 clue: Clue::Rank(Rank::One),
             }),
         "candidates: {candidates:#?}; pending: {:#?}; clues: {:#?}",
@@ -2141,8 +2125,8 @@ fn fourth_replay_rank_four_recipient_does_not_stomp_the_red_one() {
 
 #[test]
 fn fourth_replay_two_save_does_not_invent_a_prompt_on_a_chop_moved_card() {
-    let state = p4v0s3_before_turn1_purple().state_at_turn(21).unwrap();
-    let view = state.view_for(PlayerId::new(1)).unwrap();
+    let state = position(p4v0s3_before_turn1_purple(), 22);
+    let view = state.view_for(BOB).unwrap();
     let d = LogicalDeductions::new(view.clone()).unwrap();
     // Human-reviewed turn 22. The old precheck treated Cathy's Chop-Moved
     // p4 as a potential r1 Prompt using only its literal clue mask. Trust the
@@ -2151,7 +2135,7 @@ fn fourth_replay_two_save_does_not_invent_a_prompt_on_a_chop_moved_card() {
     assert!(
         candidates.iter().any(|candidate| candidate.action
             == Action::Clue {
-                target: PlayerId::new(2),
+                target: CATHY,
                 clue: Clue::Rank(Rank::Two)
             }
             && candidate.is_save()),
@@ -2164,13 +2148,13 @@ fn fourth_replay_cannot_tempo_a_chop_moved_duplicate_purple_three() {
     // Turn 20: Alice's p3 is Chop Moved, not positively clued. Donald's
     // known p3 is already playing, so purple cannot bypass Good Touch by
     // being reclassified as a Tempo Clue Chop Move.
-    let state = p4v0s3_before_turn1_purple().state_at_turn(19).unwrap();
-    let d = LogicalDeductions::new(state.view_for(PlayerId::new(3)).unwrap()).unwrap();
+    let state = position(p4v0s3_before_turn1_purple(), 20);
+    let d = deductions_for(&state, DONALD);
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
     assert!(
         !candidates.iter().any(|candidate| candidate.action
             == Action::Clue {
-                target: PlayerId::new(0),
+                target: ALICE,
                 clue: Clue::Suit(Suit::Purple)
             }),
         "{candidates:#?}"
@@ -2179,19 +2163,13 @@ fn fourth_replay_cannot_tempo_a_chop_moved_duplicate_purple_three() {
 
 #[test]
 fn fourth_replay_green_gets_more_new_plays_than_rank_four() {
-    let state = p4v0s3_before_turn1_purple().state_at_turn(16).unwrap();
-    let d = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
+    let state = position(p4v0s3_before_turn1_purple(), 17);
+    let d = deductions_for(&state, ALICE);
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
     for (clue, count) in [(Clue::Suit(Suit::Green), 2), (Clue::Rank(Rank::Four), 1)] {
         let candidate = candidates
             .iter()
-            .find(|candidate| {
-                candidate.action
-                    == Action::Clue {
-                        target: PlayerId::new(1),
-                        clue,
-                    }
-            })
+            .find(|candidate| candidate.action == Action::Clue { target: BOB, clue })
             .unwrap();
         let outcome = super::super::clue_outcome::scheduled_clue_outcome(
             d.view(),
@@ -2208,23 +2186,23 @@ fn fourth_replay_green_continuation_plays_instead_of_inventing_an_urgent_ejectio
     // Reviewed turn 17 continuation, from Alice's perspective: Bob plays
     // the transferred p2, then Cathy plays g2 to advance the green Finesse.
     // In particular Alice's hidden cards and Bob's new draw stay unknown.
-    let state = p4v0s3_before_turn1_purple().state_at_turn(16).unwrap();
-    let source = state.view_for(PlayerId::new(0)).unwrap();
+    let state = position(p4v0s3_before_turn1_purple(), 17);
+    let source = state.view_for(ALICE).unwrap();
     let source = ProspectiveTransition::clue_by(
         &source,
-        PlayerId::new(0),
-        PlayerId::new(1),
+        ALICE,
+        BOB,
         Clue::Suit(Suit::Green),
         &[CardId::new(7)],
     );
     let source = ProspectiveTransition::successful_play(
         &source,
-        PlayerId::new(1),
+        BOB,
         CardId::new(18),
         Card::new(Suit::Purple, Rank::Two),
     );
     let (d, _) = PerspectiveProjector::new(&source, HGroupProfile::Max)
-        .project(PlayerId::new(2), PerspectiveDepth::NestedRecipients)
+        .project(CATHY, PerspectiveDepth::NestedRecipients)
         .unwrap();
     assert!(!prospective_play_has_unsafe_inference(
         &d,
@@ -2238,13 +2216,13 @@ fn fourth_replay_green_continuation_plays_instead_of_inventing_an_urgent_ejectio
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
     assert!(!candidates.iter().any(|candidate| candidate.action
         == Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Suit(Suit::Blue),
         }));
     assert!(
         !candidates
             .iter()
-            .any(|candidate| candidate.target() == PlayerId::new(3) && candidate.is_urgent_save())
+            .any(|candidate| candidate.target() == DONALD && candidate.is_urgent_save())
     );
     assert_eq!(
         ordered_h_group_actions(&d, HGroupProfile::Max).first(),
@@ -2263,12 +2241,12 @@ fn fourth_replay_green_continuation_plays_instead_of_inventing_an_urgent_ejectio
     );
     let source = ProspectiveTransition::successful_play(
         &source,
-        PlayerId::new(2),
+        CATHY,
         CardId::new(11),
         Card::new(Suit::Green, Rank::Two),
     );
     let (donald, _) = PerspectiveProjector::new(&source, HGroupProfile::Max)
-        .project(PlayerId::new(3), PerspectiveDepth::NestedRecipients)
+        .project(DONALD, PerspectiveDepth::NestedRecipients)
         .unwrap();
     let inferred = infer_h_group(&donald, HGroupProfile::Max);
     assert_eq!(
@@ -2296,8 +2274,8 @@ fn fourth_replay_green_continuation_plays_instead_of_inventing_an_urgent_ejectio
 fn fourth_replay_leaves_the_shared_green_clue_to_unoccupied_alice() {
     // Reviewed p4v0s3 turn 16: Donald can play/transfer p2; Alice has no
     // play and can give the same green clue to Bob without losing the line.
-    let state = p4v0s3_before_turn1_purple().state_at_turn(15).unwrap();
-    let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(3)).unwrap()).unwrap();
+    let state = position(p4v0s3_before_turn1_purple(), 16);
+    let deductions = deductions_for(&state, DONALD);
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
         Some(Action::Discard(CardId::new(12))),
@@ -2308,14 +2286,14 @@ fn fourth_replay_leaves_the_shared_green_clue_to_unoccupied_alice() {
 fn fourth_replay_chop_moved_duplicate_does_not_discard_the_purple_connector() {
     // Human-reviewed alternative at p4v0s3 turn 11: 4s to Bob makes Donald's
     // p3 exact. Alice's visible p3 is only Chop Moved, not arranged to play.
-    let mut state = p4v0s3_before_turn1_purple().state_at_turn(10).unwrap();
+    let mut state = position(p4v0s3_before_turn1_purple(), 11);
     state
         .apply(Action::Clue {
-            target: PlayerId::new(1),
+            target: BOB,
             clue: Clue::Rank(Rank::Four),
         })
         .unwrap();
-    let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(3)).unwrap()).unwrap();
+    let deductions = deductions_for(&state, DONALD);
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
     assert!(inferred.chop_moved.contains(&CardId::new(0)));
     assert!(!inferred.clued_or_promised().contains(&CardId::new(0)));
@@ -2338,10 +2316,10 @@ fn fourth_replay_turn_seventeen_admits_the_reviewed_green_connection() {
     // next turn, then her g3 connects Bob's g4. Do not require another g2
     // Prompt merely because Bob must wait for this Reverse Finesse.
     // https://hanabi.github.io/level-2/#the-reverse-finesse
-    let state = p4v0s3_before_turn1_purple().state_at_turn(16).unwrap();
+    let state = position(p4v0s3_before_turn1_purple(), 17);
     let view = state.view_for(state.current_player()).unwrap();
     let d = LogicalDeductions::new(view.clone()).unwrap();
-    let target = PlayerId::new(1);
+    let target = BOB;
     let clue = Clue::Suit(Suit::Green);
     let interpretation = prospective_clue_primary_interpretation(
         &view,
@@ -2357,7 +2335,7 @@ fn fourth_replay_turn_seventeen_admits_the_reviewed_green_connection() {
     );
     assert!(interpretation.hypotheses.iter().any(|hypothesis| {
         hypothesis.connection_steps.iter().any(|step| {
-            step.actor == PlayerId::new(2)
+            step.actor == CATHY
                 && step.cards == [CardId::new(23)]
                 && step.expected == Card::new(Suit::Green, Rank::Three)
         })
@@ -2374,21 +2352,21 @@ fn second_replay_projected_ejection_cannot_force_a_green_five_misplay() {
     // p4v0s9 turn 15 after Bob's reviewed blue clue. Bob's projection of
     // Cathy must not authorize green as a Stacked Ejection when Donald
     // instead reads his green 5 as an immediately playable green 3.
-    let mut state = p4v0s9().state_at_turn(13).unwrap();
+    let mut state = position(p4v0s9(), 14);
     state
         .apply(Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Suit(Suit::Blue),
         })
         .unwrap();
-    let public = state.view_for(PlayerId::new(1)).unwrap();
+    let public = state.view_for(BOB).unwrap();
     let projected = PerspectiveProjector::new(&public, HGroupProfile::Max)
-        .project_with_evidence(PlayerId::new(2), PerspectiveDepth::NestedRecipients)
+        .project_with_evidence(CATHY, PerspectiveDepth::NestedRecipients)
         .unwrap();
     let a = analyze_h_group_convention(&projected.deductions, HGroupProfile::Max);
     assert!(!a.actions.iter().any(|candidate| candidate.action
         == Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Suit(Suit::Green)
         }));
 }
@@ -2398,7 +2376,7 @@ fn second_replay_finesse_establishes_one_more_play_than_rank_two() {
     // Human-reviewed p4v0s9 turn 10: p2 -> p3 -> p4 plus the b1 follow-up
     // yields one more play than p2 + b2 plus that same b1. Protection of an
     // unthreatened b2 must not erase the extra established play.
-    let state = p4v0s9().state_at_turn(9).unwrap();
+    let state = position(p4v0s9(), 10);
     let view = state.view_for(state.current_player()).unwrap();
     let analysis = crate::analyze_position(
         &view,
@@ -2407,11 +2385,11 @@ fn second_replay_finesse_establishes_one_more_play_than_rank_two() {
     )
     .unwrap();
     let four = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Rank(Rank::Four),
     };
     let two = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Rank(Rank::Two),
     };
     // The two forecasts now run to different lengths (the finesse line goes on
@@ -2448,9 +2426,9 @@ fn first_replay_final_clue_does_not_override_an_available_play() {
     // Human-reviewed p4v0s415 turn 45: Alice can advance p4 -> p5 herself.
     // The final-clue-over-idle-discard preference must not override a play.
     let fixture = p4v0s415_before_turn27();
-    let state = fixture.state_at_turn(44).unwrap();
+    let state = position(fixture, 45);
     let analysis = crate::analyze_position(
-        &state.view_for(PlayerId::new(0)).unwrap(),
+        &state.view_for(ALICE).unwrap(),
         crate::SupportedConvention::HGroup(HGroupProfile::Max),
         crate::PlannerConfig::default(),
     )
@@ -2462,7 +2440,7 @@ fn first_replay_final_clue_does_not_override_an_available_play() {
         .find(|candidate| {
             candidate.action
                 == Action::Clue {
-                    target: PlayerId::new(2),
+                    target: CATHY,
                     clue: Clue::Suit(Suit::Green),
                 }
         })
@@ -2491,7 +2469,7 @@ fn first_replay_final_clue_does_not_override_an_available_play() {
     // Resource-accounting counterfactual, not an assertion about optimal play:
     // without tokens the same completion needs funding, so do not claim that
     // the transfer token is surplus just because all needed cards are held.
-    let mut unfunded = state.view_for(PlayerId::new(0)).unwrap();
+    let mut unfunded = state.view_for(ALICE).unwrap();
     unfunded.clue_tokens = 0;
     let d = LogicalDeductions::new(unfunded).unwrap();
     let actions = analyze_h_group_convention(&d, HGroupProfile::Max);
@@ -2514,18 +2492,18 @@ fn first_replay_playable_five_save_does_not_eject() {
     // choosing rank over color therefore does not forgo a play (RCE premise).
     // https://hanabi.github.io/extras/ejections/#the-rank-choice-ejection-with-a-number-2-or-a-number-5-rce
     let fixture = p4v0s415_before_turn27();
-    let before = fixture.state_at_turn(33).unwrap();
-    let d = LogicalDeductions::new(before.view_for(PlayerId::new(1)).unwrap()).unwrap();
+    let before = position(fixture, 34);
+    let d = deductions_for(&before, BOB);
     assert!(h_group_clue_candidates(&d, HGroupProfile::Max).iter().any(
         |candidate| candidate.action
             == Action::Clue {
-                target: PlayerId::new(0),
+                target: ALICE,
                 clue: Clue::Rank(Rank::Five)
             }
     ));
-    let state = fixture.state_at_turn(34).unwrap();
+    let state = position(fixture, 35);
     for observer in 0..4 {
-        let d = LogicalDeductions::new(state.view_for(PlayerId::new(observer)).unwrap()).unwrap();
+        let d = deductions_for(&state, PlayerId::new(observer));
         let inferred = infer_h_group(&d, HGroupProfile::Max);
         assert!(
             !inferred
@@ -2541,7 +2519,7 @@ fn first_replay_playable_five_save_does_not_eject() {
 fn fifth_replay_burn_preserves_the_final_playing_clock() {
     // p4v0s1 turn 48: y5, g4 and g5 are known; all needed cards are held.
     // https://hanabi.github.io/level-8/#burning-end-game-stalling
-    let state = p4v0s1_before_turn18().state_at_turn(47).unwrap();
+    let state = position(p4v0s1_before_turn18(), 48);
     let view = state.view_for(state.current_player()).unwrap();
     let analysis = crate::analyze_position(
         &view,
@@ -2570,7 +2548,7 @@ fn fifth_replay_burn_preserves_the_final_playing_clock() {
 fn fifth_replay_fully_clued_endgame_clues_are_all_burns() {
     // Human-reviewed p4v0s1 turn 48: even a new collateral touch cannot
     // communicate another needed play after every remaining play is clued.
-    let state = p4v0s1_before_turn11().state_at_turn(47).unwrap();
+    let state = position(p4v0s1_before_turn11(), 48);
     let view = state.view_for(state.current_player()).unwrap();
     let clues = view
         .legal_actions()
@@ -2589,8 +2567,7 @@ fn fifth_replay_fully_clued_endgame_clues_are_all_burns() {
         let mut after = state.clone();
         after.apply(candidate.action).unwrap();
         for observer in 0..4 {
-            let d =
-                LogicalDeductions::new(after.view_for(PlayerId::new(observer)).unwrap()).unwrap();
+            let d = deductions_for(&after, PlayerId::new(observer));
             let inferred = infer_h_group(&d, HGroupProfile::Max);
             assert!(
                 inferred
@@ -2623,7 +2600,7 @@ fn fifth_replay_fully_clued_endgame_clues_are_all_burns() {
 fn fifth_replay_clues_the_last_missing_connector_before_surplus_discard() {
     // Reviewed p4v0s1 turn 46: g3/g4 are visible; Bob knows his own g5.
     // Seven tokens already fund the remaining clues. No draw is required.
-    let state = p4v0s1_before_turn11().state_at_turn(45).unwrap();
+    let state = position(p4v0s1_before_turn11(), 46);
     let source = state.view_for(state.current_player()).unwrap();
     let analysis = crate::analyze_position(
         &source,
@@ -2634,7 +2611,7 @@ fn fifth_replay_clues_the_last_missing_connector_before_surplus_discard() {
     assert_eq!(
         analysis.planner.best_action,
         Action::Clue {
-            target: PlayerId::new(2),
+            target: CATHY,
             clue: Clue::Rank(Rank::Three)
         }
     );
@@ -2644,10 +2621,10 @@ fn fifth_replay_clues_the_last_missing_connector_before_surplus_discard() {
 fn fifth_replay_bluffs_through_the_givers_known_green_four() {
     // p4v0s1 turn 35: green to Bob goes through Cathy's already-known g4.
     // https://hanabi.github.io/level-11/#bluffs-through-already-clued-cards
-    let state = p4v0s1_before_turn11().state_at_turn(34).unwrap();
-    let d = LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();
+    let state = position(p4v0s1_before_turn11(), 35);
+    let d = actor_deductions(&state);
     let green = Action::Clue {
-        target: PlayerId::new(1),
+        target: BOB,
         clue: Clue::Suit(Suit::Green),
     };
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
@@ -2672,8 +2649,8 @@ fn fifth_replay_bluffs_through_the_givers_known_green_four() {
         &crate::AnalysisControl::default(),
     )
     .unwrap();
-    let after = p4v0s1_before_turn11().state_at_turn(36).unwrap();
-    let bob = LogicalDeductions::new(after.view_for(PlayerId::new(1)).unwrap()).unwrap();
+    let after = position(p4v0s1_before_turn11(), 37);
+    let bob = deductions_for(&after, BOB);
     let bob = infer_h_group(&bob, HGroupProfile::Max);
     assert_eq!(
         bob.cards
@@ -2710,10 +2687,10 @@ fn fifth_replay_bluffs_through_the_givers_known_green_four() {
 #[test]
 fn fifth_replay_bluff_interrupts_an_ordinary_clued_play() {
     let fixture = p4v0s1_before_turn11();
-    let state = fixture.state_at_turn(21).unwrap();
-    let d = LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();
+    let state = position(fixture, 22);
+    let d = actor_deductions(&state);
     let action = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Rank(Rank::Four),
     };
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
@@ -2786,14 +2763,14 @@ fn fifth_replay_bluff_interrupts_an_ordinary_clued_play() {
             .collect::<Vec<_>>(),
         vec![action, Action::Play(CardId::new(25))]
     );
-    let after = fixture.state_at_turn(22).unwrap();
-    let cathy = LogicalDeductions::new(after.view_for(PlayerId::new(2)).unwrap()).unwrap();
+    let after = position(fixture, 23);
+    let cathy = deductions_for(&after, CATHY);
     assert_eq!(
         select_h_group_action(&cathy, HGroupProfile::Max),
         Some(Action::Play(CardId::new(25)))
     );
-    let resolved = fixture.state_at_turn(23).unwrap();
-    let alice = LogicalDeductions::new(resolved.view_for(PlayerId::new(0)).unwrap()).unwrap();
+    let resolved = position(fixture, 24);
+    let alice = deductions_for(&resolved, ALICE);
     let inferred = infer_h_group(&alice, HGroupProfile::Max);
     assert_eq!(
         inferred
@@ -2810,8 +2787,8 @@ fn fifth_replay_bluff_interrupts_an_ordinary_clued_play() {
 fn fifth_replay_demonstrated_bluff_eliminates_older_good_touch_duplicates() {
     // p4v0s1 turn 24, after the reviewed g2 Bluff: Cathy's saved 2
     // cannot duplicate it. This is Good Touch, not physical card counting.
-    let resolved = p4v0s1_before_turn11().state_at_turn(23).unwrap();
-    let cathy = LogicalDeductions::new(resolved.view_for(PlayerId::new(2)).unwrap()).unwrap();
+    let resolved = position(p4v0s1_before_turn11(), 24);
+    let cathy = deductions_for(&resolved, CATHY);
     let inferred = infer_h_group(&cathy, HGroupProfile::Max);
     assert_eq!(
         inferred
@@ -2829,12 +2806,12 @@ fn fifth_replay_demonstrated_bluff_eliminates_older_good_touch_duplicates() {
 fn reviewed_pending_finesse_still_blocks_a_queued_bluff() {
     // p4v0s415 turn 3: Donald owes the blind play for Alice's yellow card.
     let fixture = p4v0s415_reviewed_branch();
-    let state = fixture.state_at_turn(2).unwrap();
-    let d = LogicalDeductions::new(state.view_for(PlayerId::new(3)).unwrap()).unwrap();
+    let state = position(fixture, 3);
+    let d = deductions_for(&state, DONALD);
     let replay = replay_h_group(&d, HGroupProfile::Max);
     assert!(super::super::bluff::bluff_is_queued(
         &replay.pending_connections,
-        PlayerId::new(3),
+        DONALD,
         None,
     ));
 }
@@ -2845,18 +2822,18 @@ fn reviewed_pending_finesse_still_blocks_a_queued_bluff() {
 #[test]
 fn fifth_replay_purple_double_bluff_is_admitted() {
     let fixture = p4v0s1_before_turn11();
-    let state = fixture.state_at_turn(13).unwrap();
+    let state = position(fixture, 14);
     let view = state.view_for(state.current_player()).unwrap();
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let action = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Suit(Suit::Purple),
     };
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     for turn in 14..=16 {
         let after = fixture.state_at_turn(turn).unwrap();
         for player in 0..4 {
-            let d = LogicalDeductions::new(after.view_for(PlayerId::new(player)).unwrap()).unwrap();
+            let d = deductions_for(&after, PlayerId::new(player));
             let inferred = infer_h_group(&d, HGroupProfile::Max);
             if turn == 14 && player == 2 {
                 assert!(
@@ -2908,7 +2885,7 @@ fn fifth_replay_purple_double_bluff_is_admitted() {
         .find(|candidate| {
             candidate.action
                 == Action::Clue {
-                    target: PlayerId::new(2),
+                    target: CATHY,
                     clue: Clue::Suit(Suit::Red),
                 }
         })
@@ -2948,7 +2925,7 @@ fn fifth_replay_purple_double_bluff_is_admitted() {
 /// source observer rather than exporting Alice's perfect-information note.
 #[test]
 fn fifth_replay_double_bluff_keeps_observer_relative_focus_domains() {
-    let state = p4v0s1_before_turn11().state_at_turn(16).unwrap();
+    let state = position(p4v0s1_before_turn11(), 17);
     for (player, ranks) in [
         (0, vec![Rank::Five]),
         (1, vec![Rank::Four, Rank::Five]),
@@ -2957,7 +2934,7 @@ fn fifth_replay_double_bluff_keeps_observer_relative_focus_domains() {
     ] {
         let source = state.view_for(PlayerId::new(player)).unwrap();
         let (d, r) = PerspectiveProjector::new(&source, HGroupProfile::Max)
-            .project(PlayerId::new(0), PerspectiveDepth::NestedRecipients)
+            .project(ALICE, PerspectiveDepth::NestedRecipients)
             .unwrap();
         let inferred = infer_h_group_from_replay(&d, r.clone(), HGroupProfile::Max);
         let expected = ranks.into_iter().fold(IdentitySet::default(), |set, rank| {
@@ -2990,7 +2967,7 @@ fn reviewed_finessed_red_three_cannot_be_promised_by_a_later_three_clue() {
     // finessed; Cathy's red 2 on #12 answers that red clue, not the 3 clue.
     // Donald's 3 in slot 1 is therefore blue 3, not red 3.
     let fixture = p4v0s415();
-    let state = fixture.state_at_turn(11).unwrap();
+    let state = position(fixture, 12);
     let notes = |view: PlayerView| {
         let deductions = LogicalDeductions::new(view).unwrap();
         let inferred = infer_h_group(&deductions, HGroupProfile::Max);
@@ -3004,7 +2981,7 @@ fn reviewed_finessed_red_three_cannot_be_promised_by_a_later_three_clue() {
         };
         (note(17), note(18))
     };
-    let view = state.view_for(PlayerId::new(3)).unwrap();
+    let view = state.view_for(DONALD).unwrap();
     // Donald's own red hypotheses (red 1 to red 4) settle to red 4 once
     // red 1 and red 2 play and the 3 clue rules out red 3, so he records
     // the same finesse on Cathy's red 3 that everyone else saw on #7.
@@ -3043,7 +3020,7 @@ fn demonstrated_layer_pause_is_not_vetoed_by_generic_play_order() {
     // interrupt the already-demonstrated yellow layer. This tests the
     // permission and downstream forecast, not an unconditional pause rule.
     let fixture = p4v0s415();
-    let state = fixture.state_at_turn(11).unwrap();
+    let state = position(fixture, 12);
     let view = state.view_for(state.current_player()).unwrap();
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let mut inferred = infer_h_group(&deductions, HGroupProfile::Max);
@@ -3073,13 +3050,13 @@ fn demonstrated_layer_pause_is_not_vetoed_by_generic_play_order() {
             .is_some()
         );
     }
-    let state = fixture.state_at_turn(9).unwrap();
+    let state = position(fixture, 10);
     let view = state.view_for(state.current_player()).unwrap();
     let (_, projection) = crate::SupportedConvention::HGroup(HGroupProfile::Max)
         .project_symbolic_projection(
             &view,
             Action::Clue {
-                target: PlayerId::new(3),
+                target: DONALD,
                 clue: Clue::Rank(Rank::Three),
             },
             32,
@@ -3089,7 +3066,7 @@ fn demonstrated_layer_pause_is_not_vetoed_by_generic_play_order() {
     let donald = projection
         .steps
         .iter()
-        .find(|step| step.projected.actor == PlayerId::new(3))
+        .find(|step| step.projected.actor == DONALD)
         .unwrap();
     assert_eq!(donald.projected.action, Action::Play(CardId::new(18)));
 }
@@ -3102,7 +3079,7 @@ fn demonstrated_yellow_layer_is_shared_across_observer_projections() {
         for observer in 0..4 {
             let view = state.view_for(PlayerId::new(observer)).unwrap();
             let (d, r) = PerspectiveProjector::new(&view, HGroupProfile::Max)
-                .project(PlayerId::new(0), PerspectiveDepth::NestedRecipients)
+                .project(ALICE, PerspectiveDepth::NestedRecipients)
                 .unwrap();
             let inferred = infer_h_group_from_replay(&d, r.clone(), HGroupProfile::Max);
             let note = inferred
@@ -3121,7 +3098,7 @@ fn demonstrated_yellow_layer_is_shared_across_observer_projections() {
             assert!(!inferred.playable_now.contains(&CardId::new(2)));
             assert!(
                 r.pending_connections.iter().any(|connection| {
-                    connection.actor == PlayerId::new(3)
+                    connection.actor == DONALD
                         && connection.focus == CardId::new(2)
                         && connection.expected == Card::new(Suit::Yellow, Rank::One)
                 }),
@@ -3129,8 +3106,8 @@ fn demonstrated_yellow_layer_is_shared_across_observer_projections() {
             );
         }
     }
-    let state = fixture.state_at_turn(11).unwrap();
-    let view = state.view_for(PlayerId::new(3)).unwrap();
+    let state = position(fixture, 12);
+    let view = state.view_for(DONALD).unwrap();
     let outcome = super::super::symbolic_line::project_h_group_line(
         &view,
         HGroupProfile::Max,
@@ -3148,11 +3125,11 @@ fn demonstrated_yellow_layer_is_shared_across_observer_projections() {
 /// projection uncertainty, not the optimality of an invented continuation.
 #[test]
 fn fifth_opening_charm_projection_excludes_the_clue_givers_hand() {
-    let state = p4v0s1_before_turn18().state_at_turn(0).unwrap();
+    let state = position(p4v0s1_before_turn18(), 1);
     let view = state.view_for(state.current_player()).unwrap();
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let action = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Rank(Rank::Four),
     };
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
@@ -3172,7 +3149,7 @@ fn fifth_opening_charm_projection_excludes_the_clue_givers_hand() {
     assert!(outcome.score_gain >= 1);
     let mut after = state.clone();
     after.apply(action).unwrap();
-    let bob = LogicalDeductions::new(after.view_for(PlayerId::new(1)).unwrap()).unwrap();
+    let bob = deductions_for(&after, BOB);
     assert!(
         infer_h_group(&bob, HGroupProfile::Max)
             .signals
@@ -3183,7 +3160,7 @@ fn fifth_opening_charm_projection_excludes_the_clue_givers_hand() {
 
 #[test]
 fn reviewed_yellow_play_is_not_a_redundant_invisible_alternative() {
-    let state = p4v0s2().state_at_turn(7).unwrap();
+    let state = position(p4v0s2(), 8);
     let view = state.view_for(state.current_player()).unwrap();
     // User-reviewed p4v0s2 turn 8: y1 is new information even though Bob
     // already has g2 to play; loading the hand is strategy, not illegality.
@@ -3194,7 +3171,7 @@ fn reviewed_yellow_play_is_not_a_redundant_invisible_alternative() {
         .find(|candidate| {
             candidate.action
                 == Action::Clue {
-                    target: PlayerId::new(1),
+                    target: BOB,
                     clue: Clue::Suit(Suit::Yellow),
                 }
         })
@@ -3206,7 +3183,7 @@ fn reviewed_yellow_play_is_not_a_redundant_invisible_alternative() {
         .find(|candidate| {
             candidate.action
                 == Action::Clue {
-                    target: PlayerId::new(0),
+                    target: ALICE,
                     clue: Clue::Suit(Suit::Blue),
                 }
         })
@@ -3223,8 +3200,8 @@ fn reviewed_yellow_play_is_not_a_redundant_invisible_alternative() {
 #[test]
 fn third_replay_four_charm_counts_blind_plays_in_the_reactors_hand() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(7).unwrap();
-    for observer in [PlayerId::new(0), PlayerId::new(3)] {
+    let state = position(fixture, 8);
+    for observer in [ALICE, DONALD] {
         let view = state.view_for(observer).unwrap();
         let explicit = view
             .hands
@@ -3236,8 +3213,8 @@ fn third_replay_four_charm_counts_blind_plays_in_the_reactors_hand() {
         assert_eq!(
             super::super::recognition::unassigned_finesse_ranks(
                 &view,
-                PlayerId::new(3),
-                PlayerId::new(0),
+                DONALD,
+                ALICE,
                 Card::new(Suit::Blue, Rank::Four),
                 std::array::from_fn(|suit| u8::try_from(view.play_stacks[suit].len()).unwrap()),
                 &explicit,
@@ -3246,14 +3223,10 @@ fn third_replay_four_charm_counts_blind_plays_in_the_reactors_hand() {
             2
         );
     }
-    let deductions =
-        LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();
+    let deductions = actor_deductions(&state);
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     for clue in [Clue::Rank(Rank::Four), Clue::Suit(Suit::Blue)] {
-        let action = Action::Clue {
-            target: PlayerId::new(1),
-            clue,
-        };
+        let action = Action::Clue { target: BOB, clue };
         assert!(
             !candidates
                 .iter()
@@ -3261,7 +3234,7 @@ fn third_replay_four_charm_counts_blind_plays_in_the_reactors_hand() {
         );
         let mut after = state.clone();
         after.apply(action).unwrap();
-        let d = LogicalDeductions::new(after.view_for(PlayerId::new(0)).unwrap()).unwrap();
+        let d = deductions_for(&after, ALICE);
         let replay = replay_h_group(&d, HGroupProfile::Max);
         assert!(
             !replay
@@ -3277,11 +3250,10 @@ fn third_replay_four_charm_counts_blind_plays_in_the_reactors_hand() {
 #[test]
 fn elimination_finesse_slot_selection_respects_notes_and_chop_moves() {
     let fixture = p4v0s415_reviewed_branch();
-    let state = fixture.state_at_turn(34).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
-    let deductions = LogicalDeductions::new(view).unwrap();
+    let state = position(fixture, 35);
+    let deductions = actor_deductions(&state);
     let replay = replay_h_group(&deductions, HGroupProfile::Max);
-    let actor = PlayerId::new(1);
+    let actor = BOB;
     let select = |moved: &CardSet, excluded: Option<CardId>| {
         elimination_finesse_card(
             actor,
@@ -3318,10 +3290,10 @@ fn elimination_finesse_slot_selection_respects_notes_and_chop_moves() {
 #[test]
 fn elimination_finesse_is_admitted_and_understood_by_its_owner() {
     let fixture = p4v0s415_reviewed_branch();
-    let state = fixture.state_at_turn(34).unwrap();
+    let state = position(fixture, 35);
     let view = state.view_for(state.current_player()).unwrap();
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
-    let target = PlayerId::new(3);
+    let target = DONALD;
     let clue = Clue::Rank(Rank::Three);
     assert!(
         h_group_clue_candidates(&deductions, HGroupProfile::Max)
@@ -3350,13 +3322,13 @@ fn elimination_finesse_is_admitted_and_understood_by_its_owner() {
     .unwrap();
     assert!(interpretation.hypotheses.iter().any(|hypothesis| {
         hypothesis.connection_steps.iter().any(|step| {
-            step.actor == PlayerId::new(1)
+            step.actor == BOB
                 && step.cards == [CardId::new(6)]
                 && step.expected == Card::new(Suit::Purple, Rank::Two)
         })
     }));
-    let after = fixture.state_at_turn(35).unwrap();
-    let owner = LogicalDeductions::new(after.view_for(PlayerId::new(1)).unwrap()).unwrap();
+    let after = position(fixture, 36);
+    let owner = deductions_for(&after, BOB);
     assert_eq!(
         infer_h_group(&owner, HGroupProfile::Max)
             .connection
@@ -3567,8 +3539,7 @@ fn first_replay_three_bluff_does_not_chop_move_recipient_cards() {
     for turn in [30, 31, 39] {
         let state = fixture.state_at_turn(turn).unwrap();
         for observer in 0..4 {
-            let deductions =
-                LogicalDeductions::new(state.view_for(PlayerId::new(observer)).unwrap()).unwrap();
+            let deductions = deductions_for(&state, PlayerId::new(observer));
             let inferred = infer_h_group(&deductions, HGroupProfile::Max);
             assert!(
                 !inferred.signals.iter().any(|signal| {
@@ -3597,7 +3568,7 @@ fn first_replay_turn_thirty_one_bluff_keeps_secured_duplicate_playable() {
     // other g4 is already secured. Both p2s are visible in Bob's hand.
     // https://hanabi.github.io/level-13/#the-3-bluff
     let fixture = p4v0s415_before_turn27();
-    let state = fixture.state_at_turn(30).unwrap();
+    let state = position(fixture, 31);
     let view = state.view_for(state.current_player()).unwrap();
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
@@ -3630,10 +3601,10 @@ fn first_replay_resolved_three_bluff_does_not_create_hesitation_play() {
     // This asserts interpretation, not that the alternative is optimal.
     // https://hanabi.github.io/level-13/#the-3-bluff
     let fixture = p4v0s415_before_turn27();
-    let mut state = fixture.state_at_turn(29).unwrap();
+    let mut state = position(fixture, 30);
     for action in [
         Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Rank(Rank::Three),
         },
         Action::Play(CardId::new(32)),
@@ -3641,7 +3612,7 @@ fn first_replay_resolved_three_bluff_does_not_create_hesitation_play() {
     ] {
         state.apply(action).unwrap();
     }
-    let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
+    let deductions = deductions_for(&state, ALICE);
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
     assert!(
         inferred
@@ -3663,7 +3634,7 @@ fn first_replay_move_thirty_bluff_must_not_touch_played_purple_one() {
     // p3 #33 AND p1 #26, although p1 #19 already played on turn 21.
     // https://hanabi.github.io/beginner/good-touch-principle/
     let fixture = p4v0s415_before_turn27();
-    let state = fixture.state_at_turn(29).unwrap();
+    let state = position(fixture, 30);
     let view = state.view_for(state.current_player()).unwrap();
     assert_eq!(view.play_stacks[Suit::Purple.index()].len(), 1);
     assert_eq!(
@@ -3673,7 +3644,7 @@ fn first_replay_move_thirty_bluff_must_not_touch_played_purple_one() {
     let deductions = LogicalDeductions::new(view).unwrap();
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     let clue = |clue| Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue,
     };
     assert!(
@@ -3693,11 +3664,8 @@ fn first_replay_move_thirty_bluff_must_not_touch_played_purple_one() {
 #[test]
 fn first_replay_move_eight_keeps_a_loaded_clue_in_superposition() {
     let fixture = p4v0s415_reviewed_branch();
-    let state = fixture.state_at_turn(7).expect("fixture prefix is legal");
-    let view = state
-        .view_for(state.current_player())
-        .expect("Donald has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
+    let state = position(fixture, 8);
+    let deductions = actor_deductions(&state);
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
     let red_focus = inferred
         .cards
@@ -3720,7 +3688,7 @@ fn first_replay_move_eight_keeps_a_loaded_clue_in_superposition() {
 #[test]
 fn first_replay_move_ten_admits_the_direct_rank_three_play_clue() {
     let fixture = p4v0s415_reviewed_branch();
-    let state = fixture.state_at_turn(9).expect("fixture prefix is legal");
+    let state = position(fixture, 10);
     let view = state
         .view_for(state.current_player())
         .expect("Bob has a view");
@@ -3728,13 +3696,13 @@ fn first_replay_move_ten_admits_the_direct_rank_three_play_clue() {
     let replay = replay_h_group(&deductions, HGroupProfile::Max);
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     let expected = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Rank(Rank::Three),
     };
     let hazard = prospective_clue_hazard(
         deductions.view(),
         HGroupProfile::Max,
-        PlayerId::new(3),
+        DONALD,
         CardId::new(18),
         Clue::Rank(Rank::Three),
         &[CardId::new(18)],
@@ -3744,8 +3712,7 @@ fn first_replay_move_ten_admits_the_direct_rank_three_play_clue() {
     after
         .apply(expected)
         .expect("rank 3 is a legal game action");
-    let recipient_view = after.view_for(PlayerId::new(3)).expect("Donald has a view");
-    let recipient_deductions = LogicalDeductions::new(recipient_view).expect("logical view");
+    let recipient_deductions = deductions_for(&after, DONALD);
     let recipient_replay = replay_h_group(&recipient_deductions, HGroupProfile::Max);
     let recipient_inferred = infer_h_group(&recipient_deductions, HGroupProfile::Max);
 
@@ -3766,16 +3733,12 @@ fn first_replay_move_ten_admits_the_direct_rank_three_play_clue() {
 #[test]
 fn first_replay_move_seven_is_a_fix_of_the_promised_red_one() {
     let fixture = p4v0s415_reviewed_branch();
-    let before = fixture.state_at_turn(6).expect("fixture prefix is legal");
-    let before_view = before
-        .view_for(before.current_player())
-        .expect("Cathy has a view");
-    let before_deductions = LogicalDeductions::new(before_view).expect("logical view");
+    let before = position(fixture, 7);
+    let before_deductions = actor_deductions(&before);
     let before_replay = replay_h_group(&before_deductions, HGroupProfile::Max);
-    let after = fixture.state_at_turn(7).expect("fixture clue is legal");
-    for observer in [PlayerId::new(0), PlayerId::new(3)] {
-        let after_view = after.view_for(observer).expect("observer has a view");
-        let after_deductions = LogicalDeductions::new(after_view).expect("logical view");
+    let after = position(fixture, 8);
+    for observer in [ALICE, DONALD] {
+        let after_deductions = deductions_for(&after, observer);
         let after_replay = replay_h_group(&after_deductions, HGroupProfile::Max);
 
         assert!(
@@ -3799,13 +3762,13 @@ fn second_expert_replay_matches_engine() {
 #[test]
 fn second_replay_move_fourteen_admits_blue_to_donald() {
     let fixture = p4v0s9();
-    let state = fixture.state_at_turn(13).expect("fixture prefix is legal");
+    let state = position(fixture, 14);
     let view = state
         .view_for(state.current_player())
         .expect("Bob has a view");
     let deductions = LogicalDeductions::new(view).expect("logical view");
     let action = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Suit(Suit::Blue),
     };
     let touched = deductions.view().hands[3]
@@ -3820,7 +3783,7 @@ fn second_replay_move_fourteen_admits_blue_to_donald() {
     let hazard = prospective_clue_hazard(
         deductions.view(),
         HGroupProfile::Max,
-        PlayerId::new(3),
+        DONALD,
         focus,
         Clue::Suit(Suit::Blue),
         &touched,
@@ -3829,14 +3792,14 @@ fn second_replay_move_fourteen_admits_blue_to_donald() {
     let signals = prospective_team_clue_signal_kinds(
         deductions.view(),
         HGroupProfile::Max,
-        PlayerId::new(3),
+        DONALD,
         Clue::Suit(Suit::Blue),
         &touched,
     );
     let recipient_signals = prospective_clue_signal_kinds(
         deductions.view(),
         HGroupProfile::Max,
-        PlayerId::new(3),
+        DONALD,
         Clue::Suit(Suit::Blue),
         &touched,
     );
@@ -3853,11 +3816,8 @@ fn second_replay_move_fourteen_admits_blue_to_donald() {
 #[test]
 fn second_replay_move_seventeen_excludes_the_promised_purple_two() {
     let fixture = p4v0s9();
-    let state = fixture.state_at_turn(16).expect("fixture prefix is legal");
-    let view = state
-        .view_for(state.current_player())
-        .expect("Alice has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
+    let state = position(fixture, 17);
+    let deductions = actor_deductions(&state);
     let inferences = infer_h_group(&deductions, HGroupProfile::Max);
     let card = inferences
         .cards
@@ -3883,15 +3843,10 @@ fn third_expert_replay_matches_engine() {
 #[test]
 fn third_replay_two_new_duplicate_fours_still_violate_good_touch() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(38).expect("fixture prefix is legal");
-    let deductions = LogicalDeductions::new(
-        state
-            .view_for(state.current_player())
-            .expect("Cathy has a view"),
-    )
-    .expect("valid deductions");
+    let state = position(fixture, 39);
+    let deductions = actor_deductions(&state);
     let rank_four = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Rank(Rank::Four),
     };
 
@@ -3911,17 +3866,14 @@ fn fourth_expert_replay_matches_engine() {
 #[test]
 fn fifth_replay_move_one_prefers_protecting_bottom_deck_risk() {
     let fixture = p4v0s1_before_turn18();
-    let state = fixture.state_at_turn(0).expect("initial position is legal");
-    let view = state
-        .view_for(state.current_player())
-        .expect("Alice has a view");
-    let deductions = LogicalDeductions::new(view).expect("initial position is logical");
+    let state = position(fixture, 1);
+    let deductions = actor_deductions(&state);
     let rank_three = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Rank(Rank::Three),
     };
     let purple = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Suit(Suit::Purple),
     };
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
@@ -3946,14 +3898,14 @@ fn fifth_replay_move_one_prefers_protecting_bottom_deck_risk() {
 #[test]
 fn fifth_replay_move_four_recognizes_the_visible_blue_continuation() {
     let fixture = p4v0s1_before_turn18();
-    let state = fixture.state_at_turn(3).expect("fixture prefix is legal");
+    let state = position(fixture, 4);
     let view = state
         .view_for(state.current_player())
         .expect("Donald has a view");
     let deductions = LogicalDeductions::new(view).expect("position is logical");
     let clue = Clue::Rank(Rank::Four);
     let action = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue,
     };
     let touched = deductions.view().hands[2]
@@ -3964,21 +3916,21 @@ fn fifth_replay_move_four_recognizes_the_visible_blue_continuation() {
     let signals = prospective_team_clue_signal_kinds(
         deductions.view(),
         HGroupProfile::Max,
-        PlayerId::new(2),
+        CATHY,
         clue,
         &touched,
     );
     let primary = prospective_clue_primary_interpretation(
         deductions.view(),
         HGroupProfile::Max,
-        PlayerId::new(2),
+        CATHY,
         clue,
         &touched,
     );
     let hazard = prospective_clue_hazard(
         deductions.view(),
         HGroupProfile::Max,
-        PlayerId::new(2),
+        CATHY,
         CardId::new(11),
         clue,
         &touched,
@@ -3999,11 +3951,8 @@ fn fifth_replay_move_four_recognizes_the_visible_blue_continuation() {
 #[test]
 fn fifth_replay_move_five_keeps_the_existing_prompt_ahead_of_a_four_charm() {
     let fixture = p4v0s1_before_turn18();
-    let state = fixture.state_at_turn(4).expect("fixture prefix is legal");
-    let view = state
-        .view_for(state.current_player())
-        .expect("Alice has a view");
-    let deductions = LogicalDeductions::new(view).expect("position is logical");
+    let state = position(fixture, 5);
+    let deductions = actor_deductions(&state);
     let replay = replay_h_group(&deductions, HGroupProfile::Max);
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
 
@@ -4017,7 +3966,7 @@ fn fifth_replay_move_five_keeps_the_existing_prompt_ahead_of_a_four_charm() {
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
         Some(Action::Clue {
-            target: PlayerId::new(2),
+            target: CATHY,
             clue: Clue::Suit(Suit::Yellow),
         }),
         "Alice must continue with the fixture's yellow clue; candidates={candidates:#?}",
@@ -4027,12 +3976,9 @@ fn fifth_replay_move_five_keeps_the_existing_prompt_ahead_of_a_four_charm() {
 #[test]
 fn fifth_replay_move_eleven_rejects_an_unconnected_yellow_four() {
     let fixture = p4v0s1_before_turn18();
-    let state = fixture.state_at_turn(10).expect("fixture prefix is legal");
-    let view = state
-        .view_for(state.current_player())
-        .expect("Cathy has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
-    let target = PlayerId::new(0);
+    let state = position(fixture, 11);
+    let deductions = actor_deductions(&state);
+    let target = ALICE;
     let clue = Clue::Rank(Rank::Four);
     let action = Action::Clue { target, clue };
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
@@ -4048,11 +3994,8 @@ fn fifth_replay_move_eleven_rejects_an_unconnected_yellow_four() {
 #[test]
 fn fifth_replay_move_eleven_permits_discarding() {
     let fixture = p4v0s1_before_turn18();
-    let state = fixture.state_at_turn(10).expect("fixture prefix is legal");
-    let view = state
-        .view_for(state.current_player())
-        .expect("Cathy has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
+    let state = position(fixture, 11);
+    let deductions = actor_deductions(&state);
     // PTD is permission, not a requirement to outrank every newly implemented
     // clue in the greedy rollout policy. The full replay checks move selection.
     assert!(
@@ -4065,15 +4008,14 @@ fn fifth_replay_move_eleven_permits_discarding() {
 #[test]
 fn fourth_replay_opening_color_clue_is_a_four_charm() {
     let fixture = p4v0s3_before_turn1_purple();
-    let state = fixture.state_at_turn(0).expect("fixture prefix is legal");
-    let view = state.view_for(PlayerId::new(0)).expect("Alice has a view");
-    let deductions = LogicalDeductions::new(view).expect("valid deductions");
+    let state = position(fixture, 1);
+    let deductions = deductions_for(&state, ALICE);
     let charm = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Suit(Suit::Yellow),
     };
     let rank_charm = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Rank(Rank::Four),
     };
 
@@ -4096,20 +4038,13 @@ fn fourth_replay_opening_color_clue_is_a_four_charm() {
         "the ordinary rank form of the 4 Charm remains available"
     );
 
-    let after_clue = fixture
-        .state_at_turn(1)
-        .expect("opening Charm is a legal fixture prefix");
-    let deductions = LogicalDeductions::new(
-        after_clue
-            .view_for(PlayerId::new(1))
-            .expect("Bob has a view"),
-    )
-    .expect("valid deductions");
+    let after_clue = position(fixture, 2);
+    let deductions = deductions_for(&after_clue, BOB);
     let replay = replay_h_group(&deductions, HGroupProfile::Level(HGroupLevel::Level23));
     assert!(
         replay.signals.iter().any(|signal| {
             signal.kind == HGroupMoveKind::Charm
-                && signal.target == Some(PlayerId::new(1))
+                && signal.target == Some(BOB)
                 && signal.cards == [CardId::new(4)]
         }),
         "the color 4 Charm must force Bob's Fourth Finesse Position: {replay:#?}"
@@ -4124,13 +4059,8 @@ fn fourth_replay_opening_color_clue_is_a_four_charm() {
 #[test]
 fn fourth_replay_move_three_uses_the_charm_settled_prompt_without_inverting_focus() {
     let fixture = p4v0s3_before_turn1_purple();
-    let state = fixture.state_at_turn(2).expect("fixture prefix is legal");
-    let deductions = LogicalDeductions::new(
-        state
-            .view_for(state.current_player())
-            .expect("Cathy has a view"),
-    )
-    .expect("valid deductions");
+    let state = position(fixture, 3);
+    let deductions = actor_deductions(&state);
     let rank_two = Clue::Rank(Rank::Two);
     let rank_two_touched = deductions.view().hands[3]
         .iter()
@@ -4144,7 +4074,7 @@ fn fourth_replay_move_three_uses_the_charm_settled_prompt_without_inverting_focu
         !prospective_clue_signal_kinds(
             deductions.view(),
             HGroupProfile::Max,
-            PlayerId::new(3),
+            DONALD,
             rank_two,
             &rank_two_touched,
         )
@@ -4153,7 +4083,7 @@ fn fourth_replay_move_three_uses_the_charm_settled_prompt_without_inverting_focu
     );
 
     let expected = Action::Clue {
-        target: PlayerId::new(1),
+        target: BOB,
         clue: Clue::Rank(Rank::Three),
     };
     assert!(
@@ -4171,15 +4101,10 @@ fn fourth_replay_move_three_uses_the_charm_settled_prompt_without_inverting_focu
 #[test]
 fn fourth_replay_move_five_uses_the_visible_reverse_prompt() {
     let fixture = p4v0s3_before_turn1_purple();
-    let before_clue = fixture.state_at_turn(4).expect("fixture prefix is legal");
-    let deductions = LogicalDeductions::new(
-        before_clue
-            .view_for(before_clue.current_player())
-            .expect("Alice has a view"),
-    )
-    .expect("valid deductions");
+    let before_clue = position(fixture, 5);
+    let deductions = actor_deductions(&before_clue);
     let yellow = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Suit(Suit::Yellow),
     };
     assert!(
@@ -4193,13 +4118,8 @@ fn fourth_replay_move_five_uses_the_visible_reverse_prompt() {
         Some(yellow),
     );
 
-    let after_clue = fixture.state_at_turn(5).expect("fixture clue is legal");
-    let deductions = LogicalDeductions::new(
-        after_clue
-            .view_for(after_clue.current_player())
-            .expect("Bob has a view"),
-    )
-    .expect("valid deductions");
+    let after_clue = position(fixture, 6);
+    let deductions = actor_deductions(&after_clue);
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
         Some(Action::Play(CardId::new(6))),
@@ -4210,15 +4130,10 @@ fn fourth_replay_move_five_uses_the_visible_reverse_prompt() {
 #[test]
 fn fourth_replay_move_seven_recognizes_the_accounted_yellow_trash_chop_move() {
     let fixture = p4v0s3_before_turn1_purple();
-    let state = fixture.state_at_turn(6).expect("fixture prefix is legal");
-    let deductions = LogicalDeductions::new(
-        state
-            .view_for(state.current_player())
-            .expect("Cathy has a view"),
-    )
-    .expect("valid deductions");
+    let state = position(fixture, 7);
+    let deductions = actor_deductions(&state);
     let expected = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Suit(Suit::Yellow),
     };
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
@@ -4237,13 +4152,8 @@ fn fourth_replay_move_seven_recognizes_the_accounted_yellow_trash_chop_move() {
 #[test]
 fn fourth_replay_move_nine_discards_the_trash_chop_move_target_off_chop() {
     let fixture = p4v0s3_before_turn1_purple();
-    let state = fixture.state_at_turn(8).expect("fixture prefix is legal");
-    let deductions = LogicalDeductions::new(
-        state
-            .view_for(state.current_player())
-            .expect("Alice has a view"),
-    )
-    .expect("valid deductions");
+    let state = position(fixture, 9);
+    let deductions = actor_deductions(&state);
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
     assert_ne!(
         inferred.chops[0],
@@ -4260,13 +4170,8 @@ fn fourth_replay_move_nine_discards_the_trash_chop_move_target_off_chop() {
 #[test]
 fn fourth_replay_move_eight_uses_the_demonstrated_charm_identity_as_a_prompt() {
     let fixture = p4v0s3_before_turn1_purple();
-    let state = fixture.state_at_turn(7).expect("fixture prefix is legal");
-    let deductions = LogicalDeductions::new(
-        state
-            .view_for(state.current_player())
-            .expect("Donald has a view"),
-    )
-    .expect("valid deductions");
+    let state = position(fixture, 8);
+    let deductions = actor_deductions(&state);
     let replay = replay_h_group(&deductions, HGroupProfile::Max);
     assert_eq!(
         replay.cards.facts.known_identity(CardId::new(15)),
@@ -4283,11 +4188,8 @@ fn fourth_replay_move_eight_uses_the_demonstrated_charm_identity_as_a_prompt() {
 #[test]
 fn third_replay_move_thirty_two_resolves_the_demonstrated_bluff() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(31).expect("fixture prefix is legal");
-    let view = state
-        .view_for(state.current_player())
-        .expect("Donald has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
+    let state = position(fixture, 32);
+    let deductions = actor_deductions(&state);
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
 
     assert!(
@@ -4306,16 +4208,15 @@ fn third_replay_green_four_counterfactual_prefers_rank_four_to_bob() {
     // Preserve the deck multiset while making Alice's ambiguous rank-4 card
     // green rather than yellow.
     fixture.deck.swap(2, 39);
-    let state = fixture.state_at_turn(30).expect("fixture prefix is legal");
-    let view = state.view_for(PlayerId::new(2)).expect("Cathy has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
+    let state = position(&fixture, 31);
+    let deductions = deductions_for(&state, CATHY);
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     let rank_two = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Rank(Rank::Two),
     };
     let rank_four = Action::Clue {
-        target: PlayerId::new(1),
+        target: BOB,
         clue: Clue::Rank(Rank::Four),
     };
     let candidate = |action| {
@@ -4336,11 +4237,8 @@ fn third_replay_green_four_counterfactual_prefers_rank_four_to_bob() {
 #[test]
 fn third_replay_declined_rank_four_resolves_alices_card_as_yellow_four() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(36).expect("fixture prefix is legal");
-    let view = state
-        .view_for(state.current_player())
-        .expect("current player has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
+    let state = position(fixture, 37);
+    let deductions = actor_deductions(&state);
     let baseline_domain = || {
         super::super::inverse_planning::baseline(|| {
             let ordinary = replay_h_group(&deductions, HGroupProfile::Max);
@@ -4392,12 +4290,10 @@ fn third_replay_counterfactual_yellow_line_is_not_interrupted_by_an_early_save()
     // This is a counterfactual branch, not a change to the expert replay.
     let mut fixture = p4v0s2().clone();
     fixture.deck.swap(2, 39);
-    let state = fixture.state_at_turn(35).expect("legal reviewed prefix");
-    let view = state
-        .view_for(PlayerId::new(3))
-        .expect("Donald's legal view");
+    let state = position(&fixture, 36);
+    let view = state.view_for(DONALD).expect("Donald's legal view");
     let root = Action::Clue {
-        target: PlayerId::new(1),
+        target: BOB,
         clue: Clue::Suit(Suit::Yellow),
     };
     let (outcome, evidence) = super::super::symbolic_line::project_h_group_projection(
@@ -4417,7 +4313,7 @@ fn third_replay_counterfactual_yellow_line_is_not_interrupted_by_an_early_save()
         .map(|step| step.projected.action)
         .collect::<Vec<_>>();
     let save = Action::Clue {
-        target: PlayerId::new(1),
+        target: BOB,
         clue: Clue::Rank(Rank::Five),
     };
     assert_eq!(actions[0], root);
@@ -4431,13 +4327,13 @@ fn third_replay_counterfactual_yellow_line_is_not_interrupted_by_an_early_save()
     let mut state = state;
     state.apply(root).expect("legal counterfactual clue");
     let analysis = crate::analyze_position(
-        &state.view_for(PlayerId::new(0)).unwrap(),
+        &state.view_for(ALICE).unwrap(),
         crate::SupportedConvention::HGroup(HGroupProfile::Max),
         crate::PlannerConfig::default(),
     )
     .unwrap();
     let yellow = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Suit(Suit::Yellow),
     };
     assert_eq!(analysis.planner.best_action, yellow);
@@ -4470,12 +4366,12 @@ fn third_replay_counterfactual_finesse_checks_the_rest_of_alices_hand() {
         let mut fixture = p4v0s2().clone();
         fixture.deck.swap(2, 39);
         let interpretation = |fixture: &HanabiLiveReplay| {
-            let state = fixture.state_at_turn(35).unwrap();
-            let view = state.view_for(PlayerId::new(3)).unwrap();
+            let state = position(fixture, 36);
+            let view = state.view_for(DONALD).unwrap();
             super::super::prospective_clue_primary_interpretation(
                 &view,
                 HGroupProfile::Max,
-                PlayerId::new(1),
+                BOB,
                 Clue::Suit(Suit::Yellow),
                 &[CardId::new(28)],
             )
@@ -4503,20 +4399,20 @@ fn third_replay_gentlemans_discard_does_not_delay_an_immediate_five_refund() {
         let mut fixture = p4v0s2().clone();
         fixture.deck.swap(2, 39);
         fixture.deck.swap(36, 39);
-        let mut state = fixture.state_at_turn(35).unwrap();
+        let mut state = position(&fixture, 36);
         state
             .apply(Action::Clue {
-                target: PlayerId::new(1),
+                target: BOB,
                 clue: Clue::Rank(Rank::Four),
             })
             .unwrap();
         state
             .apply(Action::Clue {
-                target: PlayerId::new(2),
+                target: CATHY,
                 clue: Clue::Suit(Suit::Yellow),
             })
             .unwrap();
-        let d = LogicalDeductions::new(state.view_for(PlayerId::new(1)).unwrap()).unwrap();
+        let d = deductions_for(&state, BOB);
         assert_eq!(
             select_h_group_action(&d, HGroupProfile::Max),
             Some(Action::Play(CardId::new(28)))
@@ -4527,16 +4423,13 @@ fn third_replay_gentlemans_discard_does_not_delay_an_immediate_five_refund() {
 #[test]
 fn third_replay_move_thirty_one_does_not_defer_a_one_for_one_play_clue() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(30).expect("fixture prefix is legal");
-    let view = state
-        .view_for(state.current_player())
-        .expect("Cathy has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
+    let state = position(fixture, 31);
+    let deductions = actor_deductions(&state);
 
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
         Some(Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Rank(Rank::Two),
         }),
         "an ordinary direct Play Clue must not be treated as a multi-action line merely because later inverse planning can resolve Alice's old rank-4 clue",
@@ -4546,26 +4439,22 @@ fn third_replay_move_thirty_one_does_not_defer_a_one_for_one_play_clue() {
 #[test]
 fn third_replay_move_thirty_six_prefers_occupying_play_over_save() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(35).expect("fixture prefix is legal");
-    let view = state
-        .view_for(state.current_player())
-        .expect("Donald has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
+    let state = position(fixture, 36);
+    let deductions = actor_deductions(&state);
     let replay = replay_h_group(&deductions, HGroupProfile::Max);
     assert!(
         !replay.cards.already_playing.contains(&CardId::new(34))
             && !replay.pending_connections.iter().any(|connection| {
-                connection.actor == PlayerId::new(1)
-                    && replay.pending_connections.is_active(connection)
+                connection.actor == BOB && replay.pending_connections.is_active(connection)
             }),
         "Bob has no pre-existing play obligation before Donald's clue: {replay:#?}",
     );
     let five = Action::Clue {
-        target: PlayerId::new(1),
+        target: BOB,
         clue: Clue::Rank(Rank::Five),
     };
     let red = Action::Clue {
-        target: PlayerId::new(1),
+        target: BOB,
         clue: Clue::Suit(Suit::Red),
     };
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
@@ -4593,11 +4482,11 @@ fn third_replay_move_thirty_six_prefers_occupying_play_over_save() {
 /// finishes at #47.
 fn third_replay_move_forty_discards_before_the_green_finesse() {
     let fixture = p4v0s2_before_turn39();
-    let state = fixture.state_at_turn(39).expect("fixture prefix is legal");
+    let state = position(fixture, 40);
     let view = state
         .view_for(state.current_player())
         .expect("Donald has a view");
-    let target = PlayerId::new(1);
+    let target = BOB;
     let clue = Clue::Suit(Suit::Green);
     let touched = view.hands[target.index()]
         .iter()
@@ -4616,9 +4505,7 @@ fn third_replay_move_forty_discards_before_the_green_finesse() {
         Some(Action::Discard(CardId::new(21))),
         "discarding first finishes a turn sooner; candidates={candidates:#?}",
     );
-    let finished = fixture
-        .state_at_turn(46)
-        .expect("the reviewed line is legal");
+    let finished = position(fixture, 47);
     assert_eq!(finished.score(), 25);
 }
 
@@ -4626,7 +4513,7 @@ fn third_replay_move_forty_discards_before_the_green_finesse() {
 fn third_replay_final_green_line_remains_committed_before_the_last_clue() {
     let after_clue = p4v0s2_green_line_branch(1);
     let after_clue_view = after_clue
-        .view_for(PlayerId::new(0))
+        .view_for(ALICE)
         .expect("Alice has a view after the clue");
     let after_clue_deductions =
         LogicalDeductions::new(after_clue_view).expect("Alice's view is logical");
@@ -4658,7 +4545,7 @@ fn third_replay_final_green_line_remains_committed_before_the_last_clue() {
     );
     assert!(
         after_clue_replay.pending_connections.iter().any(|pending| {
-            pending.actor == PlayerId::new(0)
+            pending.actor == ALICE
                 && pending.cards.first() == Some(&CardId::new(39))
                 && pending.expected == Card::new(Suit::Green, Rank::Four)
         }),
@@ -4670,16 +4557,12 @@ fn third_replay_final_green_line_remains_committed_before_the_last_clue() {
         .view_for(state.current_player())
         .expect("Donald has a view");
     let team = TeamConventionSnapshot::new(view, HGroupProfile::Max);
-    let alice = team
-        .projection(PlayerId::new(0))
-        .expect("Alice has a projection");
-    let bob = team
-        .projection(PlayerId::new(1))
-        .expect("Bob has a projection");
+    let alice = team.projection(ALICE).expect("Alice has a projection");
+    let bob = team.projection(BOB).expect("Bob has a projection");
 
     assert!(
         alice.replay.pending_connections.iter().any(|pending| {
-            pending.actor == PlayerId::new(0)
+            pending.actor == ALICE
                 && pending.cards.first() == Some(&CardId::new(39))
                 && pending.expected == Card::new(Suit::Green, Rank::Four)
         }),
@@ -4688,7 +4571,7 @@ fn third_replay_final_green_line_remains_committed_before_the_last_clue() {
     );
     assert!(
         alice.inferred.signals.iter().any(|signal| {
-            signal.target == Some(PlayerId::new(0))
+            signal.target == Some(ALICE)
                 && signal.cards.contains(&CardId::new(39))
                 && signal.identity == Some(Card::new(Suit::Green, Rank::Four))
                 && signal.kind == HGroupMoveKind::LayeredFinesse
@@ -4712,9 +4595,9 @@ fn third_replay_final_green_line_remains_committed_before_the_last_clue() {
 #[test]
 fn third_replay_move_two_keeps_the_valid_but_stalled_purple_line() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(1).expect("fixture prefix is legal");
+    let state = position(fixture, 2);
     let action = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Suit(Suit::Purple),
     };
     let view = state
@@ -4739,7 +4622,7 @@ fn third_replay_move_two_keeps_the_valid_but_stalled_purple_line() {
     let hazard = prospective_clue_hazard(
         deductions.view(),
         HGroupProfile::Max,
-        PlayerId::new(0),
+        ALICE,
         CardId::new(0),
         Clue::Suit(Suit::Purple),
         &[CardId::new(0)],
@@ -4753,7 +4636,7 @@ fn third_replay_move_two_keeps_the_valid_but_stalled_purple_line() {
     let rank_two_hazard = prospective_clue_hazard(
         deductions.view(),
         HGroupProfile::Max,
-        PlayerId::new(3),
+        DONALD,
         CardId::new(13),
         Clue::Rank(Rank::Two),
         &[CardId::new(13)],
@@ -4762,16 +4645,11 @@ fn third_replay_move_two_keeps_the_valid_but_stalled_purple_line() {
     let mut rank_two_state = state.clone();
     rank_two_state
         .apply(Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Rank(Rank::Two),
         })
         .expect("rank 2 is game-legal");
-    let donald = LogicalDeductions::new(
-        rank_two_state
-            .view_for(PlayerId::new(3))
-            .expect("Donald has a view"),
-    )
-    .expect("logical view");
+    let donald = deductions_for(&rank_two_state, DONALD);
     let donald_inferred = infer_h_group(&donald, HGroupProfile::Max);
     assert_eq!(
         rank_two_hazard, None,
@@ -4786,7 +4664,7 @@ fn third_replay_move_two_keeps_the_valid_but_stalled_purple_line() {
         .find(|candidate| {
             candidate.action
                 == Action::Clue {
-                    target: PlayerId::new(3),
+                    target: DONALD,
                     clue: Clue::Rank(Rank::Two),
                 }
         })
@@ -4798,15 +4676,13 @@ fn third_replay_move_two_keeps_the_valid_but_stalled_purple_line() {
         "the valid but stalled purple line must lose to a line that advances: purple={purple_candidate:#?}, rank two={rank_two_to_donald:#?}",
     );
 
-    let cathy_view = after.view_for(PlayerId::new(2)).expect("Cathy has a view");
-    let cathy_deductions = LogicalDeductions::new(cathy_view).expect("logical view");
+    let cathy_deductions = deductions_for(&after, CATHY);
     let cathy_inferences = infer_h_group(&cathy_deductions, HGroupProfile::Max);
     assert!(
         !cathy_inferences.playable_now.contains(&CardId::new(11)),
         "Cathy sees Donald's purple 1 and must pass rather than blind-play her duplicate",
     );
-    let donald_view = after.view_for(PlayerId::new(3)).expect("Donald has a view");
-    let donald_deductions = LogicalDeductions::new(donald_view).expect("logical view");
+    let donald_deductions = deductions_for(&after, DONALD);
     let donald_inferences = infer_h_group(&donald_deductions, HGroupProfile::Max);
     assert!(
         !donald_inferences.playable_now.contains(&CardId::new(14)),
@@ -4817,21 +4693,21 @@ fn third_replay_move_two_keeps_the_valid_but_stalled_purple_line() {
 #[test]
 fn third_replay_move_two_distinguishes_bluff_from_clandestine_finesse() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(1).expect("fixture prefix is legal");
+    let state = position(fixture, 2);
     let view = state
         .view_for(state.current_player())
         .expect("current player has a view");
     let deductions = LogicalDeductions::new(view).expect("logical view");
     let red = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Suit(Suit::Red),
     };
     let two = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Rank(Rank::Two),
     };
     let blue = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Suit(Suit::Blue),
     };
     let signal_kinds = |action| {
@@ -4913,13 +4789,10 @@ fn third_replay_move_two_distinguishes_bluff_from_clandestine_finesse() {
 #[test]
 fn third_replay_move_two_scores_rank_three_as_a_bluff_not_a_delayed_play() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(1).expect("fixture prefix is legal");
-    let view = state
-        .view_for(state.current_player())
-        .expect("current player has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
+    let state = position(fixture, 2);
+    let deductions = actor_deductions(&state);
     let rank_three = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Rank(Rank::Three),
     };
     let candidate = h_group_clue_candidates(&deductions, HGroupProfile::Max)
@@ -4938,7 +4811,7 @@ fn third_replay_move_two_scores_rank_three_as_a_bluff_not_a_delayed_play() {
         .find(|candidate| {
             candidate.action
                 == Action::Clue {
-                    target: PlayerId::new(3),
+                    target: DONALD,
                     clue: Clue::Rank(Rank::Two),
                 }
         })
@@ -4957,15 +4830,15 @@ fn third_replay_move_two_scores_rank_three_as_a_bluff_not_a_delayed_play() {
 fn third_replay_yellow_to_bob_must_not_expose_critical_chop() {
     // User-reviewed p4v0s2 turn 25: y2 through Donald's y1 is still
     // possible, so Alice cannot rely on Bob playing the focused y1.
-    let state = p4v0s2().state_at_turn(24).unwrap();
+    let state = position(p4v0s2(), 25);
     let view = state.view_for(state.current_player()).unwrap();
     let after = prospective_clue_view(
         &view,
-        PlayerId::new(1),
+        BOB,
         Clue::Suit(Suit::Yellow),
         &[CardId::new(5), CardId::new(28)],
     );
-    let (d, r) = projected_h_group_replay(&after, HGroupProfile::Max, PlayerId::new(1)).unwrap();
+    let (d, r) = projected_h_group_replay(&after, HGroupProfile::Max, BOB).unwrap();
     let inferred = infer_h_group_from_replay(&d, r, HGroupProfile::Max);
     assert_eq!(
         inferred
@@ -4984,7 +4857,7 @@ fn third_replay_yellow_to_bob_must_not_expose_critical_chop() {
             .iter()
             .any(|c| c.action
                 == Action::Clue {
-                    target: PlayerId::new(1),
+                    target: BOB,
                     clue: Clue::Suit(Suit::Yellow)
                 })
     );
@@ -4994,23 +4867,17 @@ fn third_replay_yellow_to_bob_must_not_expose_critical_chop() {
 fn third_replay_turn_six_blue_is_a_five_color_ejection() {
     // User-reviewed p4v0s2 turn 6: Cathy ejects p2 #9 and Donald saves b5 #12.
     // https://hanabi.github.io/level-16/#the-5-color-ejection-5ce
-    let state = p4v0s2().state_at_turn(5).unwrap();
+    let state = position(p4v0s2(), 6);
     let view = state.view_for(state.current_player()).unwrap();
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
-    let after = prospective_clue_view(
-        &view,
-        PlayerId::new(3),
-        Clue::Suit(Suit::Blue),
-        &[CardId::new(12)],
-    );
-    let (cathy, _) =
-        projected_h_group_replay(&after, HGroupProfile::Max, PlayerId::new(2)).unwrap();
+    let after = prospective_clue_view(&view, DONALD, Clue::Suit(Suit::Blue), &[CardId::new(12)]);
+    let (cathy, _) = projected_h_group_replay(&after, HGroupProfile::Max, CATHY).unwrap();
     assert_eq!(
         select_h_group_action(&cathy, HGroupProfile::Max),
         Some(Action::Play(CardId::new(9)))
     );
     let action = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Suit(Suit::Blue),
     };
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
@@ -5042,8 +4909,8 @@ fn third_replay_turn_six_blue_is_a_five_color_ejection() {
         select_h_group_action(&deductions, HGroupProfile::Max),
         Some(action)
     );
-    let after_play = p4v0s2().state_at_turn(7).unwrap();
-    let donald = LogicalDeductions::new(after_play.view_for(PlayerId::new(3)).unwrap()).unwrap();
+    let after_play = position(p4v0s2(), 8);
+    let donald = deductions_for(&after_play, DONALD);
     let knowledge = infer_h_group(&donald, HGroupProfile::Max);
     assert_eq!(
         knowledge
@@ -5060,30 +4927,30 @@ fn third_replay_turn_six_blue_is_a_five_color_ejection() {
 fn cathy_does_not_stomp_donalds_pending_purple_finesse() {
     // User-reviewed p4v0s2 turn 3 after Bob's hypothetical purple to Alice.
     // Project Cathy from Bob's view, without revealing Bob's own cards.
-    let state = p4v0s2().state_at_turn(1).unwrap();
-    let source = state.view_for(PlayerId::new(1)).unwrap();
+    let state = position(p4v0s2(), 2);
+    let source = state.view_for(BOB).unwrap();
     let after = ProspectiveTransition::clue_by(
         &source,
-        PlayerId::new(1),
-        PlayerId::new(0),
+        BOB,
+        ALICE,
         Clue::Suit(Suit::Purple),
         &[CardId::new(0)],
     );
     let (deductions, replay) = PerspectiveProjector::new(&after, HGroupProfile::Max)
-        .project(PlayerId::new(2), PerspectiveDepth::NestedRecipients)
+        .project(CATHY, PerspectiveDepth::NestedRecipients)
         .unwrap();
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     let analysis = analyze_h_group_convention(&deductions, HGroupProfile::Max);
     assert!(replay.clues.iter().any(|prior| {
         prior.focus == CardId::new(0)
             && prior.unresolved_visible_prefix.iter().any(|step| {
-                step.actor == PlayerId::new(3)
+                step.actor == DONALD
                     && step.cards == [CardId::new(14)]
                     && step.expected == Card::new(Suit::Purple, Rank::One)
             })
     }));
     let stomp = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Suit(Suit::Purple),
     };
     assert!(
@@ -5100,7 +4967,7 @@ fn cathy_does_not_stomp_donalds_pending_purple_finesse() {
     assert!(
         !candidates.iter().any(|candidate| candidate.action
             == Action::Clue {
-                target: PlayerId::new(3),
+                target: DONALD,
                 clue: Clue::Rank(Rank::One)
             }),
         "the rank-1 clue only names the same pending g1 and p1"
@@ -5109,13 +4976,12 @@ fn cathy_does_not_stomp_donalds_pending_purple_finesse() {
         !replay
             .pending_connections
             .iter()
-            .any(|step| step.actor == PlayerId::new(2)
-                && step.expected == Card::new(Suit::Purple, Rank::Two)),
+            .any(|step| step.actor == CATHY && step.expected == Card::new(Suit::Purple, Rank::Two)),
         "the visible prefix must not commit Cathy's unknown follow-up as purple 2"
     );
     assert!(candidates.iter().any(|candidate| candidate.action
         == Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Suit(Suit::Blue)
         }));
     let save = candidates
@@ -5123,7 +4989,7 @@ fn cathy_does_not_stomp_donalds_pending_purple_finesse() {
         .find(|candidate| {
             candidate.action
                 == Action::Clue {
-                    target: PlayerId::new(3),
+                    target: DONALD,
                     clue: Clue::Rank(Rank::Five),
                 }
         })
@@ -5146,7 +5012,7 @@ fn cathy_does_not_stomp_donalds_pending_purple_finesse() {
         )
         .unwrap(),
         Some(Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Suit(Suit::Blue)
         }),
         "{candidates:#?}"
@@ -5158,27 +5024,27 @@ fn reviewed_ambiguous_purple_line_passes_back_instead_of_duplicating() {
     // Human-reviewed counterfactual from p4v0s2 turn 2. Cathy defers to
     // Donald, and Donald must not make her duplicate p1 as the next rank.
     // The extra 5 Save only supplies Cathy's unrelated intervening action.
-    let mut state = p4v0s2().state_at_turn(1).unwrap();
+    let mut state = position(p4v0s2(), 2);
     for action in [
         Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Suit(Suit::Purple),
         },
         Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Suit(Suit::Blue),
         },
         Action::Play(CardId::new(15)),
         Action::Play(CardId::new(1)),
         Action::Play(CardId::new(7)),
         Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Rank(Rank::Five),
         },
     ] {
         state.apply(action).unwrap();
     }
-    let d = LogicalDeductions::new(state.view_for(PlayerId::new(3)).unwrap()).unwrap();
+    let d = deductions_for(&state, DONALD);
     assert!(
         super::super::prospective::assumed_play_has_unsafe_inference(
             d.view(),
@@ -5197,15 +5063,15 @@ fn third_replay_save_does_not_preempt_an_arriving_promised_play() {
     // p4v0s2 turn 5: Cathy's promised r1 makes Donald's r2 playable before
     // his next turn. His b5 is not an urgent Save merely because r1 is
     // absent from the stack at Alice's current turn.
-    let state = p4v0s2().state_at_turn(4).unwrap();
-    let d = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
+    let state = position(p4v0s2(), 5);
+    let d = deductions_for(&state, ALICE);
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
     let save = candidates
         .iter()
         .find(|candidate| {
             candidate.action
                 == Action::Clue {
-                    target: PlayerId::new(3),
+                    target: DONALD,
                     clue: Clue::Rank(Rank::Five),
                 }
         })
@@ -5216,9 +5082,8 @@ fn third_replay_save_does_not_preempt_an_arriving_promised_play() {
 #[test]
 fn third_replay_move_sixteen_does_not_reinterpret_an_already_promised_play_as_a_bluff() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(16).expect("fixture prefix is legal");
-    let view = state.view_for(PlayerId::new(0)).expect("Alice has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
+    let state = position(fixture, 17);
+    let deductions = deductions_for(&state, ALICE);
     let inferences = infer_h_group(&deductions, HGroupProfile::Max);
     let blue_one = Card::new(Suit::Blue, Rank::One);
     let note = inferences
@@ -5240,11 +5105,8 @@ fn third_replay_move_sixteen_does_not_reinterpret_an_already_promised_play_as_a_
 #[test]
 fn third_replay_move_sixteen_keeps_donalds_promised_red_three_due() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(15).expect("fixture prefix is legal");
-    let view = state
-        .view_for(state.current_player())
-        .expect("Donald has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
+    let state = position(fixture, 16);
+    let deductions = actor_deductions(&state);
     let replay = replay_h_group(&deductions, HGroupProfile::Max);
     let inferences = infer_h_group_from_replay(&deductions, replay.clone(), HGroupProfile::Max);
 
@@ -5259,11 +5121,8 @@ fn third_replay_move_sixteen_keeps_donalds_promised_red_three_due() {
 #[test]
 fn third_replay_move_twenty_three_keeps_cathys_red_four_after_the_connection() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(22).expect("fixture prefix is legal");
-    let view = state
-        .view_for(state.current_player())
-        .expect("Cathy has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
+    let state = position(fixture, 23);
+    let deductions = actor_deductions(&state);
     let inferences = infer_h_group(&deductions, HGroupProfile::Max);
 
     assert!(
@@ -5275,27 +5134,27 @@ fn third_replay_move_twenty_three_keeps_cathys_red_four_after_the_connection() {
 #[test]
 fn third_replay_move_six_admits_the_blue_stacked_ejection() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(5).expect("fixture prefix is legal");
+    let state = position(fixture, 6);
     let view = state
         .view_for(state.current_player())
         .expect("Bob has a view");
     let deductions = LogicalDeductions::new(view).expect("logical view");
     let action = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Suit(Suit::Blue),
     };
     let touched = vec![CardId::new(12)];
     let signals = prospective_team_clue_signal_kinds(
         deductions.view(),
         HGroupProfile::Max,
-        PlayerId::new(3),
+        DONALD,
         Clue::Suit(Suit::Blue),
         &touched,
     );
     let hazard = prospective_clue_hazard(
         deductions.view(),
         HGroupProfile::Max,
-        PlayerId::new(3),
+        DONALD,
         CardId::new(12),
         Clue::Suit(Suit::Blue),
         &touched,
@@ -5324,8 +5183,8 @@ fn third_replay_move_six_admits_the_blue_stacked_ejection() {
 #[test]
 fn third_replay_move_seven_has_a_consistent_stacked_ejection_belief() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(6).expect("fixture prefix is legal");
-    let view = state.view_for(PlayerId::new(2)).expect("Cathy has a view");
+    let state = position(fixture, 7);
+    let view = state.view_for(CATHY).expect("Cathy has a view");
     let deductions = LogicalDeductions::new(view.clone()).expect("logical view");
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
     let analysis = crate::SupportedConvention::HGroup(HGroupProfile::Max).analyze(&deductions);
@@ -5362,9 +5221,8 @@ fn third_replay_move_seven_has_a_consistent_stacked_ejection_belief() {
 #[test]
 fn third_replay_move_eight_resolves_the_blue_focus_as_blue_five() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(7).expect("fixture prefix is legal");
-    let view = state.view_for(PlayerId::new(3)).expect("Donald has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
+    let state = position(fixture, 8);
+    let deductions = deductions_for(&state, DONALD);
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
     let blue_five = Card::new(Suit::Blue, Rank::Five);
 
@@ -5386,13 +5244,10 @@ fn third_replay_move_eight_resolves_the_blue_focus_as_blue_five() {
 #[test]
 fn third_replay_move_eight_admits_purple_to_alice() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(7).expect("fixture prefix is legal");
-    let view = state
-        .view_for(state.current_player())
-        .expect("Donald has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
+    let state = position(fixture, 8);
+    let deductions = actor_deductions(&state);
     let action = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Suit(Suit::Purple),
     };
     let convention = crate::SupportedConvention::HGroup(HGroupProfile::Max).analyze(&deductions);
@@ -5409,13 +5264,13 @@ fn third_replay_move_eight_admits_purple_to_alice() {
 #[test]
 fn third_replay_move_ten_preserves_the_visible_red_continuation() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(9).expect("fixture prefix is legal");
+    let state = position(fixture, 10);
     let view = state
         .view_for(state.current_player())
         .expect("Bob has a view");
     let deductions = LogicalDeductions::new(view).expect("logical view");
     let rank_four = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Rank(Rank::Four),
     };
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
@@ -5442,7 +5297,7 @@ fn third_replay_move_ten_preserves_the_visible_red_continuation() {
 #[test]
 fn third_replay_move_thirteen_uses_the_actors_gentlemans_discard_perspective() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(12).expect("fixture prefix is legal");
+    let state = position(fixture, 13);
     let view = state
         .view_for(state.current_player())
         .expect("Alice has a view");
@@ -5467,10 +5322,8 @@ fn third_replay_move_thirteen_uses_the_actors_gentlemans_discard_perspective() {
 #[test]
 fn third_replay_gentlemans_discard_transfers_from_the_recipients_perspective() {
     let fixture = p4v0s2();
-    let state = fixture
-        .state_at_turn(13)
-        .expect("fixture through Alice's Gentleman's Discard is legal");
-    let view = state.view_for(PlayerId::new(1)).expect("Bob has a view");
+    let state = position(fixture, 14);
+    let view = state.view_for(BOB).expect("Bob has a view");
     let deductions = LogicalDeductions::new(view).expect("logical view");
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
     let purple_four = Card::new(Suit::Purple, Rank::Four);
@@ -5489,11 +5342,8 @@ fn third_replay_gentlemans_discard_transfers_from_the_recipients_perspective() {
         "the recipient must project the transferred purple-4 play without seeing his own card: {inferred:#?}",
     );
 
-    let later = fixture
-        .state_at_turn(24)
-        .expect("fixture through the turn before the yellow clue is legal");
-    let later_view = later.view_for(PlayerId::new(1)).expect("Bob has a view");
-    let later_deductions = LogicalDeductions::new(later_view).expect("logical view");
+    let later = position(fixture, 25);
+    let later_deductions = deductions_for(&later, BOB);
     let later_inferred = infer_h_group(&later_deductions, HGroupProfile::Max);
     assert!(
         later_inferred.cards.iter().any(|note| {
@@ -5514,10 +5364,7 @@ fn fourth_replay_gentlemans_discard_is_not_a_self_created_sacrifice() {
         let state = fixture
             .state_at_turn(turn)
             .expect("reviewed prefix is legal");
-        let view = state
-            .view_for(PlayerId::new(observer))
-            .expect("player view");
-        let deductions = LogicalDeductions::new(view).expect("logical view");
+        let deductions = deductions_for(&state, PlayerId::new(observer));
         let inferred = infer_h_group(&deductions, HGroupProfile::Max);
         if observer == 1 {
             assert!(
@@ -5533,7 +5380,7 @@ fn fourth_replay_gentlemans_discard_is_not_a_self_created_sacrifice() {
         assert!(inferred.signals.iter().any(|signal| {
             signal.turn == 15
                 && signal.kind == HGroupMoveKind::GentlemansDiscard
-                && signal.target == Some(PlayerId::new(1))
+                && signal.target == Some(BOB)
                 && signal.cards.contains(&CardId::new(18))
         }));
         assert!(!inferred.signals.iter().any(|signal| {
@@ -5544,17 +5391,17 @@ fn fourth_replay_gentlemans_discard_is_not_a_self_created_sacrifice() {
 
 #[test]
 fn fourth_replay_projects_the_received_purple_two() {
-    let state = p4v0s3_before_turn1_purple().state_at_turn(16).unwrap();
-    let source = state.view_for(PlayerId::new(0)).unwrap();
+    let state = position(p4v0s3_before_turn1_purple(), 17);
+    let source = state.view_for(ALICE).unwrap();
     let source = ProspectiveTransition::clue_by(
         &source,
-        PlayerId::new(0),
-        PlayerId::new(1),
+        ALICE,
+        BOB,
         Clue::Suit(Suit::Green),
         &[CardId::new(7)],
     );
     let (deductions, replay) = PerspectiveProjector::new(&source, HGroupProfile::Max)
-        .project(PlayerId::new(1), PerspectiveDepth::NestedRecipients)
+        .project(BOB, PerspectiveDepth::NestedRecipients)
         .unwrap();
     let inferred = infer_h_group_from_replay(&deductions, replay, HGroupProfile::Max);
     assert!(
@@ -5573,7 +5420,7 @@ fn fourth_replay_possible_prompt_waits_for_visible_finesse() {
     // its prerequisite, not a decline of the visible Finesse.
     for turn in [17, 19, 23] {
         let state = p4v0s3_before_turn1_purple().state_at_turn(turn).unwrap();
-        let d = LogicalDeductions::new(state.view_for(PlayerId::new(3)).unwrap()).unwrap();
+        let d = deductions_for(&state, DONALD);
         let inferred = infer_h_group(&d, HGroupProfile::Max);
         assert!(
             !inferred.playable_now.contains(&CardId::new(17)),
@@ -5591,11 +5438,8 @@ fn fourth_replay_possible_prompt_waits_for_visible_finesse() {
 #[test]
 fn third_replay_move_fourteen_applies_normal_priority_to_the_transferred_card() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(13).expect("fixture prefix is legal");
-    let view = state
-        .view_for(state.current_player())
-        .expect("Bob has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
+    let state = position(fixture, 14);
+    let deductions = actor_deductions(&state);
 
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
@@ -5607,16 +5451,13 @@ fn third_replay_move_fourteen_applies_normal_priority_to_the_transferred_card() 
 #[test]
 fn third_replay_move_eighteen_can_park_the_transferred_play_for_a_multi_action_clue() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(17).expect("fixture prefix is legal");
-    let view = state
-        .view_for(state.current_player())
-        .expect("Bob has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
+    let state = position(fixture, 18);
+    let deductions = actor_deductions(&state);
 
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
         Some(Action::Clue {
-            target: PlayerId::new(2),
+            target: CATHY,
             clue: Clue::Suit(Suit::Blue),
         }),
         "the blue clue schedules two team actions while the exact purple 4 remains safely parked",
@@ -5626,13 +5467,10 @@ fn third_replay_move_eighteen_can_park_the_transferred_play_for_a_multi_action_c
 #[test]
 fn third_replay_move_fifteen_admits_the_blue_layered_play_clue() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(14).expect("fixture prefix is legal");
-    let view = state
-        .view_for(state.current_player())
-        .expect("Cathy has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
+    let state = position(fixture, 15);
+    let deductions = actor_deductions(&state);
     let blue_to_alice = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Suit(Suit::Blue),
     };
     let convention = crate::SupportedConvention::HGroup(HGroupProfile::Max).analyze(&deductions);
@@ -5650,9 +5488,8 @@ fn third_replay_move_fifteen_admits_the_blue_layered_play_clue() {
 #[test]
 fn third_replay_move_twenty_six_does_not_reinterpret_a_transferred_play_as_a_bluff() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(26).expect("fixture prefix is legal");
-    let view = state.view_for(PlayerId::new(3)).expect("Donald has a view");
-    let deductions = LogicalDeductions::new(view).expect("logical view");
+    let state = position(fixture, 27);
+    let deductions = deductions_for(&state, DONALD);
     let inferences = infer_h_group(&deductions, HGroupProfile::Max);
     let yellow_one = Card::new(Suit::Yellow, Rank::One);
     let note = inferences
@@ -5674,18 +5511,14 @@ fn third_replay_move_twenty_six_does_not_reinterpret_a_transferred_play_as_a_blu
 #[test]
 fn third_replay_move_two_keeps_but_penalizes_rank_two_to_cathy() {
     let fixture = p4v0s2();
-    let mut state = fixture.state_at_turn(1).expect("fixture prefix is legal");
+    let mut state = position(fixture, 2);
     let action = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Rank(Rank::Two),
     };
-    let giver_view = state
-        .view_for(state.current_player())
-        .expect("current player has a view");
-    let giver = LogicalDeductions::new(giver_view).expect("logical view");
+    let giver = actor_deductions(&state);
     state.apply(action).expect("rank 2 is game-legal");
-    let recipient_view = state.view_for(PlayerId::new(2)).expect("Cathy has a view");
-    let recipient = LogicalDeductions::new(recipient_view).expect("logical view");
+    let recipient = deductions_for(&state, CATHY);
     let inferred = infer_h_group(&recipient, HGroupProfile::Max);
     let focus = inferred
         .cards
@@ -5712,7 +5545,7 @@ fn third_replay_move_two_keeps_but_penalizes_rank_two_to_cathy() {
         .find(|candidate| {
             candidate.action
                 == Action::Clue {
-                    target: PlayerId::new(3),
+                    target: DONALD,
                     clue: Clue::Rank(Rank::Two),
                 }
         })
@@ -5726,10 +5559,9 @@ fn third_replay_move_two_keeps_but_penalizes_rank_two_to_cathy() {
 #[test]
 fn third_replay_rank_one_play_connects_to_rank_two_instead_of_becoming_a_bluff() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(3).expect("fixture prefix is legal");
-    let alice = PlayerId::new(0);
-    let deductions = LogicalDeductions::new(state.view_for(alice).expect("Alice has a view"))
-        .expect("logical view");
+    let state = position(fixture, 4);
+    let alice = ALICE;
+    let deductions = deductions_for(&state, alice);
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
     assert!(
         !inferred
@@ -5743,10 +5575,9 @@ fn third_replay_rank_one_play_connects_to_rank_two_instead_of_becoming_a_bluff()
 #[test]
 fn third_replay_donald_resolves_the_ambiguous_layer_by_playing_green_one() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(3).expect("fixture prefix is legal");
+    let state = position(fixture, 4);
     let donald = state.current_player();
-    let deductions = LogicalDeductions::new(state.view_for(donald).expect("Donald has a view"))
-        .expect("logical view");
+    let deductions = deductions_for(&state, donald);
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
         Some(Action::Play(CardId::new(15))),
@@ -5758,11 +5589,11 @@ fn first_seed_projected_purple_retains_critical_save_alternative() {
     // Reviewed p4v0s1 turn-11 Stall hypothetical: after y2, b3, and
     // Bob's p4 discard, Cathy's purple clue must retain the critical p4
     // alternative, not force Donald to play it as p2. Future draws stay blank.
-    let state = p4v0s1_before_turn18().state_at_turn(10).unwrap();
+    let state = position(p4v0s1_before_turn18(), 11);
     let mut view = state.view_for(state.current_player()).unwrap();
     for action in [
         Action::Clue {
-            target: PlayerId::new(1),
+            target: BOB,
             clue: Clue::Rank(Rank::Five),
         },
         Action::Play(CardId::new(15)),
@@ -5787,7 +5618,7 @@ fn first_seed_projected_purple_retains_critical_save_alternative() {
         .project(view.current_player, PerspectiveDepth::NestedRecipients)
         .unwrap();
     let purple = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Suit(Suit::Purple),
     };
     let admitted = h_group_clue_candidates(&d, HGroupProfile::Max)
@@ -5849,11 +5680,11 @@ fn current_turn_twenty_one_purple_bluffs_bobs_green_two() {
     // need not be truthful: Bob immediately demonstrates the Bluff.
     // https://hanabi.github.io/level-11/#bluffs-through-already-clued-cards
     let replay = p4v0s1_before_turn19();
-    let state = replay.state_at_turn(20).unwrap();
+    let state = position(replay, 21);
     let view = state.view_for(state.current_player()).unwrap();
     assert!(view.hands[0].iter().all(|card| card.identity.is_none()));
     let action = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Suit(Suit::Purple),
     };
     for (rank, admits_bluff) in [(Rank::Two, true), (Rank::Three, false)] {
@@ -5892,16 +5723,16 @@ fn reviewed_turn_twenty_seven_projection() -> (LogicalDeductions, super::super::
     // User-reviewed branch of the pre-#19-revision p4v0s1: Bob discards p4 at turn26.
     // The reveal is a conditional outcome; his replacement draw stays unknown.
     let fixture = p4v0s1_before_turn19();
-    let state = fixture.state_at_turn(25).unwrap();
+    let state = position(fixture, 26);
     let source = state.view_for(state.current_player()).unwrap();
     let after = super::super::ProspectiveTransition::discard(
         &source,
-        PlayerId::new(1),
+        BOB,
         CardId::new(5),
         Card::new(Suit::Purple, Rank::Four),
     );
     PerspectiveProjector::new(&after, HGroupProfile::Max)
-        .project(PlayerId::new(2), PerspectiveDepth::NestedRecipients)
+        .project(CATHY, PerspectiveDepth::NestedRecipients)
         .unwrap()
 }
 
@@ -5919,7 +5750,7 @@ fn reviewed_turn_twenty_seven_counts_givers_known_duplicate() {
         IdentitySet::singleton(Card::new(Suit::Red, Rank::Two))
     );
     let action = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Rank(Rank::One),
     };
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
@@ -5949,7 +5780,7 @@ fn reviewed_turn_twenty_seven_counts_givers_known_duplicate() {
     let compiled = super::super::compiled_prospective_clue(
         d.view(),
         HGroupProfile::Max,
-        PlayerId::new(0),
+        ALICE,
         Clue::Rank(Rank::One),
         &touched,
     )
@@ -5992,11 +5823,11 @@ fn reviewed_green_bluff_requires_minimum_clue_value() {
     // g4 is already clued and Bob's p3 duplicates Donald's secured p3.
     let fixture = p4v0s1_before_turn27();
     for (turn, target, clue, admitted) in [
-        (32, PlayerId::new(2), Clue::Suit(Suit::Green), false),
+        (32, CATHY, Clue::Suit(Suit::Green), false),
         // Filling in r4's rank obtains no new card either.
-        (32, PlayerId::new(2), Clue::Rank(Rank::Four), false),
-        (18, PlayerId::new(0), Clue::Rank(Rank::Four), true),
-        (20, PlayerId::new(3), Clue::Suit(Suit::Purple), true),
+        (32, CATHY, Clue::Rank(Rank::Four), false),
+        (18, ALICE, Clue::Rank(Rank::Four), true),
+        (20, DONALD, Clue::Suit(Suit::Purple), true),
     ] {
         let state = fixture.state_at_turn(turn).unwrap();
         let mut view = state.view_for(state.current_player()).unwrap();
@@ -6056,9 +5887,9 @@ fn reviewed_turn_thirty_known_trash_prevents_false_anxiety() {
     // discards her known r2. Cluing the last unclued card does not lock
     // a hand with known trash. Future draws are not needed for this proof.
     let fixture = p4v0s1_before_turn26_purple();
-    let state = fixture.state_at_turn(29).unwrap();
+    let state = position(fixture, 30);
     for hide_draws in [false, true] {
-        let mut view = state.view_for(PlayerId::new(1)).unwrap();
+        let mut view = state.view_for(BOB).unwrap();
         if hide_draws {
             for card in view.hands.iter_mut().flatten() {
                 if card.id.index() >= 30 {
@@ -6075,7 +5906,7 @@ fn reviewed_turn_thirty_known_trash_prevents_false_anxiety() {
         }
         let d = LogicalDeductions::new(view.clone()).unwrap();
         let action = Action::Clue {
-            target: PlayerId::new(2),
+            target: CATHY,
             clue: Clue::Suit(Suit::Purple),
         };
         assert!(
@@ -6086,13 +5917,13 @@ fn reviewed_turn_thirty_known_trash_prevents_false_anxiety() {
         );
         let after = super::super::ProspectiveTransition::clue_by(
             &view,
-            PlayerId::new(1),
-            PlayerId::new(2),
+            BOB,
+            CATHY,
             Clue::Suit(Suit::Purple),
             &[CardId::new(22)],
         );
         let (recipient, replay) = PerspectiveProjector::new(&after, HGroupProfile::Max)
-            .project(PlayerId::new(2), PerspectiveDepth::NestedRecipients)
+            .project(CATHY, PerspectiveDepth::NestedRecipients)
             .unwrap();
         let inferred =
             super::super::infer_h_group_from_replay(&recipient, replay, HGroupProfile::Max);
@@ -6112,30 +5943,23 @@ fn reviewed_purple_play_with_known_duplicate_collateral() {
     // p4v0s1 live turn 30: user confirms purple to Cathy is the normal
     // Play Clue after Alice plays p2, despite touching Cathy's duplicate p3.
     let fixture = p4v0s1_before_turn19();
-    let state = fixture.state_at_turn(29).unwrap();
-    let root = fixture
-        .state_at_turn(28)
-        .unwrap()
-        .view_for(PlayerId::new(0))
-        .unwrap();
+    let state = position(fixture, 30);
+    let root = position(fixture, 29).view_for(ALICE).unwrap();
     let after_play = ProspectiveTransition::successful_play(
         &root,
-        PlayerId::new(0),
+        ALICE,
         CardId::new(24),
         Card::new(Suit::Purple, Rank::Two),
     );
     let (projected, _) = PerspectiveProjector::new(&after_play, HGroupProfile::Max)
-        .project(PlayerId::new(1), PerspectiveDepth::NestedRecipients)
+        .project(BOB, PerspectiveDepth::NestedRecipients)
         .unwrap();
-    for view in [
-        state.view_for(PlayerId::new(1)).unwrap(),
-        projected.view().clone(),
-    ] {
+    for view in [state.view_for(BOB).unwrap(), projected.view().clone()] {
         let clue = Clue::Suit(Suit::Purple);
         let compiled = super::super::compiled_prospective_clue(
             &view,
             HGroupProfile::Max,
-            PlayerId::new(2),
+            CATHY,
             clue,
             &[CardId::new(22), CardId::new(30)],
         )
@@ -6144,11 +5968,11 @@ fn reviewed_purple_play_with_known_duplicate_collateral() {
         let replay = replay_h_group(&d, HGroupProfile::Max);
         assert!(
             compiled
-                .projection(PlayerId::new(2))
+                .projection(CATHY)
                 .unwrap()
                 .knows_trash(CardId::new(30), &replay.promptable())
         );
-        let recipient = compiled.projection(PlayerId::new(2)).unwrap();
+        let recipient = compiled.projection(CATHY).unwrap();
         let collateral = recipient
             .inferred
             .cards
@@ -6174,7 +5998,7 @@ fn reviewed_purple_play_with_known_duplicate_collateral() {
             .find(|c| {
                 c.action
                     == Action::Clue {
-                        target: PlayerId::new(2),
+                        target: CATHY,
                         clue,
                     }
             })
@@ -6189,24 +6013,24 @@ fn reviewed_purple_connectors_survive_their_public_plays() {
     // Donald's established p3/p4. A hypothetical p3-first response must not
     // rewrite that old clue as an Ejection or turn his p4 into p1.
     let fixture = p4v0s1_before_turn19();
-    let state = fixture.state_at_turn(28).unwrap();
-    let root = state.view_for(PlayerId::new(0)).unwrap();
+    let state = position(fixture, 29);
+    let root = state.view_for(ALICE).unwrap();
     let after_play = ProspectiveTransition::successful_play(
         &root,
-        PlayerId::new(0),
+        ALICE,
         CardId::new(24),
         Card::new(Suit::Purple, Rank::Two),
     );
     let after_clue = ProspectiveTransition::clue_by(
         &after_play,
-        PlayerId::new(1),
-        PlayerId::new(2),
+        BOB,
+        CATHY,
         Clue::Suit(Suit::Purple),
         &[CardId::new(22), CardId::new(30)],
     );
     let after_discard = ProspectiveTransition::discard(
         &after_clue,
-        PlayerId::new(2),
+        CATHY,
         CardId::new(30),
         Card::new(Suit::Purple, Rank::Three),
     );
@@ -6216,7 +6040,7 @@ fn reviewed_purple_connectors_survive_their_public_plays() {
     ] {
         let after = ProspectiveTransition::successful_play(
             &after_discard,
-            PlayerId::new(3),
+            DONALD,
             CardId::new(played),
             identity,
         );
@@ -6232,13 +6056,11 @@ fn reviewed_purple_connectors_survive_their_public_plays() {
                 Card::new(Suit::Blue, Rank::Three),
             ]
             .into_iter()
-            .map(|reveal| {
-                ProspectiveTransition::discard(&after, PlayerId::new(0), CardId::new(21), reveal)
-            }),
+            .map(|reveal| ProspectiveTransition::discard(&after, ALICE, CardId::new(21), reveal)),
         );
         for position in &positions {
             let (d, replay) = PerspectiveProjector::new(position, HGroupProfile::Max)
-                .project(PlayerId::new(3), PerspectiveDepth::NestedRecipients)
+                .project(DONALD, PerspectiveDepth::NestedRecipients)
                 .unwrap();
             assert!(!replay.signals.iter().any(
                 |signal| signal.turn == 29 && signal.kind == HGroupMoveKind::FiveColorEjection
@@ -6246,8 +6068,8 @@ fn reviewed_purple_connectors_survive_their_public_plays() {
             let missing = |view: &PlayerView| {
                 super::super::recognition::unassigned_finesse_ranks(
                     view,
-                    PlayerId::new(1),
-                    PlayerId::new(2),
+                    BOB,
+                    CATHY,
                     Card::new(Suit::Purple, Rank::Five),
                     [2, 2, 2, 5, 2],
                     &replay.promptable(),
@@ -6295,7 +6117,7 @@ fn reviewed_known_purple_connector_is_not_a_new_prompt() {
     let fixture = p4v0s1_before_turn19();
     for turn in [29, 31] {
         let state = fixture.state_at_turn(turn).unwrap();
-        let d = LogicalDeductions::new(state.view_for(PlayerId::new(3)).unwrap()).unwrap();
+        let d = deductions_for(&state, DONALD);
         let inferred = infer_h_group(&d, HGroupProfile::Max);
         assert!(inferred.playable_now.contains(&CardId::new(14)));
         assert_eq!(
@@ -6322,8 +6144,8 @@ fn reviewed_priority_requires_a_clued_teammate_successor() {
     // clued r4; p3 leads to Donald's own p4. Bob's unclued p4 does not
     // promote p3 into the teammate category.
     let fixture = p4v0s1_before_turn19();
-    let state = fixture.state_at_turn(31).unwrap();
-    let d = LogicalDeductions::new(state.view_for(PlayerId::new(3)).unwrap()).unwrap();
+    let state = position(fixture, 32);
+    let d = deductions_for(&state, DONALD);
     let inferred = infer_h_group(&d, HGroupProfile::Max);
     let first = |view: &PlayerView| {
         super::super::play_order::ordered_playable_cards(view, &inferred, HGroupProfile::Max)[0]
@@ -6347,8 +6169,8 @@ fn reviewed_lighter_hand_can_delegate_a_save_with_one_known_play() {
     // The same Save can be given by Bob before Cathy acts in every safe
     // discard branch; neither Alice's unknown chop nor new draw is exposed.
     let fixture = p4v0s1_before_turn19();
-    let state = fixture.state_at_turn(32).unwrap();
-    let d = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
+    let state = position(fixture, 33);
+    let d = deductions_for(&state, ALICE);
     let notes = infer_h_group(&d, HGroupProfile::Max);
     let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
     let save = candidates
@@ -6356,7 +6178,7 @@ fn reviewed_lighter_hand_can_delegate_a_save_with_one_known_play() {
         .find(|c| {
             c.action
                 == Action::Clue {
-                    target: PlayerId::new(2),
+                    target: CATHY,
                     clue: Clue::Rank(Rank::Five),
                 }
         })
@@ -6400,8 +6222,8 @@ fn reviewed_lighter_hand_can_delegate_a_save_with_one_known_play() {
 fn reviewed_red_three_priority_prompt_reaches_cathy() {
     let f = p4v0s1_before_turn19();
     for observer in [1, 2, 3] {
-        let state = f.state_at_turn(33).unwrap();
-        let d = LogicalDeductions::new(state.view_for(PlayerId::new(observer)).unwrap()).unwrap();
+        let state = position(f, 34);
+        let d = deductions_for(&state, PlayerId::new(observer));
         let r = replay_h_group(&d, HGroupProfile::Max);
         assert!(
             r.signals.iter().any(|s| s.turn == 31
@@ -6426,18 +6248,18 @@ fn reviewed_red_three_priority_prompt_reaches_cathy() {
 #[test]
 fn reviewed_clarification_releases_priority_projection_dependency() {
     let f = p4v0s1_before_turn19();
-    let state = f.state_at_turn(33).unwrap();
-    let view = state.view_for(PlayerId::new(1)).unwrap();
+    let state = position(f, 34);
+    let view = state.view_for(BOB).unwrap();
     let after = ProspectiveTransition::clue_by(
         &view,
-        PlayerId::new(1),
-        PlayerId::new(2),
+        BOB,
+        CATHY,
         Clue::Rank(Rank::Five),
         &[CardId::new(22), CardId::new(33)],
     );
     for (source, should_depend) in [(&view, true), (&after, false)] {
         let (d, r) = PerspectiveProjector::new(source, HGroupProfile::Max)
-            .project(PlayerId::new(2), PerspectiveDepth::NestedRecipients)
+            .project(CATHY, PerspectiveDepth::NestedRecipients)
             .unwrap();
         let notes = infer_h_group_from_replay(&d, r, HGroupProfile::Max);
         let dependencies = super::super::projection_requirements::compile(d.view(), &notes);
@@ -6458,25 +6280,25 @@ fn reviewed_turn_forty_three_bluff_retracts_the_hidden_green_finesse() {
     // Bob, then Alice's visible y3 demonstrates a Bluff. Cathy's g4 is
     // known through public Good Touch, without exposing her hidden faces.
     let f = p4v0s1_before_turn19();
-    let state = f.state_at_turn(42).unwrap();
-    let view = state.view_for(PlayerId::new(2)).unwrap();
+    let state = position(f, 43);
+    let view = state.view_for(CATHY).unwrap();
     let saved = ProspectiveTransition::clue_by(
         &view,
-        PlayerId::new(2),
-        PlayerId::new(1),
+        CATHY,
+        BOB,
         Clue::Rank(Rank::Five),
         &[CardId::new(19), CardId::new(27)],
     );
     let clued = ProspectiveTransition::clue_by(
         &saved,
-        PlayerId::new(3),
-        PlayerId::new(1),
+        DONALD,
+        BOB,
         Clue::Suit(Suit::Green),
         &[CardId::new(19)],
     );
     let after = ProspectiveTransition::successful_play(
         &clued,
-        PlayerId::new(0),
+        ALICE,
         CardId::new(42),
         Card::new(Suit::Yellow, Rank::Three),
     );
@@ -6537,7 +6359,7 @@ fn reviewed_good_touch_identities_reach_priority_and_bluff_consumers() {
     ];
     for (turn, observer, card, identity, downstream) in cases {
         let state = fixture.state_at_turn(turn).unwrap();
-        let d = LogicalDeductions::new(state.view_for(PlayerId::new(observer)).unwrap()).unwrap();
+        let d = deductions_for(&state, PlayerId::new(observer));
         let id = CardId::new(card);
         assert!(
             d.view().hands[usize::from(observer)]
@@ -6568,23 +6390,23 @@ fn reviewed_yellow_clue_cannot_duplicate_its_own_new_finesse() {
     // Hypothetical continuation of reviewed p4v0s1 turn43. A Promise
     // Clue needs an earlier Finesse; this yellow clue creates Alice's y3.
     let f = p4v0s1_before_turn19();
-    let state = f.state_at_turn(42).unwrap();
-    let view = state.view_for(PlayerId::new(2)).unwrap();
+    let state = position(f, 43);
+    let view = state.view_for(CATHY).unwrap();
     let played = ProspectiveTransition::successful_play(
         &view,
-        PlayerId::new(2),
+        CATHY,
         CardId::new(22),
         Card::new(Suit::Purple, Rank::Five),
     );
     let clued = ProspectiveTransition::clue_by(
         &played,
-        PlayerId::new(3),
-        PlayerId::new(1),
+        DONALD,
+        BOB,
         Clue::Suit(Suit::Yellow),
         &[CardId::new(27), CardId::new(39), CardId::new(43)],
     );
     let (d, r) = PerspectiveProjector::new(&clued, HGroupProfile::Max)
-        .project(PlayerId::new(0), PerspectiveDepth::NestedRecipients)
+        .project(ALICE, PerspectiveDepth::NestedRecipients)
         .unwrap();
     assert!(
         !r.signals
@@ -6597,7 +6419,7 @@ fn reviewed_yellow_clue_cannot_duplicate_its_own_new_finesse() {
     assert_eq!(
         analyze_h_group_convention(&d, HGroupProfile::Max).preferred_action,
         Some(Action::Clue {
-            target: PlayerId::new(1),
+            target: BOB,
             clue: Clue::Rank(Rank::Five),
         })
     );
@@ -6606,30 +6428,30 @@ fn reviewed_yellow_clue_cannot_duplicate_its_own_new_finesse() {
 #[test]
 fn reviewed_yellow_out_of_order_fix_uses_bobs_connector() {
     let f = p4v0s1_before_turn19();
-    let state = f.state_at_turn(42).unwrap();
-    let view = state.view_for(PlayerId::new(2)).unwrap();
+    let state = position(f, 43);
+    let view = state.view_for(CATHY).unwrap();
     let played = ProspectiveTransition::successful_play(
         &view,
-        PlayerId::new(2),
+        CATHY,
         CardId::new(22),
         Card::new(Suit::Purple, Rank::Five),
     );
     let clued = ProspectiveTransition::clue_by(
         &played,
-        PlayerId::new(3),
-        PlayerId::new(1),
+        DONALD,
+        BOB,
         Clue::Suit(Suit::Yellow),
         &[CardId::new(27), CardId::new(39), CardId::new(43)],
     );
     let fixed = ProspectiveTransition::clue_by(
         &clued,
-        PlayerId::new(0),
-        PlayerId::new(1),
+        ALICE,
+        BOB,
         Clue::Rank(Rank::Five),
         &[CardId::new(19), CardId::new(27)],
     );
     let (before_d, before_r) = PerspectiveProjector::new(&clued, HGroupProfile::Max)
-        .project(PlayerId::new(1), PerspectiveDepth::NestedRecipients)
+        .project(BOB, PerspectiveDepth::NestedRecipients)
         .unwrap();
     let before = infer_h_group_from_replay(&before_d, before_r, HGroupProfile::Max);
     assert!(
@@ -6641,18 +6463,16 @@ fn reviewed_yellow_out_of_order_fix_uses_bobs_connector() {
             .project(PlayerId::new(observer), PerspectiveDepth::NestedRecipients)
             .unwrap();
         assert!(
-            r.pending_connections
-                .iter()
-                .any(|c| c.actor == PlayerId::new(1)
-                    && c.cards == [CardId::new(43)]
-                    && c.expected == Card::new(Suit::Yellow, Rank::Three)),
+            r.pending_connections.iter().any(|c| c.actor == BOB
+                && c.cards == [CardId::new(43)]
+                && c.expected == Card::new(Suit::Yellow, Rank::Three)),
             "observer {observer}"
         );
         assert!(
             !r.pending_connections
                 .iter()
                 .any(|c| c.focus == CardId::new(27)
-                    && c.actor == PlayerId::new(0)
+                    && c.actor == ALICE
                     && c.expected == Card::new(Suit::Yellow, Rank::Three))
         );
         let notes = infer_h_group_from_replay(&d, r, HGroupProfile::Max);
@@ -6677,8 +6497,8 @@ fn reviewed_endgame_burn_is_not_blocked_by_a_removed_fix_focus() {
         Action::Play(CardId::new(22)),
         Action::Discard(CardId::new(22)),
     ] {
-        let mut before = fixture.state_at_turn(42).unwrap();
-        let d = LogicalDeductions::new(before.view_for(PlayerId::new(3)).unwrap()).unwrap();
+        let mut before = position(fixture, 43);
+        let d = deductions_for(&before, DONALD);
         let r = replay_h_group_inner(
             &d,
             HGroupProfile::Max,
@@ -6691,7 +6511,7 @@ fn reviewed_endgame_burn_is_not_blocked_by_a_removed_fix_focus() {
                 .any(|fix| fix.required.focus == CardId::new(22))
         );
         before.apply(action).unwrap();
-        let d = LogicalDeductions::new(before.view_for(PlayerId::new(3)).unwrap()).unwrap();
+        let d = deductions_for(&before, DONALD);
         let r = replay_h_group_inner(
             &d,
             HGroupProfile::Max,
@@ -6704,8 +6524,8 @@ fn reviewed_endgame_burn_is_not_blocked_by_a_removed_fix_focus() {
                 .any(|fix| fix.required.focus == CardId::new(22))
         );
     }
-    let state = fixture.state_at_turn(51).unwrap();
-    let d = LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();
+    let state = position(fixture, 52);
+    let d = actor_deductions(&state);
     let replay = replay_h_group_inner(
         &d,
         HGroupProfile::Max,
@@ -6723,7 +6543,7 @@ fn reviewed_endgame_burn_is_not_blocked_by_a_removed_fix_focus() {
         replay.required_fixes
     );
     let green = Action::Clue {
-        target: PlayerId::new(1),
+        target: BOB,
         clue: Clue::Suit(Suit::Green),
     };
     assert!(
@@ -6734,7 +6554,7 @@ fn reviewed_endgame_burn_is_not_blocked_by_a_removed_fix_focus() {
     let mut after = state;
     after.apply(green).unwrap();
     for observer in 0..4 {
-        let d = LogicalDeductions::new(after.view_for(PlayerId::new(observer)).unwrap()).unwrap();
+        let d = deductions_for(&after, PlayerId::new(observer));
         let notes = infer_h_group(&d, HGroupProfile::Max);
         assert!(
             notes
@@ -6757,10 +6577,10 @@ fn reviewed_hidden_fix_survives_nested_perspectives() {
     let fixture = p4v0s415();
     for turn in [7, 12, 13] {
         let state = fixture.state_at_turn(turn).unwrap();
-        for source in [PlayerId::new(0), PlayerId::new(3)] {
+        for source in [ALICE, DONALD] {
             let view = state.view_for(source).unwrap();
             let (d, r) = PerspectiveProjector::new(&view, HGroupProfile::Max)
-                .project(PlayerId::new(1), PerspectiveDepth::NestedRecipients)
+                .project(BOB, PerspectiveDepth::NestedRecipients)
                 .unwrap();
             assert!(
                 r.cards.facts.fixed_cards().contains(&CardId::new(3)),
@@ -6771,7 +6591,7 @@ fn reviewed_hidden_fix_survives_nested_perspectives() {
                     .iter()
                     .any(|c| c.focus == CardId::new(3))
             );
-            if source == PlayerId::new(0) {
+            if source == ALICE {
                 assert_eq!(
                     d.view().identity(CardId::new(3)),
                     None,
@@ -6781,16 +6601,16 @@ fn reviewed_hidden_fix_survives_nested_perspectives() {
         }
     }
     // A different legal clue after the same loaded clue does not repair #3.
-    let mut state = fixture.state_at_turn(6).unwrap();
+    let mut state = position(fixture, 7);
     state
         .apply(Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Suit(Suit::Blue),
         })
         .unwrap();
-    let view = state.view_for(PlayerId::new(0)).unwrap();
+    let view = state.view_for(ALICE).unwrap();
     let (_, r) = PerspectiveProjector::new(&view, HGroupProfile::Max)
-        .project(PlayerId::new(1), PerspectiveDepth::NestedRecipients)
+        .project(BOB, PerspectiveDepth::NestedRecipients)
         .unwrap();
     assert!(!r.cards.facts.fixed_cards().contains(&CardId::new(3)));
 }
@@ -6799,9 +6619,9 @@ fn reviewed_hidden_fix_survives_nested_perspectives() {
 fn reviewed_load_clue_rewinds_priority_before_good_touch() {
     // T13 Alice loads Bob's off-finesse-position b4 after Donald's paused b3.
     let fixture = p4v0s415();
-    let state = fixture.state_at_turn(12).unwrap();
-    let d = LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();
-    let target = PlayerId::new(1);
+    let state = position(fixture, 13);
+    let d = actor_deductions(&state);
+    let target = BOB;
     let touched = [CardId::new(4)];
     let before = TeamConventionSnapshot::new(d.view().clone(), HGroupProfile::Max)
         .projection(target)
@@ -6877,15 +6697,15 @@ fn reviewed_direct_play_clue_does_not_reinterpret_an_older_blind_response() {
     // Cathy already owes r2 for Donald's older red clue. Alice's visible p1
     // neither requires a Bluff nor provides a Double Bluff connection.
     let fixture = p4v0s415();
-    let mut state = fixture.state_at_turn(9).unwrap();
+    let mut state = position(fixture, 10);
     state
         .apply(Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Suit(Suit::Purple),
         })
         .unwrap();
     state.apply(Action::Play(CardId::new(11))).unwrap();
-    let d = LogicalDeductions::new(state.view_for(PlayerId::new(3)).unwrap()).unwrap();
+    let d = deductions_for(&state, DONALD);
     let notes = infer_h_group(&d, HGroupProfile::Max);
     assert!(
         !notes.signals.iter().any(|s| s.turn == 10
@@ -6902,8 +6722,7 @@ fn reviewed_opening_clued_play_is_not_a_bluff_response() {
     for turn in [2, 3, 12] {
         let state = fixture.state_at_turn(turn).unwrap();
         for observer in 0..4 {
-            let d =
-                LogicalDeductions::new(state.view_for(PlayerId::new(observer)).unwrap()).unwrap();
+            let d = deductions_for(&state, PlayerId::new(observer));
             let r = replay_h_group(&d, HGroupProfile::Max);
             assert!(
                 !r.signals.iter().any(|signal| signal.turn == 1
@@ -6918,13 +6737,13 @@ fn reviewed_opening_clued_play_is_not_a_bluff_response() {
 #[test]
 fn reviewed_four_clue_does_not_invent_a_second_red_five_in_a_draw() {
     let fixture = p4v0s415();
-    let state = fixture.state_at_turn(15).unwrap();
+    let state = position(fixture, 16);
     let view = state.view_for(state.current_player()).unwrap();
     let (_, projection) = crate::SupportedConvention::HGroup(HGroupProfile::Max)
         .project_symbolic_projection(
             &view,
             Action::Clue {
-                target: PlayerId::new(0),
+                target: ALICE,
                 clue: Clue::Rank(Rank::Four),
             },
             32,
@@ -6945,46 +6764,46 @@ fn reviewed_finesse_commits_green_three_but_direct_green_leaves_it_waiting() {
     // User-reviewed p4v0s415 T16, 2026-09-28. Both hypothetical branches
     // preserve Donald's hidden hand and leave all subsequent draws unknown.
     let fixture = p4v0s415();
-    let state = fixture.state_at_turn(15).unwrap();
-    let source = state.view_for(PlayerId::new(3)).unwrap();
+    let state = position(fixture, 16);
+    let source = state.view_for(DONALD).unwrap();
     for finesse in [true, false] {
         let after = if finesse {
             let clue = ProspectiveTransition::clue_by(
                 &source,
-                PlayerId::new(3),
-                PlayerId::new(0),
+                DONALD,
+                ALICE,
                 Clue::Rank(Rank::Four),
                 &[CardId::new(3)],
             );
             ProspectiveTransition::discard(
                 &clue,
-                PlayerId::new(0),
+                ALICE,
                 CardId::new(0),
                 Card::new(Suit::Blue, Rank::One),
             )
         } else {
             let played = ProspectiveTransition::successful_play(
                 &source,
-                PlayerId::new(3),
+                DONALD,
                 CardId::new(17),
                 Card::new(Suit::Red, Rank::Four),
             );
             ProspectiveTransition::clue_by(
                 &played,
-                PlayerId::new(0),
-                PlayerId::new(1),
+                ALICE,
+                BOB,
                 Clue::Suit(Suit::Green),
                 &[CardId::new(7), CardId::new(22)],
             )
         };
         let after = ProspectiveTransition::successful_play(
             &after,
-            PlayerId::new(1),
+            BOB,
             CardId::new(22),
             Card::new(Suit::Green, Rank::Two),
         );
         let (d, r) = PerspectiveProjector::new(&after, HGroupProfile::Max)
-            .project(PlayerId::new(1), PerspectiveDepth::NestedRecipients)
+            .project(BOB, PerspectiveDepth::NestedRecipients)
             .unwrap();
         let notes = infer_h_group_from_replay(&d, r, HGroupProfile::Max);
         assert_eq!(
@@ -7011,35 +6830,23 @@ fn reviewed_known_playable_discard_from_fully_clued_hand_transfers() {
     // voluntary transfer into a sacrifice of an unplayable future card.
     let fixture = p4v0s415();
     let green_four = Card::new(Suit::Green, Rank::Four);
-    let source = fixture
-        .state_at_turn(27)
-        .unwrap()
-        .view_for(PlayerId::new(3))
-        .unwrap();
+    let source = position(fixture, 28).view_for(DONALD).unwrap();
     let clued = ProspectiveTransition::clue_by(
         &source,
-        PlayerId::new(3),
-        PlayerId::new(0),
+        DONALD,
+        ALICE,
         Clue::Rank(Rank::Five),
         &[CardId::new(24), CardId::new(27)],
     );
-    let discarded =
-        ProspectiveTransition::discard(&clued, PlayerId::new(0), CardId::new(3), green_four);
+    let discarded = ProspectiveTransition::discard(&clued, ALICE, CardId::new(3), green_four);
     let projected = ProspectiveTransition::successful_play(
         &discarded,
-        PlayerId::new(1),
+        BOB,
         CardId::new(28),
         Card::new(Suit::Yellow, Rank::Three),
     );
-    for view in [
-        fixture
-            .state_at_turn(30)
-            .unwrap()
-            .view_for(PlayerId::new(3))
-            .unwrap(),
-        projected,
-    ] {
-        for observer in [PlayerId::new(0), PlayerId::new(2), PlayerId::new(3)] {
+    for view in [position(fixture, 31).view_for(DONALD).unwrap(), projected] {
+        for observer in [ALICE, CATHY, DONALD] {
             let (deductions, replay) = PerspectiveProjector::new(&view, HGroupProfile::Max)
                 .project(observer, PerspectiveDepth::NestedRecipients)
                 .unwrap();
@@ -7059,11 +6866,11 @@ fn reviewed_known_playable_discard_from_fully_clued_hand_transfers() {
                 signals
                     .iter()
                     .any(|s| s.kind == HGroupMoveKind::GentlemansDiscard
-                        && s.target == Some(PlayerId::new(2))
+                        && s.target == Some(CATHY)
                         && s.cards == [CardId::new(32)]),
                 "{observer:?}: {signals:?}"
             );
-            if observer == PlayerId::new(2) {
+            if observer == CATHY {
                 assert!(inferred.playable_now.contains(&CardId::new(32)));
                 assert!(
                     deductions.view().hands[2]
@@ -7085,7 +6892,7 @@ fn reviewed_duplicate_collateral_uses_leftmost_play_before_trash() {
         let view = fixture
             .state_at_turn(completed)
             .unwrap()
-            .view_for(PlayerId::new(1))
+            .view_for(BOB)
             .unwrap();
         let d = LogicalDeductions::new(view).unwrap();
         let inferred = infer_h_group(&d, HGroupProfile::Max);
@@ -7114,8 +6921,8 @@ fn reviewed_duplicate_collateral_uses_leftmost_play_before_trash() {
             );
         }
     }
-    let state = fixture.state_at_turn(41).unwrap();
-    let view = state.view_for(PlayerId::new(1)).unwrap();
+    let state = position(fixture, 42);
+    let view = state.view_for(BOB).unwrap();
     assert!(view.hands[1].iter().all(|card| card.identity.is_none()));
     let d = LogicalDeductions::new(view).unwrap();
     let inferred = infer_h_group(&d, HGroupProfile::Max);
@@ -7134,11 +6941,7 @@ fn reviewed_duplicate_collateral_uses_leftmost_play_before_trash() {
         super::super::preferred_due_play_card(d.view(), &inferred, HGroupProfile::Max),
         Some(CardId::new(34))
     );
-    let after = fixture
-        .state_at_turn(42)
-        .unwrap()
-        .view_for(PlayerId::new(1))
-        .unwrap();
+    let after = position(fixture, 43).view_for(BOB).unwrap();
     let d = LogicalDeductions::new(after).unwrap();
     assert!(
         !infer_h_group(&d, HGroupProfile::Max)
@@ -7151,25 +6954,25 @@ fn reviewed_duplicate_collateral_uses_leftmost_play_before_trash() {
 fn reviewed_fours_bluff_requires_known_yellow_three_for_collateral() {
     // p4v0s9 turn20 hypothetical: Donald b2, Alice p1 discard, Bob 4s.
     // User review: Bob's unknown 3s cannot establish the y3 needed by y4.
-    let state = p4v0s9().state_at_turn(19).unwrap();
-    let root = state.view_for(PlayerId::new(3)).unwrap();
+    let state = position(p4v0s9(), 20);
+    let root = state.view_for(DONALD).unwrap();
     let played = ProspectiveTransition::successful_play(
         &root,
-        PlayerId::new(3),
+        DONALD,
         CardId::new(15),
         Card::new(Suit::Blue, Rank::Two),
     );
     let discarded = ProspectiveTransition::discard(
         &played,
-        PlayerId::new(0),
+        ALICE,
         CardId::new(22),
         Card::new(Suit::Purple, Rank::One),
     );
     let (d, _) = PerspectiveProjector::new(&discarded, HGroupProfile::Max)
-        .project(PlayerId::new(1), PerspectiveDepth::NestedRecipients)
+        .project(BOB, PerspectiveDepth::NestedRecipients)
         .unwrap();
     let action = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Rank(Rank::Four),
     };
     let inferred = infer_h_group(&d, HGroupProfile::Max);
@@ -7230,7 +7033,7 @@ fn reviewed_fours_bluff_requires_known_yellow_three_for_collateral() {
     let mut actual = state;
     actual.apply(Action::Play(CardId::new(15))).unwrap();
     actual.apply(Action::Discard(CardId::new(22))).unwrap();
-    let mut bob = actual.view_for(PlayerId::new(1)).unwrap();
+    let mut bob = actual.view_for(BOB).unwrap();
     for held in bob
         .hands
         .iter_mut()
@@ -7259,17 +7062,17 @@ fn reviewed_ejection_can_be_disrupted_by_donalds_draw() {
     // p4v0s9 T32, user-reviewed 2026-10-03. A possible b3 draw changes
     // Bob's reading of Alice's later blue clue; a blank draw is not proof
     // that the Ejection is robust. Branch from the reviewed position only.
-    let state = p4v0s9().state_at_turn(31).unwrap();
-    let root = state.view_for(PlayerId::new(3)).unwrap();
+    let state = position(p4v0s9(), 32);
+    let root = state.view_for(DONALD).unwrap();
     let after = ProspectiveTransition::discard(
         &root,
-        PlayerId::new(3),
+        DONALD,
         CardId::new(14),
         Card::new(Suit::Red, Rank::Three),
     );
     let draw = after.hands[3].last().unwrap().id;
     let action = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Suit(Suit::Blue),
     };
     for (identity, ejection) in [
@@ -7291,7 +7094,7 @@ fn reviewed_ejection_can_be_disrupted_by_donalds_draw() {
             }
         }
         let (d, _) = PerspectiveProjector::new(&branch, HGroupProfile::Max)
-            .project(PlayerId::new(0), PerspectiveDepth::NestedRecipients)
+            .project(ALICE, PerspectiveDepth::NestedRecipients)
             .unwrap();
         let candidates = h_group_clue_candidates(&d, HGroupProfile::Max);
         assert_eq!(
@@ -7303,12 +7106,12 @@ fn reviewed_ejection_can_be_disrupted_by_donalds_draw() {
         );
         let clued = ProspectiveTransition::clue(
             d.view(),
-            PlayerId::new(2),
+            CATHY,
             Clue::Suit(Suit::Blue),
             &[CardId::new(11)],
         );
         let (bob, _) = PerspectiveProjector::new(&clued, HGroupProfile::Max)
-            .project(PlayerId::new(1), PerspectiveDepth::NestedRecipients)
+            .project(BOB, PerspectiveDepth::NestedRecipients)
             .unwrap();
         assert_eq!(
             select_h_group_action(&bob, HGroupProfile::Max) == Some(Action::Play(CardId::new(30))),

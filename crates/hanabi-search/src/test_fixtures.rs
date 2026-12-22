@@ -12,7 +12,10 @@
 
 use std::sync::LazyLock;
 
+use hanabi_core::{FullState, PlayerId};
 use hanabi_protocol::HanabiLiveReplay;
+
+use crate::LogicalDeductions;
 
 macro_rules! fixtures {
     ($($(#[$doc:meta])* $name:ident => $path:literal;)*) => {$(
@@ -106,4 +109,34 @@ pub(crate) fn active(seed: &str) -> &'static HanabiLiveReplay {
         "p4v0s9" => p4v0s9(),
         _ => panic!("no active fixture loader for {seed}"),
     }
+}
+
+/// Hanab Live seats in the reviewed four-player fixtures.
+pub(crate) const ALICE: PlayerId = PlayerId::new(0);
+pub(crate) const BOB: PlayerId = PlayerId::new(1);
+pub(crate) const CATHY: PlayerId = PlayerId::new(2);
+pub(crate) const DONALD: PlayerId = PlayerId::new(3);
+
+/// The board at Hanab Live position `#live_turn`, after `live_turn - 1` moves.
+pub(crate) fn position(fixture: &HanabiLiveReplay, live_turn: u32) -> FullState {
+    let moves = live_turn
+        .checked_sub(1)
+        .expect("Hanab Live positions start at #1");
+    fixture
+        .state_at_turn(moves)
+        .unwrap_or_else(|error| panic!("fixture position #{live_turn} is legal: {error}"))
+}
+
+/// `player`'s logical deductions from their view of `state`.
+pub(crate) fn deductions_for(state: &FullState, player: PlayerId) -> LogicalDeductions {
+    let view = state
+        .view_for(player)
+        .unwrap_or_else(|| panic!("{player:?} has a view"));
+    LogicalDeductions::new(view)
+        .unwrap_or_else(|error| panic!("{player:?}'s view is logical: {error}"))
+}
+
+/// The deductions of the player to move in `state`.
+pub(crate) fn actor_deductions(state: &FullState) -> LogicalDeductions {
+    deductions_for(state, state.current_player())
 }

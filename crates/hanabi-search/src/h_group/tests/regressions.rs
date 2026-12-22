@@ -1,12 +1,9 @@
 use super::*;
 #[test]
 fn a_finessed_player_still_has_an_unclued_chop() {
-    let state = p4v0s415_reviewed_branch()
-        .state_at_turn(2)
-        .expect("the position after the opening rank-2 clue exists");
-    let donald = PlayerId::new(3);
-    let deductions = LogicalDeductions::new(state.view_for(donald).expect("Donald has a view"))
-        .expect("Donald's deductions are valid");
+    let state = position(p4v0s415_reviewed_branch(), 3);
+    let donald = DONALD;
+    let deductions = deductions_for(&state, donald);
     let replay = replay_h_group(&deductions, HGroupProfile::Max);
     let inferred = infer_h_group_from_replay(&deductions, replay.clone(), HGroupProfile::Max);
 
@@ -23,9 +20,7 @@ fn a_finessed_player_still_has_an_unclued_chop() {
 /// Hypothetical continuations of reviewed p4v0s1 #19 (Cathy to act). They
 /// assert only documented rules, not which clue is best.
 fn p4v0s1_turn_nineteen_branch(actions: &[Action]) -> hanabi_core::FullState {
-    let mut state = p4v0s1_before_turn8()
-        .state_at_turn(18)
-        .expect("p4v0s1 #19 exists");
+    let mut state = position(p4v0s1_before_turn8(), 19);
     for action in actions {
         state.apply(*action).expect("legal hypothetical action");
     }
@@ -33,8 +28,7 @@ fn p4v0s1_turn_nineteen_branch(actions: &[Action]) -> hanabi_core::FullState {
 }
 
 fn alice_replay(state: &hanabi_core::FullState) -> (LogicalDeductions, HGroupState) {
-    let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(0)).expect("Alice"))
-        .expect("valid deductions");
+    let deductions = deductions_for(state, ALICE);
     let replay = replay_h_group_inner(
         &deductions,
         HGroupProfile::Max,
@@ -52,11 +46,11 @@ fn a_bluff_target_who_clues_instead_of_blind_playing_refutes_the_bluff() {
     // slot 1 (red 1). Donald clues red to Alice instead, so that claim must
     // not survive to make Alice's red card "not red 1".
     let purple_to_bob = Action::Clue {
-        target: PlayerId::new(1),
+        target: BOB,
         clue: Clue::Suit(Suit::Purple),
     };
     let red_to_alice = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Suit(Suit::Red),
     };
     let donald_slot_one = CardId::new(23);
@@ -115,17 +109,17 @@ fn a_prompt_does_not_start_a_surreptitious_finesse() {
     let four = Clue::Rank(Rank::Four);
     let line = [
         Action::Clue {
-            target: PlayerId::new(1),
+            target: BOB,
             clue: four,
         },
         Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Suit(Suit::Red),
         },
         Action::Play(CardId::new(24)),
         Action::Discard(CardId::new(16)),
         Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: four,
         },
         Action::Play(CardId::new(23)),
@@ -165,7 +159,7 @@ fn a_prompt_does_not_start_a_surreptitious_finesse() {
 #[test]
 fn a_double_discard_situation_stalls_instead_of_discarding_chop() {
     use hanabi_core::{Card, Clue, FullState, Rank, Suit};
-    let bob = PlayerId::new(1);
+    let bob = BOB;
     // Card in `player`'s Hanab Live slot, read from the next player's view.
     let slot = |state: &FullState, player: u8, slot: usize| {
         let view = state
@@ -176,7 +170,7 @@ fn a_double_discard_situation_stalls_instead_of_discarding_chop() {
     };
     // Bob as Cathy's forecast models him: Cathy's own cards stay unseen.
     let bob_at = |state: &FullState| {
-        let cathy = state.view_for(PlayerId::new(2)).expect("Cathy's view");
+        let cathy = state.view_for(CATHY).expect("Cathy's view");
         let (deductions, _) = super::PerspectiveProjector::new(&cathy, HGroupProfile::Max)
             .project(bob, super::PerspectiveDepth::NestedRecipients)
             .expect("Cathy can model Bob");
@@ -188,17 +182,15 @@ fn a_double_discard_situation_stalls_instead_of_discarding_chop() {
             selected,
         )
     };
-    let mut state = p4v0s3_before_turn1_purple()
-        .state_at_turn(10)
-        .expect("p4v0s3 #11 exists");
+    let mut state = position(p4v0s3_before_turn1_purple(), 11);
     let three = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Rank(Rank::Three),
     };
 
     // Cathy's own forecast of the 3 clue: Bob's #18 turn follows Alice's
     // red 4 discard, and Bob must not discard his chop there.
-    let cathy = state.view_for(PlayerId::new(2)).expect("Cathy's view");
+    let cathy = state.view_for(CATHY).expect("Cathy's view");
     let (_, evidence) = super::symbolic_line::project_h_group_projection(
         &cathy,
         HGroupProfile::Max,
@@ -260,21 +252,21 @@ fn a_double_discard_situation_stalls_instead_of_discarding_chop() {
 #[test]
 fn a_loaded_play_clue_does_not_connect_through_the_givers_unseen_card() {
     let replay = p4v0s1_before_turn8();
-    let mut state = replay.state_at_turn(18).unwrap();
+    let mut state = position(replay, 19);
     let red_one = CardId::new(21);
     for action in [
         Action::Clue {
-            target: PlayerId::new(1),
+            target: BOB,
             clue: Clue::Suit(Suit::Purple),
         },
         Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Suit(Suit::Red),
         },
         Action::Play(CardId::new(24)),
         Action::Discard(CardId::new(16)),
         Action::Clue {
-            target: PlayerId::new(1),
+            target: BOB,
             clue: Clue::Suit(Suit::Green),
         },
         Action::Play(CardId::new(14)),
@@ -282,8 +274,7 @@ fn a_loaded_play_clue_does_not_connect_through_the_givers_unseen_card() {
         state.apply(action).unwrap();
     }
     assert_eq!(state.card(red_one), Some(Card::new(Suit::Red, Rank::One)));
-    let view = state.view_for(PlayerId::new(0)).unwrap();
-    let deductions = LogicalDeductions::new(view).unwrap();
+    let deductions = deductions_for(&state, ALICE);
     let replayed = replay_h_group(&deductions, HGroupProfile::Max);
     let red = replayed
         .clues
@@ -312,8 +303,8 @@ fn permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits() {
     let replay = p4v0s1_before_turn8();
     let card = |suit, rank| Card::new(suit, rank);
     let chop = CardId::new(9);
-    let state = replay.state_at_turn(18).unwrap();
-    let cathy = state.view_for(PlayerId::new(2)).unwrap();
+    let state = position(replay, 19);
+    let cathy = state.view_for(CATHY).unwrap();
     let deductions = LogicalDeductions::new(cathy).unwrap();
     let replayed = replay_h_group(&deductions, HGroupProfile::Max);
     let excluded = replayed.cards.facts.excluded_identities(chop);
@@ -331,9 +322,8 @@ fn permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits() {
     // p4v0s3 #19: Bob plays while Donald's chop is blue 5. That obvious
     // 5 Save may have been left for Cathy, so she learns nothing.
     let replay = p4v0s3_before_turn1_purple();
-    let state = replay.state_at_turn(18).unwrap();
-    let cathy = state.view_for(PlayerId::new(2)).unwrap();
-    let deductions = LogicalDeductions::new(cathy).unwrap();
+    let state = position(replay, 19);
+    let deductions = deductions_for(&state, CATHY);
     let replayed = replay_h_group(&deductions, HGroupProfile::Max);
     assert!(
         !replayed.signals.iter().any(|signal| {
@@ -345,9 +335,8 @@ fn permission_to_discard_clears_the_chop_unless_an_obvious_clue_waits() {
     // p4v0s9 #5 (user ruling): Donald plays, but he sees clean Play Clues for
     // Alice to give (Bob's green 1, Cathy's purple 1 or red 1), so Alice
     // learns nothing about her chop.
-    let state = p4v0s9().state_at_turn(6).unwrap();
-    let alice = state.view_for(PlayerId::new(0)).unwrap();
-    let deductions = LogicalDeductions::new(alice).unwrap();
+    let state = position(p4v0s9(), 7);
+    let deductions = deductions_for(&state, ALICE);
     let replayed = replay_h_group(&deductions, HGroupProfile::Max);
     assert!(
         !replayed.signals.iter().any(|signal| {
@@ -365,9 +354,9 @@ fn a_chop_move_ignition_blind_play_tells_the_chop_moved_player_to_play() {
     // Ignition: Alice blind-plays purple 2, then Cathy plays the Chop Moved
     // card. <https://hanabi.github.io/level-21/#the-chop-move-ignition-cmi-with-1-card-chop-moved>
     let replay = p4v0s1_chop_move_ignition_branch();
-    let mut state = replay.state_at_turn(23).unwrap();
+    let mut state = position(replay, 24);
     let five = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Rank(Rank::Five),
     };
     state.apply(five).unwrap();
@@ -387,8 +376,8 @@ fn a_chop_move_ignition_blind_play_tells_the_chop_moved_player_to_play() {
 
     // Negative control, p4v0s9 #16: Donald's blind-play completes the
     // Finesse from #10, so it is not a Chop Move Ignition of the #15 clue.
-    let state = p4v0s9().state_at_turn(19).unwrap();
-    let view = state.view_for(PlayerId::new(0)).unwrap();
+    let state = position(p4v0s9(), 20);
+    let view = state.view_for(ALICE).unwrap();
     let replayed = replay_h_group(&LogicalDeductions::new(view).unwrap(), HGroupProfile::Max);
     assert!(
         !replayed
@@ -412,7 +401,7 @@ fn a_chop_move_ignition_blind_play_tells_the_chop_moved_player_to_play() {
 #[test]
 fn red_to_cathy_queues_a_finesse_behind_alices_purple_two() {
     let replay = p4v0s1_before_turn8();
-    let state = replay.state_at_turn(19).expect("p4v0s1 #20 exists");
+    let state = position(replay, 20);
     let replay_for = |view: hanabi_core::PlayerView| {
         replay_h_group(&LogicalDeductions::new(view).unwrap(), HGroupProfile::Max)
     };
@@ -421,15 +410,15 @@ fn red_to_cathy_queues_a_finesse_behind_alices_purple_two() {
 
     // The #1 3 Bluff leaves no purple 3 claim from that clue, even for
     // Cathy, who sees the card.
-    let cathy = replay_for(state.view_for(PlayerId::new(2)).unwrap());
+    let cathy = replay_for(state.view_for(CATHY).unwrap());
     assert_eq!(
         cathy.cards.facts.known_identity_before(donalds_three, 18),
         None
     );
     // Negative control: before the #19 purple clue Donald has no such play.
-    let before = replay.state_at_turn(18).expect("p4v0s1 #19 exists");
+    let before = position(replay, 19);
     assert!(
-        !replay_for(before.view_for(PlayerId::new(3)).unwrap())
+        !replay_for(before.view_for(DONALD).unwrap())
             .pending_connections
             .iter()
             .any(|connection| connection.expected == purple_three),
@@ -438,7 +427,7 @@ fn red_to_cathy_queues_a_finesse_behind_alices_purple_two() {
         let replay = replay_for(state.view_for(PlayerId::new(observer)).unwrap());
         assert!(
             replay.pending_connections.iter().any(|connection| {
-                connection.actor == PlayerId::new(3)
+                connection.actor == DONALD
                     && connection.cards.first() == Some(&donalds_three)
                     && connection.expected == purple_three
             }),
@@ -448,10 +437,10 @@ fn red_to_cathy_queues_a_finesse_behind_alices_purple_two() {
     }
 
     let red_to_cathy = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Suit(Suit::Red),
     };
-    let donald = LogicalDeductions::new(state.view_for(PlayerId::new(3)).unwrap()).unwrap();
+    let donald = deductions_for(&state, DONALD);
     assert!(
         h_group_clue_candidates(&donald, HGroupProfile::Max)
             .iter()
@@ -461,7 +450,7 @@ fn red_to_cathy_queues_a_finesse_behind_alices_purple_two() {
 
     let mut after = state.clone();
     after.apply(red_to_cathy).unwrap();
-    let alice = replay_for(after.view_for(PlayerId::new(0)).unwrap());
+    let alice = replay_for(after.view_for(ALICE).unwrap());
     let red_one = Card::new(Suit::Red, Rank::One);
     assert!(
         alice.pending_connections.iter().any(|connection| {
@@ -492,12 +481,12 @@ fn three_bluff_names_only_the_blind_played_card() {
     let purple_one = Card::new(Suit::Purple, Rank::One);
     let replay_for = |state: &hanabi_core::FullState, observer: u8| {
         replay_h_group(
-            &LogicalDeductions::new(state.view_for(PlayerId::new(observer)).unwrap()).unwrap(),
+            &deductions_for(state, PlayerId::new(observer)),
             HGroupProfile::Max,
         )
     };
     // Negative control: the Bluff does promise Bob's blind-played card.
-    let after_clue = replay.state_at_turn(1).expect("p4v0s1 #2 exists");
+    let after_clue = position(replay, 2);
     assert_eq!(
         replay_for(&after_clue, 1)
             .cards
@@ -505,7 +494,7 @@ fn three_bluff_names_only_the_blind_played_card() {
             .known_identity(bobs_purple_one),
         Some(purple_one)
     );
-    let bob_turn = replay.state_at_turn(17).expect("p4v0s1 #18 exists");
+    let bob_turn = position(replay, 18);
     for observer in 0..4 {
         assert_ne!(
             replay_for(&bob_turn, observer)
@@ -531,22 +520,19 @@ fn three_bluff_names_only_the_blind_played_card() {
 #[test]
 fn donalds_model_of_alice_keeps_her_purple_two_finesse() {
     let replay = p4v0s1_before_turn8();
-    let mut state = replay.state_at_turn(19).expect("p4v0s1 #20 exists");
+    let mut state = position(replay, 20);
     state
         .apply(Action::Clue {
-            target: PlayerId::new(1),
+            target: BOB,
             clue: Clue::Suit(Suit::Green),
         })
         .unwrap();
-    let source = state.view_for(PlayerId::new(3)).unwrap();
+    let source = state.view_for(DONALD).unwrap();
     let alice_slot_one = CardId::new(24);
     let donalds_prompted_three = CardId::new(14);
     let (deductions, replay) =
         crate::h_group::PerspectiveProjector::new(&source, HGroupProfile::Max)
-            .project(
-                PlayerId::new(0),
-                crate::h_group::PerspectiveDepth::NestedRecipients,
-            )
+            .project(ALICE, crate::h_group::PerspectiveDepth::NestedRecipients)
             .unwrap();
     for card in &deductions.view().hands[3] {
         let expected =
@@ -575,11 +561,11 @@ fn donalds_model_of_alice_keeps_her_purple_two_finesse() {
 #[test]
 fn cathys_red_two_superposition_waits_for_the_queued_finesse() {
     let replay = p4v0s1_before_turn8();
-    let cathy = PlayerId::new(2);
+    let cathy = CATHY;
     let red_two = CardId::new(18);
     let card = |suit, rank| Card::new(suit, rank);
     let cathys_note = |state: &hanabi_core::FullState| {
-        let deductions = LogicalDeductions::new(state.view_for(cathy).unwrap()).unwrap();
+        let deductions = deductions_for(state, cathy);
         let inferred = infer_h_group(&deductions, HGroupProfile::Max);
         let note = inferred
             .cards
@@ -604,13 +590,13 @@ fn cathys_red_two_superposition_waits_for_the_queued_finesse() {
             turn + 1
         );
     }
-    let after_red_one = replay.state_at_turn(25).expect("p4v0s1 #26 exists");
+    let after_red_one = position(replay, 26);
     assert_eq!(
         cathys_note(&after_red_one),
         (vec![card(Suit::Red, Rank::Two)], true)
     );
 
-    let mut two_branch = replay.state_at_turn(19).expect("p4v0s1 #20 exists");
+    let mut two_branch = position(replay, 20);
     two_branch
         .apply(Action::Clue {
             target: cathy,
@@ -635,8 +621,8 @@ fn cathys_red_two_superposition_waits_for_the_queued_finesse() {
 #[test]
 fn red_to_cathy_outranks_the_same_move_two_to_cathy() {
     let replay = p4v0s1_before_turn8();
-    let state = replay.state_at_turn(19).expect("p4v0s1 #20 exists");
-    let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(3)).unwrap()).unwrap();
+    let state = position(replay, 20);
+    let deductions = deductions_for(&state, DONALD);
     let decision =
         crate::h_group::decision::analyze_h_group_convention(&deductions, HGroupProfile::Max);
     let clue = |target, clue| Action::Clue {
@@ -669,9 +655,9 @@ fn red_to_cathy_outranks_the_same_move_two_to_cathy() {
 #[test]
 fn alices_model_of_donald_keeps_his_finesse_and_prompt() {
     let replay = p4v0s1();
-    let mut state = replay.state_at_turn(16).expect("p4v0s1 #17 exists");
+    let mut state = position(replay, 17);
     let purple = |rank| Card::new(Suit::Purple, rank);
-    let (alice, bob, donald) = (PlayerId::new(0), PlayerId::new(1), PlayerId::new(3));
+    let (alice, bob, donald) = (ALICE, BOB, DONALD);
     let (purple_two, clued_three) = (CardId::new(24), CardId::new(14));
     assert_eq!(state.card(purple_two), Some(purple(Rank::Two)));
     assert_eq!(state.card(clued_three), Some(purple(Rank::Three)));
@@ -711,7 +697,7 @@ fn alices_model_of_donald_keeps_his_finesse_and_prompt() {
     );
 
     // Negative control: the real Donald sees Alice's hand.
-    let real = LogicalDeductions::new(state.view_for(donald).unwrap()).unwrap();
+    let real = deductions_for(&state, donald);
     assert_eq!(reading(&real), expected);
 
     let alice_view = state.view_for(alice).unwrap();
@@ -751,7 +737,7 @@ fn alices_model_of_donald_keeps_his_finesse_and_prompt() {
 fn donald_reads_the_double_finesse_on_his_own_hand() {
     let replay = p4v0s1_before_turn19_blue_five();
     let purple = |rank| Card::new(Suit::Purple, rank);
-    let (bob, cathy, donald) = (PlayerId::new(1), PlayerId::new(2), PlayerId::new(3));
+    let (bob, cathy, donald) = (BOB, CATHY, DONALD);
     let (purple_two, purple_four) = (CardId::new(24), CardId::new(12));
     let expected = vec![
         (purple_two, purple(Rank::Two)),
@@ -760,9 +746,9 @@ fn donald_reads_the_double_finesse_on_his_own_hand() {
     ];
     // After Bob's clue every non-target player, including Donald, reads the
     // same three connections; nobody reads a 5 Color Ejection.
-    let after_clue = replay.state_at_turn(18).expect("p4v0s1 #19 exists");
+    let after_clue = position(replay, 19);
     for player in [bob, cathy, donald] {
-        let deductions = LogicalDeductions::new(after_clue.view_for(player).unwrap()).unwrap();
+        let deductions = deductions_for(&after_clue, player);
         let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
         assert_eq!(
             reading
@@ -795,9 +781,9 @@ fn donald_reads_the_double_finesse_on_his_own_hand() {
         );
     }
     // Cathy discards purple 1 (#20); Donald then blind-plays purple 2.
-    let donald_turn = replay.state_at_turn(19).expect("p4v0s1 #21 exists");
+    let donald_turn = position(replay, 20);
     assert_eq!(donald_turn.current_player(), donald);
-    let deductions = LogicalDeductions::new(donald_turn.view_for(donald).unwrap()).unwrap();
+    let deductions = deductions_for(&donald_turn, donald);
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
         Some(Action::Play(purple_two))
@@ -814,13 +800,13 @@ fn donald_reads_the_double_finesse_on_his_own_hand() {
 #[test]
 fn giver_admits_a_double_finesse_past_a_clued_card_that_sees_the_connector() {
     let replay = p4v0s1();
-    let state = replay.state_at_turn(17).expect("p4v0s1 #18 exists");
-    let bob = PlayerId::new(1);
+    let state = position(replay, 18);
+    let bob = BOB;
     assert_eq!(state.current_player(), bob);
-    let deductions = LogicalDeductions::new(state.view_for(bob).unwrap()).unwrap();
+    let deductions = deductions_for(&state, bob);
     let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
     let purple = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Suit(Suit::Purple),
     };
     let batch =
@@ -851,8 +837,8 @@ fn giver_admits_a_double_finesse_past_a_clued_card_that_sees_the_connector() {
 #[test]
 fn giver_rejects_a_tempo_clue_whose_spillover_chop_moves_trash() {
     let replay = p4v0s1_before_turn19_blue_five();
-    let state = replay.state_at_turn(18).expect("p4v0s1 #20 exists");
-    let cathy = PlayerId::new(2);
+    let state = position(replay, 19);
+    let cathy = CATHY;
     assert_eq!(state.current_player(), cathy);
     let view = state.view_for(cathy).unwrap();
     let alice_chop = view.hands[0][0].identity.expect("Cathy sees Alice's chop");
@@ -861,7 +847,7 @@ fn giver_rejects_a_tempo_clue_whose_spillover_chop_moves_trash() {
     let deductions = LogicalDeductions::new(view).unwrap();
     let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
     let red = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Suit(Suit::Red),
     };
     let batch =
@@ -885,17 +871,17 @@ fn giver_rejects_a_tempo_clue_whose_spillover_chop_moves_trash() {
 #[test]
 fn clue_excluding_a_fallback_alternative_keeps_the_double_finesse() {
     let replay = p4v0s1_before_turn19_blue_five();
-    let donald = PlayerId::new(3);
+    let donald = DONALD;
     let purple = |rank| Card::new(Suit::Purple, rank);
-    let mut state = replay.state_at_turn(18).expect("p4v0s1 #20 exists");
-    assert_eq!(state.current_player(), PlayerId::new(2));
+    let mut state = position(replay, 19);
+    assert_eq!(state.current_player(), CATHY);
     state
         .apply(Action::Clue {
             target: donald,
             clue: Clue::Suit(Suit::Red),
         })
         .unwrap();
-    let deductions = LogicalDeductions::new(state.view_for(donald).unwrap()).unwrap();
+    let deductions = deductions_for(&state, donald);
     let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
     assert_eq!(
         reading
@@ -926,17 +912,17 @@ fn clue_excluding_a_fallback_alternative_keeps_the_double_finesse() {
 #[test]
 fn tempo_clue_to_a_fully_gotten_hand_spills_the_chop_move_over() {
     let replay = p4v0s1_before_turn19_blue_five();
-    let mut state = replay.state_at_turn(18).expect("p4v0s1 #20 exists");
-    assert_eq!(state.current_player(), PlayerId::new(2));
+    let mut state = position(replay, 19);
+    assert_eq!(state.current_player(), CATHY);
     state
         .apply(Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Suit(Suit::Red),
         })
         .unwrap();
     let alice_chop = CardId::new(1);
     for player in [1, 2, 3].map(PlayerId::new) {
-        let deductions = LogicalDeductions::new(state.view_for(player).unwrap()).unwrap();
+        let deductions = deductions_for(&state, player);
         let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
         let kinds = reading
             .signals
@@ -947,7 +933,7 @@ fn tempo_clue_to_a_fully_gotten_hand_spills_the_chop_move_over() {
         assert!(
             reading.signals.iter().any(|signal| signal.turn == 18
                 && signal.kind == HGroupMoveKind::SpilloverChopMove
-                && signal.target == Some(PlayerId::new(0))
+                && signal.target == Some(ALICE)
                 && signal.cards == [alice_chop]),
             "{player:?}: {kinds:?}"
         );
@@ -981,7 +967,7 @@ fn admitted_clue_kinds_agree_with_the_readings() {
     for (replay, turn) in positions {
         let state = replay.state_at_turn(turn).unwrap();
         let player = state.current_player();
-        let deductions = LogicalDeductions::new(state.view_for(player).unwrap()).unwrap();
+        let deductions = deductions_for(&state, player);
         let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
         let batch =
             crate::h_group::candidate_pipeline::compile(&deductions, HGroupProfile::Max, &reading);
@@ -1062,12 +1048,11 @@ fn admitted_clue_kinds_agree_with_the_readings() {
 #[test]
 fn a_tempo_clue_chop_move_onto_a_useful_card_has_value() {
     let replay = p4v0s415();
-    let state = replay.state_at_turn(29).unwrap();
-    let deductions =
-        LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();
+    let state = position(replay, 30);
+    let deductions = actor_deductions(&state);
     let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
     let blue = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Suit(Suit::Blue),
     };
     let batch =
@@ -1116,8 +1101,7 @@ fn bluff_variants_never_claim_their_focus_is_the_blind_identity() {
         for turn in [last / 2, last] {
             let state = replay.state_at_turn(turn).unwrap();
             for player in 0..4u8 {
-                let deductions =
-                    LogicalDeductions::new(state.view_for(PlayerId::new(player)).unwrap()).unwrap();
+                let deductions = deductions_for(&state, PlayerId::new(player));
                 let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
                 for signal in reading.signals.iter().filter(|signal| {
                     bluff_kinds.contains(&signal.kind)
@@ -1159,9 +1143,9 @@ fn bluff_variants_never_claim_their_focus_is_the_blind_identity() {
 fn alice_reads_purple_five_when_she_sees_both_purple_fours() {
     let replay = p4v0s1_turn18_purple_double_finesse_branch();
     let purple = CardId::new(22);
-    let alice = PlayerId::new(0);
-    let state = replay.state_at_turn(24).unwrap();
-    let deductions = LogicalDeductions::new(state.view_for(alice).unwrap()).unwrap();
+    let alice = ALICE;
+    let state = position(replay, 25);
+    let deductions = deductions_for(&state, alice);
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
     let identities = inferred
         .cards
@@ -1180,15 +1164,15 @@ fn alice_reads_purple_five_when_she_sees_both_purple_fours() {
     // not Donald's chop.
     let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
     assert!(reading.pending_connections.iter().any(|connection| {
-        connection.actor == PlayerId::new(3)
+        connection.actor == DONALD
             && connection.cards == [CardId::new(12)]
             && connection.expected == Card::new(Suit::Purple, Rank::Four)
             && connection.kind == HGroupConnectionKind::Finesse
     }));
     // Negative control: before Donald's blind play the direct purple 2 is
     // still a live reading, so the clue is not yet settled as purple 5.
-    let state = replay.state_at_turn(18).unwrap();
-    let deductions = LogicalDeductions::new(state.view_for(alice).unwrap()).unwrap();
+    let state = position(replay, 19);
+    let deductions = deductions_for(&state, alice);
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
     assert_ne!(
         inferred
@@ -1222,10 +1206,9 @@ fn red_to_donald_after_the_double_finesse_is_a_tccm_on_his_chop() {
             {"type": "clue", "receiverIndex": 3, "clue": {"type": "color", "color": 0}}
         ));
     let replay = HanabiLiveReplay::from_json(&fixture.to_string()).unwrap();
-    let state = replay.state_at_turn(25).unwrap();
+    let state = position(&replay, 26);
     for observer in 0..4 {
-        let deductions =
-            LogicalDeductions::new(state.view_for(PlayerId::new(observer)).unwrap()).unwrap();
+        let deductions = deductions_for(&state, PlayerId::new(observer));
         let reading = crate::h_group::replay_h_group(&deductions, HGroupProfile::Max);
         let at_clue = |kind| {
             reading
@@ -1257,11 +1240,11 @@ fn red_to_donald_after_the_double_finesse_is_a_tccm_on_his_chop() {
 #[test]
 fn cathy_keeps_her_red_four_finesse_behind_donalds_prompt() {
     let replay = p4v0s1();
-    let cathy = PlayerId::new(2);
+    let cathy = CATHY;
     let red_four = CardId::new(28);
     for turn in [30_u32, 31, 32] {
         let state = replay.state_at_turn(turn).expect("position exists");
-        let deductions = LogicalDeductions::new(state.view_for(cathy).unwrap()).unwrap();
+        let deductions = deductions_for(&state, cathy);
         let replay_state = replay_h_group(&deductions, HGroupProfile::Max);
         assert!(
             replay_state.pending_connections.iter().any(|connection| {
@@ -1299,11 +1282,9 @@ fn cathy_keeps_her_red_four_finesse_behind_donalds_prompt() {
 #[test]
 fn a_blind_play_behind_a_prompt_is_not_a_double_bluff() {
     let replay = p4v0s1();
-    let state = replay
-        .state_at_turn(6)
-        .expect("position after Bob's blue 1");
-    let alice = PlayerId::new(0);
-    let bob_view = state.view_for(PlayerId::new(1)).unwrap();
+    let state = position(replay, 7);
+    let alice = ALICE;
+    let bob_view = state.view_for(BOB).unwrap();
     let (deductions, modelled) = PerspectiveProjector::new(&bob_view, HGroupProfile::Max)
         .project(alice, PerspectiveDepth::NestedRecipients)
         .expect("Bob can model Alice");
@@ -1347,9 +1328,7 @@ fn a_play_clue_on_the_endangered_chop_satisfies_the_save_before_a_due_play() {
         target: PlayerId::new(target),
         clue,
     };
-    let mut state = p4v0s3_before_turn1_purple()
-        .state_at_turn(0)
-        .expect("p4v0s3 #1 exists");
+    let mut state = position(p4v0s3_before_turn1_purple(), 1);
     for action in [
         clue(2, Clue::Suit(Suit::Purple)),
         Action::Play(CardId::new(4)),
@@ -1360,8 +1339,7 @@ fn a_play_clue_on_the_endangered_chop_satisfies_the_save_before_a_due_play() {
         state.apply(action).expect("the branch is legal");
     }
     assert_eq!(state.score(), 2, "yellow 1 and yellow 2 were blind-played");
-    let bob = state.view_for(PlayerId::new(1)).expect("Bob's view");
-    let deductions = LogicalDeductions::new(bob).expect("Bob's view is consistent");
+    let deductions = deductions_for(&state, BOB);
     let decision = super::analyze_h_group_convention(&deductions, HGroupProfile::Max);
     let allowed = |action: Action| decision.actions.iter().any(|a| a.action == action);
     assert!(
@@ -1394,18 +1372,10 @@ fn a_play_clue_on_the_endangered_chop_satisfies_the_save_before_a_due_play() {
 #[test]
 fn a_three_bluff_through_the_reactors_own_blind_cards_promises_nothing_more() {
     let replay = p4v0s2();
-    let mut state = replay.state_at_turn(1).expect("p4v0s2 #2 exists");
-    let (alice, bob, cathy, donald) = (
-        PlayerId::new(0),
-        PlayerId::new(1),
-        PlayerId::new(2),
-        PlayerId::new(3),
-    );
+    let mut state = position(replay, 2);
+    let (alice, bob, cathy, donald) = (ALICE, BOB, CATHY, DONALD);
     let reading_for = |state: &hanabi_core::FullState, player| {
-        replay_h_group(
-            &LogicalDeductions::new(state.view_for(player).unwrap()).unwrap(),
-            HGroupProfile::Max,
-        )
+        replay_h_group(&deductions_for(state, player), HGroupProfile::Max)
     };
     let (alices_three, cathys_one) = (CardId::new(0), CardId::new(11));
     // Negative control: before the clue nobody reads a Bluff.
@@ -1452,8 +1422,8 @@ fn a_three_bluff_through_the_reactors_own_blind_cards_promises_nothing_more() {
 #[test]
 fn a_bluff_is_judged_on_the_chop_focus_not_the_leftmost_touched_card() {
     let replay = p4v0s1();
-    let mut state = replay.state_at_turn(13).expect("p4v0s1 #14 exists");
-    let (alice, bob, cathy) = (PlayerId::new(0), PlayerId::new(1), PlayerId::new(2));
+    let mut state = position(replay, 14);
+    let (alice, bob, cathy) = (ALICE, BOB, CATHY);
     assert_eq!(state.current_player(), bob);
     state
         .apply(Action::Clue {
@@ -1461,10 +1431,7 @@ fn a_bluff_is_judged_on_the_chop_focus_not_the_leftmost_touched_card() {
             clue: Clue::Suit(Suit::Yellow),
         })
         .expect("Bob's yellow to Alice is legal");
-    let reading = replay_h_group(
-        &LogicalDeductions::new(state.view_for(bob).unwrap()).unwrap(),
-        HGroupProfile::Max,
-    );
+    let reading = replay_h_group(&deductions_for(&state, bob), HGroupProfile::Max);
     let clue = reading
         .clues
         .iter()
@@ -1497,10 +1464,8 @@ fn a_bluff_is_judged_on_the_chop_focus_not_the_leftmost_touched_card() {
 /// <https://hanabi.github.io/level-11/#bluffs-through-already-clued-cards>
 #[test]
 fn the_giver_bluffs_through_a_clued_card_they_have_settled_for_themselves() {
-    let mut state = p4v0s1_before_turn11()
-        .state_at_turn(34)
-        .expect("the old p4v0s1 line reaches #35");
-    let (bob, cathy) = (PlayerId::new(1), PlayerId::new(2));
+    let mut state = position(p4v0s1_before_turn11(), 35);
+    let (bob, cathy) = (BOB, CATHY);
     assert_eq!(state.current_player(), cathy);
     let before = state.view_for(cathy).unwrap();
     let settled =
@@ -1517,10 +1482,7 @@ fn the_giver_bluffs_through_a_clued_card_they_have_settled_for_themselves() {
             clue: Clue::Suit(Suit::Green),
         })
         .expect("Cathy's green to Bob is legal");
-    let reading = replay_h_group(
-        &LogicalDeductions::new(state.view_for(cathy).unwrap()).unwrap(),
-        HGroupProfile::Max,
-    );
+    let reading = replay_h_group(&deductions_for(&state, cathy), HGroupProfile::Max);
     let kinds = reading
         .signals
         .iter()
@@ -1542,8 +1504,8 @@ fn the_giver_bluffs_through_a_clued_card_they_have_settled_for_themselves() {
 #[test]
 fn a_modelled_teammate_leaves_the_forecasters_own_finesse_on_the_forecaster() {
     let replay = p4v0s2();
-    let state = replay.state_at_turn(7).expect("p4v0s2 #8 exists");
-    let (bob, donald) = (PlayerId::new(1), PlayerId::new(3));
+    let state = position(replay, 8);
+    let (bob, donald) = (BOB, DONALD);
     assert_eq!(state.current_player(), donald);
     let view = state.view_for(donald).unwrap();
     let (deductions, model) = PerspectiveProjector::new(&view, HGroupProfile::Max)
@@ -1573,7 +1535,7 @@ fn a_modelled_teammate_leaves_the_forecasters_own_finesse_on_the_forecaster() {
     // Cathy holds the red 4 the clue touched. She really sees Donald's red
     // 3 too, so his model of her shows it; without it she would take her
     // own red card for the red 3 and misplay it once red 2 is played.
-    let cathy = PlayerId::new(2);
+    let cathy = CATHY;
     let (deductions, _) = PerspectiveProjector::new(&view, HGroupProfile::Max)
         .project(cathy, super::PerspectiveDepth::NestedRecipients)
         .expect("Donald can model Cathy");
@@ -1593,14 +1555,11 @@ fn a_modelled_teammate_leaves_the_forecasters_own_finesse_on_the_forecaster() {
 #[test]
 fn a_later_play_does_not_relabel_the_clue_that_touched_the_played_card() {
     let replay = p4v0s1();
-    let bob = PlayerId::new(1);
+    let bob = BOB;
     let blue = |rank| Card::new(Suit::Blue, rank);
     for turn in [9, 10] {
         let state = replay.state_at_turn(turn).expect("p4v0s1 #11 exists");
-        let reading = replay_h_group(
-            &LogicalDeductions::new(state.view_for(bob).unwrap()).unwrap(),
-            HGroupProfile::Max,
-        );
+        let reading = replay_h_group(&deductions_for(&state, bob), HGroupProfile::Max);
         let clue = reading
             .clues
             .iter()
@@ -1640,21 +1599,13 @@ fn a_later_play_does_not_relabel_the_clue_that_touched_the_played_card() {
 #[test]
 fn a_save_is_not_a_bluff_and_a_bluffed_play_demonstrates_no_older_layer() {
     let replay = p4v0s2();
-    let (alice, bob, cathy, donald) = (
-        PlayerId::new(0),
-        PlayerId::new(1),
-        PlayerId::new(2),
-        PlayerId::new(3),
-    );
+    let (alice, bob, cathy, donald) = (ALICE, BOB, CATHY, DONALD);
     let read = |state: &hanabi_core::FullState, reader| {
-        replay_h_group(
-            &LogicalDeductions::new(state.view_for(reader).unwrap()).unwrap(),
-            HGroupProfile::Max,
-        )
+        replay_h_group(&deductions_for(state, reader), HGroupProfile::Max)
     };
 
     // The fixture's Donald plays red 2; then Alice saves blue 2 with a 2.
-    let mut state = replay.state_at_turn(12).expect("p4v0s2 #13 exists");
+    let mut state = position(replay, 13);
     assert_eq!(state.current_player(), alice);
     state
         .apply(Action::Clue {
@@ -1682,7 +1633,7 @@ fn a_save_is_not_a_bluff_and_a_bluffed_play_demonstrates_no_older_layer() {
 
     // Donald clues yellow to Bob, Alice Bluffs with blue to Cathy, and Bob
     // blind-plays purple 4.
-    let mut state = replay.state_at_turn(11).expect("p4v0s2 #12 exists");
+    let mut state = position(replay, 12);
     assert_eq!(state.current_player(), donald);
     for action in [
         Action::Clue {
@@ -1724,8 +1675,8 @@ fn a_save_is_not_a_bluff_and_a_bluffed_play_demonstrates_no_older_layer() {
 #[test]
 fn an_ejection_is_not_read_as_a_chop_move_ignition() {
     let replay = p4v0s2();
-    let (bob, donald) = (PlayerId::new(1), PlayerId::new(3));
-    let mut state = replay.state_at_turn(34).expect("p4v0s2 #35 exists");
+    let (bob, donald) = (BOB, DONALD);
+    let mut state = position(replay, 35);
     for action in [
         Action::Play(CardId::new(29)),
         Action::Clue {
@@ -1740,10 +1691,7 @@ fn an_ejection_is_not_read_as_a_chop_move_ignition() {
     ] {
         state.apply(action).expect("the branch is legal");
     }
-    let reading = replay_h_group(
-        &LogicalDeductions::new(state.view_for(donald).unwrap()).unwrap(),
-        HGroupProfile::Max,
-    );
+    let reading = replay_h_group(&deductions_for(&state, donald), HGroupProfile::Max);
     assert!(
         !reading
             .signals
@@ -1767,16 +1715,13 @@ fn an_ejection_is_not_read_as_a_chop_move_ignition() {
 #[test]
 fn a_discarded_duplicate_focus_keeps_the_finesse_it_promised() {
     let replay = p4v0s2();
-    let bob = PlayerId::new(1);
+    let bob = BOB;
     for (discarded, kept) in [(39, 36), (36, 39)] {
-        let mut state = replay.state_at_turn(40).expect("p4v0s2 #41 exists");
+        let mut state = position(replay, 41);
         state
             .apply(Action::Discard(CardId::new(discarded)))
             .expect("Alice may discard either green 4");
-        let reading = replay_h_group(
-            &LogicalDeductions::new(state.view_for(bob).unwrap()).unwrap(),
-            HGroupProfile::Max,
-        );
+        let reading = replay_h_group(&deductions_for(&state, bob), HGroupProfile::Max);
         let finesse = reading
             .pending_connections
             .active()
@@ -1795,15 +1740,15 @@ fn a_discarded_duplicate_focus_keeps_the_finesse_it_promised() {
 #[test]
 fn a_blank_forecast_draw_keeps_what_the_observer_already_proved() {
     let replay = p4v0s2();
-    let alice = PlayerId::new(0);
-    let bob = PlayerId::new(1);
+    let alice = ALICE;
+    let bob = BOB;
     let yellow_four = Card::new(Suit::Yellow, Rank::Four);
     let reading_of = |view: PlayerView| {
         let deductions = LogicalDeductions::new(view).unwrap();
         let reading = replay_h_group(&deductions, HGroupProfile::Max);
         convention_card_inferences(&deductions, &reading)
     };
-    let mut state = replay.state_at_turn(36).expect("p4v0s2 #37 exists");
+    let mut state = position(replay, 37);
     let before = reading_of(state.view_for(alice).unwrap());
     let proven = |notes: &[HGroupCardInference], card: usize| {
         notes
@@ -1852,14 +1797,10 @@ fn a_blank_forecast_draw_keeps_what_the_observer_already_proved() {
 #[test]
 fn a_forecast_does_not_credit_a_clue_that_may_duplicate_the_forecasters_card() {
     let replay = p4v0s2();
-    let alice = PlayerId::new(0);
-    let bob = PlayerId::new(1);
-    let cathy = PlayerId::new(2);
-    let view = replay
-        .state_at_turn(32)
-        .expect("p4v0s2 #33 exists")
-        .view_for(alice)
-        .unwrap();
+    let alice = ALICE;
+    let bob = BOB;
+    let cathy = CATHY;
+    let view = position(replay, 33).view_for(alice).unwrap();
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let reading = replay_h_group(&deductions, HGroupProfile::Max);
     let own_four = convention_card_inferences(&deductions, &reading)
@@ -1913,8 +1854,8 @@ fn a_forecast_does_not_credit_a_clue_that_may_duplicate_the_forecasters_card() {
 #[test]
 fn a_giver_cannot_promise_a_delayed_play_through_their_own_unknown_card() {
     let replay = p4v0s3();
-    let state = replay.state_at_turn(20).expect("p4v0s3 #21 exists");
-    let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
+    let state = position(replay, 21);
+    let deductions = deductions_for(&state, ALICE);
     let reading = replay_h_group(&deductions, HGroupProfile::Max);
     let notes = convention_card_inferences(&deductions, &reading);
     let note = |card: usize| {
@@ -1941,12 +1882,8 @@ fn a_giver_cannot_promise_a_delayed_play_through_their_own_unknown_card() {
 #[test]
 fn a_forecast_discards_instead_of_a_clue_through_the_forecasters_unseen_cards() {
     let replay = p4v0s3();
-    let (alice, bob, donald) = (PlayerId::new(0), PlayerId::new(1), PlayerId::new(3));
-    let view = replay
-        .state_at_turn(17)
-        .expect("p4v0s3 #18 exists")
-        .view_for(bob)
-        .unwrap();
+    let (alice, bob, donald) = (ALICE, BOB, DONALD);
+    let view = position(replay, 18).view_for(bob).unwrap();
     let (_, projection) = super::symbolic_line::project_h_group_projection(
         &view,
         HGroupProfile::Max,
@@ -1994,10 +1931,8 @@ fn a_forecast_discards_instead_of_a_clue_through_the_forecasters_unseen_cards() 
 /// Finesse as a guess, assume Alice would misread it, and have him discard.
 #[test]
 fn a_forecast_finesse_is_settled_when_only_the_givers_hand_is_hidden() {
-    let mut state = p4v0s415_reviewed_branch()
-        .state_at_turn(34)
-        .expect("p4v0s415 branch #35 exists");
-    let (alice, bob, cathy) = (PlayerId::new(0), PlayerId::new(1), PlayerId::new(2));
+    let mut state = position(p4v0s415_reviewed_branch(), 35);
+    let (alice, bob, cathy) = (ALICE, BOB, CATHY);
     for action in [
         Action::Clue {
             target: alice,
@@ -2025,8 +1960,8 @@ fn a_forecast_finesse_is_settled_when_only_the_givers_hand_is_hidden() {
 /// <https://hanabi.github.io/level-1/#save-principle>
 #[test]
 fn a_due_play_that_gives_the_next_player_a_play_is_not_displaced_by_a_save() {
-    let mut state = p4v0s2().state_at_turn(1).unwrap();
-    let (cathy, donald) = (PlayerId::new(2), PlayerId::new(3));
+    let mut state = position(p4v0s2(), 2);
+    let (cathy, donald) = (CATHY, DONALD);
     for action in [
         Action::Clue {
             target: donald,

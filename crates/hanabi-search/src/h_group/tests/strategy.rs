@@ -243,7 +243,7 @@ fn a_discarded_finesse_position_is_not_revived_by_a_later_decline() {
         state.apply(action).unwrap();
     }
     for player in 0..3u8 {
-        let deductions = LogicalDeductions::new(state.view_for(p(player)).unwrap()).unwrap();
+        let deductions = deductions_for(&state, p(player));
         let reading = crate::h_group::replay_h_group(&deductions, profile);
         reading.validate().unwrap();
         for connection in reading.pending_connections.iter() {

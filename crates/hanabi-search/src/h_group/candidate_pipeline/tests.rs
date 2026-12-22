@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_fixtures::*;
 use hanabi_core::{Action, Card, CardId, Clue, PlayerId, Rank, Suit};
 
 #[test]
@@ -6,15 +7,15 @@ fn reviewed_first_replay_five_stall_cannot_override_a_normal_play_clue() {
     // p4v0s415 T5: reviewed yellow to Cathy gets y3 and y5. The
     // alternative 5 Stall cannot use FPE: y3 is not currently playable.
     let fixture = crate::test_fixtures::p4v0s415();
-    let state = fixture.state_at_turn(4).unwrap();
+    let state = position(fixture, 5);
     let view = state.view_for(state.current_player()).unwrap();
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let yellow = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Suit(Suit::Yellow),
     };
     let five = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Rank(Rank::Five),
     };
     for profile in ["9".parse().unwrap(), HGroupProfile::Max] {
@@ -74,8 +75,8 @@ fn proposed_bluff_must_prove_its_declared_response() {
     // Counterfactual from recorded p4v0s1 turn 3, not an optimal-move oracle:
     // blue to Bob, 1s to Alice, y1, b1. Unknown draws remain blank.
     let fixture = crate::test_fixtures::p4v0s1();
-    let state = fixture.state_at_turn(2).unwrap();
-    let mut view = state.view_for(PlayerId::new(2)).unwrap();
+    let state = position(fixture, 3);
+    let mut view = state.view_for(CATHY).unwrap();
     for (giver, target, clue, touched) in [
         (
             2,
@@ -111,7 +112,7 @@ fn proposed_bluff_must_prove_its_declared_response() {
         )
         .unwrap();
     let purple = Action::Clue {
-        target: PlayerId::new(1),
+        target: BOB,
         clue: Clue::Suit(Suit::Purple),
     };
     // Inject a proposal to test the boundary itself. Generators may stop
@@ -124,7 +125,7 @@ fn proposed_bluff_must_prove_its_declared_response() {
         super::super::ClueSchedule::new(false, false),
         0,
     );
-    proposal.required_response = Some((PlayerId::new(3), CardId::new(12)));
+    proposal.required_response = Some((DONALD, CardId::new(12)));
     let batch = super::super::with_prospective_analysis_cache(d.view(), HGroupProfile::Max, || {
         validate_proposals(&d, HGroupProfile::Max, &replay, vec![proposal])
     });
@@ -148,7 +149,7 @@ fn proposed_bluff_must_prove_its_declared_response() {
     // connectors), so his Finesse plus Prompt complete the connection and
     // he has no pass-back. The response is therefore proven.
     // <https://hanabi.github.io/level-2/#the-prompt>
-    proposal.required_response = Some((PlayerId::new(3), CardId::new(15)));
+    proposal.required_response = Some((DONALD, CardId::new(15)));
     let proven = validate_proposals(&d, HGroupProfile::Max, &replay, vec![proposal]);
     assert!(
         !proven

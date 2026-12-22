@@ -76,11 +76,10 @@ fn request_memo_preserves_full_replay_analyses() {
 #[test]
 fn request_memo_is_bounded_nested_and_cleared_on_unwind() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(1).unwrap();
+    let state = position(fixture, 2);
     let expected = (0..4)
         .map(|observer| {
-            let deductions =
-                LogicalDeductions::new(state.view_for(PlayerId::new(observer)).unwrap()).unwrap();
+            let deductions = deductions_for(&state, PlayerId::new(observer));
             infer_h_group(&deductions, HGroupProfile::Max)
         })
         .collect::<Vec<_>>();
@@ -117,8 +116,8 @@ struct LegacyGuard(bool);
 
 #[test]
 fn generations_promote_hits_and_evict_only_older_entries() {
-    let state = p4v0s2().state_at_turn(0).unwrap();
-    let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
+    let state = position(p4v0s2(), 1);
+    let deductions = deductions_for(&state, ALICE);
     let value = replay_h_group(&deductions, HGroupProfile::Max);
     let keys = (0..4)
         .map(|observer| ReplayMemoKey {
@@ -285,7 +284,7 @@ fn benchmark_reviewed_move_cache() {
 #[test]
 fn cancellation_does_not_leave_a_request_memo() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(0).unwrap();
+    let state = position(fixture, 1);
     let cancellation = crate::CancellationToken::default();
     cancellation.cancel();
     let control = crate::AnalysisControl::new(cancellation, None, u64::MAX);
@@ -304,9 +303,9 @@ fn cancellation_does_not_leave_a_request_memo() {
 #[test]
 fn memo_key_distinguishes_observer_and_reasoning_stage() {
     let fixture = p4v0s2();
-    let state = fixture.state_at_turn(1).unwrap();
+    let state = position(fixture, 2);
     let key = ReplayMemoKey {
-        view: state.view_for(PlayerId::new(0)).unwrap(),
+        view: state.view_for(ALICE).unwrap(),
         profile: HGroupProfile::Max,
         perspective_depth: PerspectiveDepth::NestedRecipients,
         allow_blind_reverse_empathy: false,
@@ -314,7 +313,7 @@ fn memo_key_distinguishes_observer_and_reasoning_stage() {
     };
     let mut keys = std::collections::HashSet::from([key.clone()]);
     let mut other = key.clone();
-    other.view = state.view_for(PlayerId::new(1)).unwrap();
+    other.view = state.view_for(BOB).unwrap();
     assert!(keys.insert(other));
     let mut other = key.clone();
     other.counterfactual = true;
@@ -329,10 +328,6 @@ fn memo_key_distinguishes_observer_and_reasoning_stage() {
     other.profile = HGroupProfile::Level(HGroupLevel::Level1);
     assert!(keys.insert(other));
     let mut other = key;
-    other.view = fixture
-        .state_at_turn(2)
-        .unwrap()
-        .view_for(PlayerId::new(0))
-        .unwrap();
+    other.view = position(fixture, 3).view_for(ALICE).unwrap();
     assert!(keys.insert(other));
 }

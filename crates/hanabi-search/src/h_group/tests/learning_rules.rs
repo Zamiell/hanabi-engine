@@ -18,11 +18,10 @@ fn opening_ejection_does_not_count_unconnected_blue_five_as_a_play() {
     // User-reviewed p4v0s9 turn 1: blue to Cathy ejects Bob's g1 (#6)
     // and protects b5 (#11). It does not establish the missing b1-b4.
     let fixture = p4v0s9();
-    let state = fixture.state_at_turn(0).unwrap();
-    let deductions =
-        LogicalDeductions::new(state.view_for(state.current_player()).unwrap()).unwrap();
+    let state = position(fixture, 1);
+    let deductions = actor_deductions(&state);
     let action = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Suit(Suit::Blue),
     };
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
@@ -40,21 +39,18 @@ fn opening_ejection_does_not_count_unconnected_blue_five_as_a_play() {
 #[test]
 fn level_thirteen_admits_the_opening_hard_three_self_bluff() {
     let fixture = p4v0s9();
-    let state = fixture.state_at_turn(0).expect("opening position exists");
+    let state = position(fixture, 1);
     let actor = state.current_player();
-    let deductions = LogicalDeductions::new(state.view_for(actor).expect("actor has a view"))
-        .expect("valid deductions");
+    let deductions = deductions_for(&state, actor);
     let bluff = replay_action_at_turn(fixture, 0);
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     assert!(
         candidates.iter().any(|candidate| candidate.action == bluff),
         "Hard 3 Self-Bluff must be a convention-valid candidate: {candidates:#?}"
     );
-    let after = fixture.state_at_turn(1).expect("Bluff clue is legal");
+    let after = position(fixture, 2);
     let recipient = after.current_player();
-    let recipient_deductions =
-        LogicalDeductions::new(after.view_for(recipient).expect("recipient has a view"))
-            .expect("valid recipient deductions");
+    let recipient_deductions = deductions_for(&after, recipient);
     let inferred = infer_h_group(&recipient_deductions, HGroupProfile::Max);
     assert!(
         inferred.playable_now.contains(&CardId::new(7)),
@@ -66,13 +62,9 @@ fn level_thirteen_admits_the_opening_hard_three_self_bluff() {
         "the three-card Bluff must beat the ordinary rank-1 clue: {candidates:#?}"
     );
 
-    let after_blind_play = fixture
-        .state_at_turn(2)
-        .expect("Bluff continuation is legal");
+    let after_blind_play = position(fixture, 3);
     let cathy = after_blind_play.current_player();
-    let cathy_deductions =
-        LogicalDeductions::new(after_blind_play.view_for(cathy).expect("Cathy has a view"))
-            .expect("valid Cathy deductions");
+    let cathy_deductions = deductions_for(&after_blind_play, cathy);
     let cathy_replay = replay_h_group(&cathy_deductions, HGroupProfile::Max);
     assert!(
         cathy_replay.required_fixes.is_empty(),
@@ -85,11 +77,9 @@ fn level_thirteen_admits_the_opening_hard_three_self_bluff() {
         "Cathy should give the efficient rank-1 clue after the Bluff resolves: {cathy_candidates:#?}"
     );
 
-    let after_multi_one = fixture.state_at_turn(3).expect("multi-one clue is legal");
+    let after_multi_one = position(fixture, 4);
     let donald = after_multi_one.current_player();
-    let donald_deductions =
-        LogicalDeductions::new(after_multi_one.view_for(donald).expect("Donald has a view"))
-            .expect("valid Donald deductions");
+    let donald_deductions = deductions_for(&after_multi_one, donald);
     let donald_replay = replay_h_group(&donald_deductions, HGroupProfile::Max);
     let donald_inferences = infer_h_group_from_replay(
         &donald_deductions,
@@ -108,12 +98,9 @@ fn level_thirteen_admits_the_opening_hard_three_self_bluff() {
 #[test]
 fn second_replay_order_chop_move_protects_alices_red_two() {
     let fixture = p4v0s9();
-    let after_skip = fixture
-        .state_at_turn(4)
-        .expect("the out-of-order red-1 play is legal");
+    let after_skip = position(fixture, 5);
     let alice = after_skip.current_player();
-    let deductions = LogicalDeductions::new(after_skip.view_for(alice).expect("Alice has a view"))
-        .expect("valid Alice deductions");
+    let deductions = deductions_for(&after_skip, alice);
     let replay = replay_h_group(&deductions, HGroupProfile::Max);
 
     assert!(
@@ -123,8 +110,8 @@ fn second_replay_order_chop_move_protects_alices_red_two() {
     );
     assert!(replay.signals.iter().any(|signal| {
         signal.turn == 3
-            && signal.actor == PlayerId::new(3)
-            && signal.target == Some(PlayerId::new(0))
+            && signal.actor == DONALD
+            && signal.target == Some(ALICE)
             && signal.kind == HGroupMoveKind::OrderChopMove
             && signal.cards == [CardId::new(0)]
     }));
@@ -158,12 +145,9 @@ fn second_replay_order_chop_move_protects_alices_red_two() {
         "Alice must extinguish the available Play Clue before ending the Early Game: {alice_candidates:#?}",
     );
 
-    let bob_turn = fixture
-        .state_at_turn(5)
-        .expect("Alice's purple clue is legal");
+    let bob_turn = position(fixture, 6);
     let bob = bob_turn.current_player();
-    let bob_deductions = LogicalDeductions::new(bob_turn.view_for(bob).expect("Bob has a view"))
-        .expect("valid Bob deductions");
+    let bob_deductions = deductions_for(&bob_turn, bob);
     let bob_candidates = h_group_clue_candidates(&bob_deductions, HGroupProfile::Max);
     assert_eq!(
         select_h_group_action(&bob_deductions, HGroupProfile::Max),
@@ -175,10 +159,9 @@ fn second_replay_order_chop_move_protects_alices_red_two() {
 #[test]
 fn second_replay_move_eight_keeps_the_promised_green_one() {
     let fixture = p4v0s9();
-    let state = fixture.state_at_turn(7).expect("move-8 position exists");
+    let state = position(fixture, 8);
     let donald = state.current_player();
-    let deductions = LogicalDeductions::new(state.view_for(donald).expect("Donald has a view"))
-        .expect("valid Donald deductions");
+    let deductions = deductions_for(&state, donald);
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
@@ -190,12 +173,9 @@ fn second_replay_move_eight_keeps_the_promised_green_one() {
 #[test]
 fn clue_giver_does_not_prompt_their_own_ambiguous_rank_three() {
     let fixture = p4v0s9();
-    let state = fixture
-        .state_at_turn(13)
-        .expect("the second replay prefix is legal");
+    let state = position(fixture, 14);
     let bob = state.current_player();
-    let deductions = LogicalDeductions::new(state.view_for(bob).expect("Bob has a view"))
-        .expect("valid Bob deductions");
+    let deductions = deductions_for(&state, bob);
     let replay = replay_h_group(&deductions, HGroupProfile::Max);
 
     assert!(
@@ -214,19 +194,12 @@ fn clue_giver_does_not_prompt_their_own_ambiguous_rank_three() {
 #[test]
 fn second_replay_direct_blue_two_play_clue_persists_until_played() {
     let fixture = p4v0s9();
-    let donald = PlayerId::new(3);
+    let donald = DONALD;
     let blue_two = Card::new(Suit::Blue, Rank::Two);
     let exact_blue_two = IdentitySet::singleton(blue_two);
 
-    let after_clue = fixture
-        .state_at_turn(14)
-        .expect("the direct blue Play Clue is legal");
-    let clue_deductions = LogicalDeductions::new(
-        after_clue
-            .view_for(donald)
-            .expect("Donald has a post-clue view"),
-    )
-    .expect("valid post-clue deductions");
+    let after_clue = position(fixture, 15);
+    let clue_deductions = deductions_for(&after_clue, donald);
     let clue_replay = replay_h_group(&clue_deductions, HGroupProfile::Max);
     assert!(
         !clue_replay.signals.has_at_turn(13, HGroupMoveKind::FixClue),
@@ -252,16 +225,9 @@ fn second_replay_direct_blue_two_play_clue_persists_until_played() {
         "the recipient must immediately record the direct Play Clue as blue 2: {clue_inferences:#?}"
     );
 
-    let play_turn = fixture
-        .state_at_turn(27)
-        .expect("the position before move 28 exists");
+    let play_turn = position(fixture, 28);
     assert_eq!(play_turn.current_player(), donald);
-    let play_deductions = LogicalDeductions::new(
-        play_turn
-            .view_for(donald)
-            .expect("Donald has a move-28 view"),
-    )
-    .expect("valid move-28 deductions");
+    let play_deductions = deductions_for(&play_turn, donald);
     let play_inferences = infer_h_group(&play_deductions, HGroupProfile::Max);
     assert_eq!(
         play_inferences
@@ -289,15 +255,15 @@ fn reviewed_cancelled_identity_cannot_turn_a_fresh_clue_into_a_fix() {
         (Clue::Suit(Suit::Blue), CardId::new(15)),
         (Clue::Suit(Suit::Red), CardId::new(14)),
     ] {
-        let mut state = fixture.state_at_turn(13).unwrap();
+        let mut state = position(fixture, 14);
         state
             .apply(Action::Clue {
-                target: PlayerId::new(3),
+                target: DONALD,
                 clue,
             })
             .unwrap();
-        for observer in [PlayerId::new(1), PlayerId::new(3)] {
-            let d = LogicalDeductions::new(state.view_for(observer).unwrap()).unwrap();
+        for observer in [BOB, DONALD] {
+            let d = deductions_for(&state, observer);
             let replay = replay_h_group(&d, HGroupProfile::Max);
             assert!(
                 !replay.signals.has_at_turn(13, HGroupMoveKind::FixClue),
@@ -318,8 +284,8 @@ fn reviewed_cancelled_identity_cannot_turn_a_fresh_clue_into_a_fix() {
     }
     // The original blue promise remains a playable singleton at the audited
     // turn20; the owner's hidden face cannot supply that knowledge.
-    let state = fixture.state_at_turn(19).unwrap();
-    let d = LogicalDeductions::new(state.view_for(PlayerId::new(3)).unwrap()).unwrap();
+    let state = position(fixture, 20);
+    let d = deductions_for(&state, DONALD);
     assert!(d.view().hands[3].iter().all(|c| c.identity.is_none()));
     let inferred = infer_h_group(&d, HGroupProfile::Max);
     assert!(inferred.playable_now.contains(&CardId::new(15)));
@@ -337,15 +303,13 @@ fn reviewed_cancelled_identity_cannot_turn_a_fresh_clue_into_a_fix() {
 #[test]
 fn second_replay_move_thirty_one_can_defer_to_a_more_efficient_clue() {
     let fixture = p4v0s9();
-    let state = fixture
-        .state_at_turn(30)
-        .expect("the position before move 31 exists");
+    let state = position(fixture, 31);
     let cathy = state.current_player();
     let view = state.view_for(cathy).expect("Cathy has a move-31 view");
     let deductions = LogicalDeductions::new(view.clone()).expect("valid Cathy deductions");
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     let green = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Suit(Suit::Green),
     };
     assert_eq!(
@@ -357,7 +321,7 @@ fn second_replay_move_thirty_one_can_defer_to_a_more_efficient_clue() {
         "green promises green 3 and green 4: {candidates:#?}"
     );
     let current_rank_four = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Rank(Rank::Four),
     };
     assert_eq!(
@@ -389,7 +353,7 @@ fn second_replay_move_thirty_one_can_defer_to_a_more_efficient_clue() {
     let rejected =
         h_group_rejected_clues_from_replay(&donald_deductions, &donald_replay, &admitted);
     let rank_four = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Rank(Rank::Four),
     };
     let touched = after_discard.hands[0]
@@ -402,13 +366,12 @@ fn second_replay_move_thirty_one_can_defer_to_a_more_efficient_clue() {
         .collect::<Vec<_>>();
     let after_rank_four = prospective_clue_view(
         donald_deductions.view(),
-        PlayerId::new(0),
+        ALICE,
         Clue::Rank(Rank::Four),
         &touched,
     );
-    let (_, alice_replay) =
-        projected_h_group_replay(&after_rank_four, HGroupProfile::Max, PlayerId::new(0))
-            .expect("Alice can interpret rank 4");
+    let (_, alice_replay) = projected_h_group_replay(&after_rank_four, HGroupProfile::Max, ALICE)
+        .expect("Alice can interpret rank 4");
     assert_eq!(
         next_candidates
             .iter()
@@ -430,12 +393,12 @@ fn second_replay_move_thirty_one_can_defer_to_a_more_efficient_clue() {
 fn second_replay_rank_four_preserves_the_givers_connector() {
     // Reviewed p4v0s9 turn 31: Cathy's line uses Donald's visible green 3,
     // not another observer's alternative Clandestine line through Bob.
-    let state = p4v0s9().state_at_turn(30).unwrap();
+    let state = position(p4v0s9(), 31);
     let view = state.view_for(state.current_player()).unwrap();
     let deductions = LogicalDeductions::new(view.clone()).unwrap();
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     let action = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Rank(Rank::Four),
     };
     let candidate = candidates
@@ -456,16 +419,13 @@ fn second_replay_rank_four_preserves_the_givers_connector() {
 #[test]
 fn second_replay_move_thirty_three_admits_the_rank_five_clue() {
     let fixture = p4v0s9();
-    let state = fixture
-        .state_at_turn(32)
-        .expect("the position before move 33 exists");
+    let state = position(fixture, 33);
     let alice = state.current_player();
-    let deductions = LogicalDeductions::new(state.view_for(alice).expect("Alice has a view"))
-        .expect("valid Alice deductions");
+    let deductions = deductions_for(&state, alice);
     let replay = replay_h_group(&deductions, HGroupProfile::Max);
     let candidates = h_group_clue_candidates_from_replay(&deductions, HGroupProfile::Max, &replay);
     let rank_five = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Rank(Rank::Five),
     };
     let admitted = candidates
@@ -483,10 +443,9 @@ fn second_replay_move_thirty_three_admits_the_rank_five_clue() {
         "rank 5 should preempt Alice's parked yellow 4: replay={replay:#?}; candidates={candidates:#?}"
     );
 
-    let after_save = fixture.state_at_turn(33).expect("the rank-5 Save is legal");
+    let after_save = position(fixture, 34);
     let bob = after_save.current_player();
-    let bob_deductions = LogicalDeductions::new(after_save.view_for(bob).expect("Bob has a view"))
-        .expect("valid Bob deductions");
+    let bob_deductions = deductions_for(&after_save, bob);
     let bob_replay = replay_h_group(&bob_deductions, HGroupProfile::Max);
     let bob_inferences =
         infer_h_group_from_replay(&bob_deductions, bob_replay.clone(), HGroupProfile::Max);
@@ -509,9 +468,7 @@ fn second_replay_move_thirty_three_admits_the_rank_five_clue() {
 #[test]
 fn second_replay_move_thirty_eight_keeps_the_layered_green_three_consistent() {
     let fixture = p4v0s9();
-    let state = fixture
-        .state_at_turn(37)
-        .expect("the position before move 38 exists");
+    let state = position(fixture, 38);
     let bob = state.current_player();
     let view = state.view_for(bob).expect("Bob has a view");
     let information_set = crate::InformationSet::new(&view).expect("valid information set");
@@ -532,12 +489,9 @@ fn second_replay_move_thirty_eight_keeps_the_layered_green_three_consistent() {
 #[test]
 fn second_replay_move_forty_one_keeps_the_rank_four_focus_due() {
     let fixture = p4v0s9();
-    let state = fixture
-        .state_at_turn(40)
-        .expect("the position before move 41 exists");
+    let state = position(fixture, 41);
     let alice = state.current_player();
-    let deductions = LogicalDeductions::new(state.view_for(alice).expect("Alice has a view"))
-        .expect("valid Alice deductions");
+    let deductions = deductions_for(&state, alice);
     let replay = replay_h_group(&deductions, HGroupProfile::Max);
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
     let green_four = inferred
@@ -565,15 +519,12 @@ fn second_replay_move_forty_one_keeps_the_rank_four_focus_due() {
 #[test]
 fn second_replay_move_forty_two_prefers_both_playable_fives() {
     let fixture = p4v0s9();
-    let state = fixture
-        .state_at_turn(41)
-        .expect("the position before move 42 exists");
+    let state = position(fixture, 42);
     let bob = state.current_player();
-    let deductions = LogicalDeductions::new(state.view_for(bob).expect("Bob has a view"))
-        .expect("valid Bob deductions");
+    let deductions = deductions_for(&state, bob);
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     let rank_five = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Rank(Rank::Five),
     };
     assert_eq!(
@@ -586,12 +537,9 @@ fn second_replay_move_forty_two_prefers_both_playable_fives() {
 #[test]
 fn second_replay_move_forty_four_plays_the_chop_focused_five_first() {
     let fixture = p4v0s9();
-    let state = fixture
-        .state_at_turn(43)
-        .expect("the position before move 44 exists");
+    let state = position(fixture, 44);
     let donald = state.current_player();
-    let deductions = LogicalDeductions::new(state.view_for(donald).expect("Donald has a view"))
-        .expect("valid Donald deductions");
+    let deductions = deductions_for(&state, donald);
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
@@ -603,12 +551,10 @@ fn second_replay_move_forty_four_plays_the_chop_focused_five_first() {
 #[test]
 fn purple_to_donald_does_not_promise_cathys_ambiguous_purple_four() {
     let fixture = p4v0s9();
-    let state = fixture
-        .state_at_turn(9)
-        .expect("the second replay prefix is legal");
+    let state = position(fixture, 10);
     let bob = state.current_player();
     let view = state.view_for(bob).expect("Bob has a view");
-    let donald = PlayerId::new(3);
+    let donald = DONALD;
     let purple = Clue::Suit(Suit::Purple);
     let touched = view.hands[donald.index()]
         .iter()
@@ -619,7 +565,7 @@ fn purple_to_donald_does_not_promise_cathys_ambiguous_purple_four() {
         .map(|card| card.id)
         .collect::<Vec<_>>();
     let after = prospective_clue_view(&view, donald, purple, &touched);
-    let cathy = PlayerId::new(2);
+    let cathy = CATHY;
     let (cathy_deductions, cathy_replay) =
         projected_h_group_replay(&after, HGroupProfile::Max, cathy)
             .expect("Cathy can interpret the prospective clue");
@@ -646,12 +592,9 @@ fn purple_to_donald_does_not_promise_cathys_ambiguous_purple_four() {
 #[test]
 fn second_replay_rank_four_secures_more_than_purple_to_donald() {
     let fixture = p4v0s9();
-    let state = fixture
-        .state_at_turn(9)
-        .expect("the second replay prefix is legal");
+    let state = position(fixture, 10);
     let bob = state.current_player();
-    let deductions = LogicalDeductions::new(state.view_for(bob).expect("Bob has a view"))
-        .expect("valid Bob deductions");
+    let deductions = deductions_for(&state, bob);
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     assert_eq!(
         select_h_group_action(&deductions, HGroupProfile::Max),
@@ -663,22 +606,19 @@ fn second_replay_rank_four_secures_more_than_purple_to_donald() {
 #[test]
 fn second_replay_rank_one_trash_chop_move_is_admitted() {
     let fixture = p4v0s9();
-    let state = fixture
-        .state_at_turn(14)
-        .expect("the second replay prefix is legal");
+    let state = position(fixture, 15);
     let cathy = state.current_player();
-    let deductions = LogicalDeductions::new(state.view_for(cathy).expect("Cathy has a view"))
-        .expect("valid Cathy deductions");
+    let deductions = deductions_for(&state, cathy);
     let alice_playable = crate::h_group::prospective::subjective_playable_cards(
         deductions.view(),
         HGroupProfile::Max,
-        PlayerId::new(0),
+        ALICE,
     )
     .expect("Alice has a subjective convention projection");
     let alice_cards = crate::h_group::prospective::subjective_convention_cards(
         deductions.view(),
         HGroupProfile::Max,
-        PlayerId::new(0),
+        ALICE,
     )
     .expect("Alice has subjective card notes");
     let alice_two = alice_cards
@@ -698,13 +638,13 @@ fn second_replay_rank_one_trash_chop_move_is_admitted() {
     let bob_playable = crate::h_group::prospective::subjective_playable_cards(
         deductions.view(),
         HGroupProfile::Max,
-        PlayerId::new(1),
+        BOB,
     )
     .expect("Bob has a subjective convention projection");
     let bob_cards = crate::h_group::prospective::subjective_convention_cards(
         deductions.view(),
         HGroupProfile::Max,
-        PlayerId::new(1),
+        BOB,
     )
     .expect("Bob has subjective card notes");
     let bob_three = bob_cards
@@ -723,7 +663,7 @@ fn second_replay_rank_one_trash_chop_move_is_admitted() {
     );
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     let redundant_red_fill_in = Action::Clue {
-        target: PlayerId::new(1),
+        target: BOB,
         clue: Clue::Suit(Suit::Red),
     };
     assert!(
@@ -749,12 +689,9 @@ fn second_replay_rank_one_trash_chop_move_is_admitted() {
 #[test]
 fn second_replay_off_chop_trash_moves_both_fours_before_move_twenty() {
     let fixture = p4v0s9();
-    let state = fixture
-        .state_at_turn(19)
-        .expect("the second replay prefix is legal");
+    let state = position(fixture, 20);
     let donald = state.current_player();
-    let deductions = LogicalDeductions::new(state.view_for(donald).expect("Donald has a view"))
-        .expect("valid deductions");
+    let deductions = deductions_for(&state, donald);
     let replay = replay_h_group(&deductions, HGroupProfile::Max);
 
     assert!(replay.cards.chop_moved.contains(&CardId::new(2)));
@@ -783,7 +720,7 @@ fn second_replay_off_chop_trash_moves_both_fours_before_move_twenty() {
     );
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     let illegal_rank_four = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Rank(Rank::Four),
     };
     assert!(
@@ -797,9 +734,7 @@ fn second_replay_off_chop_trash_moves_both_fours_before_move_twenty() {
 #[test]
 fn second_replay_move_twenty_admits_the_visible_reverse_finesse() {
     let fixture = p4v0s9();
-    let state = fixture
-        .state_at_turn(19)
-        .expect("the second replay prefix is legal");
+    let state = position(fixture, 20);
     let donald = state.current_player();
     let view = state.view_for(donald).expect("Donald has a view");
     let deductions = LogicalDeductions::new(view.clone()).expect("valid deductions");
@@ -813,9 +748,9 @@ fn second_replay_move_twenty_admits_the_visible_reverse_finesse() {
         })
         .map(|card| card.id)
         .collect::<Vec<_>>();
-    let after = prospective_clue_view(&view, PlayerId::new(0), Clue::Suit(Suit::Yellow), &touched);
+    let after = prospective_clue_view(&view, ALICE, Clue::Suit(Suit::Yellow), &touched);
     let (_recipient_deductions, recipient_replay) =
-        projected_h_group_replay(&after, HGroupProfile::Max, PlayerId::new(0))
+        projected_h_group_replay(&after, HGroupProfile::Max, ALICE)
             .expect("recipient replay succeeds");
     let interpretation = recipient_replay
         .clues
@@ -846,14 +781,14 @@ fn second_replay_move_twenty_admits_the_visible_reverse_finesse() {
         new_connections,
         vec![
             (
-                PlayerId::new(2),
+                CATHY,
                 vec![CardId::new(26)],
                 Card::new(Suit::Yellow, Rank::Two),
                 HGroupConnectionKind::Finesse,
                 yellow_four,
             ),
             (
-                PlayerId::new(1),
+                BOB,
                 vec![CardId::new(4)],
                 Card::new(Suit::Yellow, Rank::Three),
                 HGroupConnectionKind::Prompt,
@@ -869,7 +804,7 @@ fn second_replay_move_twenty_admits_the_visible_reverse_finesse() {
     assert_eq!(
         expected,
         Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Suit(Suit::Yellow),
         }
     );
@@ -891,12 +826,9 @@ fn second_replay_move_twenty_admits_the_visible_reverse_finesse() {
 #[test]
 fn second_replay_move_twenty_two_rejects_a_good_touch_duplicate() {
     let fixture = p4v0s9();
-    let state = fixture
-        .state_at_turn(21)
-        .expect("the second replay prefix is legal");
+    let state = position(fixture, 22);
     let bob = state.current_player();
-    let deductions = LogicalDeductions::new(state.view_for(bob).expect("Bob has a view"))
-        .expect("valid deductions");
+    let deductions = deductions_for(&state, bob);
     let inferred = infer_h_group(&deductions, HGroupProfile::Max);
     let existing_red_three = inferred
         .cards
@@ -912,7 +844,7 @@ fn second_replay_move_twenty_two_rejects_a_good_touch_duplicate() {
 
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     let duplicate_red = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Suit(Suit::Red),
     };
     assert!(
@@ -923,11 +855,11 @@ fn second_replay_move_twenty_two_rejects_a_good_touch_duplicate() {
     );
 
     let redundant_yellow = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Suit(Suit::Yellow),
     };
     let redundant_two = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Rank(Rank::Two),
     };
     assert!(
@@ -942,9 +874,9 @@ fn second_replay_move_twenty_two_rejects_a_good_touch_duplicate() {
         "purple to Donald is the remaining valuable play clue: {candidates:#?}"
     );
 
-    let after = fixture.state_at_turn(22).expect("move 22 is legal");
+    let after = position(fixture, 23);
     let cathy = after.current_player();
-    let cathy_deductions = LogicalDeductions::new(after.view_for(cathy).unwrap()).unwrap();
+    let cathy_deductions = deductions_for(&after, cathy);
     let cathy_replay = replay_h_group(&cathy_deductions, HGroupProfile::Max);
     assert!(
         cathy_replay.pending_connections.iter().any(|connection| {
@@ -968,33 +900,29 @@ fn second_replay_move_twenty_two_rejects_a_good_touch_duplicate() {
 #[test]
 fn second_replay_move_twenty_five_treats_rank_five_as_a_five_chop_move() {
     let fixture = p4v0s9();
-    let state = fixture
-        .state_at_turn(24)
-        .expect("the second replay prefix is legal");
+    let state = position(fixture, 25);
     let alice = state.current_player();
-    let deductions = LogicalDeductions::new(state.view_for(alice).expect("Alice has a view"))
-        .expect("valid Alice deductions");
+    let deductions = deductions_for(&state, alice);
     let rank_five = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Rank(Rank::Five),
     };
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     let kinds = prospective_clue_signal_kinds(
         deductions.view(),
         HGroupProfile::Max,
-        PlayerId::new(3),
+        DONALD,
         Clue::Rank(Rank::Five),
         &[CardId::new(21), CardId::new(29)],
     );
     let after_five = prospective_clue_view(
         deductions.view(),
-        PlayerId::new(3),
+        DONALD,
         Clue::Rank(Rank::Five),
         &[CardId::new(21), CardId::new(29)],
     );
-    let (_, donald_replay) =
-        projected_h_group_replay(&after_five, HGroupProfile::Max, PlayerId::new(3))
-            .expect("Donald has a prospective replay");
+    let (_, donald_replay) = projected_h_group_replay(&after_five, HGroupProfile::Max, DONALD)
+        .expect("Donald has a prospective replay");
     let five_chop_move = donald_replay
         .signals
         .iter()
@@ -1021,10 +949,9 @@ fn second_replay_move_twenty_five_treats_rank_five_as_a_five_chop_move() {
 #[test]
 fn second_replay_move_twenty_seven_keeps_the_rank_four_focus_due() {
     let fixture = p4v0s9();
-    let state = fixture.state_at_turn(26).expect("fixture prefix is legal");
+    let state = position(fixture, 27);
     let cathy = state.current_player();
-    let deductions = LogicalDeductions::new(state.view_for(cathy).expect("Cathy has a view"))
-        .expect("valid Cathy deductions");
+    let deductions = deductions_for(&state, cathy);
     let replay = replay_h_group(&deductions, HGroupProfile::Max);
     let inferred = infer_h_group_from_replay(&deductions, replay.clone(), HGroupProfile::Max);
 
@@ -1041,10 +968,9 @@ fn second_replay_move_twenty_seven_keeps_the_rank_four_focus_due() {
 #[test]
 fn second_replay_move_thirty_keeps_the_parked_yellow_three_prompt() {
     let fixture = p4v0s9();
-    let state = fixture.state_at_turn(29).expect("fixture prefix is legal");
+    let state = position(fixture, 30);
     let bob = state.current_player();
-    let deductions = LogicalDeductions::new(state.view_for(bob).expect("Bob has a view"))
-        .expect("valid Bob deductions");
+    let deductions = deductions_for(&state, bob);
     let replay = replay_h_group(&deductions, HGroupProfile::Max);
     let inferred = infer_h_group_from_replay(&deductions, replay.clone(), HGroupProfile::Max);
 
@@ -1116,8 +1042,8 @@ fn reviewed_hard_three_retains_only_the_shared_first_response() {
     // Reviewed p4v0s9 T1: all five possible 3s require Bob's newest
     // card first. The second connector remains ambiguous and is not promised.
     let fixture = p4v0s9();
-    let state = fixture.state_at_turn(1).unwrap();
-    let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(1)).unwrap()).unwrap();
+    let state = position(fixture, 2);
+    let deductions = deductions_for(&state, BOB);
     let replay = replay_h_group(&deductions, HGroupProfile::Max);
     let notes = convention_card_inferences(&deductions, &replay);
     let first = notes
@@ -1167,8 +1093,8 @@ fn reviewed_hard_three_retains_only_the_shared_first_response() {
             "control {control}"
         );
     }
-    let before = fixture.state_at_turn(0).unwrap();
-    let giver = LogicalDeductions::new(before.view_for(PlayerId::new(0)).unwrap()).unwrap();
+    let before = position(fixture, 1);
+    let giver = deductions_for(&before, ALICE);
     assert!(
         h_group_clue_candidates(&giver, HGroupProfile::Max)
             .iter()
@@ -1184,19 +1110,19 @@ fn reviewed_hard_three_retains_only_the_shared_first_response() {
 fn reviewed_projected_twos_respect_givers_ambiguous_good_touch() {
     // p4v0s9 T3 fixture forecast, hypothetical T6: Alice clues Bob's g2
     // at5. Bob knows y2/g2 and cannot safely touch Alice's r2 and g2.
-    let mut state = p4v0s9().state_at_turn(4).unwrap();
+    let mut state = position(p4v0s9(), 5);
     state
         .apply(Action::Clue {
-            target: PlayerId::new(1),
+            target: BOB,
             clue: Clue::Rank(Rank::Two),
         })
         .unwrap();
     let action = Action::Clue {
-        target: PlayerId::new(0),
+        target: ALICE,
         clue: Clue::Rank(Rank::Two),
     };
     for projected in [false, true] {
-        let mut view = state.view_for(PlayerId::new(1)).unwrap();
+        let mut view = state.view_for(BOB).unwrap();
         if projected {
             for (owner, hand) in view.hands.iter_mut().enumerate() {
                 for card in hand {
@@ -1252,10 +1178,10 @@ fn reviewed_five_pull_requires_the_recipients_response() {
     // recipient interpreter reads a Stall. The generator takes the 5
     // technique from that reading, so it never claims a 5 Pull (or its
     // response) that no player reads, and the clue is not admitted.
-    let state = p4v0s9().state_at_turn(4).unwrap();
-    let d = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
+    let state = position(p4v0s9(), 5);
+    let d = deductions_for(&state, ALICE);
     let action = Action::Clue {
-        target: PlayerId::new(2),
+        target: CATHY,
         clue: Clue::Rank(Rank::Five),
     };
     let replay = replay_h_group(&d, HGroupProfile::Max);
@@ -1286,8 +1212,8 @@ fn reviewed_five_pull_requires_the_recipients_response() {
 fn reviewed_first_touch_of_chop_moved_collateral_keeps_good_touch() {
     // p4v0s9 T6: rank2 first touches Alice's OCM-protected r2 #0
     // alongside focus g2 #3. Branch follows the reported T6 projection.
-    let mut state = p4v0s9().state_at_turn(6).unwrap();
-    let before = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
+    let mut state = position(p4v0s9(), 7);
+    let before = deductions_for(&state, ALICE);
     let replay = replay_h_group(&before, HGroupProfile::Max);
     let clue = replay.clues.iter().find(|clue| clue.turn == 5).unwrap();
     assert!(
@@ -1297,13 +1223,13 @@ fn reviewed_first_touch_of_chop_moved_collateral_keeps_good_touch() {
     );
     for action in [
         Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Suit(Suit::Blue),
         },
         Action::Play(CardId::new(12)),
         Action::Play(CardId::new(1)),
         Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Suit(Suit::Blue),
         },
         Action::Play(CardId::new(10)),
@@ -1311,7 +1237,7 @@ fn reviewed_first_touch_of_chop_moved_collateral_keeps_good_touch() {
     ] {
         state.apply(action).unwrap();
     }
-    let d = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
+    let d = deductions_for(&state, ALICE);
     let inferred = infer_h_group(&d, HGroupProfile::Max);
     assert!(
         inferred
@@ -1325,7 +1251,7 @@ fn reviewed_first_touch_of_chop_moved_collateral_keeps_good_touch() {
     );
     state.apply(Action::Play(CardId::new(3))).unwrap();
     for masked in [false, true] {
-        let mut view = state.view_for(PlayerId::new(0)).unwrap();
+        let mut view = state.view_for(ALICE).unwrap();
         if masked {
             for (owner, hand) in view.hands.iter_mut().enumerate() {
                 for card in hand {
@@ -1346,8 +1272,8 @@ fn reviewed_first_touch_of_chop_moved_collateral_keeps_good_touch() {
         assert!(note.identities.contains(Card::new(Suit::Red, Rank::Two)));
         assert!(inferred.playable_now.contains(&CardId::new(0)));
         // The untouched chop-moved card had no such Good Touch promise.
-        let untouched = p4v0s9().state_at_turn(5).unwrap();
-        let d = LogicalDeductions::new(untouched.view_for(PlayerId::new(0)).unwrap()).unwrap();
+        let untouched = position(p4v0s9(), 6);
+        let d = deductions_for(&untouched, ALICE);
         let inferred = infer_h_group(&d, HGroupProfile::Max);
         assert!(!inferred.playable_now.contains(&CardId::new(0)));
     }
@@ -1358,34 +1284,34 @@ fn reviewed_delayed_red_three_uses_givers_visible_nonduplicate() {
     // Human-reviewed p4v0s9 T6 projection, at Cathy's T15. The alternate
     // identities below explicitly condition on Bob not holding r3; they are
     // not changes to the fixture or identities Bob may assume in his forecast.
-    let mut state = p4v0s9().state_at_turn(6).unwrap();
+    let mut state = position(p4v0s9(), 7);
     for action in [
         Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Suit(Suit::Blue),
         },
         Action::Play(CardId::new(12)),
         Action::Play(CardId::new(1)),
         Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Suit(Suit::Blue),
         },
         Action::Play(CardId::new(10)),
         Action::Play(CardId::new(15)),
         Action::Play(CardId::new(3)),
         Action::Clue {
-            target: PlayerId::new(2),
+            target: CATHY,
             clue: Clue::Rank(Rank::Five),
         },
     ] {
         state.apply(action).unwrap();
     }
     let red = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Suit(Suit::Red),
     };
     for suit in [Suit::Red, Suit::Blue, Suit::Green, Suit::Purple] {
-        let mut view = state.view_for(PlayerId::new(2)).unwrap();
+        let mut view = state.view_for(CATHY).unwrap();
         view.hands[1][1].identity = Some(Card::new(suit, Rank::Three));
         for hand in &mut view.hands {
             for card in hand {
@@ -1404,31 +1330,26 @@ fn reviewed_delayed_red_three_uses_givers_visible_nonduplicate() {
             continue;
         }
         assert_eq!(select_h_group_action(&d, HGroupProfile::Max), Some(red));
-        let after = prospective_clue_view(
-            &view,
-            PlayerId::new(3),
-            Clue::Suit(Suit::Red),
-            &[CardId::new(14)],
-        );
+        let after = prospective_clue_view(&view, DONALD, Clue::Suit(Suit::Red), &[CardId::new(14)]);
         let (donald, replay) =
-            projected_h_group_replay(&after, HGroupProfile::Max, PlayerId::new(3)).unwrap();
+            projected_h_group_replay(&after, HGroupProfile::Max, DONALD).unwrap();
         let inferred = infer_h_group_from_replay(&donald, replay, HGroupProfile::Max);
         assert!(!inferred.playable_now.contains(&CardId::new(14)));
         assert_ne!(inferred.chops[3], Some(CardId::new(14)));
         let after = perspective::ProspectiveTransition::discard(
             &after,
-            PlayerId::new(3),
+            DONALD,
             CardId::new(17),
             Card::new(Suit::Purple, Rank::Three),
         );
         let after = prospective_play_view(
             &after,
-            PlayerId::new(0),
+            ALICE,
             CardId::new(0),
             Card::new(Suit::Red, Rank::Two),
         );
         let (donald, replay) =
-            projected_h_group_replay(&after, HGroupProfile::Max, PlayerId::new(3)).unwrap();
+            projected_h_group_replay(&after, HGroupProfile::Max, DONALD).unwrap();
         let inferred = infer_h_group_from_replay(&donald, replay, HGroupProfile::Max);
         assert!(
             inferred.playable_now.contains(&CardId::new(14)),
@@ -1455,9 +1376,8 @@ fn turn_forty_six_play_clue_does_not_duplicate_a_clued_card() {
     // The clean clue must rank above it. Candidate scores only.
     // https://hanabi.github.io/level-1/#good-touch-principle
     let replay = p4v0s1();
-    let state = replay.state_at_turn(45).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
-    let deductions = LogicalDeductions::new(view).unwrap();
+    let state = position(replay, 46);
+    let deductions = actor_deductions(&state);
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     let score = |clue| {
         candidates
@@ -1465,7 +1385,7 @@ fn turn_forty_six_play_clue_does_not_duplicate_a_clued_card() {
             .find(|candidate| {
                 candidate.action
                     == Action::Clue {
-                        target: PlayerId::new(3),
+                        target: DONALD,
                         clue,
                     }
             })
@@ -1484,9 +1404,8 @@ fn turn_fifty_burn_re_clues_a_known_playable_card() {
     // touches his green 4, a duplicate of Cathy's clued green 4.
     // https://hanabi.github.io/level-8/#burning-end-game-stalling
     let replay = p4v0s1();
-    let state = replay.state_at_turn(49).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
-    let deductions = LogicalDeductions::new(view).unwrap();
+    let state = position(replay, 50);
+    let deductions = actor_deductions(&state);
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     assert!(
         candidates
@@ -1498,7 +1417,7 @@ fn turn_fifty_burn_re_clues_a_known_playable_card() {
         .max_by_key(|candidate| candidate.score())
         .unwrap();
     let to_donald = |clue| Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue,
     };
     assert_eq!(best.action, to_donald(Clue::Suit(Suit::Yellow)));
@@ -1521,7 +1440,7 @@ fn locked_hand_fill_in_is_a_stall_not_a_finesse() {
     // - https://hanabi.github.io/level-9/#stalling-situations
     // - https://hanabi.github.io/level-9/#the-fill-in-clue
     let replay = p4v0s3_before_turn10_play();
-    let after_clue = replay.state_at_turn(11).unwrap();
+    let after_clue = position(replay, 12);
     for player in 0..4 {
         let view = after_clue.view_for(PlayerId::new(player)).unwrap();
         let deductions = LogicalDeductions::new(view).unwrap();
@@ -1553,9 +1472,8 @@ fn locked_hand_fill_in_is_a_stall_not_a_finesse() {
     }
     // Cathy herself proposes the Fill-In rather than a Hard Burn, which has
     // lower precedence in the stall table.
-    let before_clue = replay.state_at_turn(10).unwrap();
-    let view = before_clue.view_for(before_clue.current_player()).unwrap();
-    let deductions = LogicalDeductions::new(view).unwrap();
+    let before_clue = position(replay, 11);
+    let deductions = actor_deductions(&before_clue);
     let candidates = h_group_clue_candidates(&deductions, HGroupProfile::Max);
     let best = candidates
         .iter()
@@ -1564,7 +1482,7 @@ fn locked_hand_fill_in_is_a_stall_not_a_finesse() {
     assert_eq!(
         best.action,
         Action::Clue {
-            target: PlayerId::new(1),
+            target: BOB,
             clue: Clue::Suit(Suit::Green),
         }
     );
@@ -1583,17 +1501,16 @@ fn double_discard_fill_in_is_a_stall_to_the_player_who_sees_no_better_clue() {
     // green 1, a Play Clue Alice could have given, so they read a Finesse.
     // <https://hanabi.github.io/level-9/#double-discard-avoidance-dda>
     let replay = p4v0s3_before_turn10_play();
-    let mut state = replay.state_at_turn(12).unwrap();
-    assert_eq!(state.current_player(), PlayerId::new(0));
+    let mut state = position(replay, 13);
+    assert_eq!(state.current_player(), ALICE);
     state
         .apply(Action::Clue {
-            target: PlayerId::new(2),
+            target: CATHY,
             clue: Clue::Suit(Suit::Green),
         })
         .unwrap();
     let kinds = |player| {
-        let deductions =
-            LogicalDeductions::new(state.view_for(PlayerId::new(player)).unwrap()).unwrap();
+        let deductions = deductions_for(&state, PlayerId::new(player));
         crate::h_group::replay_h_group(&deductions, HGroupProfile::Max)
             .signals
             .iter()
@@ -1632,12 +1549,11 @@ fn discard_ending_the_early_game_shows_a_two_needs_no_save() {
     let replay = p4v0s3();
     let purple_two = Card::new(Suit::Purple, Rank::Two);
     let unneeded = |state: &hanabi_core::FullState, player| {
-        let deductions =
-            LogicalDeductions::new(state.view_for(PlayerId::new(player)).unwrap()).unwrap();
+        let deductions = deductions_for(state, PlayerId::new(player));
         infer_h_group(&deductions, HGroupProfile::Max).unneeded_two_saves
     };
-    let mut state = replay.state_at_turn(8).unwrap();
-    assert_eq!(state.current_player(), PlayerId::new(0));
+    let mut state = position(replay, 9);
+    assert_eq!(state.current_player(), ALICE);
     let chop = state.hands()[0][0];
     state.apply(Action::Discard(chop)).unwrap();
     for player in 0..3 {
@@ -1646,10 +1562,9 @@ fn discard_ending_the_early_game_shows_a_two_needs_no_save() {
     // Donald cannot see his own chop and learns nothing.
     assert_eq!(unneeded(&state, 3), Vec::new());
     // Bob therefore has no 2 Save to give Donald.
-    let view = state.view_for(PlayerId::new(1)).unwrap();
-    let deductions = LogicalDeductions::new(view).unwrap();
+    let deductions = deductions_for(&state, BOB);
     let two_to_donald = Action::Clue {
-        target: PlayerId::new(3),
+        target: DONALD,
         clue: Clue::Rank(Rank::Two),
     };
     assert!(
@@ -1662,7 +1577,7 @@ fn discard_ending_the_early_game_shows_a_two_needs_no_save() {
     // Negative control: the same discard when Bob has no known playable
     // card. Cathy and Donald clue 4s instead (#8, #9), so Alice may simply be
     // leaving the 2 Save to the others and nobody may assume anything.
-    let mut state = replay.state_at_turn(6).unwrap();
+    let mut state = position(replay, 7);
     for target in [1, 2] {
         state
             .apply(Action::Clue {
@@ -1678,7 +1593,7 @@ fn discard_ending_the_early_game_shows_a_two_needs_no_save() {
     }
     // Negative control: the fixture itself, where Alice clues at #10 and no
     // discard ends the Early Game next to an unsaved 2.
-    let state = replay.state_at_turn(20).unwrap();
+    let state = position(replay, 21);
     for player in 0..4 {
         assert_eq!(unneeded(&state, player), Vec::new(), "{player}");
     }
@@ -1694,17 +1609,17 @@ fn an_eight_clue_save_is_admitted_under_its_own_kind() {
     // asserted; the branch is not a reviewed line.
     // <https://hanabi.github.io/level-9/#the-8-clue-save-8cs>
     let replay = p4v0s3();
-    let mut state = replay.state_at_turn(6).unwrap();
+    let mut state = position(replay, 7);
     for action in [
         Action::Clue {
-            target: PlayerId::new(0),
+            target: ALICE,
             clue: Clue::Suit(Suit::Yellow),
         },
         Action::Discard(CardId::new(12)),
         Action::Discard(CardId::new(0)),
         Action::Play(CardId::new(6)),
         Action::Clue {
-            target: PlayerId::new(3),
+            target: DONALD,
             clue: Clue::Rank(Rank::Three),
         },
         Action::Discard(CardId::new(15)),
@@ -1713,16 +1628,15 @@ fn an_eight_clue_save_is_admitted_under_its_own_kind() {
     ] {
         state.apply(action).unwrap();
     }
-    assert_eq!(state.current_player(), PlayerId::new(2));
+    assert_eq!(state.current_player(), CATHY);
     assert_eq!(state.clue_tokens(), 8);
-    let view = state.view_for(PlayerId::new(2)).unwrap();
-    let deductions = LogicalDeductions::new(view).unwrap();
+    let deductions = deductions_for(&state, CATHY);
     let two_to_bob = h_group_clue_candidates(&deductions, HGroupProfile::Max)
         .into_iter()
         .find(|candidate| {
             candidate.action
                 == Action::Clue {
-                    target: PlayerId::new(1),
+                    target: BOB,
                     clue: Clue::Rank(Rank::Two),
                 }
         })

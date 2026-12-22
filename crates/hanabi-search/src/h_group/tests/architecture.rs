@@ -75,8 +75,8 @@ fn knowledge_transition_partition_preserves_effect_multiplicity() {
     // Data-structure invariant: an ordered program can repeat an effect
     // after intervening changes. Partition occurrences, not unique values.
     let fixture = p4v0s415_reviewed_branch();
-    let state = fixture.state_at_turn(2).unwrap();
-    let d = LogicalDeductions::new(state.view_for(PlayerId::new(0)).unwrap()).unwrap();
+    let state = position(fixture, 3);
+    let d = deductions_for(&state, ALICE);
     let mut r = replay_h_group(&d, HGroupProfile::Max);
     let first = r.knowledge.effects()[0];
     let other = *r
@@ -116,9 +116,7 @@ fn every_expert_replay_prefix_satisfies_state_and_knowledge_invariants() {
             let state = fixture.state_at_turn(turn).expect("turn exists");
             for observer in 0..state.num_players() {
                 let observer = PlayerId::new(observer);
-                let deductions =
-                    LogicalDeductions::new(state.view_for(observer).expect("observer exists"))
-                        .expect("valid deductions");
+                let deductions = deductions_for(&state, observer);
                 let replay = replay_h_group_inner(
                     &deductions,
                     HGroupProfile::Max,
@@ -198,9 +196,7 @@ fn demonstrated_relational_claims_leave_a_nonempty_exact_belief() {
     // By this position an earlier Purple-2 OneOf claim has been demonstrated
     // by a card that left the hand. The surviving candidates must be excluded
     // from Purple 2, not incorrectly forced to become it.
-    let state = p4v0s415_reviewed_branch()
-        .state_at_turn(42)
-        .expect("fixture prefix is legal");
+    let state = position(p4v0s415_reviewed_branch(), 43);
     let view = state
         .view_for(state.current_player())
         .expect("current player has a view");
@@ -257,9 +253,7 @@ fn generated_legal_histories_preserve_knowledge_and_state_invariants() {
         for turn in 0..12_u32 {
             for observer_index in 0..state.num_players() {
                 let observer = PlayerId::new(observer_index);
-                let deductions =
-                    LogicalDeductions::new(state.view_for(observer).expect("observer exists"))
-                        .expect("generated logical state is valid");
+                let deductions = deductions_for(&state, observer);
                 let replay = replay_h_group_inner(
                     &deductions,
                     HGroupProfile::Max,
@@ -298,8 +292,7 @@ fn transition_proposals_are_a_unique_causal_partition_of_post_event_signals() {
     for turn in 0..=u32::try_from(fixture.actions.len()).expect("replay fits in u32") {
         let state = fixture.state_at_turn(turn).expect("turn exists");
         let observer = state.current_player();
-        let deductions = LogicalDeductions::new(state.view_for(observer).expect("observer exists"))
-            .expect("valid deductions");
+        let deductions = deductions_for(&state, observer);
         let replay = replay_h_group_inner(
             &deductions,
             HGroupProfile::Max,
@@ -328,8 +321,7 @@ fn every_legal_replay_clue_is_either_admitted_or_explained() {
     for turn in 0..u32::try_from(fixture.actions.len()).expect("replay fits in u32") {
         let state = fixture.state_at_turn(turn).expect("turn exists");
         let actor = state.current_player();
-        let deductions = LogicalDeductions::new(state.view_for(actor).expect("actor exists"))
-            .expect("valid deductions");
+        let deductions = deductions_for(&state, actor);
         let analysis = SupportedConvention::HGroup(HGroupProfile::Max).analyze(&deductions);
         for action in deductions
             .view()
@@ -388,9 +380,7 @@ fn every_replay_clue_uses_the_same_hypothetical_and_recipient_interpretation() {
         );
 
         let after = fixture.state_at_turn(turn + 1).expect("next turn exists");
-        let actual_deductions =
-            LogicalDeductions::new(after.view_for(target).expect("recipient exists"))
-                .expect("actual recipient deductions are valid");
+        let actual_deductions = deductions_for(&after, target);
         let actual_replay = replay_h_group_inner(
             &actual_deductions,
             HGroupProfile::Max,
@@ -477,7 +467,7 @@ fn cancelling_a_promise_atomically_retracts_its_materialized_effects() {
         3,
         ConnectionObligation {
             promise: PromiseId::UNASSIGNED,
-            actor: PlayerId::new(1),
+            actor: BOB,
             cards: vec![card],
             expected: Card::new(Suit::Red, Rank::Two),
             focus_identity: Card::new(Suit::Red, Rank::Three),
@@ -516,10 +506,9 @@ fn cancelling_a_promise_atomically_retracts_its_materialized_effects() {
 #[test]
 fn production_transition_delta_records_exact_clue_cards() {
     let fixture = p4v0s415_reviewed_branch();
-    let state = fixture.state_at_turn(1).expect("first move is legal");
+    let state = position(fixture, 2);
     let observer = state.current_player();
-    let deductions = LogicalDeductions::new(state.view_for(observer).expect("observer exists"))
-        .expect("valid deductions");
+    let deductions = deductions_for(&state, observer);
     let expected = match &deductions.view().history[0].event {
         ObservedEvent::Clued { touched, .. } => touched.iter().copied().collect::<CardSet>(),
         event => panic!("first replay event should be a clue, got {event:?}"),
@@ -551,9 +540,8 @@ fn a_bluff_with_an_unseen_blind_card_supersedes_the_focus_play_claim() {
     // as the purple 2 it would be for a direct Play Clue. Incremental facts
     // must match a complete reduction of the same signals.
     let fixture = p4v0s3_before_turn1_purple();
-    let state = fixture.state_at_turn(16).expect("turn exists");
-    let deductions = LogicalDeductions::new(state.view_for(PlayerId::new(2)).expect("Cathy"))
-        .expect("valid deductions");
+    let state = position(fixture, 17);
+    let deductions = deductions_for(&state, CATHY);
     let replay = replay_h_group_inner(
         &deductions,
         HGroupProfile::Max,
