@@ -1,7 +1,24 @@
 //! Recorded engine-failure reproductions, not validated optimal games.
 //! See docs/testing.md for the provenance and assertion policy.
 use hanabi_protocol::HanabiLiveReplay;
-use hanabi_search::{HGroupProfile, InformationSet, SupportedConvention, WorldCount};
+use hanabi_search::{
+    ConventionAnalysis, HGroupProfile, InformationSet, SupportedConvention, WorldCount,
+};
+
+/// The acting player's view, information set and H-Group Max analysis at
+/// move count `turn` of a recorded replay.
+fn actor_analysis(
+    json: &str,
+    turn: u32,
+) -> (hanabi_core::PlayerView, InformationSet, ConventionAnalysis) {
+    let replay = HanabiLiveReplay::from_json(json).unwrap();
+    let state = replay.state_at_turn(turn).unwrap();
+    let view = state.view_for(state.current_player()).unwrap();
+    let information = InformationSet::new(&view).unwrap();
+    let analysis =
+        SupportedConvention::HGroup(HGroupProfile::Max).analyze(information.deductions());
+    (view, information, analysis)
+}
 
 /// User-reviewed p4v0s28 turn 1 (September 10): Alice's own b1/y1 layer
 /// cannot connect her clue to Donald's y4, even though Bob can see it.
@@ -45,13 +62,7 @@ fn four_charm_ignores_connectors_in_the_clue_givers_hand() {
 /// <https://hanabi.github.io/level-3/#the-fix-clue>
 #[test]
 fn a_fix_candidate_must_pass_recipient_safety_validation() {
-    let replay =
-        HanabiLiveReplay::from_json(include_str!("fixtures/self-play-p4v0s22.json")).unwrap();
-    let state = replay.state_at_turn(22).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
-    let information = InformationSet::new(&view).unwrap();
-    let analysis =
-        SupportedConvention::HGroup(HGroupProfile::Max).analyze(information.deductions());
+    let (_, _, analysis) = actor_analysis(include_str!("fixtures/self-play-p4v0s22.json"), 22);
     let bad_fix = hanabi_core::Action::Clue {
         target: hanabi_core::PlayerId::new(0),
         clue: hanabi_core::Clue::Rank(hanabi_core::Rank::Four),
@@ -140,13 +151,7 @@ fn playable_five_on_chop_remains_admissible_as_a_five_save() {
 
 #[test]
 fn donald_completes_the_opening_layer_instead_of_fixing_a_projected_branch() {
-    let replay =
-        HanabiLiveReplay::from_json(include_str!("fixtures/self-play-p4v0s10-fix.json")).unwrap();
-    let state = replay.state_at_turn(3).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
-    let information = InformationSet::new(&view).unwrap();
-    let analysis =
-        SupportedConvention::HGroup(HGroupProfile::Max).analyze(information.deductions());
+    let (_, _, analysis) = actor_analysis(include_str!("fixtures/self-play-p4v0s10-fix.json"), 3);
     assert!(
         analysis
             .actions
@@ -360,13 +365,7 @@ fn good_touch_exclusion_survives_a_gentlemans_discard() {
 
 #[test]
 fn off_position_visible_one_does_not_delay_cathys_finesse() {
-    let replay =
-        HanabiLiveReplay::from_json(include_str!("fixtures/self-play-p4v0s20.json")).unwrap();
-    let state = replay.state_at_turn(10).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
-    let information = InformationSet::new(&view).unwrap();
-    let analysis =
-        SupportedConvention::HGroup(HGroupProfile::Max).analyze(information.deductions());
+    let (_, _, analysis) = actor_analysis(include_str!("fixtures/self-play-p4v0s20.json"), 10);
     assert_eq!(
         analysis.preferred_action,
         Some(hanabi_core::Action::Play(hanabi_core::CardId::new(11))),
@@ -392,12 +391,7 @@ fn independently_known_prompt_connector_does_not_force_an_ambiguous_card_first()
         (include_str!("fixtures/self-play-p4v0s107.json"), 48),
         (include_str!("fixtures/self-play-p4v0s116.json"), 38),
     ] {
-        let replay = HanabiLiveReplay::from_json(json).unwrap();
-        let state = replay.state_at_turn(turn).unwrap();
-        let view = state.view_for(state.current_player()).unwrap();
-        let information = InformationSet::new(&view).unwrap();
-        let analysis =
-            SupportedConvention::HGroup(HGroupProfile::Max).analyze(information.deductions());
+        let (_, information, analysis) = actor_analysis(json, turn);
         assert_ne!(
             information.world_count_up_to(&analysis.belief_constraints, 1),
             WorldCount::Exact(0),
@@ -408,13 +402,7 @@ fn independently_known_prompt_connector_does_not_force_an_ambiguous_card_first()
 
 #[test]
 fn a_save_must_not_knowingly_touch_a_useful_duplicate() {
-    let replay =
-        HanabiLiveReplay::from_json(include_str!("fixtures/self-play-p4v0s34.json")).unwrap();
-    let state = replay.state_at_turn(25).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
-    let information = InformationSet::new(&view).unwrap();
-    let analysis =
-        SupportedConvention::HGroup(HGroupProfile::Max).analyze(information.deductions());
+    let (_, _, analysis) = actor_analysis(include_str!("fixtures/self-play-p4v0s34.json"), 25);
     let bad = hanabi_core::Action::Clue {
         target: hanabi_core::PlayerId::new(2),
         clue: hanabi_core::Clue::Rank(hanabi_core::Rank::Four),
@@ -429,13 +417,7 @@ fn a_save_must_not_knowingly_touch_a_useful_duplicate() {
 
 #[test]
 fn a_clue_cannot_continue_the_connection_it_just_created() {
-    let replay =
-        HanabiLiveReplay::from_json(include_str!("fixtures/self-play-p4v0s20.json")).unwrap();
-    let state = replay.state_at_turn(13).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
-    let information = InformationSet::new(&view).unwrap();
-    let analysis =
-        SupportedConvention::HGroup(HGroupProfile::Max).analyze(information.deductions());
+    let (_, _, analysis) = actor_analysis(include_str!("fixtures/self-play-p4v0s20.json"), 13);
     let hanabi_search::ConventionInferences::HGroup(inferred) = analysis.inferences else {
         panic!("expected H-Group");
     };
@@ -454,12 +436,7 @@ fn transfer_and_clarity_do_not_invent_duplicate_cards() {
         (include_str!("fixtures/self-play-p4v0s56.json"), 40),
         (include_str!("fixtures/self-play-p4v0s18.json"), 37),
     ] {
-        let replay = HanabiLiveReplay::from_json(json).unwrap();
-        let state = replay.state_at_turn(turn).unwrap();
-        let view = state.view_for(state.current_player()).unwrap();
-        let information = InformationSet::new(&view).unwrap();
-        let analysis =
-            SupportedConvention::HGroup(HGroupProfile::Max).analyze(information.deductions());
+        let (_, information, analysis) = actor_analysis(json, turn);
         assert_ne!(
             information.world_count_up_to(&analysis.belief_constraints, 1),
             WorldCount::Exact(0),
@@ -472,13 +449,8 @@ fn transfer_and_clarity_do_not_invent_duplicate_cards() {
 #[test]
 #[ignore = "Unresolved giver/recipient Clarity disagreement: blue at turn 50 swaps the two blue identities"]
 fn self_play_blue_clarity_disagreement_remains_unresolved() {
-    let replay =
-        HanabiLiveReplay::from_json(include_str!("fixtures/self-play-p4v0s44.json")).unwrap();
-    let state = replay.state_at_turn(59).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
-    let information = InformationSet::new(&view).unwrap();
-    let analysis =
-        SupportedConvention::HGroup(HGroupProfile::Max).analyze(information.deductions());
+    let (_, information, analysis) =
+        actor_analysis(include_str!("fixtures/self-play-p4v0s44.json"), 59);
     assert_ne!(
         information.world_count_up_to(&analysis.belief_constraints, 1),
         WorldCount::Exact(0)
@@ -491,12 +463,7 @@ fn public_clues_and_forced_discards_do_not_leave_impossible_elimination_claims()
         (include_str!("fixtures/self-play-p4v0s11.json"), 35),
         (include_str!("fixtures/self-play-p4v0s29.json"), 36),
     ] {
-        let replay = HanabiLiveReplay::from_json(json).unwrap();
-        let state = replay.state_at_turn(turn).unwrap();
-        let view = state.view_for(state.current_player()).unwrap();
-        let information = InformationSet::new(&view).unwrap();
-        let analysis =
-            SupportedConvention::HGroup(HGroupProfile::Max).analyze(information.deductions());
+        let (_, information, analysis) = actor_analysis(json, turn);
         assert_ne!(
             information.world_count_up_to(&analysis.belief_constraints, 1),
             WorldCount::Exact(0)
@@ -506,13 +473,7 @@ fn public_clues_and_forced_discards_do_not_leave_impossible_elimination_claims()
 
 #[test]
 fn impossible_clue_obligation_retains_an_emergency_action() {
-    let replay =
-        HanabiLiveReplay::from_json(include_str!("fixtures/self-play-p4v0s25.json")).unwrap();
-    let state = replay.state_at_turn(23).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
-    let information = InformationSet::new(&view).unwrap();
-    let analysis =
-        SupportedConvention::HGroup(HGroupProfile::Max).analyze(information.deductions());
+    let (view, _, analysis) = actor_analysis(include_str!("fixtures/self-play-p4v0s25.json"), 23);
     assert_ne!(analysis.actions, []);
     assert!(
         analysis
@@ -524,13 +485,8 @@ fn impossible_clue_obligation_retains_an_emergency_action() {
 
 #[test]
 fn recorded_hard_three_bluff_keeps_a_consistent_belief() {
-    let replay =
-        HanabiLiveReplay::from_json(include_str!("fixtures/self-play-p4v0s14.json")).unwrap();
-    let state = replay.state_at_turn(16).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
-    let information = InformationSet::new(&view).unwrap();
-    let analysis =
-        SupportedConvention::HGroup(HGroupProfile::Max).analyze(information.deductions());
+    let (_, information, analysis) =
+        actor_analysis(include_str!("fixtures/self-play-p4v0s14.json"), 16);
     assert_ne!(
         information.world_count_up_to(&analysis.belief_constraints, 1),
         WorldCount::Exact(0)
@@ -539,13 +495,7 @@ fn recorded_hard_three_bluff_keeps_a_consistent_belief() {
 
 #[test]
 fn pending_connection_does_not_remove_required_clues() {
-    let replay =
-        HanabiLiveReplay::from_json(include_str!("fixtures/self-play-p4v0s16.json")).unwrap();
-    let state = replay.state_at_turn(23).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
-    let information = InformationSet::new(&view).unwrap();
-    let analysis =
-        SupportedConvention::HGroup(HGroupProfile::Max).analyze(information.deductions());
+    let (_, _, analysis) = actor_analysis(include_str!("fixtures/self-play-p4v0s16.json"), 23);
     assert_ne!(analysis.actions, []);
     assert!(
         analysis
@@ -557,13 +507,8 @@ fn pending_connection_does_not_remove_required_clues() {
 
 #[test]
 fn discarding_two_trash_ones_does_not_promise_a_third_copy() {
-    let replay =
-        HanabiLiveReplay::from_json(include_str!("fixtures/self-play-p4v0s5.json")).unwrap();
-    let state = replay.state_at_turn(51).unwrap();
-    let view = state.view_for(state.current_player()).unwrap();
-    let information = InformationSet::new(&view).unwrap();
-    let analysis =
-        SupportedConvention::HGroup(HGroupProfile::Max).analyze(information.deductions());
+    let (_, information, analysis) =
+        actor_analysis(include_str!("fixtures/self-play-p4v0s5.json"), 51);
     assert_ne!(
         information.world_count_up_to(&analysis.belief_constraints, 4096),
         WorldCount::Exact(0)
