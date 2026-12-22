@@ -3,28 +3,11 @@ use super::{
     move_kind::HGroupMoveKind,
 };
 
-/// Whether a named interpretation is one of the Ignition family. Consumers
-/// use this semantic family instead of maintaining subtly different lists of
-/// concrete Ignition variants.
-pub(super) const fn is_ignition(kind: HGroupMoveKind) -> bool {
-    matches!(
-        kind,
-        HGroupMoveKind::Ignition
-            | HGroupMoveKind::UnnecessaryIgnition
-            | HGroupMoveKind::ReplayDoubleIgnition
-            | HGroupMoveKind::TrashDoubleIgnition
-            | HGroupMoveKind::PokeDoubleIgnition
-            | HGroupMoveKind::ChopMoveIgnition
-            | HGroupMoveKind::BombDoubleIgnition
-            | HGroupMoveKind::BombTripleIgnition
-    )
-}
-
 /// Explicit conflict relation between convention interpretations. A rule that
 /// introduces a new interpretation must declare its precedence here instead
 /// of making downstream consumers independently suppress competing signals.
 pub(super) const fn supersedes(challenger: HGroupMoveKind, incumbent: HGroupMoveKind) -> bool {
-    is_ignition(challenger)
+    challenger.is_ignition()
         && matches!(
             incumbent,
             HGroupMoveKind::UnknownTrashDischarge

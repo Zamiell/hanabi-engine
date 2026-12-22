@@ -1189,4 +1189,22 @@ impl HGroupMoveKind {
                 | Self::StackedDischarge
         )
     }
+
+    /// Every Ignition move, including the generic [`Self::Ignition`] and
+    /// [`Self::UnnecessaryIgnition`]. Consumers use this family instead of
+    /// maintaining subtly different lists of concrete Ignition variants.
+    #[must_use]
+    pub const fn is_ignition(self) -> bool {
+        matches!(
+            self,
+            Self::Ignition
+                | Self::UnnecessaryIgnition
+                | Self::ReplayDoubleIgnition
+                | Self::TrashDoubleIgnition
+                | Self::PokeDoubleIgnition
+                | Self::ChopMoveIgnition
+                | Self::BombDoubleIgnition
+                | Self::BombTripleIgnition
+        )
+    }
 }

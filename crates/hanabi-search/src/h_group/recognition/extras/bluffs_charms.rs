@@ -5,7 +5,6 @@ use super::{
     HGroupTurnContext, PlayerId, PlayerView, Rank, finesse_position_id, five_pulled_card,
     is_playable_at, is_trash_at, playable_at_finesse_position, push_signal,
 };
-use crate::h_group::interpretation_resolution::is_ignition;
 use hanabi_core::MAX_CLUE_TOKENS;
 
 /// Fake Saves, Self Color Bluffs, the trash Charms and the Trash Pull.
@@ -140,7 +139,7 @@ pub(super) fn apply_bluff_and_charm_extras(
     let ignition_already_recognized = effects
         .signals
         .iter()
-        .any(|signal| signal.turn == entry.turn && is_ignition(signal.kind));
+        .any(|signal| signal.turn == entry.turn && signal.kind.is_ignition());
     let unknown_trash_charm = !ignition_already_recognized
         && non_focus_all_trash
         && effects.signals.iter().any(|signal| {
