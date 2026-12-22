@@ -406,6 +406,10 @@ fn snapshot_prompt_exists(
     unknown_observer_prompt
 }
 
+/// Whether a player after the recipient can supply `expected` as a Reverse
+/// Finesse, or a Layered one when every card before it plays in turn.
+/// <https://hanabi.github.io/level-2/#the-reverse-finesse>
+/// <https://hanabi.github.io/level-5/#the-layered-finesse>
 fn snapshot_direct_reverse_finesse_exists(
     cx: &SnapshotContext<'_>,
     expected: Card,
@@ -446,27 +450,18 @@ fn snapshot_direct_reverse_finesse_exists(
                 .flatten()
         })
         .collect::<Vec<_>>();
-    // Unlike `finesse_reaches`, this walk skips a card it cannot place or
-    // that would not play, rather than stopping there.
     let visible = finesse_candidates.iter().any(|(actor_index, cards)| {
-        let mut simulated = stack_heights;
-        cards.iter().enumerate().any(|(position, card)| {
-            let identity = view.identity(*card).or_else(|| {
-                (*actor_index == view.observer.index() && facts[card.index()].pins(expected))
-                    .then_some(expected)
-            });
-            let Some(identity) = identity else {
-                return false;
-            };
-            if identity == expected {
-                return position == 0 || layered;
-            }
-            if !layered || !is_playable_at(simulated, identity) {
-                return false;
-            }
-            simulated[identity.suit.index()] = identity.rank.number();
-            false
-        })
+        super::finesse_reaches(
+            cards.iter().map(|card| {
+                view.identity(*card).or_else(|| {
+                    (*actor_index == view.observer.index() && facts[card.index()].pins(expected))
+                        .then_some(expected)
+                })
+            }),
+            expected,
+            layered,
+            stack_heights,
+        )
     });
     visible
         || (blind_reverse_finesse_is_eligible(view, giver, allow_blind_reverse_empathy)
@@ -596,3 +591,6 @@ pub(in crate::h_group) fn snapshot_good_touch_identities(
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests;

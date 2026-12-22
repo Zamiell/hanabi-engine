@@ -745,10 +745,18 @@ impl ConnectionPlanningContext<'_> {
                                         && facts[card.index()].pins(expected)))
                             })
                             .is_some_and(|position| {
+                                // Each layered card may play on the one
+                                // before it, as in `find_finesse`.
+                                let mut heights = stack_heights;
                                 position > 0
                                     && unclued[..position].iter().all(|card| {
                                         sight_of(view, *card).is_seen_as(|identity| {
-                                            is_playable_at(stack_heights, identity)
+                                            let playable = is_playable_at(heights, identity);
+                                            if playable {
+                                                heights[identity.suit.index()] =
+                                                    identity.rank.number();
+                                            }
+                                            playable
                                         })
                                     })
                             })
@@ -1404,3 +1412,6 @@ fn clue_focus_pins(clues: &[HGroupClueInterpretation], card: CardId, identity: C
         .iter()
         .any(|clue| clue.focus == card && clue.focus_identities == IdentitySet::singleton(identity))
 }
+
+#[cfg(test)]
+mod tests;

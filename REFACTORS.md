@@ -1258,11 +1258,11 @@ and `hanabi-search`.
 
 ### Follow-ups found during implementation (2026-12-21)
 
-- [ ] **Needs user review: the direct Reverse Finesse walk skips cards.**
-      `snapshot_direct_reverse_finesse_exists` in
-      `h_group/interpretation/snapshot.rs` skips unidentifiable or unplayable
-      (layered) cards instead of stopping, unlike the other Finesse walks that
-      now share `finesse_reaches`. Decide whether that difference is intended.
+- [x] **The direct Reverse Finesse walk skipped cards.** Fixed as a bug
+      (2026-12-22): `snapshot_direct_reverse_finesse_exists` now uses
+      `finesse_reaches`, so an unplayable or unseen card stops it, as level 5
+      requires of a Layered Finesse. The scheduler's Reverse Finesse search now
+      also counts layers that play on each other, like `find_finesse`.
 - [ ] **Design call: `plan.rs` funding failure.** Keep the `assert!` on a
       funding failure, or return a typed error.
 - [ ] **Historical-view builders could not be merged.** `inverse_planning`'s
