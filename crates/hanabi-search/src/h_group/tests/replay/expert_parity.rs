@@ -129,32 +129,28 @@ fn assert_expert_replay_matches_engine(seed: &str) {
         review.continuation
     );
     for turn in 0..u32::try_from(through).expect("replay fits in u32") {
-        let profiling = std::env::var_os("HANABI_PROFILE_REPLAY").is_some();
-        let started = std::time::Instant::now();
-        if profiling {
-            crate::test_profile::start();
-        }
-        let state = replay.state_at_turn(turn).expect("fixture prefix is legal");
-        let actor = state.current_player();
-        let view = state.view_for(actor).expect("current player has a view");
-        let analysis = crate::analyze_position(
-            &view,
-            crate::SupportedConvention::HGroup(profile),
-            crate::PlannerConfig {
-                objective: review.objective.parse().unwrap(),
-                ..crate::PlannerConfig::default()
-            },
-        )
-        .unwrap_or_else(|error| {
-            panic!(
-                "fixture position at move {} is analyzable: {error}",
-                turn + 1
-            )
-        });
-        let expected = replay_action_at_turn(replay, turn);
-        if profiling {
-            crate::test_profile::finish(seed, turn + 1, started.elapsed());
-        }
+        let ((actor, view, analysis, expected), _) =
+            crate::test_profile::profiled(seed, turn + 1, || {
+                let state = replay.state_at_turn(turn).expect("fixture prefix is legal");
+                let actor = state.current_player();
+                let view = state.view_for(actor).expect("current player has a view");
+                let analysis = crate::analyze_position(
+                    &view,
+                    crate::SupportedConvention::HGroup(profile),
+                    crate::PlannerConfig {
+                        objective: review.objective.parse().unwrap(),
+                        ..crate::PlannerConfig::default()
+                    },
+                )
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "fixture position at move {} is analyzable: {error}",
+                        turn + 1
+                    )
+                });
+                let expected = replay_action_at_turn(replay, turn);
+                (actor, view, analysis, expected)
+            });
         if analysis.planner.best_action == expected {
             continue;
         }

@@ -196,7 +196,7 @@
     "regressions": [
       "planner::tests::reviewed_convention_known_play_earns_teammate_handoff",
       "planner::tests::reviewed_turn_eighteen_leaves_the_clue_to_a_teammate",
-      "h_group::tests::architecture::knowledge_transition_partition_preserves_effect_multiplicity"
+      "h_group::knowledge_effects::tests::knowledge_transition_partition_preserves_effect_multiplicity"
     ]
   },
   {

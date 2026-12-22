@@ -1,11 +1,10 @@
+mod common;
+
+use common::{card, deck_with_prefix};
 use hanabi_core::{
     Action, Card, CardId, Clue, EndReason, FullState, GameEvent, GameStatus, MAX_CLUE_TOKENS,
     PlayerId, Rank, RuleError, SetupError, Suit, standard_deck,
 };
-
-fn card(suit: Suit, rank: Rank) -> Card {
-    Card::new(suit, rank)
-}
 
 #[test]
 fn standard_suits_match_hanabi_live_no_variant() {
@@ -21,19 +20,6 @@ fn standard_suits_match_hanabi_live_no_variant() {
     );
     assert_eq!(Suit::Purple.index(), 4);
     assert_eq!(Suit::Purple.to_string(), "purple");
-}
-
-fn deck_with_prefix(prefix: &[Card]) -> Vec<Card> {
-    let mut deck = standard_deck();
-    for (index, wanted) in prefix.iter().enumerate() {
-        let found = deck[index..]
-            .iter()
-            .position(|candidate| candidate == wanted)
-            .map(|offset| index + offset)
-            .expect("test prefix must not exceed standard card multiplicities");
-        deck.swap(index, found);
-    }
-    deck
 }
 
 fn first_clue(state: &FullState) -> Action {
@@ -295,29 +281,27 @@ fn completing_a_stack_restores_a_spent_clue_token() {
     state.validate().unwrap();
 }
 
+/// Discards (or, with no discard legal, gives the first clue) while `keep_going`.
+fn discard_or_clue_while(state: &mut FullState, keep_going: impl Fn(&FullState) -> bool) {
+    while keep_going(state) {
+        let action = state
+            .legal_actions()
+            .into_iter()
+            .find(|action| matches!(action, Action::Discard(_)))
+            .unwrap_or_else(|| first_clue(state));
+        state.apply(action).unwrap();
+    }
+}
+
 #[test]
 fn final_round_grants_every_player_one_more_action() {
     let mut state = FullState::new_standard(3, standard_deck()).unwrap();
 
-    while state.deck_size() > 0 {
-        let action = state
-            .legal_actions()
-            .into_iter()
-            .find(|action| matches!(action, Action::Discard(_)))
-            .unwrap_or_else(|| first_clue(&state));
-        state.apply(action).unwrap();
-    }
+    discard_or_clue_while(&mut state, |state| state.deck_size() > 0);
 
     assert_eq!(state.final_turns_remaining(), Some(3));
     let turn_after_last_draw = state.turn();
-    while !state.is_terminal() {
-        let action = state
-            .legal_actions()
-            .into_iter()
-            .find(|action| matches!(action, Action::Discard(_)))
-            .unwrap_or_else(|| first_clue(&state));
-        state.apply(action).unwrap();
-    }
+    discard_or_clue_while(&mut state, |state| !state.is_terminal());
 
     assert_eq!(state.turn() - turn_after_last_draw, 3);
     assert_eq!(

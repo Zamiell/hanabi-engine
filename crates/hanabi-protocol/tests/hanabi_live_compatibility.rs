@@ -26,8 +26,9 @@ fn no_options_default_to_no_variant() {
     replay.replay().unwrap();
 }
 
-#[test]
-fn replays_hanabi_live_no_variant_fixture() {
+/// Hanab Live's own `no_variant.json` client test data from the sibling
+/// `hanabi-live` checkout, or `None` (saying so on stderr) when it is absent.
+fn hanabi_live_no_variant() -> Option<String> {
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../../hanabi-live/packages/client/test_data/no_variant.json");
     if !fixture.exists() {
@@ -35,10 +36,16 @@ fn replays_hanabi_live_no_variant_fixture() {
             "skipping sibling-repository compatibility test; {} is absent",
             fixture.display()
         );
-        return;
+        return None;
     }
+    Some(fs::read_to_string(&fixture).unwrap())
+}
 
-    let json = fs::read_to_string(&fixture).unwrap();
+#[test]
+fn replays_hanabi_live_no_variant_fixture() {
+    let Some(json) = hanabi_live_no_variant() else {
+        return;
+    };
     let state = HanabiLiveReplay::from_json(&json)
         .unwrap()
         .replay()
@@ -79,13 +86,9 @@ fn replays_hanabi_live_no_variant_fixture() {
 
 #[test]
 fn reconstructs_actionable_replay_prefixes_by_game_turn() {
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../hanabi-live/packages/client/test_data/no_variant.json");
-    if !fixture.exists() {
+    let Some(json) = hanabi_live_no_variant() else {
         return;
-    }
-
-    let json = fs::read_to_string(&fixture).unwrap();
+    };
     let replay = HanabiLiveReplay::from_json(&json).unwrap();
 
     let initial = replay.state_at_turn(0).unwrap();

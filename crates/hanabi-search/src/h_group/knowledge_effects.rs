@@ -343,4 +343,44 @@ mod tests {
         assert_eq!(card.identities, IdentitySet::singleton(yellow_one));
         assert_eq!(card.promised_identity, Some(yellow_one));
     }
+
+    use crate::test_fixtures::{ALICE, deductions_for, p4v0s415_reviewed_branch, position};
+
+    #[test]
+    fn knowledge_transition_partition_preserves_effect_multiplicity() {
+        // Data-structure invariant: an ordered program can repeat an effect
+        // after intervening changes. Partition occurrences, not unique values.
+        let state = position(p4v0s415_reviewed_branch(), 3);
+        let d = deductions_for(&state, ALICE);
+        let mut r = crate::h_group::replay_h_group(&d, crate::HGroupProfile::Max);
+        let first = r.knowledge.effects()[0];
+        let other = *r
+            .knowledge
+            .effects()
+            .iter()
+            .find(|effect| **effect != first)
+            .unwrap();
+        r.knowledge = ConventionKnowledge::new(vec![first, other, first]);
+        for transition in &mut r.transitions {
+            transition.delta.knowledge_changes.clear();
+        }
+        r.knowledge.attach_to_transitions(&mut r.transitions);
+        assert_eq!(r.validate(), Ok(()));
+        let index = r
+            .transitions
+            .iter()
+            .position(|t| t.delta.knowledge_changes.contains(&first))
+            .unwrap();
+        r.transitions[index].delta.knowledge_changes.push(first);
+        assert!(
+            r.validate().is_err(),
+            "an extra occurrence is not a partition"
+        );
+        r.transitions[index].delta.knowledge_changes.pop();
+        r.transitions[index].delta.knowledge_changes.pop();
+        assert!(
+            r.validate().is_err(),
+            "a missing occurrence is not a partition"
+        );
+    }
 }

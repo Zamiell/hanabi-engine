@@ -109,14 +109,14 @@ class WorkflowTests(unittest.TestCase):
                 "Slow Rust test tier\tRun the slow tier\t2026-12-11T02:22:46.3924390Z "
                 "        FAIL [ 12.000s] (3/37) hanabi-search h_group::tests::replay::a",
                 "Exhaustive H-Group profile matrix\tTest\t\ufeff2026-12-11T02:22:46.3924390Z "
-                "test h_group::tests::strategy::profile_rollout_level_19 ... FAILED",
+                "test h_group::tests::profile_rollout_level_19 ... FAILED",
                 "Build\tRun\t2026-12-11T02:22:46.3924390Z test passing ... ok",
             ]
         )
         self.assertEqual(
             workflow.parse_ci_log(log),
             [
-                "h_group::tests::strategy::profile_rollout_level_19",
+                "h_group::tests::profile_rollout_level_19",
                 "h_group::tests::replay::a",
             ],
         )

@@ -1,22 +1,9 @@
-use hanabi_core::{Action, Card, Clue, FullState, PlayerId, Rank, Suit, standard_deck};
+#[path = "../../hanabi-core/tests/common/mod.rs"]
+mod common;
+
+use common::{card, deck_with_prefix};
+use hanabi_core::{Action, Clue, FullState, PlayerId, Rank, Suit, standard_deck};
 use hanabi_search::{InformationSet, InformationSetError};
-
-fn card(suit: Suit, rank: Rank) -> Card {
-    Card::new(suit, rank)
-}
-
-fn deck_with_prefix(prefix: &[Card]) -> Vec<Card> {
-    let mut deck = standard_deck();
-    for (index, wanted) in prefix.iter().enumerate() {
-        let found = deck[index..]
-            .iter()
-            .position(|candidate| candidate == wanted)
-            .map(|offset| index + offset)
-            .expect("test prefix must not exceed standard card multiplicities");
-        deck.swap(index, found);
-    }
-    deck
-}
 
 fn clued_player_zero_view() -> (FullState, hanabi_core::PlayerView) {
     let prefix = [
