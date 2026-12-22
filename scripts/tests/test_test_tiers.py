@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from repo import ROOT
+import test_tiers
 from workflow import checked_in_known_failures
 
 CONFIG = ROOT / ".config/nextest.toml"
@@ -32,6 +33,12 @@ class TestTierTests(unittest.TestCase):
         self.assertTrue(slow, "the slow tier must name its tests")
         self.assertEqual(filters["default"], f"not({slow})")
         self.assertEqual(filters["full"], "all()")
+
+    def test_nextest_filters_are_generated_from_the_slow_list(self) -> None:
+        names = test_tiers.slow_tests()
+        self.assertEqual(len(names), len(set(names)), "a slow test is listed twice")
+        config = CONFIG.read_text()
+        self.assertEqual(config, test_tiers.render(config, names), "run scripts/test_tiers.py --write")
 
     def test_checked_in_known_failures_are_slow_tier_tests(self) -> None:
         # `check.sh --known-failures` runs them with the slow profile, and the

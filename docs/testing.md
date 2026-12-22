@@ -62,9 +62,10 @@ second simultaneous `check.sh`; it does not govern arbitrary Cargo invocations,
 so do not run benchmarks or other test suites concurrently with it.
 
 The slow tier is the explicit list of minute-scale tests (mostly whole-replay
-regressions) in the `slow` profile of `.config/nextest.toml`. The `default`
-profile excludes the same list, and a Python test keeps the two filters
-complementary so no test drops out of both. The tier changes only when a test
+regressions) in `.config/slow-tests.txt`. `python3 scripts/test_tiers.py
+--write` generates the `slow` profile of `.config/nextest.toml` from it and the
+`default` profile's exact negation, and a Python test keeps the two filters
+current and complementary so no test drops out of both. The tier changes only when a test
 runs, never its assertions; nextest flags tests over 30 seconds as `SLOW` in the
 standard run. `cargo test` ignores the tiers.
 
