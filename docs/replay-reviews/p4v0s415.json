@@ -880,7 +880,9 @@
       "supersedes": "The 4 to Alice best-move expectation added on 2026-09-07 (aac19b5) with no recorded reasoning.",
       "implementation": "No engine change. The engine already chose 3 to Donald: after eight forecast moves its line is a point ahead (23 to 22), while 4 to Alice keeps more clue tokens (7 to 4). The engine does not compute future efficiency; that figure is the user's, not checked here."
     },
-    "regressions": ["h_group::tests::replay::p4v0s415::move_35_prefers_rank_three_to_donald"],
+    "regressions": [
+      "h_group::tests::replay::p4v0s415::move_35_prefers_rank_three_to_donald"
+    ],
     "coverageNote": "Move-parity only: no test checks the efficiency reasoning itself."
   }
 ]

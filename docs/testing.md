@@ -39,11 +39,10 @@ provenance, convention profile, objective, and checks. Four seeds check
 `reviewed-action-parity`; `p4v0s1` checks only `legality`. A standard-tier test
 executes every declared check: it replays each fixture whose checks include
 `legality` and requires exactly one slow-tier
-`replay::expert_parity::{seed}_matches_engine` test per
-`reviewed-action-parity` seed. The comparison helper loads the active
-`game-{seed}.json` itself, consumes the contract's values and prints the actual
-reviewed/total move counts. A catalog test requires exactly one entry per expert
-fixture. A generated
+`replay::expert_parity::{seed}_matches_engine` test per `reviewed-action-parity`
+seed. The comparison helper loads the active `game-{seed}.json` itself, consumes
+the contract's values and prints the actual reviewed/total move counts. A
+catalog test requires exactly one entry per expert fixture. A generated
 continuation is never silently promoted to reviewed strategy by a passing
 legality check.
 
@@ -56,8 +55,8 @@ independently of stable-toolchain linting.
 
 ## Test layout
 
-The `hanabi-search` unit tests load replays through the crate's
-`test_fixtures` module: one loader per fixture file, named after it
+The `hanabi-search` unit tests load replays through the crate's `test_fixtures`
+module: one loader per fixture file, named after it
 (`game-p4v0s1-before-turn19-revision.json` is `p4v0s1_before_turn19()`), parsed
 once and documented with its provenance. Its position helpers take the Hanab
 Live position, so `position(p4v0s9(), 7)` is the board a replay link ending in
@@ -81,12 +80,13 @@ second simultaneous `check.sh`; it does not govern arbitrary Cargo invocations,
 so do not run benchmarks or other test suites concurrently with it.
 
 The slow tier is the explicit list of minute-scale tests (mostly whole-replay
-regressions) in `.config/slow-tests.txt`. `python3 scripts/test_tiers.py
---write` generates the `slow` profile of `.config/nextest.toml` from it and the
-`default` profile's exact negation, and a Python test keeps the two filters
-current and complementary so no test drops out of both. The tier changes only when a test
-runs, never its assertions; nextest flags tests over 30 seconds as `SLOW` in the
-standard run. `cargo test` ignores the tiers.
+regressions) in `.config/slow-tests.txt`.
+`python3 scripts/test_tiers.py --write` generates the `slow` profile of
+`.config/nextest.toml` from it and the `default` profile's exact negation, and a
+Python test keeps the two filters current and complementary so no test drops out
+of both. The tier changes only when a test runs, never its assertions; nextest
+flags tests over 30 seconds as `SLOW` in the standard run. `cargo test` ignores
+the tiers.
 
 The whole-replay parity tests that fail while fixture disagreements are under
 review are listed in the checked-in `.config/known-failures.txt`.

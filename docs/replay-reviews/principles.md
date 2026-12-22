@@ -108,8 +108,8 @@ Regression contract:
   protection token already available. These are implementation regressions, not
   new user rulings; zero-token discards and useful-card transfers are not
   treated as equivalent evidence.
-- `p4v0s1::donald_discard_does_not_invent_playable_three_risk` verifies that
-  the turn-40 planner consumes the reduced risk domain, not the raw logical one.
+- `p4v0s1::donald_discard_does_not_invent_playable_three_risk` verifies that the
+  turn-40 planner consumes the reduced risk domain, not the raw logical one.
 - Existing turn-33/38 tests cover fresh non-chop cards, visible replacements,
   delayed evidence, and planner risk evaluation.
 - `save_principle_does_not_infer_safe_chop_for_an_occupied_player` checks that
@@ -294,9 +294,9 @@ validation still applies.
 `reviewed_purple_play_with_known_duplicate_collateral` checks the actual
 position and the projected post-p2 position without future draws, including
 missing-evidence and useful-focus controls. Historical
-`p4v0s1::four_save_accounts_for_collateral_trash` retains secured g4 as
-possible while requiring every collateral alternative to be physically dead or
-that visible clued g4.
+`p4v0s1::four_save_accounts_for_collateral_trash` retains secured g4 as possible
+while requiring every collateral alternative to be physically dead or that
+visible clued g4.
 
 The same reviewed normal clue must retain its meaning after a connector is
 played. Record `t29-public-connector-play-must-not-rewrite-purple-as-ejection`
