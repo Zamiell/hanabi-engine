@@ -36,9 +36,14 @@ The expensive `h_group_max_self_play_200` benchmark remains separate from
 `crates/hanabi-protocol/tests/fixtures/expert-manifest.json` is the
 action-parity contract: it records each seed's reviewed boundary, continuation
 provenance, convention profile, objective, and checks. Four seeds check
-`reviewed-action-parity`; `p4v0s1` checks only `legality`. The comparison helper
-consumes those values and prints the actual reviewed/total move counts. A
-catalog test requires exactly one entry per expert fixture. A generated
+`reviewed-action-parity`; `p4v0s1` checks only `legality`. A standard-tier test
+executes every declared check: it replays each fixture whose checks include
+`legality` and requires exactly one slow-tier
+`replay::expert_parity::{seed}_matches_engine` test per
+`reviewed-action-parity` seed. The comparison helper loads the active
+`game-{seed}.json` itself, consumes the contract's values and prints the actual
+reviewed/total move counts. A catalog test requires exactly one entry per expert
+fixture. A generated
 continuation is never silently promoted to reviewed strategy by a passing
 legality check.
 
@@ -48,6 +53,20 @@ handshakes, and atomic stale-result rejection in the live bridge. These are
 algorithm/protocol assertions, not new invented convention examples. CI includes
 an MSRV workspace build (toolchain pinned in `.config/tool-versions.env`),
 independently of stable-toolchain linting.
+
+## Test layout
+
+The `hanabi-search` unit tests load replays through the crate's
+`test_fixtures` module: one loader per fixture file, named after it
+(`game-p4v0s1-before-turn19-revision.json` is `p4v0s1_before_turn19()`), parsed
+once and documented with its provenance. Its position helpers take the Hanab
+Live position, so `position(p4v0s9(), 7)` is the board a replay link ending in
+`#7` shows; `deductions_for`, `actor_deductions` and `ALICE`..`DONALD` cover the
+usual setup. Reviewed-position tests live in `h_group/tests/replay/{seed}.rs`,
+one module per seed, whether they read the active fixture or one of its archived
+revisions; `h_group/tests/replay/expert_parity.rs` holds the manifest contracts.
+Rule and focus unit tests stay in `learning_rules.rs`, and large module tests
+live in a sibling `<module>/tests.rs`.
 
 ## Running the tests
 

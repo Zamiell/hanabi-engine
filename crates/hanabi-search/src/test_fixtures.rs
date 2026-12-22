@@ -8,7 +8,7 @@
 //! the user revised the active fixture from `#N`; tests written against that
 //! line must keep reading it rather than silently checking the revised game.
 //! `-branch` fixtures are hypothetical continuations of a reviewed position.
-//! See docs/testing.md for the provenance policy.
+//! docs/testing.md lists the archived versions and the provenance policy.
 
 use std::sync::LazyLock;
 
@@ -33,7 +33,8 @@ macro_rules! fixtures {
 fixtures! {
     /// The active p4v0s1 fixture.
     p4v0s1 => "../../hanabi-protocol/tests/fixtures/game-p4v0s1.json";
-    /// p4v0s1 before the user revised it from #8.
+    /// p4v0s1 at `b0a4fc5` (the purple-to-Bob continuation), before the user's
+    /// yellow to Donald on #8 (2026-12-11).
     p4v0s1_before_turn8 =>
         "h_group/tests/fixtures/game-p4v0s1-before-turn8-revision.json";
     /// p4v0s1 before the user revised the #11 five stall on 2026-09-18
@@ -44,16 +45,17 @@ fixtures! {
     /// 2026-09-23.
     p4v0s1_before_turn18 =>
         "h_group/tests/fixtures/game-p4v0s1-before-turn18-revision.json";
-    /// p4v0s1 before the user revised it from #19.
+    /// p4v0s1 at `1f6ecb8` (the 4s-to-Alice continuation), before the user's
+    /// purple to Bob on #19 (2026-12-11).
     p4v0s1_before_turn19 =>
         "h_group/tests/fixtures/game-p4v0s1-before-turn19-revision.json";
-    /// p4v0s1 before the user revised the #19 blue five line.
+    /// p4v0s1 before the user revised its #19 blue five line.
     p4v0s1_before_turn19_blue_five =>
         "h_group/tests/fixtures/game-p4v0s1-before-turn19-blue-five-revision.json";
     /// p4v0s1 before the user revised the #26 purple line.
     p4v0s1_before_turn26_purple =>
         "h_group/tests/fixtures/game-p4v0s1-before-turn26-purple-revision.json";
-    /// p4v0s1 before the user revised it from #27.
+    /// p4v0s1 before the user revised it from #27 (see docs/testing.md).
     p4v0s1_before_turn27 =>
         "h_group/tests/fixtures/game-p4v0s1-before-turn27-revision.json";
     /// The 2026-09-19 green continuation (20134e7), before the user revised
@@ -74,14 +76,15 @@ fixtures! {
         "h_group/tests/fixtures/game-p4v0s2-before-turn39-revision.json";
     /// The active p4v0s3 fixture.
     p4v0s3 => "../../hanabi-protocol/tests/fixtures/game-p4v0s3.json";
-    /// p4v0s3 before the user revised the opening purple clue (445e8d6). Many
-    /// p4v0s3 position tests were reviewed on this line.
+    /// p4v0s3 at `faaa333` (the yellow-to-Donald game), before the user's
+    /// purple to Cathy on #2 (2026-12-13). Many p4v0s3 position tests were
+    /// reviewed on this line.
     p4v0s3_before_turn1_purple =>
         "h_group/tests/fixtures/game-p4v0s3-before-turn1-purple-revision.json";
-    /// p4v0s3 before the user revised it from #10.
+    /// p4v0s3 at `2ece7a4^`, before the turn-10 Self-Bluff line.
     p4v0s3_before_turn10 =>
         "h_group/tests/fixtures/game-p4v0s3-before-turn10-revision.json";
-    /// p4v0s3 before the user revised the #10 play.
+    /// p4v0s3 before the user revised its #10 play.
     p4v0s3_before_turn10_play =>
         "h_group/tests/fixtures/game-p4v0s3-before-turn10-play-revision.json";
     /// The active p4v0s415 fixture.
