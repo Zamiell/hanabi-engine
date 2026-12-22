@@ -1471,20 +1471,12 @@ fn reviewed_five_pull_requires_the_recipients_response() {
     );
 }
 
-#[test]
-fn reviewed_first_touch_of_chop_moved_collateral_keeps_good_touch() {
-    // p4v0s9 T6: rank2 first touches Alice's OCM-protected r2 #0
-    // alongside focus g2 #3. Branch follows the reported T6 projection.
+/// The reported (hypothetical) projection from reviewed p4v0s9 #7, after
+/// `actions` of its moves: blue to Alice, two plays, blue to Donald, two
+/// plays, the play of card 3, then 5s to Cathy.
+fn turn_seven_projection(actions: usize) -> FullState {
     let mut state = position(p4v0s9(), 7);
-    let before = deductions_for(&state, ALICE);
-    let replay = replay_h_group(&before, HGroupProfile::Max);
-    let clue = replay.clues.iter().find(|clue| clue.turn == 5).unwrap();
-    assert!(
-        clue.non_focus_identities
-            .iter()
-            .any(|(card, _)| *card == CardId::new(0))
-    );
-    for action in [
+    let line = [
         Action::Clue {
             target: ALICE,
             clue: Clue::Suit(Suit::Blue),
@@ -1497,9 +1489,31 @@ fn reviewed_first_touch_of_chop_moved_collateral_keeps_good_touch() {
         },
         Action::Play(CardId::new(10)),
         Action::Play(CardId::new(15)),
-    ] {
-        state.apply(action).unwrap();
+        Action::Play(CardId::new(3)),
+        Action::Clue {
+            target: CATHY,
+            clue: Clue::Rank(Rank::Five),
+        },
+    ];
+    for action in &line[..actions] {
+        state.apply(*action).expect("legal branch action");
     }
+    state
+}
+
+#[test]
+fn reviewed_first_touch_of_chop_moved_collateral_keeps_good_touch() {
+    // p4v0s9 T6: rank2 first touches Alice's OCM-protected r2 #0
+    // alongside focus g2 #3. Branch follows the reported T6 projection.
+    let before = deductions_for(&position(p4v0s9(), 7), ALICE);
+    let replay = replay_h_group(&before, HGroupProfile::Max);
+    let clue = replay.clues.iter().find(|clue| clue.turn == 5).unwrap();
+    assert!(
+        clue.non_focus_identities
+            .iter()
+            .any(|(card, _)| *card == CardId::new(0))
+    );
+    let mut state = turn_seven_projection(6);
     let d = deductions_for(&state, ALICE);
     let inferred = infer_h_group(&d, HGroupProfile::Max);
     assert!(
@@ -1534,12 +1548,12 @@ fn reviewed_first_touch_of_chop_moved_collateral_keeps_good_touch() {
         assert!(!note.identities.contains(Card::new(Suit::Green, Rank::Two)));
         assert!(note.identities.contains(Card::new(Suit::Red, Rank::Two)));
         assert!(inferred.playable_now.contains(&CardId::new(0)));
-        // The untouched chop-moved card had no such Good Touch promise.
-        let untouched = position(p4v0s9(), 6);
-        let d = deductions_for(&untouched, ALICE);
-        let inferred = infer_h_group(&d, HGroupProfile::Max);
-        assert!(!inferred.playable_now.contains(&CardId::new(0)));
     }
+    // The untouched chop-moved card had no such Good Touch promise.
+    let untouched = position(p4v0s9(), 6);
+    let d = deductions_for(&untouched, ALICE);
+    let inferred = infer_h_group(&d, HGroupProfile::Max);
+    assert!(!inferred.playable_now.contains(&CardId::new(0)));
 }
 
 #[test]
@@ -1547,28 +1561,7 @@ fn reviewed_delayed_red_three_uses_givers_visible_nonduplicate() {
     // Human-reviewed p4v0s9 T6 projection, at Cathy's T15. The alternate
     // identities below explicitly condition on Bob not holding r3; they are
     // not changes to the fixture or identities Bob may assume in his forecast.
-    let mut state = position(p4v0s9(), 7);
-    for action in [
-        Action::Clue {
-            target: ALICE,
-            clue: Clue::Suit(Suit::Blue),
-        },
-        Action::Play(CardId::new(12)),
-        Action::Play(CardId::new(1)),
-        Action::Clue {
-            target: DONALD,
-            clue: Clue::Suit(Suit::Blue),
-        },
-        Action::Play(CardId::new(10)),
-        Action::Play(CardId::new(15)),
-        Action::Play(CardId::new(3)),
-        Action::Clue {
-            target: CATHY,
-            clue: Clue::Rank(Rank::Five),
-        },
-    ] {
-        state.apply(action).unwrap();
-    }
+    let state = turn_seven_projection(8);
     let red = Action::Clue {
         target: DONALD,
         clue: Clue::Suit(Suit::Red),

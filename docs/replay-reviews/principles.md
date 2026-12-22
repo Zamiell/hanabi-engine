@@ -330,8 +330,8 @@ justify an earlier decision. A demonstrated Bluff must cancel its competing
 Finesse, including the inferred identity subsequently exported to teammates.
 
 `reviewed_good_touch_identities_reach_priority_and_bluff_consumers` checks both
-reviewed positions with hidden owner faces, then exercises each downstream
-recognition and action/export regression. Existing prior-obligation and
+reviewed positions with hidden owner faces; each downstream recognition and
+action/export regression runs as its own test. Existing prior-obligation and
 unresolved-response controls remain in place.
 
 ## Fully clued does not erase a known playable transfer

@@ -557,10 +557,22 @@ fn superposition_deltas_reconstruct_every_replay_position() {
     }
 }
 
+/// The checked-in superposition snapshot. Rendering the 47-turn replay is
+/// costly, so only `optimized_expert_replay_owner_superpositions_match_snapshot`
+/// renders it, and checks that the render equals this file; the format tests
+/// below read the file.
+fn checked_in_snapshot() -> serde_json::Value {
+    let path = snapshot_path();
+    let text = fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
+    serde_json::from_str(&text)
+        .unwrap_or_else(|error| panic!("invalid snapshot JSON in {}: {error}", path.display()))
+}
+
 #[test]
 fn snapshot_turns_match_hanabi_live_display_numbers() {
     let replay = p4v0s415_reviewed_branch();
-    let snapshot: serde_json::Value = serde_json::from_str(&render_snapshot(replay)).unwrap();
+    let snapshot = checked_in_snapshot();
     let deltas = snapshot["turnDeltas"].as_array().unwrap();
 
     assert_eq!(deltas.first().unwrap()["turn"], 2);
@@ -572,8 +584,7 @@ fn snapshot_turns_match_hanabi_live_display_numbers() {
 
 #[test]
 fn snapshot_omits_turns_without_epistemic_changes() {
-    let replay = p4v0s415_reviewed_branch();
-    let snapshot: serde_json::Value = serde_json::from_str(&render_snapshot(replay)).unwrap();
+    let snapshot = checked_in_snapshot();
     let deltas = snapshot["turnDeltas"].as_array().unwrap();
 
     assert!(deltas.iter().all(|delta| {

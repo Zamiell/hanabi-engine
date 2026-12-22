@@ -44,6 +44,9 @@ macro_rules! representative_profile_rollout_test {
     };
 }
 
+// The exhaustive matrix below omits these three profiles: the representative
+// rollouts already run them in every tier, and scripts/check-exhaustive.sh
+// includes them with --include-ignored.
 representative_profile_rollout_test!(
     representative_profile_rollout_level_01,
     HGroupProfile::Level(HGroupLevel::Level1)
@@ -54,10 +57,6 @@ representative_profile_rollout_test!(
 );
 representative_profile_rollout_test!(representative_profile_rollout_max, HGroupProfile::Max);
 
-profile_rollout_test!(
-    profile_rollout_level_01,
-    HGroupProfile::Level(HGroupLevel::Level1)
-);
 profile_rollout_test!(
     profile_rollout_level_02,
     HGroupProfile::Level(HGroupLevel::Level2)
@@ -89,10 +88,6 @@ profile_rollout_test!(
 profile_rollout_test!(
     profile_rollout_level_09,
     HGroupProfile::Level(HGroupLevel::Level9)
-);
-profile_rollout_test!(
-    profile_rollout_level_10,
-    HGroupProfile::Level(HGroupLevel::Level10)
 );
 profile_rollout_test!(
     profile_rollout_level_11,
@@ -154,7 +149,6 @@ profile_rollout_test!(
     profile_rollout_level_25,
     HGroupProfile::Level(HGroupLevel::Level25)
 );
-profile_rollout_test!(profile_rollout_max, HGroupProfile::Max);
 
 /// Self-play reproduction (level-12 profile matrix), invariant only. Bob
 /// holds a deferred Finesse fallback on his yellow 2 while Alice is tried

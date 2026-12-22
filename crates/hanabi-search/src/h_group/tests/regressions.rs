@@ -251,10 +251,7 @@ fn a_double_discard_situation_stalls_instead_of_discarding_chop() {
 /// <https://hanabi.github.io/level-11/#clue-interpretation--occams-razor>
 #[test]
 fn a_loaded_play_clue_does_not_connect_through_the_givers_unseen_card() {
-    let replay = p4v0s1_before_turn8();
-    let mut state = position(replay, 19);
-    let red_one = CardId::new(21);
-    for action in [
+    let state = p4v0s1_turn_nineteen_branch(&[
         Action::Clue {
             target: BOB,
             clue: Clue::Suit(Suit::Purple),
@@ -270,9 +267,8 @@ fn a_loaded_play_clue_does_not_connect_through_the_givers_unseen_card() {
             clue: Clue::Suit(Suit::Green),
         },
         Action::Play(CardId::new(14)),
-    ] {
-        state.apply(action).unwrap();
-    }
+    ]);
+    let red_one = CardId::new(21);
     assert_eq!(state.card(red_one), Some(Card::new(Suit::Red, Rank::One)));
     let deductions = deductions_for(&state, ALICE);
     let replayed = replay_h_group(&deductions, HGroupProfile::Max);

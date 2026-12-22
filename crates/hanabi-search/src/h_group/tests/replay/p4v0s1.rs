@@ -453,25 +453,18 @@ fn unloaded_donald_draws_and_hands_save_to_alice() {
 #[test]
 fn reviewed_turn_twenty_six_discard_has_no_bottom_deck_risk() {
     // User-reviewed current p4v0s1 turn 26: y3/g3 would have been play
-    // clued; all other useful possibilities have visible replacements.
+    // clued; all other useful possibilities have visible replacements. The
+    // Save Principle exclusions themselves, and the uncertain domain without
+    // the team's history, are the #26 row of
+    // reviewed_save_principle_exclusions_apply_after_plays_and_clues.
     let fixture = p4v0s1_before_turn19();
     let state = position(fixture, 26);
     let view = state.view_for(state.current_player()).unwrap();
     let d = LogicalDeductions::new(view.clone()).unwrap();
     let notes = infer_h_group(&d, HGroupProfile::Max);
     let card = CardId::new(5);
-    let literal = d.possible_identities(card).unwrap();
     let domain =
         crate::h_group::chop_safety::discard_domain(&d, &notes, HGroupProfile::Max, card).unwrap();
-    for suit in [Suit::Yellow, Suit::Green] {
-        let identity = Card::new(suit, Rank::Three);
-        assert!(literal.contains(identity));
-        assert!(
-            !domain.contains(identity),
-            "Save Principle excludes {identity:?}: {domain:?}"
-        );
-    }
-    assert_eq!(d.possible_identities(card), Some(literal));
     assert!(domain.len() > 1, "safe to discard does not mean identified");
     assert!(domain.iter().all(|identity| {
         !is_eventually_useful(&view, identity)
@@ -505,19 +498,6 @@ fn reviewed_turn_twenty_six_discard_has_no_bottom_deck_risk() {
             None
         );
     }
-    // Without the earlier team decisions, the uncertain chop stays uncertain.
-    let mut without_history = view;
-    without_history.history.clear();
-    let without_history = LogicalDeductions::new(without_history).unwrap();
-    assert_eq!(
-        crate::h_group::chop_safety::discard_domain(
-            &without_history,
-            &notes,
-            HGroupProfile::Max,
-            card
-        ),
-        without_history.possible_identities(card)
-    );
 }
 
 #[test]
@@ -3114,25 +3094,17 @@ fn reviewed_turn_forty_three_bluff_retracts_the_hidden_green_finesse() {
 
 #[test]
 fn reviewed_good_touch_identities_reach_priority_and_bluff_consumers() {
-    type IdentityConsumerCase = (u32, u8, usize, Card, fn());
+    // The same public identity must reach its convention consumer and
+    // downstream action/export checks; recognition cannot require a face.
+    // Those consumers are reviewed_red_three_priority_prompt_reaches_cathy
+    // (#32) and reviewed_turn_forty_three_bluff_retracts_the_hidden_green_finesse
+    // (#43), which run as their own tests.
     let fixture = p4v0s1_before_turn19();
-    let cases: [IdentityConsumerCase; 2] = [
-        (
-            31,
-            3,
-            13,
-            Card::new(Suit::Red, Rank::Three),
-            reviewed_red_three_priority_prompt_reaches_cathy,
-        ),
-        (
-            42,
-            2,
-            10,
-            Card::new(Suit::Green, Rank::Four),
-            reviewed_turn_forty_three_bluff_retracts_the_hidden_green_finesse,
-        ),
+    let cases = [
+        (31, 3, 13, Card::new(Suit::Red, Rank::Three)),
+        (42, 2, 10, Card::new(Suit::Green, Rank::Four)),
     ];
-    for (turn, observer, card, identity, downstream) in cases {
+    for (turn, observer, card, identity) in cases {
         let state = fixture.state_at_turn(turn).unwrap();
         let d = deductions_for(&state, PlayerId::new(observer));
         let id = CardId::new(card);
@@ -3154,9 +3126,6 @@ fn reviewed_good_touch_identities_reach_priority_and_bluff_consumers() {
                 .identities,
             IdentitySet::singleton(identity)
         );
-        // The same public identity must reach its convention consumer and
-        // downstream action/export checks; recognition cannot require a face.
-        downstream();
     }
 }
 
