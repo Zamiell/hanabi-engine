@@ -83,8 +83,7 @@ pub(in crate::h_group) fn subjective_action_context_before(
     card: CardId,
 ) -> Option<SubjectiveActionContext> {
     let (deductions, replay) = subjective_h_group_replay_before_action(request)?;
-    let promptable = replay.promptable();
-    let gotten = replay.gotten_from(&promptable);
+    let gotten = replay.gotten();
     let actor_chop = chop(&replay.hands[request.observer.index()], &gotten);
     let known_identity = convention_card_inferences(&deductions, &replay)
         .into_iter()

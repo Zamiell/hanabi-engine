@@ -307,10 +307,6 @@ pub struct HGroupClueInterpretation {
 }
 
 impl HGroupClueInterpretation {
-    /// Count only this player's blind plays in a complete interpretation.
-    /// Prompts and other players' Finesse steps do not make a 5 Color Ejection.
-    /// A missing interpretation is unknown, not proof of two blind plays.
-    /// <https://hanabi.github.io/level-16/#the-5-color-ejection-5ce>
     /// Whether every reading of this focus completes its connection without
     /// any step by `actor`. A Double Bluff needs the second reactor's blind
     /// play; when the first reactor's own Finesse and Prompt already connect,
@@ -358,6 +354,10 @@ impl HGroupClueInterpretation {
             })
     }
 
+    /// Count only this player's blind plays in a complete interpretation.
+    /// Prompts and other players' Finesse steps do not make a 5 Color Ejection.
+    /// A missing interpretation is unknown, not proof of two blind plays.
+    /// <https://hanabi.github.io/level-16/#the-5-color-ejection-5ce>
     pub(super) fn blind_plays_for(&self, actor: PlayerId, identity: Card) -> Option<usize> {
         self.hypotheses
             .iter()
@@ -442,7 +442,7 @@ pub(super) fn connection_candidate_is_eligible(
         .is_none_or(|note| note.identities.len() != 1 || note.identities.contains(expected))
 }
 
-/// Convention knowledge attached to one card in the observer's hand.
+/// Whether a card's convention identity may already be acted on.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum HGroupIdentityStatus {
     #[default]

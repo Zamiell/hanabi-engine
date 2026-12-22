@@ -43,8 +43,7 @@ pub(in crate::h_group) fn infer_h_group_from_replay(
 ) -> HGroupInferences {
     let view = deductions.view();
     let action_schedule = ActionSchedule::from_replay(view, &replay);
-    let promptable = replay.promptable();
-    let gotten = replay.gotten_from(&promptable);
+    let gotten = replay.gotten();
     let chops = replay
         .hands
         .iter()

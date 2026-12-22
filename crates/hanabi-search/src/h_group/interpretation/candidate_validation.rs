@@ -15,8 +15,7 @@ pub(crate) fn h_group_rejected_clues_from_replay(
     admitted: &[Action],
 ) -> Vec<RejectedConventionAction> {
     let view = deductions.view();
-    let promptable = replay.promptable();
-    let gotten = replay.gotten_from(&promptable);
+    let gotten = replay.gotten();
     let unresolved = super::unresolved_visible_prefix_steps(view, replay);
     view.legal_actions()
         .into_iter()
