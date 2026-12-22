@@ -30,7 +30,7 @@ use super::{
     projected_h_group_replay, prospective_clue_has_unsafe_connection,
     prospective_clue_marks_focus_saved, prospective_clue_primary_interpretation,
     prospective_clue_signal_kinds, prospective_team_clue_signal_kinds, replay_identity_is_queued,
-    rule_enabled, subjective_playable_cards, was_clued_before,
+    rule_enabled, was_clued_before,
 };
 
 use core::cell::OnceCell;

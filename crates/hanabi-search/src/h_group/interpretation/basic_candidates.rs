@@ -12,8 +12,8 @@ use super::{
     infer_h_group_from_replay, is_critical_save_identity, is_eventually_useful, is_playable_now,
     loaded_plan, play_clue_score, prompt_reaches, prospective_clue_has_unsafe_connection,
     prospective_clue_marks_focus_saved, prospective_clue_primary_interpretation,
-    prospective_clue_signal_kinds, prospective_team_clue_signal_kinds, rule_enabled,
-    subjective_playable_cards, touched_cards, two_save_allowed, was_clued_before,
+    prospective_clue_signal_kinds, prospective_team_clue_signal_kinds, rule_enabled, touched_cards,
+    two_save_allowed, was_clued_before,
 };
 
 // Prefer filling in a useful known card over repeating its existing clue.
@@ -1083,6 +1083,7 @@ fn tempo_clue_candidates(
 ) -> Vec<ClueProposal> {
     let mut candidates = Vec::new();
     let promptable = replay.promptable();
+    let subjective = SubjectiveProjections::new(view, profile);
     for action in view.legal_actions() {
         let Action::Clue { target, clue } = action else {
             continue;
@@ -1115,7 +1116,8 @@ fn tempo_clue_candidates(
         else {
             continue;
         };
-        let recipient_already_knows_playable = subjective_playable_cards(view, profile, target)
+        let recipient_already_knows_playable = subjective
+            .playable(target)
             .is_none_or(|playing| playing.contains(&focus));
         if is_playable_now(view, identity) && !recipient_already_knows_playable {
             // https://hanabi.github.io/level-6/#the-tempo-clue

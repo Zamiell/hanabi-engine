@@ -164,7 +164,7 @@ use prospective::{
     prospective_clue_has_unsafe_connection, prospective_clue_marks_focus_saved,
     prospective_clue_primary_interpretation, prospective_clue_signal_kinds, prospective_clue_view,
     prospective_play_view, prospective_team_clue_signal_kinds, subjective_action_context_before,
-    subjective_convention_cards, subjective_playable_cards, with_prospective_analysis_cache,
+    subjective_convention_cards, with_prospective_analysis_cache,
 };
 use rule_effects::HGroupRuleEffects;
 use rule_engine::{RuleExecutionContext, apply_post_event_rules};

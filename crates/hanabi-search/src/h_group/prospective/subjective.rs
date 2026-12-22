@@ -4,7 +4,7 @@ use super::{
     Card, CardId, Clue, ClueFacts, GameStatus, HGroupCardInference, HGroupProfile, HGroupState,
     LogicalDeductions, MAX_CLUE_TOKENS, ObservedCard, ObservedEvent, ObservedHistoryEntry,
     PerspectiveDepth, PerspectiveProjector, PlayerId, PlayerView, ProspectiveTransition, Rank,
-    chop, convention_card_inferences, infer_h_group_from_replay, replay_h_group_inner,
+    chop, convention_card_inferences, replay_h_group_inner,
 };
 
 pub(in crate::h_group) fn subjective_convention_cards(
@@ -19,14 +19,16 @@ pub(in crate::h_group) fn subjective_convention_cards(
 /// Cards that one named player is already convention-bound to play from their
 /// own information. Candidate generation uses this projection instead of the
 /// clue giver's visible card faces when deciding whether a proposed clue
-/// creates a genuinely new Prompt.
+/// creates a genuinely new Prompt; it caches this projection per player, so
+/// only tests call this uncached form.
+#[cfg(test)]
 pub(in crate::h_group) fn subjective_playable_cards(
     source: &PlayerView,
     profile: HGroupProfile,
     observer: PlayerId,
 ) -> Option<Vec<CardId>> {
     let (deductions, replay) = projected_h_group_replay(source, profile, observer)?;
-    Some(infer_h_group_from_replay(&deductions, replay, profile).playable_now)
+    Some(super::infer_h_group_from_replay(&deductions, replay, profile).playable_now)
 }
 
 pub(in crate::h_group) fn projected_h_group_replay(
