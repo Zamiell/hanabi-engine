@@ -951,9 +951,12 @@ fn safe_discard_domain(
 }
 
 /// Unlike `hand::touched_cards`, a blank card counts as touched when its clue
-/// facts guarantee it; a blank card with contradictory facts gives `None`.
+/// facts guarantee it, or when `source`'s card counting does (p4v0s1 #54: Bob
+/// knows his clued 5 is green 5, so Alice's green to him touches it); a blank
+/// card with contradictory facts gives `None`.
 fn touched_cards(source: &PlayerView, target: PlayerId, clue: Clue) -> Option<Vec<CardId>> {
     let hand = source.hands.get(target.index())?;
+    let mut counted = None;
     let mut touched = Vec::new();
     for card in hand {
         let matches = if let Some(identity) = card.identity {
@@ -964,6 +967,16 @@ fn touched_cards(source: &PlayerView, target: PlayerId, clue: Clue) -> Option<Ve
                 return None;
             }
             identities.iter().all(|identity| clue.matches(identity))
+                // Building deductions is costly, so only a facts domain that
+                // allows the clue asks for card counting.
+                || (identities.iter().any(|identity| clue.matches(identity))
+                    && counted
+                        .get_or_insert_with(|| LogicalDeductions::new(source.clone()).ok())
+                        .as_ref()
+                        .and_then(|deductions| deductions.possible_identities(card.id))
+                        .is_some_and(|domain| {
+                            domain.all_nonempty(|identity| clue.matches(identity))
+                        }))
         };
         if matches {
             touched.push(card.id);

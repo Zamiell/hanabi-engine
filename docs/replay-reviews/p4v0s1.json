@@ -2916,5 +2916,26 @@
     },
     "regressions": [],
     "coverageNote": "Replay legality only."
+  },
+  {
+    "id": "t46-proven-trash-and-counted-touch-keep-finish-certain",
+    "turn": 46,
+    "positionKey": "4195db7e9d2879c863c33c133c7e84204d7df46eb5c7b0b4d3d35c8b5f3aae9e",
+    "status": "unresolved",
+    "perspective": "Bob forecasting his 3 to Donald; Alice's clued slot 2 can be yellow 1 or yellow 3, and Bob's own slot 4 is green 5 by card counting.",
+    "source": {
+      "conversation": "Autonomous examination of the fixture disagreement, 2026-12-22",
+      "quote": "now lets work on fixing all of the fixtures, link me the first disagreement",
+      "boundary": "Implementation diagnosis, not a user ruling. The fixture move was already user-supplied."
+    },
+    "explanation": {
+      "trashBug": "The forecast modelled Alice's clued trash as an assumed yellow 1, so her yellow 4 play at #50 did not count as a certain 25 while discarding the trash did. She was projected to discard instead of playing. A card proven to be trash whichever face it has is now knowledge, not an assumption.",
+      "touchBug": "The forecast could not apply Alice's green to Bob at #54, because only clue facts, not card counting, were used to decide whether an unseen card is touched. Bob's proven green 5 is now touched.",
+      "result": "Both the fixture clue and the discard forecast a certain 25 at #55, and the ordinary convention preference selects the clue."
+    },
+    "regressions": [
+      "planner::tests::proven_trash_and_counted_touches_keep_a_perfect_finish_certain"
+    ],
+    "coverageNote": "The regression checks the forecast line from the current fixture. A scan of all 54 turns of p4v0s1 agreed with the fixture on 2026-12-22."
   }
 ]

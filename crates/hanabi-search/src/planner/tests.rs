@@ -1966,6 +1966,42 @@ fn a_sooner_certain_perfect_finish_beats_a_later_one() {
     assert_eq!(perfect_finish_actions(&green), Some(8));
 }
 
+/// Fixture line of p4v0s1 #46: Bob's 3 to Donald finishes at #55. Alice plays
+/// her known yellow 4 at #50 rather than discarding, though her clued trash
+/// may be yellow 1 or yellow 3, and at #54 her green to Bob touches the green
+/// 5 that Bob proves by card counting.
+#[test]
+fn proven_trash_and_counted_touches_keep_a_perfect_finish_certain() {
+    let state = position(crate::test_fixtures::p4v0s1(), 46);
+    let view = actor_view(&state);
+    let projection = crate::h_group::project_h_group_projection(
+        &view,
+        crate::HGroupProfile::Max,
+        Action::Clue {
+            target: DONALD,
+            clue: Clue::Rank(hanabi_core::Rank::Three),
+        },
+        12,
+        &crate::AnalysisControl::default(),
+    )
+    .unwrap()
+    .1;
+    let actions: Vec<_> = projection
+        .steps
+        .iter()
+        .map(|step| step.projected.action)
+        .collect();
+    assert_eq!(actions[3], Action::Play(hanabi_core::CardId::new(2)));
+    assert_eq!(
+        actions[7],
+        Action::Clue {
+            target: BOB,
+            clue: Clue::Suit(hanabi_core::Suit::Green),
+        }
+    );
+    assert_eq!(perfect_finish_actions(&projection), Some(9));
+}
+
 #[test]
 fn unfinished_sibling_does_not_erase_a_witnessed_conditional_loss() {
     // Algorithm invariant, not a synthetic convention ruling.

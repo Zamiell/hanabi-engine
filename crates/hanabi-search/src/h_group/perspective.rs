@@ -47,8 +47,10 @@ struct OwnFinesse {
 #[derive(Clone)]
 struct AssumedIdentity {
     identity: Card,
-    /// Proven by the source's clues and card counting alone. Such a face is
-    /// knowledge, not an assumption a forecast depends on.
+    /// Proven by the source's clues and card counting alone, or proven to
+    /// be trash by them whichever face it has. Neither is an assumption a
+    /// forecast depends on: no face of proven trash can change what is left
+    /// to play (p4v0s1 #46: Alice's clued yellow 1 could also be yellow 3).
     literal: bool,
     dependencies: Vec<super::hypothesis::AssumptionDependency>,
 }
@@ -138,7 +140,12 @@ impl<'a> PerspectiveProjector<'a> {
                 let identity = note.identities.iter().next()?;
                 let literal = source_deductions
                     .possible_identities(note.card)
-                    .is_some_and(|domain| domain.len() == 1);
+                    .is_some_and(|domain| {
+                        domain.len() == 1
+                            || domain.iter().all(|face| {
+                                !super::identity::is_eventually_useful(self.source, face)
+                            })
+                    });
                 let dependencies = if literal {
                     Vec::new()
                 } else {
