@@ -51,6 +51,10 @@ pub struct ClueMeaningRecord {
     /// target card), when it has one.
     pub response: Option<(PlayerId, CardId)>,
     pub signals: Vec<crate::HGroupSignal>,
+    /// What the giver's inference reads once `response` plays a card that
+    /// another gotten card already duplicates, such as a Duplicitous
+    /// Blind-Play, with the duplicated identity.
+    pub duplication: Option<(crate::HGroupMoveKind, Card)>,
 }
 
 /// Everything captured while analyzing one position.
@@ -176,11 +180,11 @@ fn actions_since(source: &PlayerView, frontier: &PlayerView) -> Vec<(PlayerId, A
 pub(crate) fn record_clue_meaning(
     source: &PlayerView,
     before: &PlayerView,
-    giver: PlayerId,
-    action: Action,
+    (giver, action): (PlayerId, Action),
     kind: Option<crate::HGroupMoveKind>,
     response: Option<(PlayerId, CardId)>,
     signals: Vec<crate::HGroupSignal>,
+    duplication: Option<(crate::HGroupMoveKind, Card)>,
 ) {
     with_capture(|capture| {
         let mut actions = actions_since(source, before);
@@ -196,6 +200,7 @@ pub(crate) fn record_clue_meaning(
                 kind,
                 response,
                 signals,
+                duplication,
             },
         );
     });

@@ -285,6 +285,13 @@ impl Table {
                 chosen.iter().map(phrase).collect::<Vec<_>>().join(" and ")
             )
         };
+        if let Some((kind, identity)) = record.duplication {
+            let _ = write!(
+                text,
+                " ({}: {identity} is already gotten)",
+                with_article(kind.display_name())
+            );
+        }
         text += &self.chop_moves(record, players);
         if let Some(kind) = record.kind {
             let implied_tempo = tempo && kind == HGroupMoveKind::PlayClue;
@@ -479,7 +486,7 @@ fn with_article(phrase: &str) -> String {
     let vowel = phrase
         .chars()
         .next()
-        .is_some_and(|first| "AEIOU".contains(first));
+        .is_some_and(|first| "AEIOU8".contains(first));
     format!("{} {phrase}", if vowel { "an" } else { "a" })
 }
 

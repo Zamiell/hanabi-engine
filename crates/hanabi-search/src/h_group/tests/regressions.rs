@@ -1377,6 +1377,62 @@ fn a_play_clue_on_the_endangered_chop_satisfies_the_save_before_a_due_play() {
     );
 }
 
+/// p4v0s2 #18, a hypothetical 3 to Alice: a 3 Bluff that blind-plays Cathy's
+/// red 4 from slot 1 while her slot 4 is already a clued red 4. The clue still
+/// saves Alice's newly touched yellow 3, so it is a Duplicitous Blind-Play.
+/// Recognition only considered blind-plays from Finesses.
+/// <https://hanabi.github.io/level-17/#the-duplicitous-blind-play>
+#[test]
+fn a_bluff_that_plays_a_duplicate_is_a_duplicitous_blind_play() {
+    let mut state = position(p4v0s2(), 18);
+    let (bluffed, duplicate) = (CardId::new(20), CardId::new(8));
+    let duplicitous = |state: &hanabi_core::FullState, player| {
+        replay_h_group(&deductions_for(state, player), HGroupProfile::Max)
+            .signals
+            .iter()
+            .filter(|signal| signal.kind == HGroupMoveKind::DuplicitousBlindPlay)
+            .map(|signal| (signal.turn, signal.cards.clone()))
+            .collect::<Vec<_>>()
+    };
+    let bobs_view = state.view_for(BOB).unwrap();
+    assert_eq!(
+        bobs_view.identity(bluffed),
+        Some(Card::new(Suit::Red, Rank::Four))
+    );
+    assert_eq!(bobs_view.identity(duplicate), bobs_view.identity(bluffed));
+    state
+        .apply(Action::Clue {
+            target: ALICE,
+            clue: Clue::Rank(Rank::Three),
+        })
+        .expect("Bob's 3 to Alice is legal");
+    // Negative control: nothing is duplicated until the card plays.
+    assert_eq!(duplicitous(&state, BOB), []);
+    state
+        .apply(Action::Play(bluffed))
+        .expect("Cathy's blind-play is legal");
+    for player in [ALICE, BOB, CATHY, DONALD] {
+        assert_eq!(
+            duplicitous(&state, player),
+            [(18, vec![bluffed])],
+            "{player:?}"
+        );
+    }
+
+    // Negative control: the reviewed 3 Bluff at #2 plays a new purple 1.
+    let mut state = position(p4v0s2(), 2);
+    for action in [
+        Action::Clue {
+            target: ALICE,
+            clue: Clue::Rank(Rank::Three),
+        },
+        Action::Play(CardId::new(11)),
+    ] {
+        state.apply(action).expect("the 3 Bluff line is legal");
+    }
+    assert_eq!(duplicitous(&state, BOB), []);
+}
+
 /// p4v0s2 #2, the reviewed 3 Bluff: Bob clues 3 to Alice's purple 3 while
 /// Cathy, next to act, has purple 1 on Finesse Position. Cathy cannot see the
 /// purple 2 behind it, so she blind-plays at once, and a 1 never connects to

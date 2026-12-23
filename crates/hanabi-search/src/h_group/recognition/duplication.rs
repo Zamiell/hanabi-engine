@@ -62,18 +62,34 @@ pub(in crate::h_group) fn apply_duplication_effects(
         } => {
             let direct = effects.clues.iter().rev().find(|clue| clue.focus == *card);
             let blind_signal = effects.signals.iter().rev().find(|signal| {
-                signal.turn < entry.turn
-                    && matches!(
-                        signal.kind,
-                        HGroupMoveKind::Finesse
-                            | HGroupMoveKind::ReverseFinesse
-                            | HGroupMoveKind::SelfFinesse
-                            | HGroupMoveKind::LayeredFinesse
-                    )
-                    && signal.cards.contains(card)
+                let kind_matches = if signal.turn < entry.turn {
+                    signal.kind.is_bluff()
+                        || matches!(
+                            signal.kind,
+                            HGroupMoveKind::Finesse
+                                | HGroupMoveKind::ReverseFinesse
+                                | HGroupMoveKind::SelfFinesse
+                                | HGroupMoveKind::LayeredFinesse
+                        )
+                } else {
+                    // The clue's recipient may only read the Bluff now that
+                    // this play reveals it.
+                    signal.kind == HGroupMoveKind::Bluff
+                };
+                kind_matches && signal.cards.contains(card)
             });
-            let origin =
-                direct.or_else(|| blind_signal.and_then(|signal| effects.clue_at(signal.turn)));
+            let origin = direct.or_else(|| {
+                let signal = blind_signal?;
+                if signal.turn < entry.turn {
+                    effects.clue_at(signal.turn)
+                } else {
+                    effects
+                        .clues
+                        .iter()
+                        .rev()
+                        .find(|clue| signal.cards.contains(&clue.focus))
+                }
+            });
             let Some(origin) = origin.cloned() else {
                 return;
             };
@@ -96,6 +112,9 @@ pub(in crate::h_group) fn apply_duplication_effects(
                         || effects.invisibly_clued.contains(&other))
                     && (context.historical.identity(other) == Some(*identity)
                         || context.after.facts[other.index()].pins(*identity)
+                        // The holder knows it from a completed connection
+                        // (p4v0s2 #18: Donald's red 3 showed Cathy her red 4).
+                        || effects.pending.demonstrated_focus_identity(other) == Some(*identity)
                         || (is_trash_chop_move_focus
                             && context.after.facts[other.index()].allows(*identity)
                             && IdentitySet::from_facts(context.after.facts[other.index()])

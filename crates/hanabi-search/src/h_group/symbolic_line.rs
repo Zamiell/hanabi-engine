@@ -731,16 +731,48 @@ fn record_clue_meaning(
     kind: Option<crate::HGroupMoveKind>,
     response: Option<(PlayerId, hanabi_core::CardId)>,
 ) {
-    let signals = PerspectiveProjector::new(after, profile)
-        .project_with_evidence(giver, PerspectiveDepth::NestedRecipients)
-        .map_or_default(|projected| {
-            infer_h_group_from_replay(&projected.deductions, projected.replay, profile)
-                .signals
-                .into_iter()
-                .filter(|signal| signal.turn == before.turn)
-                .collect()
-        });
-    crate::diagnostics::record_clue_meaning(source, before, giver, action, kind, response, signals);
+    let signals_at = |view: &PlayerView, turn| -> Vec<crate::HGroupSignal> {
+        PerspectiveProjector::new(view, profile)
+            .project_with_evidence(giver, PerspectiveDepth::NestedRecipients)
+            .map_or_default(|projected| {
+                infer_h_group_from_replay(&projected.deductions, projected.replay, profile)
+                    .signals
+                    .into_iter()
+                    .filter(|signal| signal.turn == turn)
+                    .collect()
+            })
+    };
+    let signals = signals_at(after, before.turn);
+    // Recognition names a duplicated blind-play only once it happens, so read
+    // the clue's required response as played.
+    // https://hanabi.github.io/level-17/#the-duplicitous-blind-play
+    let duplication = response.and_then(|(player, card)| {
+        let identity = after
+            .identity(card)
+            .filter(|identity| is_playable_now(after, *identity))?;
+        let played = ProspectiveTransition::play(after, player, card, identity, true);
+        signals_at(&played, after.turn)
+            .into_iter()
+            .find(|signal| {
+                matches!(
+                    signal.kind,
+                    crate::HGroupMoveKind::DuplicitousBlindPlay
+                        | crate::HGroupMoveKind::DuplicitousTempo
+                        | crate::HGroupMoveKind::AssistedTrashChopMove
+                        | crate::HGroupMoveKind::TimeTravelChopMove
+                ) && signal.cards.contains(&card)
+            })
+            .map(|signal| (signal.kind, identity))
+    });
+    crate::diagnostics::record_clue_meaning(
+        source,
+        before,
+        (giver, action),
+        kind,
+        response,
+        signals,
+        duplication,
+    );
 }
 
 /// Assess losses from the deciding observer's partial world, not the

@@ -82,6 +82,7 @@ fn a_clue_names_its_connection_and_any_open_bluff_reading() {
     let red_one = Card::new(Suit::Red, Rank::One);
     let record = ClueMeaningRecord {
         source_turn: 18,
+        duplication: None,
         actions: vec![(
             PlayerId::new(2),
             Action::Clue {
@@ -123,6 +124,7 @@ fn a_clue_names_its_connection_and_any_open_bluff_reading() {
     let cathy_slot_one = view.hands[2].last().unwrap().id;
     let bluff = ClueMeaningRecord {
         source_turn: 18,
+        duplication: None,
         actions: vec![(
             PlayerId::new(0),
             Action::Clue {
@@ -141,6 +143,14 @@ fn a_clue_names_its_connection_and_any_open_bluff_reading() {
     assert_eq!(
         table.clue_meaning(&bluff, &players),
         format!(" as a Bluff on Bob's {face}")
+    );
+    let duplicated = ClueMeaningRecord {
+        duplication: Some((HGroupMoveKind::DuplicitousBlindPlay, face)),
+        ..bluff
+    };
+    assert_eq!(
+        table.clue_meaning(&duplicated, &players),
+        format!(" as a Bluff on Bob's {face} (a Duplicitous Blind-Play: {face} is already gotten)")
     );
 }
 
@@ -168,6 +178,7 @@ fn a_tempo_clue_names_its_spillover_chop_move() {
     };
     let record = ClueMeaningRecord {
         source_turn: 18,
+        duplication: None,
         actions: vec![(
             PlayerId::new(2),
             Action::Clue {
@@ -217,6 +228,7 @@ fn an_eight_clue_save_is_not_labelled_a_plain_save_clue() {
     let on_card = |kind| signal(kind, 1, &[card.index()], purple_two);
     let record = ClueMeaningRecord {
         source_turn: 8,
+        duplication: None,
         actions: vec![(
             PlayerId::new(2),
             Action::Clue {
@@ -233,6 +245,6 @@ fn an_eight_clue_save_is_not_labelled_a_plain_save_clue() {
     };
     assert_eq!(
         table.clue_meaning(&record, &players),
-        " as an Eight Clue Save on Bob's purple 2"
+        " as an 8 Clue Save on Bob's purple 2"
     );
 }

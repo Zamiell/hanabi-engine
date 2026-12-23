@@ -126,5 +126,24 @@
       "planner::tests::a_clue_that_leads_a_play_only_in_timing_gains_nothing"
     ],
     "coverageNote": "Unit test of the value rule with the #10 and #14 operands as controls. No position-level regression test; the p4v0s2 replay scan covers the root choice at #8 (now purple to Alice, matching the fixture)."
+  },
+  {
+    "id": "t18-three-bluff-is-a-duplicitous-blind-play",
+    "turn": 18,
+    "positionKey": "02517bb94c6d23489192f4f51fa6512e2b0238efebc1c6b48ba1f4532d602964",
+    "status": "unresolved",
+    "perspective": "Bob at #18, considering a hypothetical 3 to Alice that blind-plays Cathy's red 4 from slot 1 while Cathy already holds a clued red 4 in slot 4. In the fixture, Bob clues blue to Cathy.",
+    "source": {
+      "conversation": "2026-12-23 current task",
+      "quote": "The engine should call it a \"3 Bluff\", not a \"Three Bluff\". Furthermore, red 4 is duplicated by this line. Is it intended by the engine to be this? https://hanabi.github.io/level-17#the-duplicitous-blind-play If so, it should state that in the move description."
+    },
+    "explanation": {
+      "ruling": "Move names use the documentation's spelling (3 Bluff). A clue meant as a Duplicitous Blind-Play says so in its description.",
+      "assistantNotes": "The engine had not intended it: recognition only considered blind-plays from Finesses, so it read an ordinary 3 Bluff. The clue fits the documented move because it newly touches Alice's yellow 3. The user has not ruled which move Bob should make here; the engine prefers 3 to Alice."
+    },
+    "regressions": [
+      "a_bluff_that_plays_a_duplicate_is_a_duplicitous_blind_play",
+      "a_clue_names_its_connection_and_any_open_bluff_reading"
+    ]
   }
 ]

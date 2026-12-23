@@ -115,7 +115,9 @@ The report contains:
   purple 2". Connections name the cards that must blind-play or be prompted; a
   plain clue names its focus. A Bluff reading the giver still holds open beside
   a true connection is listed as "until ruled out", and an admission kind the
-  reading does not show is noted as "admitted as …".
+  reading does not show is noted as "admitted as …". A clue whose blind-play
+  duplicates an already gotten card says what that makes it: "as a 3 Bluff on
+  Cathy's red 4 (a Duplicitous Blind-Play: red 4 is already gotten)".
 - At each compared checkpoint and the endpoint, the narrative lists the cards
   behind the secured count ("After 6 actions, 5 secured identities: Alice's red
   1 in slot 2; …"), marking unseen cards counted from a convention claim and
